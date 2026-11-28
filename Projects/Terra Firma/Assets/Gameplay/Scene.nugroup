@@ -110,8 +110,7 @@
         [FoliageWidth 3]
         [FoliageWindStrength 1.25]
         [Material
-         [[AlbedoImageOpt
-           [Some [Default FoliageAlbedo]]]
+         [[AlbedoImageOpt None]
           [RoughnessImageOpt None]
           [MetallicImageOpt None]
           [AmbientOcclusionImageOpt None]
@@ -119,8 +118,7 @@
           [NormalImageOpt None]
           [SubdermalImageOpt None]
           [FinenessImageOpt None]
-          [ScatterImageOpt
-           [Some [Default FoliageAlbedo]]]
+          [ScatterImageOpt None]
           [SharedImage0Opt
            [Some [Default FoliageWindUncompressed]]]
           [SharedImage1Opt None]
@@ -152,8 +150,7 @@
         [FoliageWidth 4]
         [FoliageWindStrength 1.25]
         [Material
-         [[AlbedoImageOpt
-           [Some [Default FoliageAlbedo]]]
+         [[AlbedoImageOpt None]
           [RoughnessImageOpt None]
           [MetallicImageOpt None]
           [AmbientOcclusionImageOpt None]
@@ -161,8 +158,7 @@
           [NormalImageOpt None]
           [SubdermalImageOpt None]
           [FinenessImageOpt None]
-          [ScatterImageOpt
-           [Some [Default FoliageAlbedo]]]
+          [ScatterImageOpt None]
           [SharedImage0Opt
            [Some [Default FoliageWindUncompressed]]]
           [SharedImage1Opt None]

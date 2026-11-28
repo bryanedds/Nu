@@ -4535,6 +4535,7 @@ type FoliageFacet () =
                 let cellsZ = terrainBounds.Size.Z / cellSize |> ceil |> int |> max 1
                 let cells = Array.Parallel.init (cellsX * cellsZ) (fun cellIndex -> generateCell (cellIndex % cellsX) (cellIndex / cellsX))
                 Some { field with Cells = cells }
+
             | ValueNone -> Log.infoOnce ("Could not find foliage model '" + scstring staticModel + "'."); None
         | ValueNone -> None
 
@@ -4578,12 +4579,8 @@ type FoliageFacet () =
          define Entity.Static true
          define Entity.CastShadow false
          define Entity.StaticModel Assets.Default.FoliageModel
-         define Entity.Material
-            { Material.empty with
-                SharedImage0Opt = ValueSome Assets.Default.FoliageWindUncompressed } // wind noise
-         define Entity.MaterialProperties
-            { MaterialProperties.empty with
-                ScatterTypeOpt = ValueSome FoliageScatter }
+         define Entity.Material { Material.empty with SharedImage0Opt = ValueSome Assets.Default.FoliageWindUncompressed }
+         define Entity.MaterialProperties { MaterialProperties.empty with ScatterTypeOpt = ValueSome FoliageScatter }
          define Entity.FoliageControlImageOpt None
          define Entity.FoliageTerrain Address.parent
          define Entity.FoliageDensity 1.0f // instances per square meter at full density
