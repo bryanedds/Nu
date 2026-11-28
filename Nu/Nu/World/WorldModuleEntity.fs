@@ -1667,28 +1667,34 @@ module WorldModuleEntity =
             let entityState = World.getEntityState entity world
             let previous = entityState.CastShadow
             if value <> previous then
-                if world.Imperative then
-                    entityState.CastShadow <- value
-                    true
-                else
-                    let entityState = EntityState.copy entityState
-                    entityState.CastShadow <- value
-                    World.setEntityState entityState entity world
-                    true
+                let entityState =
+                    if world.Imperative then
+                        entityState.CastShadow <- value
+                        entityState
+                    else
+                        let entityState = EntityState.copy entityState
+                        entityState.CastShadow <- value
+                        World.setEntityState entityState entity world
+                        entityState
+                World.publishEntityChange (nameof entityState.CastShadow) previous value entityState.PublishChangeEvents entity world
+                true
             else false
 
         static member internal setEntityPickable value entity world =
             let entityState = World.getEntityState entity world
             let previous = entityState.Pickable
             if value <> previous then
-                if world.Imperative then
-                    entityState.Pickable <- value
-                    true
-                else
-                    let entityState = EntityState.copy entityState
-                    entityState.Pickable <- value
-                    World.setEntityState entityState entity world
-                    true
+                let entityState =
+                    if world.Imperative then
+                        entityState.Pickable <- value
+                        entityState
+                    else
+                        let entityState = EntityState.copy entityState
+                        entityState.Pickable <- value
+                        World.setEntityState entityState entity world
+                        entityState
+                World.publishEntityChange (nameof entityState.Pickable) previous value entityState.PublishChangeEvents entity world
+                true
             else false
 
         static member internal setEntityOverflowAbsolute value entity world =

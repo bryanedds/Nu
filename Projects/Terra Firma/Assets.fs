@@ -23,3 +23,7 @@ module Assets =
         let HeartEmptyImage = asset<Image> PackageName "HeartEmpty"
         let JoanModel = asset<AnimatedModel> PackageName "Joan"
         let GreatSwordModel = asset<StaticModel> PackageName "GreatSword"
+        let TreeModel = asset<StaticModel> PackageName "Tree"
+        let TreeAlbedoImage = asset<Image> PackageName "TreeAlbedo"
+        let TreeRoughnessImage = asset<Image> PackageName "TreeRoughness"
+        let TreeNormalImage = asset<Image> PackageName "TreeNormal"
