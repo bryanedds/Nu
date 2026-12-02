@@ -49,11 +49,6 @@ type ColorGradeStruct =
     [<FieldOffset(0)>] val mutable colorGradeStrength : single
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
-type ChromaticAberrationStruct =
-    [<FieldOffset(0)>] val mutable channelOffsets : Vector3
-    [<FieldOffset(16)>] val mutable focalPoint : Vector2
-
-[<Struct; StructLayout (LayoutKind.Explicit)>]
 type SmaaEdgeDetectionStruct =
     [<FieldOffset(0)>] val mutable edgeDetection : int
     [<FieldOffset(4)>] val mutable threshold : single
@@ -70,6 +65,11 @@ type FxaaStruct =
     [<FieldOffset(0)>] val mutable spanMax : single
     [<FieldOffset(4)>] val mutable reduceMinDivisor : single
     [<FieldOffset(8)>] val mutable reduceMulDivisor : single
+
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type ChromaticAberrationStruct =
+    [<FieldOffset(0)>] val mutable channelOffsets : Vector3
+    [<FieldOffset(16)>] val mutable focalPoint : Vector2
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type BloomExtractStruct =
@@ -923,11 +923,6 @@ type FilterToneMappingPipeline =
     { ToneMappingUniform : VulkanBuffer
       Pipeline : Pipeline }
 
-/// Describes a chromatic aberration filter pipeline that's loaded into GPU.
-type FilterChromaticAberrationPipeline =
-    { ChromaticAberrationUniform : VulkanBuffer
-      Pipeline : Pipeline }
-
 /// Describes an smaa edge detection filter pipeline that's loaded into GPU.
 type FilterSmaaEdgeDetectionPipeline =
     { SmaaEdgeDetectionUniform : VulkanBuffer
@@ -945,6 +940,11 @@ type FilterSmaaNeighborhoodBlendingPipeline =
 /// Describes an fxaa filter pipeline that's loaded into GPU.
 type FilterFxaaPipeline =
     { FxaaUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
+/// Describes a chromatic aberration filter pipeline that's loaded into GPU.
+type FilterChromaticAberrationPipeline =
+    { ChromaticAberrationUniform : VulkanBuffer
       Pipeline : Pipeline }
 
 /// Describes a gamma-correction filter pipeline that's loaded into GPU.
@@ -965,11 +965,11 @@ type PhysicallyBasedPipelines =
       FilterBloomUpSamplePipeline : FilterBloomUpSamplePipeline
       FilterBloomApplyPipeline : FilterBloomApplyPipeline
       FilterToneMappingPipeline : FilterToneMappingPipeline
-      FilterChromaticAberrationPipeline : FilterChromaticAberrationPipeline
       FilterSmaaEdgeDetectionPipeline : FilterSmaaEdgeDetectionPipeline
       FilterSmaaBlendingWeightPipeline : FilterSmaaBlendingWeightPipeline
       FilterSmaaNeighborhoodBlendingPipeline : FilterSmaaNeighborhoodBlendingPipeline
       FilterFxaaPipeline : FilterFxaaPipeline
+      FilterChromaticAberrationPipeline : FilterChromaticAberrationPipeline
       FilterGammaCorrectionPipeline : FilterGammaCorrectionPipeline
       ShadowStaticPointPipeline : PhysicallyBasedShadowPipeline
       ShadowStaticSpotPipeline : PhysicallyBasedShadowPipeline
@@ -3468,110 +3468,6 @@ module PhysicallyBased =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
-    /// Create a chromatic aberration filter pipeline.
-    let createFilterChromaticAberrationPipeline colorAttachmentFormat context =
-
-        // create set 0 uniform buffers
-        let chromaticAberrationUniform = VulkanBuffer.create Uniform sizeof<ChromaticAberrationStruct> context
-
-        // create pipeline
-        let pipeline =
-            Pipeline.create
-                Constants.Paths.FilterChromaticAberrationShaderFilePath
-                [|VulkanUnblended|] [|CullNone|] StaticVertices
-                [|Pipeline.descriptorSet<int>
-                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // chromaticAberration
-                      Pipeline.descriptor 1 SampledImage FragmentStage 1|] // inputTexture
-                  Pipeline.descriptorSet<Unit>
-                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // inputSampler
-                [||] [|colorAttachmentFormat|] None
-                [|chromaticAberrationUniform|]
-
-        // make pipeline
-        let filterChromaticAberrationPipeline =
-            { ChromaticAberrationUniform = chromaticAberrationUniform
-              Pipeline = pipeline }
-
-        // fin
-        filterChromaticAberrationPipeline
-
-    /// Destroy a tone-mapping filter pipeline.
-    let destroyFilterChromaticAberrationPipeline (chromaticAberrationPipeline : FilterChromaticAberrationPipeline) context =
-        Pipeline.destroy chromaticAberrationPipeline.Pipeline context
-
-    /// Draw the tone-mapping filter pass of a physically-based surface.
-    let drawFilterChromaticAberrationSurface
-        (channelOffsets : Vector3)
-        (focalPoint : Vector2)
-        (inputTexture : Texture)
-        (inputSampler : Sampler)
-        (colorAttachment : Texture)
-        (resolution : Vector2i)
-        (geometry : PhysicallyBasedGeometry)
-        (pipeline : FilterChromaticAberrationPipeline)
-        (context : VulkanContext) =
-
-        // only draw when required vkPipeline exists
-        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
-        | Some vkPipeline ->
-
-            // specify uniforms
-            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
-                
-                // specify tone-mapping
-                let chromaticAberration = ChromaticAberrationStruct (channelOffsets = channelOffsets, focalPoint = focalPoint)
-                VulkanBuffer.uploadValue chromaticAberration pipeline.ChromaticAberrationUniform context
-                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.ChromaticAberrationUniform vkSet
-
-                // specify input texture
-                Pipeline.writeDescriptorSampledTexture 1 0 inputTexture vkSet
-
-            // specify sampler
-            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
-                Pipeline.writeDescriptorSampler 0 0 inputSampler vkSet
-
-            // set up render
-            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
-            let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
-                let mutable renderingInfo = renderingInfo
-                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
-            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
-            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
-
-            // set up pipeline
-            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
-
-            // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
-
-            // bind descriptor sets
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
-
-            // draw
-            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
-
-            // tear down render
-            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
-
-            // report drawing
-            Hl.reportDrawCall 1 true
-
-            // advance pipeline
-            Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
-        // abort
-        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
-
     /// Create an smaa edge detection filter pipeline.
     let createFilterSmaaEdgeDetectionPipeline colorAttachmentFormat context =
 
@@ -3946,6 +3842,110 @@ module PhysicallyBased =
                 let fxaa = FxaaStruct (spanMax = spanMax, reduceMinDivisor = reduceMinDivisor, reduceMulDivisor = reduceMulDivisor)
                 VulkanBuffer.uploadValue fxaa pipeline.FxaaUniform context
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.FxaaUniform vkSet
+
+                // specify input texture
+                Pipeline.writeDescriptorSampledTexture 1 0 inputTexture vkSet
+
+            // specify sampler
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 inputSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+            // advance rendering command buffer
+            VulkanContext.advanceRenderCommandBuffer context
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Create a chromatic aberration filter pipeline.
+    let createFilterChromaticAberrationPipeline colorAttachmentFormat context =
+
+        // create set 0 uniform buffers
+        let chromaticAberrationUniform = VulkanBuffer.create Uniform sizeof<ChromaticAberrationStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.FilterChromaticAberrationShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // chromaticAberration
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1|] // inputTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // inputSampler
+                [||] [|colorAttachmentFormat|] None
+                [|chromaticAberrationUniform|]
+
+        // make pipeline
+        let filterChromaticAberrationPipeline =
+            { ChromaticAberrationUniform = chromaticAberrationUniform
+              Pipeline = pipeline }
+
+        // fin
+        filterChromaticAberrationPipeline
+
+    /// Destroy a tone-mapping filter pipeline.
+    let destroyFilterChromaticAberrationPipeline (chromaticAberrationPipeline : FilterChromaticAberrationPipeline) context =
+        Pipeline.destroy chromaticAberrationPipeline.Pipeline context
+
+    /// Draw the tone-mapping filter pass of a physically-based surface.
+    let drawFilterChromaticAberrationSurface
+        (channelOffsets : Vector3)
+        (focalPoint : Vector2)
+        (inputTexture : Texture)
+        (inputSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : FilterChromaticAberrationPipeline)
+        (context : VulkanContext) =
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+                
+                // specify tone-mapping
+                let chromaticAberration = ChromaticAberrationStruct (channelOffsets = channelOffsets, focalPoint = focalPoint)
+                VulkanBuffer.uploadValue chromaticAberration pipeline.ChromaticAberrationUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.ChromaticAberrationUniform vkSet
 
                 // specify input texture
                 Pipeline.writeDescriptorSampledTexture 1 0 inputTexture vkSet
@@ -6726,9 +6726,6 @@ module PhysicallyBased =
         // create tone-mapping filter pipeline
         let filterToneMappingPipeline = createFilterToneMappingPipeline attachments.ToneMappingAttachment.ImageFormat context
 
-        // create chromatic aberration filter pipeline
-        let filterChromaticAberrationPipeline = createFilterChromaticAberrationPipeline Rgba16f context
-
         // create smaa filter pipelines
         let filterSmaaEdgeDetectionPipeline = createFilterSmaaEdgeDetectionPipeline attachments.SmaaEdgeAttachment.ImageFormat context
         let filterSmaaBlendingWeightPipeline = createFilterSmaaBlendingWeightPipeline attachments.SmaaBlendingWeightAttachment.ImageFormat context
@@ -6736,6 +6733,9 @@ module PhysicallyBased =
 
         // create fxaa filter pipeline
         let filterFxaaPipeline = createFilterFxaaPipeline attachments.ColorFull0Attachment.ImageFormat context
+
+        // create chromatic aberration filter pipeline
+        let filterChromaticAberrationPipeline = createFilterChromaticAberrationPipeline Rgba16f context
 
         // create gamma-correction filter pipeline
         let filterGammaCorrectionPipeline = createFilterGammaCorrectionPipeline attachments.GammaCorrectionAttachment.ImageFormat context
@@ -6949,11 +6949,11 @@ module PhysicallyBased =
               FilterBloomUpSamplePipeline = filterBloomUpSamplePipeline
               FilterBloomApplyPipeline = filterBloomApplyPipeline
               FilterToneMappingPipeline = filterToneMappingPipeline
-              FilterChromaticAberrationPipeline = filterChromaticAberrationPipeline
               FilterSmaaEdgeDetectionPipeline = filterSmaaEdgeDetectionPipeline
               FilterSmaaBlendingWeightPipeline = filterSmaaBlendingWeightPipeline
               FilterSmaaNeighborhoodBlendingPipeline = filterSmaaNeighborhoodBlendingPipeline
               FilterFxaaPipeline = filterFxaaPipeline
+              FilterChromaticAberrationPipeline = filterChromaticAberrationPipeline
               FilterGammaCorrectionPipeline = filterGammaCorrectionPipeline
               ShadowStaticPointPipeline = shadowStaticPointPipeline
               ShadowStaticSpotPipeline = shadowStaticSpotPipeline
@@ -7006,11 +7006,11 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.FilterBloomUpSamplePipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterBloomApplyPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterToneMappingPipeline.Pipeline
-        Pipeline.beginFrame physicallyBasedPipelines.FilterChromaticAberrationPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterFxaaPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.FilterChromaticAberrationPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterGammaCorrectionPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ShadowStaticPointPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ShadowStaticSpotPipeline.Pipeline
@@ -7060,11 +7060,11 @@ module PhysicallyBased =
         destroyFilterBloomUpSamplePipeline physicallyBasedPipelines.FilterBloomUpSamplePipeline context
         destroyFilterBloomApplyPipeline physicallyBasedPipelines.FilterBloomApplyPipeline context
         destroyFilterToneMappingPipeline physicallyBasedPipelines.FilterToneMappingPipeline context
-        destroyFilterChromaticAberrationPipeline physicallyBasedPipelines.FilterChromaticAberrationPipeline context
         destroyFilterSmaaEdgeDetectionPipeline physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline context
         destroyFilterSmaaBlendingWeightPipeline physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline context
         destroyFilterSmaaNeighborhoodBlendingPipeline physicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline context
         destroyFilterFxaaPipeline physicallyBasedPipelines.FilterFxaaPipeline context
+        destroyFilterChromaticAberrationPipeline physicallyBasedPipelines.FilterChromaticAberrationPipeline context
         destroyFilterGammaCorrectionPipeline physicallyBasedPipelines.FilterGammaCorrectionPipeline context
         destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowStaticPointPipeline context
         destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowStaticSpotPipeline context
@@ -7114,11 +7114,11 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.FilterBloomUpSamplePipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterBloomApplyPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterToneMappingPipeline.Pipeline context
-        Pipeline.reloadShaders physicallyBasedPipelines.FilterChromaticAberrationPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterFxaaPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.FilterChromaticAberrationPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterGammaCorrectionPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowStaticPointPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowStaticSpotPipeline.Pipeline context

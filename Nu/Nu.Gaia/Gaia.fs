@@ -4025,7 +4025,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let mutable ssrrEnabled = renderer3dConfig.SsrrEnabled
             let mutable bloomEnabled = renderer3dConfig.BloomEnabled
             let mutable depthOfFieldEnabled = renderer3dConfig.DepthOfFieldEnabled
-            let mutable chromaticAberrationEnabled = renderer3dConfig.ChromaticAberrationEnabled
             let mutable smaaEnabled = renderer3dConfig.SmaaEnabled
             let mutable smaaEdgeDetection = renderer3dConfig.SmaaEdgeDetection.Enumerate
             let mutable smaaThreshold = renderer3dConfig.SmaaThreshold
@@ -4036,6 +4035,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let mutable fxaaSpanMax = renderer3dConfig.FxaaSpanMax
             let mutable fxaaReduceMinDivisor = renderer3dConfig.FxaaReduceMinDivisor
             let mutable fxaaReduceMulDivisor = renderer3dConfig.FxaaReduceMulDivisor
+            let mutable chromaticAberrationEnabled = renderer3dConfig.ChromaticAberrationEnabled
             renderer3dEdited <- ImGui.Checkbox ("Sky Box Enabled", &skyBoxEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Light Mapping Enabled", &lightMappingEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Light Shadowing Enabled", &lightShadowingEnabled) || renderer3dEdited
@@ -4047,7 +4047,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             renderer3dEdited <- ImGui.Checkbox ("Ssrr Enabled", &ssrrEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Bloom Enabled", &bloomEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Depth Of Field Enabled", &depthOfFieldEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Smaa Enabled", &smaaEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Combo ("Smaa Edge Detection", &smaaEdgeDetection, SmaaEdgeDetection.Names, SmaaEdgeDetection.Names.Length) || renderer3dEdited
             renderer3dEdited <- ImGui.SliderFloat ("Smaa Threshold", &smaaThreshold, 0.0f, 0.5f) || renderer3dEdited
@@ -4058,6 +4057,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             renderer3dEdited <- ImGui.InputFloat ("Fxaa Span Max", &fxaaSpanMax) || renderer3dEdited
             renderer3dEdited <- ImGui.InputFloat ("Fxaa Reduce Min Divisor", &fxaaReduceMinDivisor) || renderer3dEdited
             renderer3dEdited <- ImGui.InputFloat ("Fxaa Reduce Mul Divisor", &fxaaReduceMulDivisor) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox ("Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
             if renderer3dEdited then
                 let renderer3dConfig =
                     { SkyBoxEnabled = skyBoxEnabled
@@ -4071,7 +4071,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                       SsrrEnabled = ssrrEnabled
                       BloomEnabled = bloomEnabled
                       DepthOfFieldEnabled = depthOfFieldEnabled
-                      ChromaticAberrationEnabled = chromaticAberrationEnabled
                       SmaaEnabled = smaaEnabled
                       SmaaEdgeDetection = SmaaEdgeDetection.makeFromEnumeration smaaEdgeDetection
                       SmaaThreshold = smaaThreshold
@@ -4081,7 +4080,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                       FxaaEnabled = fxaaEnabled
                       FxaaSpanMax = fxaaSpanMax
                       FxaaReduceMinDivisor = fxaaReduceMinDivisor
-                      FxaaReduceMulDivisor = fxaaReduceMulDivisor }
+                      FxaaReduceMulDivisor = fxaaReduceMulDivisor
+                      ChromaticAberrationEnabled = chromaticAberrationEnabled }
                 World.enqueueRenderMessage3d (ConfigureRenderer3d renderer3dConfig) world
         ImGui.End ()
 

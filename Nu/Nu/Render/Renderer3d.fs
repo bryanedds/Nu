@@ -1179,7 +1179,6 @@ type [<SymbolicExpansion>] Renderer3dConfig =
       SsrrEnabled : bool
       BloomEnabled : bool
       DepthOfFieldEnabled : bool
-      ChromaticAberrationEnabled : bool
       SmaaEnabled : bool
       SmaaEdgeDetection : SmaaEdgeDetection
       SmaaThreshold : single
@@ -1189,7 +1188,8 @@ type [<SymbolicExpansion>] Renderer3dConfig =
       FxaaEnabled : bool
       FxaaSpanMax : single
       FxaaReduceMinDivisor : single
-      FxaaReduceMulDivisor : single }
+      FxaaReduceMulDivisor : single
+      ChromaticAberrationEnabled : bool }
 
     static member val defaultConfig =
         { SkyBoxEnabled = Constants.Render.SkyBoxEnabledDefault
@@ -1203,7 +1203,6 @@ type [<SymbolicExpansion>] Renderer3dConfig =
           SsrrEnabled = Constants.Render.SsrrEnabledGlobalDefault
           BloomEnabled = Constants.Render.BloomEnabledGlobalDefault
           DepthOfFieldEnabled = Constants.Render.DepthOfFieldEnabledGlobalDefault
-          ChromaticAberrationEnabled = Constants.Render.ChromaticAberrationEnabledGlobalDefault
           SmaaEnabled = Constants.Render.SmaaEnabledDefault
           SmaaEdgeDetection = Constants.Render.SmaaEdgeDetectionDefault
           SmaaThreshold = Constants.Render.SmaaThresholdDefault
@@ -1213,7 +1212,8 @@ type [<SymbolicExpansion>] Renderer3dConfig =
           FxaaEnabled = Constants.Render.FxaaEnabledDefault
           FxaaSpanMax = Constants.Render.FxaaSpanMaxDefault
           FxaaReduceMinDivisor = Constants.Render.FxaaReduceMinDivisorDefault
-          FxaaReduceMulDivisor = Constants.Render.FxaaReduceMulDivisorDefault }
+          FxaaReduceMulDivisor = Constants.Render.FxaaReduceMulDivisorDefault
+          ChromaticAberrationEnabled = Constants.Render.ChromaticAberrationEnabledGlobalDefault }
 
 /// A message to the 3d renderer.
 type RenderMessage3d =
@@ -6752,8 +6752,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let textureInternal = TextureInternal.create MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None internalFormat pixelFormat metadata context
             TextureInternal.uploadArray metadata 0 0 buffer RenderThread textureInternal context
             EagerTexture textureInternal
-        let smaaAreaTexture = loadSmaaTexture Constants.Paths.SmaaAreaTextureFilePath Constants.Render.SmaaAreaTextureResolution Rg8 Rg
-        let smaaSearchTexture = loadSmaaTexture Constants.Paths.SmaaSearchTextureFilePath Constants.Render.SmaaSearchTextureResolution R8 Red
+        let smaaAreaTexture = loadSmaaTexture "Assets/Default/SmaaArea.raw" Constants.Render.SmaaAreaTextureResolution Rg8 Rg
+        let smaaSearchTexture = loadSmaaTexture "Assets/Default/SmaaSearch.raw" Constants.Render.SmaaSearchTextureResolution R8 Red
 
         // create default irradiance map and default environment filter map and set up transiently
         let commandBuffer = Hl.createTransientCommandBuffer context.TransientCommandPool
