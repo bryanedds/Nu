@@ -323,6 +323,15 @@ type [<SymbolicExpansion>] WeatherState =
           Wetness = 0.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxAmbientBrightness = 0.38f; SkyBoxColor = Color (0.8f, 0.82f, 0.85f, 1.0f); SkyBoxBrightness = 0.65f }
 
+    /// A light sprinkle from scattered cloud with barely a breeze, leaving surfaces damp.
+    static member val sprinkle =
+        { CloudCoverage = 0.35f; CloudDiffusion = 0.3f; CloudEvolution = 0.4f; WindVelocity = v2 1.5f 0.75f; WindStrength = 0.1f
+          Rain = 0.15f; Snow = 0.0f
+          FogType = ExponentialSquaredFog; FogStart = 64.0f; FogFinish = 1536.0f; FogDensity = 0.0008f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.15f)
+          FogVariance = 0.3f; FogVarianceScale = 48.0f; FogThickness = 200.0f; SsvfIntensity = 0.25f
+          Wetness = 0.4f; SnowCover = 0.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color (0.92f, 0.93f, 0.95f, 1.0f); SkyBoxAmbientBrightness = 0.42f; SkyBoxColor = Color (0.88f, 0.89f, 0.92f, 1.0f); SkyBoxBrightness = 0.8f }
+
     /// Steady rain under heavy cloud.
     static member val rain =
         { CloudCoverage = 0.5f; CloudDiffusion = 0.8f; CloudEvolution = 0.5f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.4f
@@ -382,6 +391,7 @@ type [<SymbolicExpansion>] WeatherState =
         [|("Clear", WeatherState.clear)
           ("Cloudy", WeatherState.cloudy)
           ("Overcast", WeatherState.overcast)
+          ("Sprinkle", WeatherState.sprinkle)
           ("Rain", WeatherState.rain)
           ("Storm", WeatherState.storm)
           ("Sleet", WeatherState.sleet)
