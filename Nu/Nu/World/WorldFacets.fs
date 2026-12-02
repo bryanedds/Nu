@@ -3491,7 +3491,8 @@ type AnimatedBillboardFacet () =
         else None
 
     static member Properties =
-        [define Entity.StartTime GameTime.zero
+        [define Entity.ShadowObstructs false
+         define Entity.StartTime GameTime.zero
          define Entity.CelSize (Vector2 (32.0f, 32.0f))
          define Entity.CelCount 16
          define Entity.CelRun 4
@@ -4111,7 +4112,8 @@ type AnimatedModelFacet () =
         Cascade
 
     static member Properties =
-        [define Entity.InsetOpt None
+        [define Entity.ShadowObstructs false
+         define Entity.InsetOpt None
          define Entity.Material Material.empty
          define Entity.MaterialProperties MaterialProperties.empty
          define Entity.Animations [|{ StartTime = GameTime.zero; LifeTimeOpt = None; Name = ""; Playback = Loop; Rate = 1.0f; Weight = 1.0f; BoneFilterOpt = None }|]

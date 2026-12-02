@@ -910,6 +910,9 @@ type StaticBillboardDispatcher () =
 type AnimatedBillboardDispatcher () =
     inherit Entity3dDispatcher (false, false, false)
 
+    static member Properties =
+        [define Entity.ShadowObstructs false]
+
     static member Facets =
         [typeof<AnimatedBillboardFacet>]
 
@@ -923,6 +926,9 @@ type StaticModelDispatcher () =
 /// Gives an entity the base behavior of an animated model.
 type AnimatedModelDispatcher () =
     inherit Entity3dDispatcher (false, false, false)
+
+    static member Properties =
+        [define Entity.ShadowObstructs false]
 
     static member Facets =
         [typeof<AnimatedModelFacet>]
