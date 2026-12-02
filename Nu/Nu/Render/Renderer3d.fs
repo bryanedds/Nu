@@ -1180,6 +1180,12 @@ type [<SymbolicExpansion>] Renderer3dConfig =
       BloomEnabled : bool
       DepthOfFieldEnabled : bool
       ChromaticAberrationEnabled : bool
+      SmaaEnabled : bool
+      SmaaEdgeDetection : SmaaEdgeDetection
+      SmaaThreshold : single
+      SmaaSearchSteps : int
+      SmaaSearchStepsDiagonal : int
+      SmaaCornerRounding : single
       FxaaEnabled : bool
       FxaaSpanMax : single
       FxaaReduceMinDivisor : single
@@ -1198,6 +1204,12 @@ type [<SymbolicExpansion>] Renderer3dConfig =
           BloomEnabled = Constants.Render.BloomEnabledGlobalDefault
           DepthOfFieldEnabled = Constants.Render.DepthOfFieldEnabledGlobalDefault
           ChromaticAberrationEnabled = Constants.Render.ChromaticAberrationEnabledGlobalDefault
+          SmaaEnabled = Constants.Render.SmaaEnabledDefault
+          SmaaEdgeDetection = Constants.Render.SmaaEdgeDetectionDefault
+          SmaaThreshold = Constants.Render.SmaaThresholdDefault
+          SmaaSearchSteps = Constants.Render.SmaaSearchStepsDefault
+          SmaaSearchStepsDiagonal = Constants.Render.SmaaSearchStepsDiagonalDefault
+          SmaaCornerRounding = Constants.Render.SmaaCornerRoundingDefault
           FxaaEnabled = Constants.Render.FxaaEnabledDefault
           FxaaSpanMax = Constants.Render.FxaaSpanMaxDefault
           FxaaReduceMinDivisor = Constants.Render.FxaaReduceMinDivisorDefault
@@ -1844,6 +1856,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           WhiteTexture : Texture
           BlackTexture : Texture
           BrdfTexture : Texture
+          SmaaAreaTexture : Texture
+          SmaaSearchTexture : Texture
           IrradianceMap : Texture
           EnvironmentFilterMap : Texture
           PhysicallyBasedMaterial : PhysicallyBasedMaterial
@@ -6326,7 +6340,46 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterToneMappingPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
 
-        // apply fxaa filter when desired
+        // apply smaa filter when desired
+        if renderer.RendererConfig.SmaaEnabled then
+
+            // run smaa edge detection pass from tone-mapping and depth textures to smaa edge texture, giving it the
+            // angle a texel spans as the projection's vertical field of view divided over the rows
+            let smaaEdgeTexture = renderer.PhysicallyBasedAttachments.SmaaEdgeAttachment
+            let texelAngle = 2.0f / (geometryProjection.M22 * single geometryResolution.Y)
+            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite smaaEdgeTexture renderer.VulkanContext.RenderCommandBuffer
+            PhysicallyBased.drawFilterSmaaEdgeDetectionSurface
+                renderer.RendererConfig.SmaaEdgeDetection.Enumerate renderer.RendererConfig.SmaaThreshold texelAngle
+                toneMappingTexture depthTexture renderer.UnfilteredSampler smaaEdgeTexture geometryResolution
+                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline renderer.VulkanContext
+            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead smaaEdgeTexture renderer.VulkanContext.RenderCommandBuffer
+
+            // run smaa blending weight pass from smaa edge texture to smaa blending weight texture
+            let smaaBlendingWeightTexture = renderer.PhysicallyBasedAttachments.SmaaBlendingWeightAttachment
+            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite smaaBlendingWeightTexture renderer.VulkanContext.RenderCommandBuffer
+            PhysicallyBased.drawFilterSmaaBlendingWeightSurface
+                renderer.RendererConfig.SmaaSearchSteps renderer.RendererConfig.SmaaSearchStepsDiagonal renderer.RendererConfig.SmaaCornerRounding
+                smaaEdgeTexture renderer.SmaaAreaTexture renderer.SmaaSearchTexture renderer.UnfilteredSampler renderer.FilteredSampler smaaBlendingWeightTexture geometryResolution
+                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterSmaaBlendingWeightPipeline renderer.VulkanContext
+            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead smaaBlendingWeightTexture renderer.VulkanContext.RenderCommandBuffer
+
+            // run smaa neighborhood blending pass from tone-mapping texture to color full 0
+            let colorFull0Texture = renderer.PhysicallyBasedAttachments.ColorFull0Attachment
+            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
+            PhysicallyBased.drawFilterSmaaNeighborhoodBlendingSurface
+                toneMappingTexture smaaBlendingWeightTexture renderer.FilteredSampler colorFull0Texture geometryResolution
+                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline renderer.VulkanContext
+
+            // blit from color full 0 back to tone-mapping texture
+            Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
+            Texture.recordTransitionLayout ColorAttachmentRead TransferDst toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+            let bounds = VkRect2D (0, 0, uint geometryResolution.X, uint geometryResolution.Y)
+            let mutable region = Hl.makeBlit false 0 0 0 0 bounds bounds
+            DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, toneMappingTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
+            Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
+            Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+
+        // apply fxaa filter when desired, after smaa when both are so that fxaa only softens what smaa leaves
         if renderer.RendererConfig.FxaaEnabled then
 
             // run fxaa pass from tone-mapping texture to color full 0
@@ -6690,6 +6743,18 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             TextureInternal.uploadArray brdfMetadata 0 0 brdfBuffer RenderThread brdfTextureInternal context
             EagerTexture brdfTextureInternal
 
+        // load smaa area and search textures
+        let loadSmaaTexture (filePath : string) (resolution : Vector2i) internalFormat pixelFormat =
+            let buffer =
+                try File.ReadAllBytes filePath
+                with exn -> failwith ("Could not load smaa texture '" + filePath + "' due to: " + scstring exn)
+            let metadata = TextureMetadata.make resolution.X resolution.Y
+            let textureInternal = TextureInternal.create MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None internalFormat pixelFormat metadata context
+            TextureInternal.uploadArray metadata 0 0 buffer RenderThread textureInternal context
+            EagerTexture textureInternal
+        let smaaAreaTexture = loadSmaaTexture Constants.Paths.SmaaAreaTextureFilePath Constants.Render.SmaaAreaTextureResolution Rg8 Rg
+        let smaaSearchTexture = loadSmaaTexture Constants.Paths.SmaaSearchTextureFilePath Constants.Render.SmaaSearchTextureResolution R8 Red
+
         // create default irradiance map and default environment filter map and set up transiently
         let commandBuffer = Hl.createTransientCommandBuffer context.TransientCommandPool
         let irradianceMap =
@@ -6871,6 +6936,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               WhiteTexture = whiteTexture
               BlackTexture = blackTexture
               BrdfTexture = brdfTexture
+              SmaaAreaTexture = smaaAreaTexture
+              SmaaSearchTexture = smaaSearchTexture
               IrradianceMap = irradianceMap
               EnvironmentFilterMap = environmentFilterMap
               PhysicallyBasedMaterial = physicallyBasedMaterial
@@ -6954,6 +7021,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.destroy renderer.WhiteTexture renderer.VulkanContext
             Texture.destroy renderer.BlackTexture renderer.VulkanContext
             Texture.destroy renderer.BrdfTexture renderer.VulkanContext
+            Texture.destroy renderer.SmaaAreaTexture renderer.VulkanContext
+            Texture.destroy renderer.SmaaSearchTexture renderer.VulkanContext
             Texture.destroy renderer.IrradianceMap renderer.VulkanContext
             Texture.destroy renderer.EnvironmentFilterMap renderer.VulkanContext
 

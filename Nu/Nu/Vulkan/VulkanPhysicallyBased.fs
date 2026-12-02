@@ -54,6 +54,18 @@ type ChromaticAberrationStruct =
     [<FieldOffset(16)>] val mutable focalPoint : Vector2
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
+type SmaaEdgeDetectionStruct =
+    [<FieldOffset(0)>] val mutable edgeDetection : int
+    [<FieldOffset(4)>] val mutable threshold : single
+    [<FieldOffset(8)>] val mutable texelAngle : single
+
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type SmaaBlendingWeightStruct =
+    [<FieldOffset(0)>] val mutable searchSteps : int
+    [<FieldOffset(4)>] val mutable searchStepsDiagonal : int
+    [<FieldOffset(8)>] val mutable cornerRounding : single
+
+[<Struct; StructLayout (LayoutKind.Explicit)>]
 type FxaaStruct =
     [<FieldOffset(0)>] val mutable spanMax : single
     [<FieldOffset(4)>] val mutable reduceMinDivisor : single
@@ -278,6 +290,8 @@ type PhysicallyBasedAttachments3d =
       BloomSampleAttachments : Texture array
       BloomApplyAttachment : Texture
       ToneMappingAttachment : Texture
+      SmaaEdgeAttachment : Texture
+      SmaaBlendingWeightAttachment : Texture
       GammaCorrectionAttachment : Texture
       ShadowTextureArrayAttachments : Texture * Texture
       ShadowMapAttachmentsArray : (Texture * Texture) array
@@ -914,6 +928,20 @@ type FilterChromaticAberrationPipeline =
     { ChromaticAberrationUniform : VulkanBuffer
       Pipeline : Pipeline }
 
+/// Describes an smaa edge detection filter pipeline that's loaded into GPU.
+type FilterSmaaEdgeDetectionPipeline =
+    { SmaaEdgeDetectionUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
+/// Describes an smaa blending weight filter pipeline that's loaded into GPU.
+type FilterSmaaBlendingWeightPipeline =
+    { SmaaBlendingWeightUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
+/// Describes an smaa neighborhood blending filter pipeline that's loaded into GPU.
+type FilterSmaaNeighborhoodBlendingPipeline =
+    { Pipeline : Pipeline }
+
 /// Describes an fxaa filter pipeline that's loaded into GPU.
 type FilterFxaaPipeline =
     { FxaaUniform : VulkanBuffer
@@ -938,6 +966,9 @@ type PhysicallyBasedPipelines =
       FilterBloomApplyPipeline : FilterBloomApplyPipeline
       FilterToneMappingPipeline : FilterToneMappingPipeline
       FilterChromaticAberrationPipeline : FilterChromaticAberrationPipeline
+      FilterSmaaEdgeDetectionPipeline : FilterSmaaEdgeDetectionPipeline
+      FilterSmaaBlendingWeightPipeline : FilterSmaaBlendingWeightPipeline
+      FilterSmaaNeighborhoodBlendingPipeline : FilterSmaaNeighborhoodBlendingPipeline
       FilterFxaaPipeline : FilterFxaaPipeline
       FilterGammaCorrectionPipeline : FilterGammaCorrectionPipeline
       ShadowStaticPointPipeline : PhysicallyBasedShadowPipeline
@@ -1095,6 +1126,10 @@ module PhysicallyBased =
         // create tone-mapping attachment
         let toneMappingAttachment = Attachment.createToneMappingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
+        // create smaa attachments
+        let smaaEdgeAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rg8 Rg geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let smaaBlendingWeightAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
         // create gamma-correction attachment
         let gammaCorrectionAttachment = Attachment.createGammaCorrectionAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
@@ -1162,6 +1197,8 @@ module PhysicallyBased =
           BloomSampleAttachments = bloomSampleAttachments
           BloomApplyAttachment = bloomApplyAttachment
           ToneMappingAttachment = toneMappingAttachment
+          SmaaEdgeAttachment = smaaEdgeAttachment
+          SmaaBlendingWeightAttachment = smaaBlendingWeightAttachment
           GammaCorrectionAttachment = gammaCorrectionAttachment
           ShadowTextureArrayAttachments = shadowTextureArrayAttachments
           ShadowMapAttachmentsArray = shadowMapAttachmentsArray
@@ -1193,6 +1230,8 @@ module PhysicallyBased =
         Attachment.updateBloomSampleAttachmentsSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.BloomSampleAttachments context
         Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.BloomApplyAttachment context
         Attachment.updateToneMappingAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ToneMappingAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SmaaEdgeAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SmaaBlendingWeightAttachment context
         Attachment.updateGammaCorrectionAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.GammaCorrectionAttachment context
         let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
         Attachment.updateShadowTextureArrayAttachmentsSize geometryViewport.ShadowTextureResolution.X geometryViewport.ShadowTextureResolution.Y colorTexture zTexture context
@@ -1229,6 +1268,8 @@ module PhysicallyBased =
         Attachment.destroyBloomSampleAttachments attachments.BloomSampleAttachments context
         Attachment.destroyColorAttachment attachments.BloomApplyAttachment context
         Attachment.destroyToneMappingAttachment attachments.ToneMappingAttachment context
+        Attachment.destroyColorAttachment attachments.SmaaEdgeAttachment context
+        Attachment.destroyColorAttachment attachments.SmaaBlendingWeightAttachment context
         Attachment.destroyGammaCorrectionAttachment attachments.GammaCorrectionAttachment context
         let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
         Attachment.destroyShadowTextureArrayAttachments colorTexture zTexture context
@@ -3488,6 +3529,325 @@ module PhysicallyBased =
             // specify sampler
             let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
                 Pipeline.writeDescriptorSampler 0 0 inputSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+            // advance rendering command buffer
+            VulkanContext.advanceRenderCommandBuffer context
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Create an smaa edge detection filter pipeline.
+    let createFilterSmaaEdgeDetectionPipeline colorAttachmentFormat context =
+
+        // create set 0 uniform buffers
+        let smaaEdgeDetectionUniform = VulkanBuffer.create Uniform sizeof<SmaaEdgeDetectionStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.FilterSmaaEdgeDetectionShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // smaaEdgeDetection
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1 // colorTexture
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1|] // depthTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // unfilteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [|smaaEdgeDetectionUniform|]
+
+        // make pipeline
+        let filterSmaaEdgeDetectionPipeline =
+            { SmaaEdgeDetectionUniform = smaaEdgeDetectionUniform
+              Pipeline = pipeline }
+
+        // fin
+        filterSmaaEdgeDetectionPipeline
+
+    /// Destroy an smaa edge detection filter pipeline.
+    let destroyFilterSmaaEdgeDetectionPipeline (smaaEdgeDetectionPipeline : FilterSmaaEdgeDetectionPipeline) context =
+        Pipeline.destroy smaaEdgeDetectionPipeline.Pipeline context
+
+    /// Draw the smaa edge detection filter pass of a physically-based surface.
+    let drawFilterSmaaEdgeDetectionSurface
+        (edgeDetection : int)
+        (threshold : single)
+        (texelAngle : single)
+        (colorTexture : Texture)
+        (depthTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : FilterSmaaEdgeDetectionPipeline)
+        (context : VulkanContext) =
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+
+                // specify smaa edge detection
+                let smaaEdgeDetection = SmaaEdgeDetectionStruct (edgeDetection = edgeDetection, threshold = threshold, texelAngle = texelAngle)
+                VulkanBuffer.uploadValue smaaEdgeDetection pipeline.SmaaEdgeDetectionUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.SmaaEdgeDetectionUniform vkSet
+
+                // specify textures
+                Pipeline.writeDescriptorSampledTexture 1 0 colorTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
+
+            // specify sampler
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+            // advance rendering command buffer
+            VulkanContext.advanceRenderCommandBuffer context
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Create an smaa blending weight filter pipeline.
+    let createFilterSmaaBlendingWeightPipeline colorAttachmentFormat context =
+
+        // create set 0 uniform buffers
+        let smaaBlendingWeightUniform = VulkanBuffer.create Uniform sizeof<SmaaBlendingWeightStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.FilterSmaaBlendingWeightShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // smaaBlendingWeight
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1 // edgeTexture
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1 // areaTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1|] // searchTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1 // unfilteredSampler
+                      Pipeline.descriptor 1 Sampler FragmentStage 1|]|] // filteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [|smaaBlendingWeightUniform|]
+
+        // make pipeline
+        let filterSmaaBlendingWeightPipeline =
+            { SmaaBlendingWeightUniform = smaaBlendingWeightUniform
+              Pipeline = pipeline }
+
+        // fin
+        filterSmaaBlendingWeightPipeline
+
+    /// Destroy an smaa blending weight filter pipeline.
+    let destroyFilterSmaaBlendingWeightPipeline (smaaBlendingWeightPipeline : FilterSmaaBlendingWeightPipeline) context =
+        Pipeline.destroy smaaBlendingWeightPipeline.Pipeline context
+
+    /// Draw the smaa blending weight filter pass of a physically-based surface.
+    let drawFilterSmaaBlendingWeightSurface
+        (searchSteps : int)
+        (searchStepsDiagonal : int)
+        (cornerRounding : single)
+        (edgeTexture : Texture)
+        (areaTexture : Texture)
+        (searchTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (filteredSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : FilterSmaaBlendingWeightPipeline)
+        (context : VulkanContext) =
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+
+                // specify smaa blending weight
+                let smaaBlendingWeight =
+                    SmaaBlendingWeightStruct
+                        (searchSteps = searchSteps,
+                         searchStepsDiagonal = searchStepsDiagonal,
+                         cornerRounding = cornerRounding)
+                VulkanBuffer.uploadValue smaaBlendingWeight pipeline.SmaaBlendingWeightUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.SmaaBlendingWeightUniform vkSet
+
+                // specify textures
+                Pipeline.writeDescriptorSampledTexture 1 0 edgeTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 2 0 areaTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 searchTexture vkSet
+
+            // specify samplers
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+                Pipeline.writeDescriptorSampler 1 0 filteredSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+            // advance rendering command buffer
+            VulkanContext.advanceRenderCommandBuffer context
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Create an smaa neighborhood blending filter pipeline.
+    let createFilterSmaaNeighborhoodBlendingPipeline colorAttachmentFormat =
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.FilterSmaaNeighborhoodBlendingShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 SampledImage FragmentStage 1 // colorTexture
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1|] // blendingWeightTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // filteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [||]
+
+        // make pipeline
+        let filterSmaaNeighborhoodBlendingPipeline =
+            { FilterSmaaNeighborhoodBlendingPipeline.Pipeline = pipeline }
+
+        // fin
+        filterSmaaNeighborhoodBlendingPipeline
+
+    /// Destroy an smaa neighborhood blending filter pipeline.
+    let destroyFilterSmaaNeighborhoodBlendingPipeline (smaaNeighborhoodBlendingPipeline : FilterSmaaNeighborhoodBlendingPipeline) context =
+        Pipeline.destroy smaaNeighborhoodBlendingPipeline.Pipeline context
+
+    /// Draw the smaa neighborhood blending filter pass of a physically-based surface.
+    let drawFilterSmaaNeighborhoodBlendingSurface
+        (colorTexture : Texture)
+        (blendingWeightTexture : Texture)
+        (filteredSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : FilterSmaaNeighborhoodBlendingPipeline)
+        (context : VulkanContext) =
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify textures
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampledTexture 0 0 colorTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 1 0 blendingWeightTexture vkSet
+
+            // specify sampler
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 filteredSampler vkSet
 
             // set up render
             let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
@@ -6369,7 +6729,12 @@ module PhysicallyBased =
         // create chromatic aberration filter pipeline
         let filterChromaticAberrationPipeline = createFilterChromaticAberrationPipeline Rgba16f context
 
-        // create tone-mapping filter pipeline
+        // create smaa filter pipelines
+        let filterSmaaEdgeDetectionPipeline = createFilterSmaaEdgeDetectionPipeline attachments.SmaaEdgeAttachment.ImageFormat context
+        let filterSmaaBlendingWeightPipeline = createFilterSmaaBlendingWeightPipeline attachments.SmaaBlendingWeightAttachment.ImageFormat context
+        let filterSmaaNeighborhoodBlendingPipeline = createFilterSmaaNeighborhoodBlendingPipeline attachments.ColorFull0Attachment.ImageFormat
+
+        // create fxaa filter pipeline
         let filterFxaaPipeline = createFilterFxaaPipeline attachments.ColorFull0Attachment.ImageFormat context
 
         // create gamma-correction filter pipeline
@@ -6585,6 +6950,9 @@ module PhysicallyBased =
               FilterBloomApplyPipeline = filterBloomApplyPipeline
               FilterToneMappingPipeline = filterToneMappingPipeline
               FilterChromaticAberrationPipeline = filterChromaticAberrationPipeline
+              FilterSmaaEdgeDetectionPipeline = filterSmaaEdgeDetectionPipeline
+              FilterSmaaBlendingWeightPipeline = filterSmaaBlendingWeightPipeline
+              FilterSmaaNeighborhoodBlendingPipeline = filterSmaaNeighborhoodBlendingPipeline
               FilterFxaaPipeline = filterFxaaPipeline
               FilterGammaCorrectionPipeline = filterGammaCorrectionPipeline
               ShadowStaticPointPipeline = shadowStaticPointPipeline
@@ -6639,6 +7007,9 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.FilterBloomApplyPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterToneMappingPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterChromaticAberrationPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterFxaaPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterGammaCorrectionPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ShadowStaticPointPipeline.Pipeline
@@ -6690,6 +7061,9 @@ module PhysicallyBased =
         destroyFilterBloomApplyPipeline physicallyBasedPipelines.FilterBloomApplyPipeline context
         destroyFilterToneMappingPipeline physicallyBasedPipelines.FilterToneMappingPipeline context
         destroyFilterChromaticAberrationPipeline physicallyBasedPipelines.FilterChromaticAberrationPipeline context
+        destroyFilterSmaaEdgeDetectionPipeline physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline context
+        destroyFilterSmaaBlendingWeightPipeline physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline context
+        destroyFilterSmaaNeighborhoodBlendingPipeline physicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline context
         destroyFilterFxaaPipeline physicallyBasedPipelines.FilterFxaaPipeline context
         destroyFilterGammaCorrectionPipeline physicallyBasedPipelines.FilterGammaCorrectionPipeline context
         destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowStaticPointPipeline context
@@ -6741,6 +7115,9 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.FilterBloomApplyPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterToneMappingPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterChromaticAberrationPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterFxaaPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterGammaCorrectionPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowStaticPointPipeline.Pipeline context

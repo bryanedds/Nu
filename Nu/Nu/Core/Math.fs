@@ -2148,6 +2148,40 @@ type [<Struct>] FocalType =
         | 1 -> DynamicFocalDistance
         | _ -> failwithumf ()
 
+/// The manner in which smaa detects the edges it smooths.
+type [<Struct>] SmaaEdgeDetection =
+
+    /// Detects edges from contrast in luma, smoothing geometric, texture, and shading edges alike.
+    | LumaEdgeDetection
+
+    /// Detects edges from discontinuities in depth, smoothing only the silhouettes of geometry.
+    | DepthEdgeDetection
+
+    /// Detects edges from contrast in luma, favoring geometric edges by requiring more contrast away from
+    /// discontinuities in depth and less at them.
+    | PredicatedEdgeDetection
+
+    /// The names of the smaa edge detections.
+    static member Names =
+        [|nameof LumaEdgeDetection
+          nameof DepthEdgeDetection
+          nameof PredicatedEdgeDetection|]
+
+    /// Convert to an int tag that can be utilized by a shader.
+    member this.Enumerate =
+        match this with
+        | LumaEdgeDetection -> 0
+        | DepthEdgeDetection -> 1
+        | PredicatedEdgeDetection -> 2
+
+    /// Make an smaa edge detection from an enumeration value that can be utilized by a shader.
+    static member makeFromEnumeration enumeration =
+        match enumeration with
+        | 0 -> LumaEdgeDetection
+        | 1 -> DepthEdgeDetection
+        | 2 -> PredicatedEdgeDetection
+        | _ -> failwithumf ()
+
 /// Computes where the sun, moon, and stars are over a day and drives the lights that stand in for the sun and moon, as
 /// shared by the facets that keep a time of day.
 [<RequireQualifiedAccess>]

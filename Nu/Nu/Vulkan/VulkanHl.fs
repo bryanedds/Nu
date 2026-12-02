@@ -33,6 +33,7 @@ type LoadOperation =
 /// The format of an image.
 type ImageFormat =
     | Rgba8
+    | Rg8
     | R8
     | Rgba16f
     | Rgba32f
@@ -54,6 +55,7 @@ type ImageFormat =
     member this.VkFormat =
         match this with
         | Rgba8 -> VkFormat.R8G8B8A8Unorm
+        | Rg8 -> VkFormat.R8G8Unorm
         | R8 -> VkFormat.R8Unorm
         | Rgba16f -> VkFormat.R16G16B16A16Sfloat
         | Rgba32f -> VkFormat.R32G32B32A32Sfloat
@@ -75,6 +77,7 @@ type ImageFormat =
     member this.Blendable =
         match this with
         | Rgba8
+        | Rg8
         | R8
         | Rgba16f
         | Rgba32f
@@ -96,6 +99,7 @@ type ImageFormat =
     member this.VkImageAspectFlags =
         match this with
         | Rgba8
+        | Rg8
         | R8
         | Rgba16f
         | Rgba32f
@@ -117,6 +121,7 @@ type ImageFormat =
     static member getImageSize width height imageFormat =
         match imageFormat with
         | Rgba8 -> width * height * 4
+        | Rg8 -> width * height * 2
         | R8 -> width * height
         | Rgba16f -> width * height * 8
         | Rgba32f -> width * height * 16
@@ -500,6 +505,7 @@ module Hl =
         let requiredFeatures =
             match format with
             | Rgba8
+            | Rg8
             | R8
             | Rgba16f
             | Rgba32f
@@ -534,7 +540,7 @@ module Hl =
                     checkAttachmentFormat vkPhysicalDevice Rgba32f
                 | Rgba32f ->
                     checkAttachmentFormat vkPhysicalDevice Rgba16f
-                | Rgba8 | Rgba16f | Rg32f | R8 | R16f | R32f ->
+                | Rgba8 | Rg8 | R8 | Rgba16f | Rg32f | R16f | R32f ->
                     Log.fail ("Vulkan attachment image format '" + scstring format.VkFormat + "' support is absent but required. Further, it's a requirement in the Vulkan specification!")
                 | D32f ->
                     checkAttachmentFormat vkPhysicalDevice D32fs8ui

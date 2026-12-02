@@ -4026,6 +4026,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let mutable bloomEnabled = renderer3dConfig.BloomEnabled
             let mutable depthOfFieldEnabled = renderer3dConfig.DepthOfFieldEnabled
             let mutable chromaticAberrationEnabled = renderer3dConfig.ChromaticAberrationEnabled
+            let mutable smaaEnabled = renderer3dConfig.SmaaEnabled
+            let mutable smaaEdgeDetection = renderer3dConfig.SmaaEdgeDetection.Enumerate
+            let mutable smaaThreshold = renderer3dConfig.SmaaThreshold
+            let mutable smaaSearchSteps = renderer3dConfig.SmaaSearchSteps
+            let mutable smaaSearchStepsDiagonal = renderer3dConfig.SmaaSearchStepsDiagonal
+            let mutable smaaCornerRounding = renderer3dConfig.SmaaCornerRounding
             let mutable fxaaEnabled = renderer3dConfig.FxaaEnabled
             let mutable fxaaSpanMax = renderer3dConfig.FxaaSpanMax
             let mutable fxaaReduceMinDivisor = renderer3dConfig.FxaaReduceMinDivisor
@@ -4042,6 +4048,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             renderer3dEdited <- ImGui.Checkbox ("Bloom Enabled", &bloomEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Depth Of Field Enabled", &depthOfFieldEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox ("Smaa Enabled", &smaaEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Combo ("Smaa Edge Detection", &smaaEdgeDetection, SmaaEdgeDetection.Names, SmaaEdgeDetection.Names.Length) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderFloat ("Smaa Threshold", &smaaThreshold, 0.0f, 0.5f) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderInt ("Smaa Search Steps", &smaaSearchSteps, 0, 112) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderInt ("Smaa Search Steps Diagonal", &smaaSearchStepsDiagonal, 0, 20) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderFloat ("Smaa Corner Rounding", &smaaCornerRounding, 0.0f, 1.0f) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Fxaa Enabled", &fxaaEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.InputFloat ("Fxaa Span Max", &fxaaSpanMax) || renderer3dEdited
             renderer3dEdited <- ImGui.InputFloat ("Fxaa Reduce Min Divisor", &fxaaReduceMinDivisor) || renderer3dEdited
@@ -4060,6 +4072,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                       BloomEnabled = bloomEnabled
                       DepthOfFieldEnabled = depthOfFieldEnabled
                       ChromaticAberrationEnabled = chromaticAberrationEnabled
+                      SmaaEnabled = smaaEnabled
+                      SmaaEdgeDetection = SmaaEdgeDetection.makeFromEnumeration smaaEdgeDetection
+                      SmaaThreshold = smaaThreshold
+                      SmaaSearchSteps = smaaSearchSteps
+                      SmaaSearchStepsDiagonal = smaaSearchStepsDiagonal
+                      SmaaCornerRounding = smaaCornerRounding
                       FxaaEnabled = fxaaEnabled
                       FxaaSpanMax = fxaaSpanMax
                       FxaaReduceMinDivisor = fxaaReduceMinDivisor
