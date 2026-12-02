@@ -41,7 +41,7 @@ type SongDescriptor =
     /// The default song descriptor.
     static member val defaultDescriptor =
         { FadeInTime = GameTime.zero
-          FadeOutTime = Constants.Audio.FadeOutTimeDefault
+          FadeOutTime = GameTime.ofSeconds Constants.Audio.FadeOutTimeSecondsDefault
           StartTime = GameTime.zero
           RepeatLimitOpt = None
           Volume = Constants.Audio.SongVolumeDefault

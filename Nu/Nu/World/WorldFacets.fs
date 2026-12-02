@@ -5112,7 +5112,7 @@ type WeatherFacet () =
             let strengthMin = Constants.Environment.LightningStrokeStrengthMin
             let strength = if i = 0 then 1.0f else strengthMin + (1.0f - strengthMin) * Gen.randomf
             yield { LightningStrokeDelay = delay; LightningStrokeStrength = strength }
-            delay <- delay + Constants.Environment.LightningStrokeInterval * (1.0f + Constants.Environment.LightningStrokeIntervalVariance * Gen.randomf)|]
+            delay <- delay + GameTime.ofSeconds Constants.Environment.LightningStrokeIntervalSeconds * (1.0f + Constants.Environment.LightningStrokeIntervalVariance * Gen.randomf)|]
 
     // compute how brightly a strike flickers at a time after it began, each of its return strokes flashing and decaying
     static let computeLightningFlicker (localTime : GameTime) (strokes : LightningStroke array) =
@@ -5120,7 +5120,7 @@ type WeatherFacet () =
         for stroke in strokes do
             if localTime >= stroke.LightningStrokeDelay then
                 let strokeTime = localTime - stroke.LightningStrokeDelay
-                let decay = single (strokeTime / Constants.Environment.LightningStrokeDecay)
+                let decay = single (strokeTime.Seconds / Constants.Environment.LightningStrokeDecaySeconds)
                 flicker <- flicker + stroke.LightningStrokeStrength * exp -decay
         min flicker 1.0f
 
@@ -5248,7 +5248,7 @@ type WeatherFacet () =
         | Some strike ->
             let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
             let localTime = gameTime - strike.LightningStrikeStartTime
-            if localTime >= Constants.Environment.LightningDuration then entity.SetLightningStrikeOpt None world
+            if localTime.Seconds >= Constants.Environment.LightningDurationSeconds then entity.SetLightningStrikeOpt None world
         | None -> ()
         let strikeChance = 1.0f - exp (-state.LightningFrequency / 60.0f * delta)
         if delta > 0.0f && Gen.randomf < strikeChance then strikeLightning entity world
@@ -5283,7 +5283,7 @@ type WeatherFacet () =
                           Wind = v3 wind.X 0.0f wind.Y
                           WindOffset = entity.GetWindOffset world
                           FallOffsets = entity.GetFallOffsets world
-                          SwayTime = gameTime % Constants.Environment.PrecipitationSwayPeriod
+                          SwayTime = gameTime % GameTime.ofSeconds Constants.Environment.PrecipitationSwayPeriodSeconds
                           Illuminance = Color (light.X, light.Y, light.Z, 1.0f)
                           RainAsymmetry = entity.GetRainAsymmetry world
                           SnowAsymmetry = entity.GetSnowAsymmetry world
