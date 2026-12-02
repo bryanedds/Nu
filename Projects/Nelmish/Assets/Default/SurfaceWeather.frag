@@ -16,7 +16,6 @@ const float WET_ROUGHNESS_SCALAR = 0.5; // how much a soaked surface and its fil
 const float WET_COAT = 1.0; // clear coat of a film of water
 const float WET_FLAT_BEGIN = 0.7; // normal height at which water begins to pool over a surface's bumps
 const float WET_FLATTENING = 0.6; // how far pooled water flattens the bumps of a surface that faces straight up
-const vec3 SNOW_ALBEDO = vec3(0.9);
 const float SNOW_ROUGHNESS = 0.8;
 const float SNOW_SLOPE_MIN = 0.35; // normal height down to which the deepest snow settles
 const float SNOW_SOFTNESS = 0.15; // normal height over which snow fades in at its edge
@@ -41,6 +40,7 @@ struct SurfaceWeatherStruct
     int obstructionEnabled;
     float wetness;
     float snowCover;
+    vec3 snowAlbedo;
 };
 
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
@@ -194,7 +194,7 @@ void main()
         // cover the surface in snow, burying its metal, crevices, emission, and clear coat
         if (snow > 0.0)
         {
-            albedo.rgb = mix(albedo.rgb, SNOW_ALBEDO, snow);
+            albedo.rgb = mix(albedo.rgb, surfaceWeather.snowAlbedo, snow);
             material.r = mix(material.r, SNOW_ROUGHNESS, snow);
             material.g *= 1.0 - snow;
             material.b = mix(material.b, 1.0, snow);

@@ -432,11 +432,12 @@ type [<SymbolicExpansion>] AtmosphereProperties =
       OzoneAbsorptionPerKm : Vector3
       OzoneCenterAltitude : single
       OzoneWidth : single
+      AerialPerspectiveScalar : single
       GroundAlbedo : Color
       GroundAltitude : single
-      AerialPerspectiveScalar : single
       SkyBrightness : single
       StarBrightness : single
+      StarDensity : single
       CloudsEnabled : bool
       CloudAltitudeBottom : single
       CloudAltitudeTop : single
@@ -445,8 +446,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
       CloudAmbientScalar : single
       CloudDiffusionScalar : single
       CloudGroundBounceScalar : single
-      CloudShadowScalar : single
-      CloudShadowSpan : single }
+      CloudShadowScalar : single }
 
     /// Compute the extinction per kilometer at the given altitude in meters. Must match computeExtinction in the
     /// atmosphere shaders.
@@ -493,11 +493,12 @@ type [<SymbolicExpansion>] AtmosphereProperties =
           OzoneAbsorptionPerKm = v3 0.000650f 0.001881f 0.000085f
           OzoneCenterAltitude = 25000.0f
           OzoneWidth = 30000.0f
+          AerialPerspectiveScalar = 1.0f
           GroundAlbedo = Color (0.3f, 0.3f, 0.3f, 1.0f)
           GroundAltitude = 0.0f
-          AerialPerspectiveScalar = 1.0f
-          SkyBrightness = 1.0f
-          StarBrightness = 0.5f
+          SkyBrightness = Constants.Environment.SkyBrightnessDefault
+          StarBrightness = Constants.Environment.StarBrightnessDefault
+          StarDensity = Constants.Environment.StarDensityDefault
           CloudsEnabled = true
           CloudAltitudeBottom = 1500.0f
           CloudAltitudeTop = 4000.0f
@@ -506,8 +507,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
           CloudAmbientScalar = 1.0f
           CloudDiffusionScalar = 0.25f // light diffusing through thick cloud, which overcast skies want more of
           CloudGroundBounceScalar = 0.25f // light reflected onto cloud bases by the sunlit ground
-          CloudShadowScalar = 0.5f // how dark cloud shadows may be, from 0 to 1, since skylight still reaches them
-          CloudShadowSpan = 1024.0f } // the span of ground around the eye that clouds shadow
+          CloudShadowScalar = 0.5f } // how dark cloud shadows may be, from 0 to 1, since skylight still reaches them
 
 /// A mutable light probe value.
 type [<Struct>] LightProbeValue =
@@ -764,15 +764,17 @@ type RenderAtmosphere =
 
 /// Describes how to render rain and snow around the eye.
 type RenderPrecipitation =
-    { Rain : single
+    { Wind : Vector3
+      Rain : single
+      RainColor : Color // the albedo of rain, with alpha as its opacity
+      RainWidth : single // the width of a rain streak
       Snow : single
-      Wind : Vector3
+      SnowColor : Color // the albedo of snow, with alpha as its opacity
+      SnowSize : single // the size of a snowflake
       WindOffset : Vector2 // how far the wind has carried precipitation, wrapped seamlessly
       FallOffsets : Vector2 // how far rain and snow have fallen, wrapped seamlessly
       SwayTime : GameTime // the time that snow has swayed for, wrapped seamlessly
       Illuminance : Color // light from the sun, moon, and lightning, scattered evenly
-      RainAsymmetry : single // how far rain scatters point and spot light forward, from -1 to 1
-      SnowAsymmetry : single // how far snow scatters point and spot light forward, from -1 to 1
       CeilingOpt : Vector2 option // the heights between which precipitation fades out toward its clouds
       RenderPass : RenderPass }
 
@@ -789,6 +791,7 @@ type RenderLightning =
 type RenderSurfaceWeather =
     { Wetness : single // from 0 to 1
       SnowCover : single // from 0 to 1
+      SnowColor : Color // the albedo of settled snow
       RenderPass : RenderPass }
 
 /// Describes how to render a light probe.
@@ -1028,6 +1031,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       FogVarianceOffset : Vector3 // how far fog's variance has drifted
       FogBaseHeight : single // the height at which distance fog has its full density
       FogThickness : single // the height over which distance fog thins, 0 keeping it uniform
+      FogObstructing : bool // whether distance fog gathers only in air open to the sky, per the obstruction map
       SssEnabled : bool
       SsaoEnabled : bool
       SsaoIntensity : single
@@ -1110,6 +1114,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           FogVarianceOffset = Constants.Render.FogVarianceOffsetDefault
           FogBaseHeight = Constants.Render.FogBaseHeightDefault
           FogThickness = Constants.Render.FogThicknessDefault
+          FogObstructing = Constants.Render.FogObstructingDefault
           SssEnabled = Constants.Render.SssEnabledLocalDefault
           SsaoEnabled = Constants.Render.SsaoEnabledLocalDefault
           SsaoIntensity = Constants.Render.SsaoIntensityDefault
@@ -2606,44 +2611,45 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | None -> (v3Zero, 0.0f, v3Zero)
         let properties = atmosphere.AtmosphereProperties
         AtmosphereStruct
-            (starRotation = atmosphere.StarRotation,
-             sunDirection = atmosphere.SunDirection,
-             sunBrightness = atmosphere.SunBrightness,
+            (sunDirection = atmosphere.SunDirection,
              sunColor = atmosphere.SunColor.V3,
+             sunBrightness = atmosphere.SunBrightness,
              sunAngularRadius = atmosphere.SunAngularRadius,
              moonDirection = atmosphere.MoonDirection,
              moonBrightness = atmosphere.MoonBrightness,
              moonAngularRadius = atmosphere.MoonAngularRadius,
-             starBrightness = properties.StarBrightness,
              skyBrightness = properties.SkyBrightness,
-             aerialPerspectiveScalar = properties.AerialPerspectiveScalar,
-             rayleighScattering = properties.RayleighScatteringPerKm,
-             rayleighScaleHeight = properties.RayleighScaleHeight * 0.001f,
-             ozoneAbsorption = properties.OzoneAbsorptionPerKm,
-             ozoneCenterAltitude = properties.OzoneCenterAltitude * 0.001f,
-             ozoneWidth = properties.OzoneWidth * 0.001f,
-             mieScattering = properties.MieScatteringPerKm,
-             mieAbsorption = properties.MieAbsorptionPerKm,
-             mieScaleHeight = properties.MieScaleHeight * 0.001f,
-             mieAsymmetry = properties.MieAsymmetry,
+             starBrightness = properties.StarBrightness,
+             starDensity = properties.StarDensity,
+             starRotation = atmosphere.StarRotation,
              planetRadius = properties.PlanetRadius * 0.001f,
              atmosphereRadius = (properties.PlanetRadius + properties.AtmosphereHeight) * 0.001f,
              groundAltitude = properties.GroundAltitude * 0.001f,
              groundAlbedo = properties.GroundAlbedo.V3,
              groundHeight = atmosphere.GroundHeight,
-             cloudOffset = atmosphere.CloudOffset * 0.001f, // to kilometers
+             rayleighScattering = properties.RayleighScatteringPerKm,
+             rayleighScaleHeight = properties.RayleighScaleHeight * 0.001f,
+             mieScattering = properties.MieScatteringPerKm,
+             mieAbsorption = properties.MieAbsorptionPerKm,
+             mieScaleHeight = properties.MieScaleHeight * 0.001f,
+             mieAsymmetry = properties.MieAsymmetry,
+             ozoneAbsorption = properties.OzoneAbsorptionPerKm,
+             ozoneCenterAltitude = properties.OzoneCenterAltitude * 0.001f,
+             ozoneWidth = properties.OzoneWidth * 0.001f,
+             aerialPerspectiveScalar = properties.AerialPerspectiveScalar,
+             cloudsEnabled = (if properties.CloudsEnabled then 1 else 0),
              cloudCoverage = atmosphere.CloudCoverage,
              cloudBottom = properties.CloudAltitudeBottom * 0.001f,
              cloudTop = max properties.CloudAltitudeTop (properties.CloudAltitudeBottom + 10.0f) * 0.001f,
              cloudDensity = properties.CloudDensity * 1000.0f,
              cloudScale = max properties.CloudScale 10.0f * 0.001f,
+             cloudOffset = atmosphere.CloudOffset * 0.001f, // to kilometers
              cloudAmbientScalar = properties.CloudAmbientScalar,
-             cloudsEnabled = (if properties.CloudsEnabled then 1 else 0),
              cloudDiffusionScalar = properties.CloudDiffusionScalar,
              cloudGroundBounceScalar = properties.CloudGroundBounceScalar,
              lightningPosition = lightningPosition,
-             lightningBrightness = lightningBrightness,
              lightningColor = lightningColor,
+             lightningBrightness = lightningBrightness,
              fogColor = Vector4 (fogColor.R, fogColor.G, fogColor.B, fogColor.A),
              fogParams = fogParams,
              fogHeight = fogHeight)
@@ -5917,8 +5923,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | Some surfaceWeather when surfaceWeather.Wetness > 0.0f || surfaceWeather.SnowCover > 0.0f ->
                 let attachments = renderer.SurfaceWeatherAttachments
                 Weather.drawSurfaceWeather
-                    eyeCenter view geometryProjection surfaceWeather.Wetness surfaceWeather.SnowCover
-                    renderer.ObstructionOpt renderer.ObstructionColorTexture
+                    eyeCenter view geometryProjection surfaceWeather.Wetness surfaceWeather.SnowCover surfaceWeather.SnowColor renderer.ObstructionOpt renderer.ObstructionColorTexture
                     depthTexture albedoTexture materialTexture normalPlusTexture clearCoatPlusTexture renderer.UnfilteredSampler
                     attachments geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.SurfaceWeatherPipeline renderer.VulkanContext
                 (attachments.WeatheredAlbedoTexture, attachments.WeatheredMaterialTexture, attachments.WeatheredNormalPlusTexture, attachments.WeatheredClearCoatPlusTexture)
@@ -6091,10 +6096,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // deferred render composition quad to composition attachment
         let fogEnabled = if renderer.LightingConfig.FogEnabled then 1 else 0
         let fogType = renderer.LightingConfig.FogType.Enumerate
+        let fogObstructionOpt = if renderer.LightingConfig.FogObstructing then renderer.ObstructionOpt else ValueNone
         PhysicallyBased.drawPhysicallyBasedDeferredCompositionSurface
             eyeCenter view geometryProjection fogEnabled fogType renderer.LightingConfig.FogStart renderer.LightingConfig.FogFinish renderer.LightingConfig.FogDensity renderer.LightingConfig.FogColor
-            renderer.LightingConfig.FogVarianceOffset renderer.LightingConfig.FogVariance renderer.LightingConfig.FogVarianceScale renderer.LightingConfig.FogBaseHeight fogHeightFalloff
-            depth2Texture userDefinedBufferTexture colorTexture fogAccumTexture renderer.FogNoiseTexture renderer.UnfilteredSampler renderer.NoiseSampler compositionTexture
+            renderer.LightingConfig.FogVarianceOffset renderer.LightingConfig.FogVariance renderer.LightingConfig.FogVarianceScale renderer.LightingConfig.FogBaseHeight fogHeightFalloff fogObstructionOpt
+            depth2Texture userDefinedBufferTexture colorTexture fogAccumTexture renderer.FogNoiseTexture renderer.ObstructionColorTexture renderer.UnfilteredSampler renderer.NoiseSampler compositionTexture
             geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredCompositionPipeline renderer.VulkanContext
 
         // attempt to render atmosphere, otherwise sky box, to composition attachment, fogging it as distance fog fogs
@@ -6138,10 +6144,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match Seq.tryLast renderTasks.Precipitations with
             | Some precipitation ->
                 Weather.drawPrecipitation
-                    eyeCenter view geometryProjection precipitation.Rain precipitation.Snow precipitation.Wind precipitation.WindOffset precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.Illuminance precipitation.CeilingOpt
-                    precipitation.RainAsymmetry precipitation.SnowAsymmetry renderer.LightingConfig.LightCutoffMargin
-                    lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters (min lightIds.Length renderTasks.Lights.Count)
-                    renderer.ObstructionOpt renderer.ObstructionColorTexture renderer.UnfilteredSampler
+                    eyeCenter view geometryProjection
+                    precipitation.Wind precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
+                    precipitation.WindOffset precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.Illuminance precipitation.CeilingOpt renderer.LightingConfig.LightCutoffMargin
+                    lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters (min lightIds.Length renderTasks.Lights.Count) renderer.ObstructionOpt renderer.ObstructionColorTexture renderer.UnfilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PrecipitationPipeline renderer.VulkanContext
             | None -> ()
 
@@ -6449,14 +6455,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // render cloud shadow map centered on the eye, snapped to its texels so its shadows don't shimmer
                 let properties = atmosphere.AtmosphereProperties
-                if properties.CloudsEnabled && atmosphere.CloudCoverage > 0.0f && properties.CloudShadowScalar > 0.0f && properties.CloudShadowSpan > 0.0f then
+                if properties.CloudsEnabled && atmosphere.CloudCoverage > 0.0f && properties.CloudShadowScalar > 0.0f && Constants.Render.AtmosphereCloudShadowSpan > 0.0f then
                     let resolution = max Constants.Render.AtmosphereCloudShadowResolution 1
                     Attachment.updateColorAttachmentSize resolution resolution renderer.AtmosphereLookups.CloudShadowTexture renderer.VulkanContext
-                    let span = properties.CloudShadowSpan
+                    let span = Constants.Render.AtmosphereCloudShadowSpan
                     let texelLength = span / single resolution
                     let center = v2 (MathF.Round (eyeCenter.X / texelLength) * texelLength) (MathF.Round (eyeCenter.Z / texelLength) * texelLength)
-                    // cast along the primary light as the clouds choose it, lifted as its light is above the horizon
-                    let lightDirection =
+                    let lightDirection = // cast along the primary light as the clouds choose it, lifted as its light is above the horizon
                         let direction = if atmosphere.SunDirection.Y > -0.1f then atmosphere.SunDirection else atmosphere.MoonDirection
                         if direction.Y > 0.0f then Celestial.clampLightElevation Constants.Environment.LightElevationMin direction else direction
                     Atmosphere.drawAtmosphereCloudShadow

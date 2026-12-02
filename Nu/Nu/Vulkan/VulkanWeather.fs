@@ -15,22 +15,30 @@ open Nu
 /// The precipitation's uniform values, laid out as the precipitation shaders' PrecipitationStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type PrecipitationStruct =
-    [<FieldOffset(0)>] val mutable wind : Vector3
-    [<FieldOffset(12)>] val mutable swayTime : single
-    [<FieldOffset(16)>] val mutable illuminance : Vector3
-    [<FieldOffset(28)>] val mutable obstructionDepth : single
-    [<FieldOffset(32)>] val mutable obstructionMatrix : Matrix4x4
-    [<FieldOffset(96)>] val mutable obstructionEnabled : int
-    [<FieldOffset(100)>] val mutable ceilingBegin : single
-    [<FieldOffset(104)>] val mutable ceilingEnd : single
-    [<FieldOffset(108)>] val mutable padding4 : single
-    [<FieldOffset(112)>] val mutable windOffset : Vector2
-    [<FieldOffset(120)>] val mutable rainFallOffset : single
-    [<FieldOffset(124)>] val mutable snowFallOffset : single
-    [<FieldOffset(128)>] val mutable lightsCount : int
-    [<FieldOffset(132)>] val mutable lightCutoffMargin : single
-    [<FieldOffset(136)>] val mutable rainAsymmetry : single
-    [<FieldOffset(140)>] val mutable snowAsymmetry : single
+    [<FieldOffset(0)>] val mutable rainColor : Vector4
+    [<FieldOffset(16)>] val mutable rainWidth : single
+    [<FieldOffset(20)>] val mutable rainFallSpeed : single
+    [<FieldOffset(24)>] val mutable rainFallOffset : single
+    [<FieldOffset(28)>] val mutable padding0 : single
+    [<FieldOffset(32)>] val mutable snowColor : Vector4
+    [<FieldOffset(48)>] val mutable snowSize : single
+    [<FieldOffset(52)>] val mutable snowFallSpeed : single
+    [<FieldOffset(56)>] val mutable snowFallOffset : single
+    [<FieldOffset(60)>] val mutable swayTime : single
+    [<FieldOffset(64)>] val mutable wind : Vector3
+    [<FieldOffset(76)>] val mutable padding1 : single
+    [<FieldOffset(80)>] val mutable windOffset : Vector2
+    [<FieldOffset(88)>] val mutable lightsCount : int
+    [<FieldOffset(92)>] val mutable lightCutoffMargin : single
+    [<FieldOffset(96)>] val mutable illuminance : Vector3
+    [<FieldOffset(108)>] val mutable lightScalar : single
+    [<FieldOffset(112)>] val mutable ceilingBegin : single
+    [<FieldOffset(116)>] val mutable ceilingEnd : single
+    [<FieldOffset(120)>] val mutable padding2 : single
+    [<FieldOffset(124)>] val mutable padding3 : single
+    [<FieldOffset(128)>] val mutable obstructionMatrix : Matrix4x4
+    [<FieldOffset(192)>] val mutable obstructionDepth : single
+    [<FieldOffset(196)>] val mutable obstructionEnabled : int
 
 /// Describes the pipeline that renders rain and snow around the eye.
 type PrecipitationPipeline =
@@ -47,7 +55,6 @@ type LightningStruct =
     [<FieldOffset(16)>] val mutable bottom : Vector3
     [<FieldOffset(28)>] val mutable seed : int
     [<FieldOffset(32)>] val mutable color : Vector3
-    [<FieldOffset(44)>] val mutable padding : single
 
 /// Describes the pipeline that renders lightning bolts.
 type LightningPipeline =
@@ -63,6 +70,7 @@ type SurfaceWeatherStruct =
     [<FieldOffset(68)>] val mutable obstructionEnabled : int
     [<FieldOffset(72)>] val mutable wetness : single
     [<FieldOffset(76)>] val mutable snowCover : single
+    [<FieldOffset(80)>] val mutable snowColor : Vector3
 
 /// The geometry buffers that weathered surfaces are written to, read in place of the originals by the passes after.
 type SurfaceWeatherAttachments =
@@ -128,16 +136,18 @@ module Weather =
         (eyeCenter : Vector3)
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
-        (rain : single)
-        (snow : single)
         (wind : Vector3)
+        (rain : single)
+        (rainColor : Color)
+        (rainWidth : single)
+        (snow : single)
+        (snowColor : Color)
+        (snowSize : single)
         (windOffset : Vector2)
         (fallOffsets : Vector2)
         (swayTime : single)
         (illuminance : Color)
         (ceilingOpt : Vector2 option)
-        (rainAsymmetry : single)
-        (snowAsymmetry : single)
         (lightCutoffMargin : single)
         (lightOrigins : Vector3 array)
         (lightDirections : Vector3 array)
@@ -185,21 +195,26 @@ module Weather =
                 let struct (obstructionMatrix, obstructionDepth, obstructionEnabled) = unpackObstruction obstructionOpt
                 let precipitation =
                     PrecipitationStruct
-                        (wind = wind,
-                         swayTime = swayTime,
-                         windOffset = windOffset,
+                        (rainColor = rainColor.V4,
+                         rainWidth = rainWidth,
+                         rainFallSpeed = Constants.Environment.PrecipitationRainFallSpeed,
                          rainFallOffset = fallOffsets.X,
+                         snowColor = snowColor.V4,
+                         snowSize = snowSize,
+                         snowFallSpeed = Constants.Environment.PrecipitationSnowFallSpeed,
                          snowFallOffset = fallOffsets.Y,
-                         illuminance = illuminance.V3,
-                         obstructionMatrix = obstructionMatrix,
-                         obstructionDepth = obstructionDepth,
-                         obstructionEnabled = obstructionEnabled,
-                         ceilingBegin = ceiling.X,
-                         ceilingEnd = ceiling.Y,
+                         swayTime = swayTime,
+                         wind = wind,
+                         windOffset = windOffset,
                          lightsCount = lightsCount,
                          lightCutoffMargin = lightCutoffMargin,
-                         rainAsymmetry = rainAsymmetry,
-                         snowAsymmetry = snowAsymmetry)
+                         illuminance = illuminance.V3,
+                         lightScalar = Constants.Environment.WeatherLightScalar,
+                         ceilingBegin = ceiling.X,
+                         ceilingEnd = ceiling.Y,
+                         obstructionMatrix = obstructionMatrix,
+                         obstructionDepth = obstructionDepth,
+                         obstructionEnabled = obstructionEnabled)
                 VulkanBuffer.uploadValue precipitation pipeline.PrecipitationUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.PrecipitationUniform vkSet
                 Pipeline.writeDescriptorSampledTexture 2 0 obstructionTexture vkSet
@@ -434,6 +449,7 @@ module Weather =
         (projectionUnflipped : Matrix4x4)
         (wetness : single)
         (snowCover : single)
+        (snowColor : Color)
         (obstructionOpt : struct (Matrix4x4 * single) voption)
         (obstructionTexture : Texture)
         (depthTexture : Texture)
@@ -471,7 +487,8 @@ module Weather =
                          obstructionDepth = obstructionDepth,
                          obstructionEnabled = obstructionEnabled,
                          wetness = wetness,
-                         snowCover = snowCover)
+                         snowCover = snowCover,
+                         snowColor = snowColor.V3)
                 VulkanBuffer.uploadValue surfaceWeather pipeline.SurfaceWeatherUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.SurfaceWeatherUniform vkSet
                 Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet

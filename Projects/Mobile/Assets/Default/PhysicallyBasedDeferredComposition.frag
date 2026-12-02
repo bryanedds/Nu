@@ -4,6 +4,8 @@ const float FOG_VARIANCE_CONTRAST = 4.0; // how far fog's density strays from it
 const int FOG_VARIANCE_SAMPLES = 8; // most samples of fog's density along each view ray
 const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
 const float FOG_VARIANCE_SPACING = 0.33; // in noise scales, the distance between samples along a view ray
+const int FOG_OBSTRUCTION_SAMPLES = 16; // samples along each view ray of whether the air is open to the sky
+const float FOG_OBSTRUCTION_BIAS = 0.1; // the depth below an obstructor before air counts as sheltered
 
 struct Eye3dStruct
 {
@@ -71,13 +73,22 @@ struct Lighting3dStruct
     float shadowCascadeSplitLambda;
 };
 
+struct FogObstructionStruct
+{
+    mat4 obstructionMatrix;
+    float obstructionDepth;
+    int obstructionEnabled;
+};
+
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 layout(set = 0, binding = 1) uniform Lighting3dUniform { Lighting3dStruct lighting; };
-layout(set = 0, binding = 2) uniform texture2D depthTexture;
-layout(set = 0, binding = 3) uniform texture2D userDefinedBufferTexture;
-layout(set = 0, binding = 4) uniform texture2D colorTexture;
-layout(set = 0, binding = 5) uniform texture2D fogAccumTexture;
-layout(set = 0, binding = 6) uniform texture3D fogNoiseTexture;
+layout(set = 0, binding = 2) uniform FogObstructionUniform { FogObstructionStruct fogObstruction; };
+layout(set = 0, binding = 3) uniform texture2D depthTexture;
+layout(set = 0, binding = 4) uniform texture2D userDefinedBufferTexture;
+layout(set = 0, binding = 5) uniform texture2D colorTexture;
+layout(set = 0, binding = 6) uniform texture2D fogAccumTexture;
+layout(set = 0, binding = 7) uniform texture3D fogNoiseTexture;
+layout(set = 0, binding = 8) uniform texture2D obstructionTexture;
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 1, binding = 1) uniform sampler fogNoiseSampler;
@@ -148,6 +159,37 @@ float computeFogVarianceDensityAlongRay(vec3 position, float begin, float fogLod
     return (density + rayLength - covered) / rayLength;
 }
 
+bool isOpenToSky(vec3 position)
+{
+    // everything outside of the obstruction map is open
+    vec4 obstructionClip = fogObstruction.obstructionMatrix * vec4(position, 1.0);
+    vec3 obstructionNdc = obstructionClip.xyz / obstructionClip.w;
+    vec2 obstructionTexCoords = obstructionNdc.xy * 0.5 + 0.5;
+    if (any(lessThan(obstructionTexCoords, vec2(0.0))) || any(greaterThan(obstructionTexCoords, vec2(1.0)))) return true;
+
+    // open unless an obstructor lies above, the far plane holding nothing
+    float obstructorDepth = textureLod(sampler2D(obstructionTexture, unfilteredSampler), obstructionTexCoords, 0.0).x;
+    return obstructorDepth >= 1.0 || obstructionNdc.z <= obstructorDepth + FOG_OBSTRUCTION_BIAS / fogObstruction.obstructionDepth;
+}
+
+float computeFogOpennessAlongRay(vec3 position, float begin)
+{
+    // compute the portion of a view ray from where fog begins to the position that's open to the sky, sampled evenly,
+    // so that fog gathers only where precipitation would also reach, keeping it out from under roofs
+    if (fogObstruction.obstructionEnabled == 0) return 1.0;
+    vec3 direction = normalize(position - eye.center);
+    float end = length(position - eye.center);
+    float rayLength = end - begin;
+    if (rayLength <= 0.0) return 1.0;
+    float open = 0.0;
+    for (int i = 0; i < FOG_OBSTRUCTION_SAMPLES; ++i)
+    {
+        float sampleDistance = begin + rayLength * (float(i) + 0.5) / float(FOG_OBSTRUCTION_SAMPLES);
+        if (isOpenToSky(eye.center + direction * sampleDistance)) open += 1.0;
+    }
+    return open / float(FOG_OBSTRUCTION_SAMPLES);
+}
+
 float computeFogHeightDensity(float heightBegin, float heightEnd)
 {
     // average the density of fog that thins exponentially above its base height between two heights along a ray
@@ -173,12 +215,16 @@ void main()
     float distance = length(position.xyz - eye.center);
     if (lighting.fogEnabled == 1)
     {
-        // stretch the distance through fog by how dense it is along the way, varying and thinning with height, from
-        // where linear fog begins since there's none before it
+        // stretch the distance through fog by how dense it is along the way, varying and thinning with height and,
+        // when obstructed, gathering only where the air is open to the sky, from where linear fog begins since there's
+        // none before it
         float fogLodBias = computeFogLodBias();
         float begin = lighting.fogType == 0 ? min(lighting.fogStart, distance) : 0.0;
         float heightBegin = eye.center.y + (position.y - eye.center.y) * (begin / max(distance, 0.0001));
-        float density = computeFogVarianceDensityAlongRay(position.xyz, begin, fogLodBias) * computeFogHeightDensity(heightBegin, position.y);
+        float density =
+            computeFogVarianceDensityAlongRay(position.xyz, begin, fogLodBias) *
+            computeFogHeightDensity(heightBegin, position.y) *
+            computeFogOpennessAlongRay(position.xyz, begin);
         distance = begin + (distance - begin) * density;
 
         switch (lighting.fogType)

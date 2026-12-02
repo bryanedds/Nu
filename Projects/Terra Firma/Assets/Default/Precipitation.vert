@@ -13,22 +13,18 @@
 const float RAIN_VOLUME = 20.0; // the size of the volume of rain around the eye
 const float SNOW_VOLUME = 16.0; // the size of the volume of snow around the eye
 const float VOLUME_LEAD = 0.35; // portion of a volume's size its center leads the eye by, wasting less behind it
-// Must match Constants.Environment.PrecipitationRainFallSpeed and Constants.Environment.PrecipitationSnowFallSpeed.
-const float RAIN_FALL_SPEED = 9.0;
-const float SNOW_FALL_SPEED = 1.2;
 // Constants.Environment.PrecipitationRainFallWrap and PrecipitationSnowFallWrap must be this many volumes.
 const float FALL_SPEED_STEPS = 20.0; // fall speeds vary in steps of 1 / FALL_SPEED_STEPS so that their falls wrap
 const float RAIN_STREAK_TIME = 0.05; // the time of fall that each rain streak spans
-const float RAIN_WIDTH = 0.012;
-const float SNOW_SIZE = 0.03;
+const float RAIN_STREAK_LENGTH_MAX = 0.25; // keeps streaks short in strong wind so they don't reach through walls
 const float SNOW_SWAY = 0.3;
 const float NEAR_FADE = 0.5; // the distance from the eye within which particles fade out
 const float OBSTRUCTION_BIAS = 0.1; // the depth below an obstructor before a particle counts as sheltered
 const float TWO_PI = 6.28318530718;
 const float ATTENUATION_CONSTANT = 1.0; // must match the deferred lighting shaders
 const int LIGHTS_MAX = 64; // must match Constants.Render.LightsMaxDeferred
-const float LIGHT_SCALAR = 0.3; // must match Constants.Environment.WeatherLightScalar
-const float ASYMMETRY_MAX = 0.99; // keeps the phase function finite
+const float RAIN_ASYMMETRY = 0.8; // how far rain scatters point and spot light forward, from -1 to 1
+const float SNOW_ASYMMETRY = 0.5; // how far snow scatters point and spot light forward, from -1 to 1
 
 struct Eye3dStruct
 {
@@ -42,22 +38,30 @@ struct Eye3dStruct
 
 struct PrecipitationStruct
 {
-    vec3 wind;
-    float swayTime;
-    vec3 illuminance;
-    float obstructionDepth;
-    mat4 obstructionMatrix;
-    int obstructionEnabled;
-    float ceilingBegin;
-    float ceilingEnd;
-    float padding4;
-    vec2 windOffset;
+    vec4 rainColor; // albedo with alpha as opacity
+    float rainWidth;
+    float rainFallSpeed;
     float rainFallOffset;
+    float padding0;
+    vec4 snowColor; // albedo with alpha as opacity
+    float snowSize;
+    float snowFallSpeed;
     float snowFallOffset;
+    float swayTime;
+    vec3 wind;
+    float padding1;
+    vec2 windOffset;
     int lightsCount;
     float lightCutoffMargin;
-    float rainAsymmetry;
-    float snowAsymmetry;
+    vec3 illuminance;
+    float lightScalar; // the portion of a light that precipitation scatters
+    float ceilingBegin;
+    float ceilingEnd;
+    float padding2;
+    float padding3;
+    mat4 obstructionMatrix;
+    float obstructionDepth;
+    int obstructionEnabled;
 };
 
 struct Light3dStruct
@@ -106,7 +110,7 @@ vec3 hash3(uint seed)
 vec3 computeLightScatter(vec3 center, vec3 toEye, float asymmetry)
 {
     // scatter each point and spot light toward the eye, leaving directional lights to the even illuminance
-    float g = clamp(asymmetry, -ASYMMETRY_MAX, ASYMMETRY_MAX);
+    float g = asymmetry;
     vec3 scatter = vec3(0.0);
     for (int i = 0; i < precipitation.lightsCount; ++i)
     {
@@ -137,7 +141,7 @@ vec3 computeLightScatter(vec3 center, vec3 toEye, float asymmetry)
         float phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5);
         scatter += lightCurrent.color * lightCurrent.brightness * attenuation * halfConeScalar * cutoffScalar * phase;
     }
-    return scatter * LIGHT_SCALAR;
+    return scatter * precipitation.lightScalar;
 }
 
 void main()
@@ -149,7 +153,7 @@ void main()
     vec3 seed = hash3(id);
     vec3 seed2 = hash3(id + 0x51ED27u);
     float fallScalar = 1.0 + (min(floor(seed2.x * 9.0), 8.0) - 4.0) / FALL_SPEED_STEPS; // from 0.8 to 1.2
-    float fallSpeed = (rain ? RAIN_FALL_SPEED : SNOW_FALL_SPEED) * fallScalar;
+    float fallSpeed = (rain ? precipitation.rainFallSpeed : precipitation.snowFallSpeed) * fallScalar;
     vec3 velocity = vec3(precipitation.wind.x, -fallSpeed, precipitation.wind.z);
 
     // place the particle along its path, wrapping it into the volume ahead of the eye, which since the wrapping repeats
@@ -193,7 +197,7 @@ void main()
 
     // light the particle
     vec3 toEye = -fromEye / max(distance, 1e-4);
-    float asymmetry = rain ? precipitation.rainAsymmetry : precipitation.snowAsymmetry;
+    float asymmetry = rain ? RAIN_ASYMMETRY : SNOW_ASYMMETRY;
     light = precipitation.illuminance + computeLightScatter(center, toEye, asymmetry);
 
     // expand the particle into a quad, rain along its velocity and snow facing the eye, widening distant rain a little
@@ -204,16 +208,16 @@ void main()
         vec3 axis = normalize(velocity);
         vec3 across = cross(axis, toEye); // falls back to any perpendicular when the streak points at the eye
         vec3 side = dot(across, across) > 1e-10 ? normalize(across) : normalize(cross(axis, abs(axis.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-        float width = RAIN_WIDTH * (1.0 + distance * 0.1);
-        fade *= RAIN_WIDTH / width;
-        float streakLength = length(velocity) * RAIN_STREAK_TIME;
+        float width = precipitation.rainWidth * (1.0 + distance * 0.1);
+        fade *= precipitation.rainWidth / width;
+        float streakLength = min(length(velocity) * RAIN_STREAK_TIME, RAIN_STREAK_LENGTH_MAX);
         vertex = center + axis * (corner.y * streakLength * 0.5) + side * (corner.x * width * 0.5);
     }
     else
     {
         vec3 right = (eye.viewInverse * vec4(1.0, 0.0, 0.0, 0.0)).xyz;
         vec3 up = (eye.viewInverse * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
-        vertex = center + (right * corner.x + up * corner.y) * (SNOW_SIZE * mix(0.6, 1.4, seed2.y) * 0.5);
+        vertex = center + (right * corner.x + up * corner.y) * (precipitation.snowSize * mix(0.6, 1.4, seed2.y) * 0.5);
     }
     gl_Position = eye.viewProjection * vec4(vertex, 1.0);
 }

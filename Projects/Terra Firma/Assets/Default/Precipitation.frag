@@ -4,29 +4,32 @@
 // destination times source alpha, so the color is the light the particle scatters toward the eye and the alpha is the
 // fraction of the scene's light that passes it. Each particle's light is computed once at its center when it's placed.
 
-const float RAIN_OPACITY = 0.25;
-const float SNOW_OPACITY = 0.9;
-const float RAIN_ALBEDO = 0.6;
-const float SNOW_ALBEDO = 0.9;
-
 struct PrecipitationStruct
 {
-    vec3 wind;
-    float swayTime;
-    vec3 illuminance;
-    float obstructionDepth;
-    mat4 obstructionMatrix;
-    int obstructionEnabled;
-    float ceilingBegin;
-    float ceilingEnd;
-    float padding4;
-    vec2 windOffset;
+    vec4 rainColor; // albedo with alpha as opacity
+    float rainWidth;
+    float rainFallSpeed;
     float rainFallOffset;
+    float padding0;
+    vec4 snowColor; // albedo with alpha as opacity
+    float snowSize;
+    float snowFallSpeed;
     float snowFallOffset;
+    float swayTime;
+    vec3 wind;
+    float padding1;
+    vec2 windOffset;
     int lightsCount;
     float lightCutoffMargin;
-    float rainAsymmetry;
-    float snowAsymmetry;
+    vec3 illuminance;
+    float lightScalar; // the portion of a light that precipitation scatters
+    float ceilingBegin;
+    float ceilingEnd;
+    float padding2;
+    float padding3;
+    mat4 obstructionMatrix;
+    float obstructionDepth;
+    int obstructionEnabled;
 };
 
 layout(set = 0, binding = 1) uniform PrecipitationUniform { PrecipitationStruct precipitation; };
@@ -47,10 +50,10 @@ void main()
     {
         float across = 1.0 - abs(corner.x);
         float along = smoothstep(0.0, 0.5, 1.0 - abs(corner.y));
-        coverage = across * along * RAIN_OPACITY;
+        coverage = across * along * precipitation.rainColor.a;
     }
-    else coverage = (1.0 - smoothstep(0.4, 1.0, length(corner))) * SNOW_OPACITY;
+    else coverage = (1.0 - smoothstep(0.4, 1.0, length(corner))) * precipitation.snowColor.a;
     coverage *= fade;
-    vec3 color = light * (rain ? RAIN_ALBEDO : SNOW_ALBEDO);
+    vec3 color = light * (rain ? precipitation.rainColor.rgb : precipitation.snowColor.rgb);
     frag = vec4(color * coverage, 1.0 - coverage);
 }

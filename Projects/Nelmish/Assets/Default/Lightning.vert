@@ -39,7 +39,6 @@ struct LightningStruct
     vec3 bottom;
     int seed;
     vec3 color;
-    float padding;
 };
 
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };

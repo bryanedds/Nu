@@ -4855,39 +4855,48 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
 
     let private imGuiReloadingAssetsDialog world =
         let title = "Reloading assets..."
+        ReloadAssetsRequested <- inc ReloadAssetsRequested
+        let reloading = ReloadAssetsRequested = 4 // NOTE: takes multiple frames to see dialog.
         ImGui.SetNextWindowPos (ImGui.MainViewportCenter, ImGuiCond.Appearing, v2Dup 0.5f)
         if not (ImGui.IsPopupOpen title) then ImGui.OpenPopup title
         if ImGui.BeginPopupModal (title, ImGuiWindowFlags.AlwaysAutoResize) then
             ImGui.Text "Gaia is processing your request. Please wait for processing to complete."
+            if reloading then ImGui.CloseCurrentPopup ()
             ImGui.EndPopup ()
-        ReloadAssetsRequested <- inc ReloadAssetsRequested
-        if ReloadAssetsRequested = 4 then // NOTE: takes multiple frames to see dialog.
+        if reloading then
             tryReloadAssets world
             ReloadAssetsRequested <- 0
+            SelectedWindowRestoreRequested <- 1 // gives focus back to the window that had it before the dialog took it
 
     let private imGuiReloadingCodeDialog initializing world =
         let title = "Reloading code..."
+        ReloadCodeRequested <- mapSnd inc ReloadCodeRequested
+        let reloading = snd ReloadCodeRequested = 4 // NOTE: takes multiple frames to see dialog.
         ImGui.SetNextWindowPos (ImGui.MainViewportCenter, ImGuiCond.Appearing, v2Dup 0.5f)
         if not (ImGui.IsPopupOpen title) then ImGui.OpenPopup title
         if ImGui.BeginPopupModal (title, ImGuiWindowFlags.AlwaysAutoResize) then
             ImGui.Text "Gaia is processing your request. Please wait for processing to complete."
+            if reloading then ImGui.CloseCurrentPopup ()
             ImGui.EndPopup ()
-        ReloadCodeRequested <- mapSnd inc ReloadCodeRequested
-        if snd ReloadCodeRequested = 4 then // NOTE: takes multiple frames to see dialog.
+        if reloading then
             tryReloadCode initializing world
             ReloadCodeRequested <- (false, 0)
+            SelectedWindowRestoreRequested <- 1 // gives focus back to the window that had it before the dialog took it
 
     let private imGuiReloadingAllDialog initializing world =
         let title = "Reloading assets and code..."
+        ReloadAllRequested <- mapSnd inc ReloadAllRequested
+        let reloading = snd ReloadAllRequested = 4 // NOTE: takes multiple frames to see dialog.
         ImGui.SetNextWindowPos (ImGui.MainViewportCenter, ImGuiCond.Appearing, v2Dup 0.5f)
         if not (ImGui.IsPopupOpen title) then ImGui.OpenPopup title
         if ImGui.BeginPopupModal (title, ImGuiWindowFlags.AlwaysAutoResize) then
             ImGui.Text "Gaia is processing your request. Please wait for processing to complete."
+            if reloading then ImGui.CloseCurrentPopup ()
             ImGui.EndPopup ()
-        ReloadAllRequested <- mapSnd inc ReloadAllRequested
-        if snd ReloadAllRequested = 4 then // NOTE: takes multiple frames to see dialog.
+        if reloading then
             tryReloadAll initializing world
             ReloadAllRequested <- (false, 0)
+            SelectedWindowRestoreRequested <- 1 // gives focus back to the window that had it before the dialog took it
 
     let private imGuiSelectedWindowRestoration () =
         SelectedWindowRestoreRequested <- inc SelectedWindowRestoreRequested

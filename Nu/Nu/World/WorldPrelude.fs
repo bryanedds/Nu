@@ -240,8 +240,9 @@ type [<ReferenceEquality>] FoliageField =
       SurfaceCount : int
       Cells : FoliageCell array }
 
-/// Describes a state of weather. Every value is continuous, so states blend by interpolation, with rain and snow
-/// blending into sleet.
+/// Describes a state of weather as it looks across an environment, from its clouds, wind, and precipitation to its fog,
+/// surfaces, lightning, and sky box. Every value but the fog type is continuous, so states blend by interpolation, with
+/// rain and snow blending into sleet and the fog type switching to the target's halfway through.
 type [<SymbolicExpansion>] WeatherState =
     { CloudCoverage : single // from 0 to 1
       CloudDiffusion : single // light diffusing through thick cloud, which overcast skies want more of
@@ -250,6 +251,7 @@ type [<SymbolicExpansion>] WeatherState =
       WindStrength : single // how far gusts bend foliage
       Rain : single // from 0 to 1
       Snow : single // from 0 to 1
+      FogType : FogType // how distance fog thickens with distance
       FogStart : single // where linear distance fog begins
       FogFinish : single // where linear distance fog reaches its full opacity
       FogDensity : single // how quickly exponential distance fog thickens with distance
@@ -277,6 +279,7 @@ type [<SymbolicExpansion>] WeatherState =
           WindStrength = lerp a.WindStrength b.WindStrength
           Rain = lerp a.Rain b.Rain
           Snow = lerp a.Snow b.Snow
+          FogType = if progress < 0.5f then a.FogType else b.FogType
           FogStart = lerp a.FogStart b.FogStart
           FogFinish = lerp a.FogFinish b.FogFinish
           FogDensity = lerp a.FogDensity b.FogDensity
@@ -297,7 +300,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val clear =
         { CloudCoverage = 0.15f; CloudDiffusion = 0.0f; CloudEvolution = 0.3f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.1f
           Rain = 0.0f; Snow = 0.0f
-          FogStart = 128.0f; FogFinish = 4096.0f; FogDensity = 0.0002f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.0f)
+          FogType = ExponentialSquaredFog; FogStart = 128.0f; FogFinish = 4096.0f; FogDensity = 0.0002f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.0f)
           FogVariance = 0.2f; FogVarianceScale = 48.0f; FogThickness = 200.0f; SsvfIntensity = 0.1f
           Wetness = 0.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 0.5f; SkyBoxColor = Color.White; SkyBoxBrightness = 1.0f }
@@ -306,7 +309,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val cloudy =
         { CloudCoverage = 0.3f; CloudDiffusion = 0.1f; CloudEvolution = 0.5f; WindVelocity = v2 5.0f 2.0f; WindStrength = 0.25f
           Rain = 0.0f; Snow = 0.0f
-          FogStart = 96.0f; FogFinish = 2048.0f; FogDensity = 0.0005f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.1f)
+          FogType = ExponentialSquaredFog; FogStart = 96.0f; FogFinish = 2048.0f; FogDensity = 0.0005f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.1f)
           FogVariance = 0.2f; FogVarianceScale = 48.0f; FogThickness = 200.0f; SsvfIntensity = 0.2f
           Wetness = 0.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 0.45f; SkyBoxColor = Color (0.95f, 0.95f, 0.97f, 1.0f); SkyBoxBrightness = 0.9f }
@@ -315,7 +318,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val overcast =
         { CloudCoverage = 0.5f; CloudDiffusion = 0.6f; CloudEvolution = 0.4f; WindVelocity = v2 6.0f 3.0f; WindStrength = 0.3f
           Rain = 0.0f; Snow = 0.0f
-          FogStart = 64.0f; FogFinish = 1024.0f; FogDensity = 0.001f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.25f)
+          FogType = ExponentialSquaredFog; FogStart = 64.0f; FogFinish = 1024.0f; FogDensity = 0.001f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.25f)
           FogVariance = 0.4f; FogVarianceScale = 48.0f; FogThickness = 300.0f; SsvfIntensity = 0.3f
           Wetness = 0.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxAmbientBrightness = 0.38f; SkyBoxColor = Color (0.8f, 0.82f, 0.85f, 1.0f); SkyBoxBrightness = 0.65f }
@@ -324,7 +327,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val rain =
         { CloudCoverage = 0.5f; CloudDiffusion = 0.8f; CloudEvolution = 0.5f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.4f
           Rain = 0.5f; Snow = 0.0f
-          FogStart = 24.0f; FogFinish = 512.0f; FogDensity = 0.004f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.5f)
+          FogType = ExponentialSquaredFog; FogStart = 24.0f; FogFinish = 512.0f; FogDensity = 0.004f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.5f)
           FogVariance = 0.7f; FogVarianceScale = 48.0f; FogThickness = 250.0f; SsvfIntensity = 0.6f
           Wetness = 1.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color (0.75f, 0.78f, 0.82f, 1.0f); SkyBoxAmbientBrightness = 0.3f; SkyBoxColor = Color (0.7f, 0.72f, 0.76f, 1.0f); SkyBoxBrightness = 0.5f }
@@ -333,7 +336,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val storm =
         { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 1.0f; WindVelocity = v2 16.0f 8.0f; WindStrength = 0.8f
           Rain = 1.0f; Snow = 0.0f
-          FogStart = 12.0f; FogFinish = 256.0f; FogDensity = 0.008f; FogColor = Color (0.55f, 0.57f, 0.62f, 0.7f)
+          FogType = ExponentialSquaredFog; FogStart = 12.0f; FogFinish = 256.0f; FogDensity = 0.008f; FogColor = Color (0.55f, 0.57f, 0.62f, 0.7f)
           FogVariance = 1.0f; FogVarianceScale = 48.0f; FogThickness = 300.0f; SsvfIntensity = 0.7f
           Wetness = 1.0f; SnowCover = 0.0f; LightningFrequency = 6.0f
           SkyBoxAmbientColor = Color (0.6f, 0.63f, 0.68f, 1.0f); SkyBoxAmbientBrightness = 0.2f; SkyBoxColor = Color (0.55f, 0.57f, 0.62f, 1.0f); SkyBoxBrightness = 0.3f }
@@ -342,7 +345,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val snow =
         { CloudCoverage = 0.5f; CloudDiffusion = 0.6f; CloudEvolution = 0.3f; WindVelocity = v2 4.0f 2.0f; WindStrength = 0.2f
           Rain = 0.0f; Snow = 0.5f
-          FogStart = 16.0f; FogFinish = 384.0f; FogDensity = 0.005f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.5f)
+          FogType = ExponentialSquaredFog; FogStart = 16.0f; FogFinish = 384.0f; FogDensity = 0.005f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.5f)
           FogVariance = 0.5f; FogVarianceScale = 48.0f; FogThickness = 250.0f; SsvfIntensity = 0.6f
           Wetness = 0.0f; SnowCover = 1.0f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color (0.88f, 0.9f, 0.94f, 1.0f); SkyBoxAmbientBrightness = 0.42f; SkyBoxColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxBrightness = 0.7f }
@@ -351,7 +354,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val blizzard =
         { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 0.8f; WindVelocity = v2 18.0f 9.0f; WindStrength = 0.9f
           Rain = 0.0f; Snow = 1.0f
-          FogStart = 2.0f; FogFinish = 48.0f; FogDensity = 0.04f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.9f)
+          FogType = ExponentialSquaredFog; FogStart = 2.0f; FogFinish = 48.0f; FogDensity = 0.04f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.9f)
           FogVariance = 1.0f; FogVarianceScale = 48.0f; FogThickness = 400.0f; SsvfIntensity = 0.8f
           Wetness = 0.0f; SnowCover = 1.0f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxAmbientBrightness = 0.35f; SkyBoxColor = Color (0.8f, 0.82f, 0.86f, 1.0f); SkyBoxBrightness = 0.55f }
@@ -360,7 +363,7 @@ type [<SymbolicExpansion>] WeatherState =
     static member val sleet =
         { CloudCoverage = 0.5f; CloudDiffusion = 0.7f; CloudEvolution = 0.4f; WindVelocity = v2 3.0f 1.5f; WindStrength = 0.3f
           Rain = 0.5f; Snow = 0.5f
-          FogStart = 20.0f; FogFinish = 448.0f; FogDensity = 0.0045f; FogColor = Color (0.7f, 0.72f, 0.76f, 0.5f)
+          FogType = ExponentialSquaredFog; FogStart = 20.0f; FogFinish = 448.0f; FogDensity = 0.0045f; FogColor = Color (0.7f, 0.72f, 0.76f, 0.5f)
           FogVariance = 0.5f; FogVarianceScale = 48.0f; FogThickness = 250.0f; SsvfIntensity = 0.7f
           Wetness = 1.0f; SnowCover = 0.333f; LightningFrequency = 0.0f
           SkyBoxAmbientColor = Color (0.82f, 0.84f, 0.88f, 1.0f); SkyBoxAmbientBrightness = 0.36f; SkyBoxColor = Color (0.77f, 0.79f, 0.83f, 1.0f); SkyBoxBrightness = 0.6f }
@@ -369,23 +372,22 @@ type [<SymbolicExpansion>] WeatherState =
     static member val sleetStorm =
         { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 0.9f; WindVelocity = v2 14.0f 7.0f; WindStrength = 0.8f
           Rain = 1.0f; Snow = 1.0f
-          FogStart = 6.0f; FogFinish = 128.0f; FogDensity = 0.016f; FogColor = Color (0.68f, 0.7f, 0.74f, 0.8f)
+          FogType = ExponentialSquaredFog; FogStart = 6.0f; FogFinish = 128.0f; FogDensity = 0.016f; FogColor = Color (0.68f, 0.7f, 0.74f, 0.8f)
           FogVariance = 1.0f; FogVarianceScale = 48.0f; FogThickness = 300.0f; SsvfIntensity = 0.9f
           Wetness = 1.0f; SnowCover = 0.5f; LightningFrequency = 1.0f
           SkyBoxAmbientColor = Color (0.72f, 0.75f, 0.79f, 1.0f); SkyBoxAmbientBrightness = 0.27f; SkyBoxColor = Color (0.66f, 0.68f, 0.72f, 1.0f); SkyBoxBrightness = 0.4f }
 
-    /// The weather presets by name.
+    /// The weather presets by name, in the order that they're listed for selection.
     static member val presets =
-        Map.ofList
-            [("Clear", WeatherState.clear)
-             ("Cloudy", WeatherState.cloudy)
-             ("Overcast", WeatherState.overcast)
-             ("Rain", WeatherState.rain)
-             ("Storm", WeatherState.storm)
-             ("Snow", WeatherState.snow)
-             ("Blizzard", WeatherState.blizzard)
-             ("Sleet", WeatherState.sleet)
-             ("Sleet Storm", WeatherState.sleetStorm)]
+        [|("Clear", WeatherState.clear)
+          ("Cloudy", WeatherState.cloudy)
+          ("Overcast", WeatherState.overcast)
+          ("Rain", WeatherState.rain)
+          ("Storm", WeatherState.storm)
+          ("Sleet", WeatherState.sleet)
+          ("Sleet Storm", WeatherState.sleetStorm)
+          ("Snow", WeatherState.snow)
+          ("Blizzard", WeatherState.blizzard)|]
 
 /// A return stroke of a strike of lightning.
 [<Struct>]

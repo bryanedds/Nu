@@ -150,6 +150,13 @@ type Lighting3dStruct =
     [<FieldOffset(240)>] val mutable shadowNear : single
     [<FieldOffset(244)>] val mutable shadowCascadeSplitLambda : single
 
+/// The fog obstruction's uniform values, laid out as the deferred composition shader's FogObstructionStruct.
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type FogObstructionStruct =
+    [<FieldOffset(0)>] val mutable obstructionMatrix : Matrix4x4
+    [<FieldOffset(64)>] val mutable obstructionDepth : single
+    [<FieldOffset(68)>] val mutable obstructionEnabled : int
+
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type Lighting3d2Struct =
     [<FieldOffset(0)>] val mutable lightCutoffMargin : single
@@ -213,48 +220,48 @@ type SsaoStruct =
 /// of scene.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type AtmosphereStruct =
-    [<FieldOffset(0)>] val mutable starRotation : Matrix4x4
-    [<FieldOffset(64)>] val mutable sunDirection : Vector3
-    [<FieldOffset(76)>] val mutable sunBrightness : single
-    [<FieldOffset(80)>] val mutable sunColor : Vector3
-    [<FieldOffset(92)>] val mutable sunAngularRadius : single
-    [<FieldOffset(96)>] val mutable moonDirection : Vector3
-    [<FieldOffset(108)>] val mutable moonBrightness : single
-    [<FieldOffset(112)>] val mutable moonAngularRadius : single
-    [<FieldOffset(116)>] val mutable starBrightness : single
-    [<FieldOffset(120)>] val mutable skyBrightness : single
-    [<FieldOffset(124)>] val mutable aerialPerspectiveScalar : single
-    [<FieldOffset(128)>] val mutable rayleighScattering : Vector3
-    [<FieldOffset(140)>] val mutable rayleighScaleHeight : single
-    [<FieldOffset(144)>] val mutable ozoneAbsorption : Vector3
-    [<FieldOffset(156)>] val mutable ozoneCenterAltitude : single
-    [<FieldOffset(160)>] val mutable ozoneWidth : single
-    [<FieldOffset(164)>] val mutable mieScattering : single
-    [<FieldOffset(168)>] val mutable mieAbsorption : single
-    [<FieldOffset(172)>] val mutable mieScaleHeight : single
-    [<FieldOffset(176)>] val mutable mieAsymmetry : single
-    [<FieldOffset(180)>] val mutable planetRadius : single
-    [<FieldOffset(184)>] val mutable atmosphereRadius : single
-    [<FieldOffset(188)>] val mutable groundAltitude : single
-    [<FieldOffset(192)>] val mutable groundAlbedo : Vector3
-    [<FieldOffset(204)>] val mutable groundHeight : single
-    [<FieldOffset(208)>] val mutable cloudOffset : Vector3
-    [<FieldOffset(220)>] val mutable cloudCoverage : single
-    [<FieldOffset(224)>] val mutable cloudBottom : single
-    [<FieldOffset(228)>] val mutable cloudTop : single
-    [<FieldOffset(232)>] val mutable cloudDensity : single
-    [<FieldOffset(236)>] val mutable cloudScale : single
-    [<FieldOffset(240)>] val mutable cloudAmbientScalar : single
-    [<FieldOffset(244)>] val mutable cloudsEnabled : int
-    [<FieldOffset(248)>] val mutable cloudDiffusionScalar : single
-    [<FieldOffset(252)>] val mutable cloudGroundBounceScalar : single
-    [<FieldOffset(256)>] val mutable lightningPosition : Vector3
-    [<FieldOffset(268)>] val mutable lightningBrightness : single
-    [<FieldOffset(272)>] val mutable lightningColor : Vector3
-    [<FieldOffset(284)>] val mutable padding : single
-    [<FieldOffset(288)>] val mutable fogColor : Vector4
-    [<FieldOffset(304)>] val mutable fogParams : Vector4
-    [<FieldOffset(320)>] val mutable fogHeight : Vector4
+    [<FieldOffset(0)>] val mutable sunDirection : Vector3
+    [<FieldOffset(16)>] val mutable sunColor : Vector3
+    [<FieldOffset(28)>] val mutable sunBrightness : single
+    [<FieldOffset(32)>] val mutable sunAngularRadius : single
+    [<FieldOffset(48)>] val mutable moonDirection : Vector3
+    [<FieldOffset(60)>] val mutable moonBrightness : single
+    [<FieldOffset(64)>] val mutable moonAngularRadius : single
+    [<FieldOffset(68)>] val mutable skyBrightness : single
+    [<FieldOffset(72)>] val mutable starBrightness : single
+    [<FieldOffset(76)>] val mutable starDensity : single
+    [<FieldOffset(80)>] val mutable starRotation : Matrix4x4
+    [<FieldOffset(144)>] val mutable planetRadius : single
+    [<FieldOffset(148)>] val mutable atmosphereRadius : single
+    [<FieldOffset(152)>] val mutable groundAltitude : single
+    [<FieldOffset(160)>] val mutable groundAlbedo : Vector3
+    [<FieldOffset(172)>] val mutable groundHeight : single
+    [<FieldOffset(176)>] val mutable rayleighScattering : Vector3
+    [<FieldOffset(188)>] val mutable rayleighScaleHeight : single
+    [<FieldOffset(192)>] val mutable mieScattering : single
+    [<FieldOffset(196)>] val mutable mieAbsorption : single
+    [<FieldOffset(200)>] val mutable mieScaleHeight : single
+    [<FieldOffset(204)>] val mutable mieAsymmetry : single
+    [<FieldOffset(208)>] val mutable ozoneAbsorption : Vector3
+    [<FieldOffset(220)>] val mutable ozoneCenterAltitude : single
+    [<FieldOffset(224)>] val mutable ozoneWidth : single
+    [<FieldOffset(228)>] val mutable aerialPerspectiveScalar : single
+    [<FieldOffset(232)>] val mutable cloudsEnabled : int
+    [<FieldOffset(236)>] val mutable cloudCoverage : single
+    [<FieldOffset(240)>] val mutable cloudBottom : single
+    [<FieldOffset(244)>] val mutable cloudTop : single
+    [<FieldOffset(248)>] val mutable cloudDensity : single
+    [<FieldOffset(252)>] val mutable cloudScale : single
+    [<FieldOffset(256)>] val mutable cloudOffset : Vector3
+    [<FieldOffset(268)>] val mutable cloudAmbientScalar : single
+    [<FieldOffset(272)>] val mutable cloudDiffusionScalar : single
+    [<FieldOffset(276)>] val mutable cloudGroundBounceScalar : single
+    [<FieldOffset(288)>] val mutable lightningPosition : Vector3
+    [<FieldOffset(304)>] val mutable lightningColor : Vector3
+    [<FieldOffset(316)>] val mutable lightningBrightness : single
+    [<FieldOffset(320)>] val mutable fogColor : Vector4
+    [<FieldOffset(336)>] val mutable fogParams : Vector4
+    [<FieldOffset(352)>] val mutable fogHeight : Vector4
 
 /// A set of physically-based attachments for 3d rendering.
 type PhysicallyBasedAttachments3d =
@@ -839,6 +846,7 @@ type PhysicallyBasedDeferredColoringPipeline =
 type PhysicallyBasedDeferredCompositionPipeline =
     { Eye3dUniform : VulkanBuffer
       Lighting3dUniform : VulkanBuffer
+      FogObstructionUniform : VulkanBuffer
       Pipeline : Pipeline }
 
 /// Describes the atmosphere pass of a deferred physically-based pipeline that's loaded into GPU, drawing the sky behind
@@ -5696,6 +5704,7 @@ module PhysicallyBased =
         // create uniform buffers
         let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
         let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
+        let fogObstructionUniform = VulkanBuffer.create Uniform sizeof<FogObstructionStruct> context
 
         // create pipeline
         let pipeline =
@@ -5705,21 +5714,24 @@ module PhysicallyBased =
                 [|Pipeline.descriptorSet<int>
                     [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // eye
                       Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // lighting
-                      Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
-                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // userDefinedBufferTexture
-                      Pipeline.descriptor 4 SampledImage FragmentStage 1 // colorTexture
-                      Pipeline.descriptor 5 SampledImage FragmentStage 1 // fogAccumTexture
-                      Pipeline.descriptor 6 SampledImage FragmentStage 1|] // fogNoiseTexture
+                      Pipeline.descriptor 2 UniformBuffer FragmentStage 1 // fog obstruction
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // depthTexture
+                      Pipeline.descriptor 4 SampledImage FragmentStage 1 // userDefinedBufferTexture
+                      Pipeline.descriptor 5 SampledImage FragmentStage 1 // colorTexture
+                      Pipeline.descriptor 6 SampledImage FragmentStage 1 // fogAccumTexture
+                      Pipeline.descriptor 7 SampledImage FragmentStage 1 // fogNoiseTexture
+                      Pipeline.descriptor 8 SampledImage FragmentStage 1|] // obstructionTexture
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1
                       Pipeline.descriptor 1 Sampler FragmentStage 1|]|] // fogNoiseSampler
                 [||] [|colorAttachmentFormat|] None
-                [|eyeUniform; lightingUniform|]
+                [|eyeUniform; lightingUniform; fogObstructionUniform|]
 
         // make PhysicallyBasedDeferredCompositionPipeline
         let physicallyBasedDeferredCompositionPipeline =
             { PhysicallyBasedDeferredCompositionPipeline.Eye3dUniform = eyeUniform
               Lighting3dUniform = lightingUniform
+              FogObstructionUniform = fogObstructionUniform
               Pipeline = pipeline }
 
         // fin
@@ -5745,11 +5757,13 @@ module PhysicallyBased =
         (fogVarianceScale : single)
         (fogBaseHeight : single)
         (fogHeightFalloff : single)
+        (fogObstructionOpt : struct (Matrix4x4 * single) voption)
         (depthTexture : Texture)
         (userDefinedBufferTexture : Texture)
         (colorTexture : Texture)
         (fogAccumTexture : Texture)
         (fogNoiseTexture : Texture)
+        (obstructionTexture : Texture)
         (unfilteredSampler : Sampler)
         (fogNoiseSampler : Sampler)
         (compositionAttachment : Texture)
@@ -5793,12 +5807,22 @@ module PhysicallyBased =
                 VulkanBuffer.uploadValue lighting pipeline.Lighting3dUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting3dUniform vkSet
 
+                // specify fog obstruction
+                let fogObstruction =
+                    match fogObstructionOpt with
+                    | ValueSome struct (obstructionMatrix, obstructionDepth) ->
+                        FogObstructionStruct (obstructionMatrix = obstructionMatrix, obstructionDepth = obstructionDepth, obstructionEnabled = 1)
+                    | ValueNone -> FogObstructionStruct (obstructionMatrix = m4Identity, obstructionDepth = 1.0f, obstructionEnabled = 0)
+                VulkanBuffer.uploadValue fogObstruction pipeline.FogObstructionUniform context
+                Pipeline.writeDescriptorUniformBuffer 2 0 pipeline.FogObstructionUniform vkSet
+
                 // specify textures
-                Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 3 0 userDefinedBufferTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 4 0 colorTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 5 0 fogAccumTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 6 0 fogNoiseTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 depthTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 4 0 userDefinedBufferTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 5 0 colorTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 6 0 fogAccumTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 7 0 fogNoiseTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 8 0 obstructionTexture vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->

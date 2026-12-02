@@ -19,7 +19,6 @@ const int SKY_STEPS = 32;
 const int AERIAL_STEPS = 16;
 const float SUN_RADIANCE_MAX = 32000.0; // keeps the sun's disc within half-float range
 const float STAR_CELLS = 220.0; // cells across the star field, each holding at most one star
-const float STAR_DENSITY = 0.035; // fraction of cells holding a star
 const float EYE_ALTITUDE_MIN = 0.0001; // keeps the eye above the ground, in kilometers
 
 struct Eye3dStruct
@@ -34,45 +33,45 @@ struct Eye3dStruct
 
 struct AtmosphereStruct
 {
-    mat4 starRotation;
     vec3 sunDirection;
-    float sunBrightness;
     vec3 sunColor;
+    float sunBrightness;
     float sunAngularRadius;
     vec3 moonDirection;
     float moonBrightness;
     float moonAngularRadius;
-    float starBrightness;
     float skyBrightness;
-    float aerialPerspectiveScalar;
-    vec3 rayleighScattering;
-    float rayleighScaleHeight;
-    vec3 ozoneAbsorption;
-    float ozoneCenterAltitude;
-    float ozoneWidth;
-    float mieScattering;
-    float mieAbsorption;
-    float mieScaleHeight;
-    float mieAsymmetry;
+    float starBrightness;
+    float starDensity;
+    mat4 starRotation;
     float planetRadius;
     float atmosphereRadius;
     float groundAltitude;
     vec3 groundAlbedo;
     float groundHeight; // in meters, the scene height at which the ground lies
-    vec3 cloudOffset;
+    vec3 rayleighScattering;
+    float rayleighScaleHeight;
+    float mieScattering;
+    float mieAbsorption;
+    float mieScaleHeight;
+    float mieAsymmetry;
+    vec3 ozoneAbsorption;
+    float ozoneCenterAltitude;
+    float ozoneWidth;
+    float aerialPerspectiveScalar;
+    int cloudsEnabled;
     float cloudCoverage;
     float cloudBottom;
     float cloudTop;
     float cloudDensity;
     float cloudScale;
+    vec3 cloudOffset;
     float cloudAmbientScalar;
-    int cloudsEnabled;
     float cloudDiffusionScalar;
     float cloudGroundBounceScalar;
     vec3 lightningPosition;
-    float lightningBrightness;
     vec3 lightningColor;
-    float padding;
+    float lightningBrightness;
     vec4 fogColor;
     vec4 fogParams; // distance fog's start and finish in meters, density, and type
     vec4 fogHeight; // distance fog's base height in meters, falloff, and eye height in meters
@@ -194,7 +193,7 @@ vec3 computeStars(vec3 direction)
             for (int z = -1; z <= 1; ++z)
             {
                 vec3 neighbor = cell + vec3(x, y, z);
-                if (hash(neighbor) < STAR_DENSITY)
+                if (hash(neighbor) < atmosphere.starDensity)
                 {
                     vec3 starPosition = neighbor + vec3(hash(neighbor + 11.0), hash(neighbor + 23.0), hash(neighbor + 37.0));
                     vec3 starDirection = normalize(starPosition);

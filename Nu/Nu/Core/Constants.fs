@@ -219,7 +219,10 @@ module Render =
     let [<Uniform>] mutable SsaoResolutionDivisor = match ConfigurationManager.AppSettings["SsaoResolutionDivisor"] with null -> 2 | value -> scvalue value
     let [<Uniform>] mutable AtmosphereCloudResolutionDivisor = match ConfigurationManager.AppSettings["AtmosphereCloudResolutionDivisor"] with null -> 2 | value -> scvalue value
     let [<Uniform>] mutable AtmosphereCloudShadowResolution = match ConfigurationManager.AppSettings["AtmosphereCloudShadowResolution"] with null -> 512 | value -> scvalue value
+    let [<Uniform>] mutable AtmosphereCloudShadowSpan = match ConfigurationManager.AppSettings["AtmosphereCloudShadowSpan"] with null -> 1024.0f | value -> scvalue value
     let [<Uniform>] mutable ObstructionResolution = match ConfigurationManager.AppSettings["ObstructionResolution"] with null -> 1024 | value -> scvalue value
+    let [<Uniform>] mutable ObstructionSpan = match ConfigurationManager.AppSettings["ObstructionSpan"] with null -> 256.0f | value -> scvalue value
+    let [<Uniform>] mutable ObstructionHeight = match ConfigurationManager.AppSettings["ObstructionHeight"] with null -> 64.0f | value -> scvalue value
     let [<Uniform>] Play3dBoxSize = Vector3 64.0f
     let [<Uniform>] WindowClearColor = Color.Zero
     let [<Uniform>] ViewportClearColor = Color.Zero // NOTE: do not change this color as the deferred lighting shader checks if position.w zero to ignore fragment.
@@ -303,6 +306,7 @@ module Render =
     let [<Uniform>] FogVarianceOffsetDefault = v3Zero // the offset of fog's variance in world space
     let [<Literal>] FogBaseHeightDefault = 0.0f // the height at which distance fog has its full density
     let [<Literal>] FogThicknessDefault = 0.0f // the height over which fog thins, 0 keeping it uniform
+    let [<Literal>] FogObstructingDefault = false // whether distance fog gathers only in air open to the sky
     let [<Literal>] SssEnabledGlobalDefault = true
     let [<Literal>] SssEnabledLocalDefault = true
     let [<Literal>] SsaoEnabledGlobalDefault = true
@@ -394,8 +398,8 @@ module Render =
 [<RequireQualifiedAccess>]
 module Environment =
 
-    let [<Literal>] PrecipitationRainFallSpeed = 9.0f // NOTE: must match Precipitation.vert.
-    let [<Literal>] PrecipitationSnowFallSpeed = 1.2f // NOTE: must match Precipitation.vert.
+    let [<Literal>] PrecipitationRainFallSpeed = 9.0f
+    let [<Literal>] PrecipitationSnowFallSpeed = 1.2f
     let [<Literal>] PrecipitationCeilingPortion = 0.25f // portion of cloud band above its base fading precipitation
     let [<Literal>] PrecipitationWindWrap = 80.0f // NOTE: a whole number of each volume in the shader.
     let [<Literal>] PrecipitationRainFallWrap = 400.0f // NOTE: FALL_SPEED_STEPS times RAIN_VOLUME.
@@ -419,6 +423,11 @@ module Environment =
     let [<Literal>] LightningGroundFallback = 200.0f // the depth below the eye at which a bolt ends when it finds no ground
     let [<Literal>] LightningInstanceCount = 240 // NOTE: must match the segments and branches in Lightning.vert.
     let [<Literal>] FogVarianceRise = 0.4f // how quickly fog's variance evolves as it drifts
+    let [<Literal>] SkyBrightnessDefault = 1.0f // scales the light that the sky scatters, its clouds included
+    let [<Literal>] SunBrightnessDefault = 3.0f // lights the sky and the sun light, as bright as a light by default
+    let [<Literal>] MoonBrightnessDefault = 0.025f // a full moon's, 1/120 of the sun's, so nights are dark but visible
+    let [<Literal>] StarDensityDefault = 0.035f // the portion of the sky's cells that hold a star
+    let [<Literal>] StarBrightnessDefault = 0.05f // faint enough that stars don't overwhelm a moonlit sky
 
 [<RequireQualifiedAccess>]
 module Audio =

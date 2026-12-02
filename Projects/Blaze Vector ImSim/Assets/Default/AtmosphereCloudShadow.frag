@@ -12,45 +12,45 @@ const float CLOUD_SHADOW_LIGHT_HEIGHT_MIN = 0.05; // the least sine of the light
 
 struct AtmosphereStruct
 {
-    mat4 starRotation;
     vec3 sunDirection;
-    float sunBrightness;
     vec3 sunColor;
+    float sunBrightness;
     float sunAngularRadius;
     vec3 moonDirection;
     float moonBrightness;
     float moonAngularRadius;
-    float starBrightness;
     float skyBrightness;
-    float aerialPerspectiveScalar;
-    vec3 rayleighScattering;
-    float rayleighScaleHeight;
-    vec3 ozoneAbsorption;
-    float ozoneCenterAltitude;
-    float ozoneWidth;
-    float mieScattering;
-    float mieAbsorption;
-    float mieScaleHeight;
-    float mieAsymmetry;
+    float starBrightness;
+    float starDensity;
+    mat4 starRotation;
     float planetRadius;
     float atmosphereRadius;
     float groundAltitude;
     vec3 groundAlbedo;
     float groundHeight; // in meters, the scene height at which the ground lies
-    vec3 cloudOffset;
+    vec3 rayleighScattering;
+    float rayleighScaleHeight;
+    float mieScattering;
+    float mieAbsorption;
+    float mieScaleHeight;
+    float mieAsymmetry;
+    vec3 ozoneAbsorption;
+    float ozoneCenterAltitude;
+    float ozoneWidth;
+    float aerialPerspectiveScalar;
+    int cloudsEnabled;
     float cloudCoverage;
     float cloudBottom;
     float cloudTop;
     float cloudDensity;
     float cloudScale;
+    vec3 cloudOffset;
     float cloudAmbientScalar;
-    int cloudsEnabled;
     float cloudDiffusionScalar;
     float cloudGroundBounceScalar;
     vec3 lightningPosition;
-    float lightningBrightness;
     vec3 lightningColor;
-    float padding;
+    float lightningBrightness;
     vec4 fogColor;
     vec4 fogParams; // distance fog's start and finish in meters, density, and type
     vec4 fogHeight; // distance fog's base height in meters, falloff, and eye height in meters

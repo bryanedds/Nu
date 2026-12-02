@@ -12,7 +12,6 @@ struct LightningStruct
     vec3 bottom;
     int seed;
     vec3 color;
-    float padding;
 };
 
 layout(set = 0, binding = 1) uniform LightningUniform { LightningStruct lightning; };

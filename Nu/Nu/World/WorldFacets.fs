@@ -2882,8 +2882,8 @@ type SkyBoxFacet () =
          define Entity.NorthYaw 0.0f // from -Z
          define Entity.MoonPhase 0.5f // from 0 to 1, with 0 being a new moon and 0.5 being a full moon
          define Entity.SunColor Color.White
-         define Entity.SunBrightness Constants.Render.BrightnessDefault
-         define Entity.MoonBrightness 0.25f
+         define Entity.SunBrightness Constants.Environment.SunBrightnessDefault
+         define Entity.MoonBrightness Constants.Environment.MoonBrightnessDefault
          define Entity.NightColor (Color (0.35f, 0.45f, 0.75f, 1.0f)) // tints the sky box at night
          define Entity.NightBrightness 0.05f // portion of its brightness that the sky box keeps at night
          define Entity.DuskColor (Color (1.0f, 0.55f, 0.35f, 1.0f)) // tints the sky box at dusk and dawn
@@ -2975,9 +2975,9 @@ type AtmosphereFacet () =
          define Entity.NorthYaw 0.0f // from -Z
          define Entity.MoonPhase 0.5f // from 0 to 1, with 0 being a new moon and 0.5 being a full moon
          define Entity.SunColor Color.White
-         define Entity.SunBrightness Constants.Render.BrightnessDefault
+         define Entity.SunBrightness Constants.Environment.SunBrightnessDefault
          define Entity.SunAngularRadius 0.01f // slightly above the real sun's for visibility
-         define Entity.MoonBrightness 0.25f
+         define Entity.MoonBrightness Constants.Environment.MoonBrightnessDefault
          define Entity.MoonAngularRadius 0.01f
          define Entity.CloudCoverage 0.3f // from 0 to 1
          define Entity.CloudVelocity (v3 12.0f 9.0f 6.0f) // y evolving their shapes
@@ -5032,9 +5032,27 @@ type FoliageFacet () =
 [<AutoOpen>]
 module WeatherFacetExtensions =
     type Entity with
-        member this.GetWeatherState world : WeatherState = this.Get (nameof this.WeatherState) world
-        member this.SetWeatherState (value : WeatherState) world = this.Set (nameof this.WeatherState) value world
-        member this.WeatherState = lens (nameof this.WeatherState) this this.GetWeatherState this.SetWeatherState
+        member this.GetWindVelocity world : Vector2 = this.Get (nameof this.WindVelocity) world
+        member this.SetWindVelocity (value : Vector2) world = this.Set (nameof this.WindVelocity) value world
+        member this.WindVelocity = lens (nameof this.WindVelocity) this this.GetWindVelocity this.SetWindVelocity
+        member this.GetRain world : single = this.Get (nameof this.Rain) world
+        member this.SetRain (value : single) world = this.Set (nameof this.Rain) value world
+        member this.Rain = lens (nameof this.Rain) this this.GetRain this.SetRain
+        member this.GetRainColor world : Color = this.Get (nameof this.RainColor) world
+        member this.SetRainColor (value : Color) world = this.Set (nameof this.RainColor) value world
+        member this.RainColor = lens (nameof this.RainColor) this this.GetRainColor this.SetRainColor
+        member this.GetRainWidth world : single = this.Get (nameof this.RainWidth) world
+        member this.SetRainWidth (value : single) world = this.Set (nameof this.RainWidth) value world
+        member this.RainWidth = lens (nameof this.RainWidth) this this.GetRainWidth this.SetRainWidth
+        member this.GetSnow world : single = this.Get (nameof this.Snow) world
+        member this.SetSnow (value : single) world = this.Set (nameof this.Snow) value world
+        member this.Snow = lens (nameof this.Snow) this this.GetSnow this.SetSnow
+        member this.GetSnowColor world : Color = this.Get (nameof this.SnowColor) world
+        member this.SetSnowColor (value : Color) world = this.Set (nameof this.SnowColor) value world
+        member this.SnowColor = lens (nameof this.SnowColor) this this.GetSnowColor this.SetSnowColor
+        member this.GetSnowSize world : single = this.Get (nameof this.SnowSize) world
+        member this.SetSnowSize (value : single) world = this.Set (nameof this.SnowSize) value world
+        member this.SnowSize = lens (nameof this.SnowSize) this this.GetSnowSize this.SetSnowSize
         member this.GetWindOffset world : Vector2 = this.Get (nameof this.WindOffset) world
         member this.SetWindOffset (value : Vector2) world = this.Set (nameof this.WindOffset) value world
         member this.WindOffset = lens (nameof this.WindOffset) this this.GetWindOffset this.SetWindOffset
@@ -5044,48 +5062,42 @@ module WeatherFacetExtensions =
         member this.GetIlluminance world : Color = this.Get (nameof this.Illuminance) world
         member this.SetIlluminance (value : Color) world = this.Set (nameof this.Illuminance) value world
         member this.Illuminance = lens (nameof this.Illuminance) this this.GetIlluminance this.SetIlluminance
-        member this.GetRainAsymmetry world : single = this.Get (nameof this.RainAsymmetry) world
-        member this.SetRainAsymmetry (value : single) world = this.Set (nameof this.RainAsymmetry) value world
-        member this.RainAsymmetry = lens (nameof this.RainAsymmetry) this this.GetRainAsymmetry this.SetRainAsymmetry
-        member this.GetSnowAsymmetry world : single = this.Get (nameof this.SnowAsymmetry) world
-        member this.SetSnowAsymmetry (value : single) world = this.Set (nameof this.SnowAsymmetry) value world
-        member this.SnowAsymmetry = lens (nameof this.SnowAsymmetry) this this.GetSnowAsymmetry this.SetSnowAsymmetry
         member this.GetPrecipitationCeilingOpt world : Vector2 option = this.Get (nameof this.PrecipitationCeilingOpt) world
         member this.SetPrecipitationCeilingOpt (value : Vector2 option) world = this.Set (nameof this.PrecipitationCeilingOpt) value world
         member this.PrecipitationCeilingOpt = lens (nameof this.PrecipitationCeilingOpt) this this.GetPrecipitationCeilingOpt this.SetPrecipitationCeilingOpt
-        member this.GetFogVarianceOffset world : Vector3 = this.Get (nameof this.FogVarianceOffset) world
-        member this.SetFogVarianceOffset (value : Vector3) world = this.Set (nameof this.FogVarianceOffset) value world
-        member this.FogVarianceOffset = lens (nameof this.FogVarianceOffset) this this.GetFogVarianceOffset this.SetFogVarianceOffset
-        member this.GetSurfaceWeatheringEnabled world : bool = this.Get (nameof this.SurfaceWeatheringEnabled) world
-        member this.SetSurfaceWeatheringEnabled (value : bool) world = this.Set (nameof this.SurfaceWeatheringEnabled) value world
-        member this.SurfaceWeatheringEnabled = lens (nameof this.SurfaceWeatheringEnabled) this this.GetSurfaceWeatheringEnabled this.SetSurfaceWeatheringEnabled
+        member this.GetPrecipitationAccumulating world : bool = this.Get (nameof this.PrecipitationAccumulating) world
+        member this.SetPrecipitationAccumulating (value : bool) world = this.Set (nameof this.PrecipitationAccumulating) value world
+        member this.PrecipitationAccumulating = lens (nameof this.PrecipitationAccumulating) this this.GetPrecipitationAccumulating this.SetPrecipitationAccumulating
+        member this.GetWetness world : single = this.Get (nameof this.Wetness) world
+        member this.SetWetness (value : single) world = this.Set (nameof this.Wetness) value world
+        member this.Wetness = lens (nameof this.Wetness) this this.GetWetness this.SetWetness
+        member this.GetWetnessAccumulation world : single = this.Get (nameof this.WetnessAccumulation) world
+        member this.SetWetnessAccumulation (value : single) world = this.Set (nameof this.WetnessAccumulation) value world
+        member this.WetnessAccumulation = lens (nameof this.WetnessAccumulation) this this.GetWetnessAccumulation this.SetWetnessAccumulation
         member this.GetWettingTime world : GameTime = this.Get (nameof this.WettingTime) world
         member this.SetWettingTime (value : GameTime) world = this.Set (nameof this.WettingTime) value world
         member this.WettingTime = lens (nameof this.WettingTime) this this.GetWettingTime this.SetWettingTime
         member this.GetDryingTime world : GameTime = this.Get (nameof this.DryingTime) world
         member this.SetDryingTime (value : GameTime) world = this.Set (nameof this.DryingTime) value world
         member this.DryingTime = lens (nameof this.DryingTime) this this.GetDryingTime this.SetDryingTime
+        member this.GetSnowCover world : single = this.Get (nameof this.SnowCover) world
+        member this.SetSnowCover (value : single) world = this.Set (nameof this.SnowCover) value world
+        member this.SnowCover = lens (nameof this.SnowCover) this this.GetSnowCover this.SetSnowCover
+        member this.GetSnowCoverAccumulation world : single = this.Get (nameof this.SnowCoverAccumulation) world
+        member this.SetSnowCoverAccumulation (value : single) world = this.Set (nameof this.SnowCoverAccumulation) value world
+        member this.SnowCoverAccumulation = lens (nameof this.SnowCoverAccumulation) this this.GetSnowCoverAccumulation this.SetSnowCoverAccumulation
         member this.GetSnowingTime world : GameTime = this.Get (nameof this.SnowingTime) world
         member this.SetSnowingTime (value : GameTime) world = this.Set (nameof this.SnowingTime) value world
         member this.SnowingTime = lens (nameof this.SnowingTime) this this.GetSnowingTime this.SetSnowingTime
         member this.GetMeltingTime world : GameTime = this.Get (nameof this.MeltingTime) world
         member this.SetMeltingTime (value : GameTime) world = this.Set (nameof this.MeltingTime) value world
         member this.MeltingTime = lens (nameof this.MeltingTime) this this.GetMeltingTime this.SetMeltingTime
-        member this.GetSurfaceWetness world : single = this.Get (nameof this.SurfaceWetness) world
-        member this.SetSurfaceWetness (value : single) world = this.Set (nameof this.SurfaceWetness) value world
-        member this.SurfaceWetness = lens (nameof this.SurfaceWetness) this this.GetSurfaceWetness this.SetSurfaceWetness
-        member this.GetSurfaceSnowCover world : single = this.Get (nameof this.SurfaceSnowCover) world
-        member this.SetSurfaceSnowCover (value : single) world = this.Set (nameof this.SurfaceSnowCover) value world
-        member this.SurfaceSnowCover = lens (nameof this.SurfaceSnowCover) this this.GetSurfaceSnowCover this.SetSurfaceSnowCover
         member this.GetObstructionEnabled world : bool = this.Get (nameof this.ObstructionEnabled) world
         member this.SetObstructionEnabled (value : bool) world = this.Set (nameof this.ObstructionEnabled) value world
         member this.ObstructionEnabled = lens (nameof this.ObstructionEnabled) this this.GetObstructionEnabled this.SetObstructionEnabled
-        member this.GetObstructionSpan world : single = this.Get (nameof this.ObstructionSpan) world
-        member this.SetObstructionSpan (value : single) world = this.Set (nameof this.ObstructionSpan) value world
-        member this.ObstructionSpan = lens (nameof this.ObstructionSpan) this this.GetObstructionSpan this.SetObstructionSpan
-        member this.GetObstructionHeight world : single = this.Get (nameof this.ObstructionHeight) world
-        member this.SetObstructionHeight (value : single) world = this.Set (nameof this.ObstructionHeight) value world
-        member this.ObstructionHeight = lens (nameof this.ObstructionHeight) this this.GetObstructionHeight this.SetObstructionHeight
+        member this.GetLightningFrequency world : single = this.Get (nameof this.LightningFrequency) world
+        member this.SetLightningFrequency (value : single) world = this.Set (nameof this.LightningFrequency) value world
+        member this.LightningFrequency = lens (nameof this.LightningFrequency) this this.GetLightningFrequency this.SetLightningFrequency
         member this.GetLightningColor world : Color = this.Get (nameof this.LightningColor) world
         member this.SetLightningColor (value : Color) world = this.Set (nameof this.LightningColor) value world
         member this.LightningColor = lens (nameof this.LightningColor) this this.GetLightningColor this.SetLightningColor
@@ -5101,8 +5113,9 @@ module WeatherFacetExtensions =
         member this.LightningStrikeEvent = Events.LightningStrikeEvent --> this
 
 /// Augments an entity with weather that renders rain and snow, wets surfaces and covers them in snow, and strikes
-/// lightning, all as its state describes. An environment drives its state toward a target along with the light that its
-/// precipitation scatters and the ceiling that its precipitation falls from, which are otherwise set directly.
+/// lightning. An environment drives its precipitation, wind, surfaces, and lightning from its weather state along with
+/// the light that its precipitation scatters and the ceiling that its precipitation falls from, which are otherwise set
+/// directly.
 type WeatherFacet () =
     inherit Facet (false, false, false)
 
@@ -5168,8 +5181,8 @@ type WeatherFacet () =
         let eventTrace = EventTrace.debug "WeatherFacet" "strikeLightning" "" EventTrace.empty
         World.publishPlus eventData entity.LightningStrikeEvent eventTrace entity false false world
 
-    /// Compute the light that the weather's precipitation scatters, which can also light its fog, from its illuminance
-    /// and the flash of any current strike of lightning.
+    /// Compute the light that the weather's precipitation scatters, which an environment also lights its fog with, from
+    /// its illuminance and the flash of any current strike of lightning.
     static member computeLight (entity : Entity) world =
         let illuminance = (entity.GetIlluminance world).V3
         let flash = (entity.GetLightningColor world).V3 * computeLightningBrightness entity world
@@ -5177,24 +5190,28 @@ type WeatherFacet () =
 
     static member Properties =
         [define Entity.Presence Omnipresent
-         define Entity.WeatherState WeatherState.cloudy
+         define Entity.WindVelocity (v2 5.0f 2.0f) // horizontally along x and z, carrying precipitation
+         define Entity.Rain 0.0f // from 0 to 1
+         define Entity.RainColor (Color (0.6f, 0.6f, 0.6f, 0.25f)) // the albedo of rain, with alpha as its opacity
+         define Entity.RainWidth 0.012f // the width of a rain streak
+         define Entity.Snow 0.0f // from 0 to 1
+         define Entity.SnowColor (Color (0.9f, 0.9f, 0.9f, 0.9f)) // albedo, alpha as opacity, also of settled snow
+         define Entity.SnowSize 0.03f // the size of a snowflake
          nonPersistent Entity.WindOffset v2Zero // how far the wind has carried precipitation
          nonPersistent Entity.FallOffsets v2Zero // how far rain and snow have fallen
          define Entity.Illuminance Color.White // light from the sun and moon that precipitation scatters evenly
-         define Entity.RainAsymmetry 0.8f // from -1 to 1, how far rain scatters point and spot light forward
-         define Entity.SnowAsymmetry 0.5f // from -1 to 1, how far snow scatters point and spot light forward
          define Entity.PrecipitationCeilingOpt None // where it fades
-         nonPersistent Entity.FogVarianceOffset v3Zero // how far fog's variance has drifted
-         define Entity.SurfaceWeatheringEnabled true // whether to wet surfaces and cover them in snow, costing a pass
-         define Entity.WettingTime (GameTime.ofSeconds 15.0) // for surfaces to go from dry to soaked
-         define Entity.DryingTime (GameTime.ofSeconds 30.0) // for surfaces to go from soaked to dry
-         define Entity.SnowingTime (GameTime.ofSeconds 30.0) // for snow to go from bare to deepest
-         define Entity.MeltingTime (GameTime.ofSeconds 60.0) // for snow to go from deepest to bare
-         nonPersistent Entity.SurfaceWetness 0.0f // how wet surfaces are, approaching the state's wetness
-         nonPersistent Entity.SurfaceSnowCover 0.0f // how much snow covers surfaces, approaching the state's
+         define Entity.PrecipitationAccumulating true // whether wetness and snow accumulate, costing a pass
+         define Entity.Wetness 0.0f // from 0 to 1, the wetness that surfaces accumulate toward
+         nonPersistent Entity.WetnessAccumulation 0.0f // how wet surfaces are, approaching wetness as above
+         define Entity.WettingTime (GameTime.ofSeconds 15.0) // for accumulated wetness to rise from dry to soaked
+         define Entity.DryingTime (GameTime.ofSeconds 30.0) // for accumulated wetness to fall from soaked to dry
+         define Entity.SnowCover 0.0f // from 0 to 1, the snow cover that surfaces accumulate toward
+         nonPersistent Entity.SnowCoverAccumulation 0.0f // how snowy surfaces are, approaching snow cover as above
+         define Entity.SnowingTime (GameTime.ofSeconds 30.0) // for accumulated snow to rise from bare to deepest
+         define Entity.MeltingTime (GameTime.ofSeconds 60.0) // for accumulated snow to fall from deepest to bare
          define Entity.ObstructionEnabled true // whether to check for shelter, which costs an extra depth pass
-         define Entity.ObstructionSpan 256.0f // the span of ground around the eye checked for shelter
-         define Entity.ObstructionHeight 64.0f // the height either side of the eye checked for shelter
+         define Entity.LightningFrequency 0.0f // in strikes per minute
          define Entity.LightningColor (color 0.8f 0.85f 1.0f 1.0f)
          define Entity.LightningBrightness 30.0f // brightness of a strike's flash at its brightest
          define Entity.LightningDistance (v2 400.0f 3000.0f) // how far from the eye strikes land
@@ -5202,10 +5219,9 @@ type WeatherFacet () =
 
     override this.Register (entity, world) =
 
-        // start surfaces as weathered as the weather leaves them rather than accumulating from nothing
-        let state = entity.GetWeatherState world
-        entity.SetSurfaceWetness state.Wetness world
-        entity.SetSurfaceSnowCover state.SnowCover world
+        // start accumulations at their targets rather than accumulating from nothing
+        entity.SetWetnessAccumulation (entity.GetWetness world) world
+        entity.SetSnowCoverAccumulation (entity.GetSnowCover world) world
 
     override this.Update (entity, world) =
 
@@ -5214,9 +5230,8 @@ type WeatherFacet () =
         // span after which precipitation repeats so that the wrap is seamless
         let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
         let delta = gameDelta.SecondsF
-        let state = entity.GetWeatherState world
         let wrap span (value : single) = value - floor (value / span) * span
-        let windOffset = entity.GetWindOffset world + state.WindVelocity * delta
+        let windOffset = entity.GetWindOffset world + entity.GetWindVelocity world * delta
         let windWrap = Constants.Environment.PrecipitationWindWrap
         entity.SetWindOffset (v2 (wrap windWrap windOffset.X) (wrap windWrap windOffset.Y)) world
         let fallOffsets = entity.GetFallOffsets world
@@ -5224,14 +5239,7 @@ type WeatherFacet () =
         let snowFallOffset = wrap Constants.Environment.PrecipitationSnowFallWrap (fallOffsets.Y + Constants.Environment.PrecipitationSnowFallSpeed * delta)
         entity.SetFallOffsets (v2 rainFallOffset snowFallOffset) world
 
-        // drift fog's variance with the wind while it evolves by rising through its noise, wrapped over the span over
-        // which its variance repeats so that the wrap is seamless
-        let fogOffset = entity.GetFogVarianceOffset world - v3 state.WindVelocity.X Constants.Environment.FogVarianceRise state.WindVelocity.Y * delta
-        let fogScale = state.FogVarianceScale
-        let fogOffset = if fogScale > 0.0f then v3 (wrap fogScale fogOffset.X) (wrap fogScale fogOffset.Y) (wrap fogScale fogOffset.Z) else fogOffset
-        entity.SetFogVarianceOffset fogOffset world
-
-        // accumulate surface wetness and snow cover toward the state's, wetting and snowing over one span of time while
+        // accumulate wetness and snow cover toward their targets, wetting and snowing over one span of time while
         // drying and melting over another
         let approach current target (riseTime : GameTime) (fallTime : GameTime) =
             let time = if target > current then riseTime else fallTime
@@ -5239,71 +5247,73 @@ type WeatherFacet () =
                 let step = single (gameDelta / time)
                 if target > current then min target (current + step) else max target (current - step)
             else target
-        let surfaceWetness = entity.GetSurfaceWetness world
-        let surfaceSnowCover = entity.GetSurfaceSnowCover world
-        entity.SetSurfaceWetness (approach surfaceWetness state.Wetness (entity.GetWettingTime world) (entity.GetDryingTime world)) world
-        entity.SetSurfaceSnowCover (approach surfaceSnowCover state.SnowCover (entity.GetSnowingTime world) (entity.GetMeltingTime world)) world
+        let wetnessAccumulation = entity.GetWetnessAccumulation world
+        let snowCoverAccumulation = entity.GetSnowCoverAccumulation world
+        entity.SetWetnessAccumulation (approach wetnessAccumulation (entity.GetWetness world) (entity.GetWettingTime world) (entity.GetDryingTime world)) world
+        entity.SetSnowCoverAccumulation (approach snowCoverAccumulation (entity.GetSnowCover world) (entity.GetSnowingTime world) (entity.GetMeltingTime world)) world
 
-        // end the current strike once it's flickered out, then strike at random as often as the state's frequency in
-        // strikes per minute
+        // end the current strike once it's flickered out, then strike at random as often as its frequency in strikes
+        // per minute
         match entity.GetLightningStrikeOpt world with
         | Some strike ->
             let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
             let localTime = gameTime - strike.LightningStrikeStartTime
             if localTime.Seconds >= Constants.Environment.LightningDurationSeconds then entity.SetLightningStrikeOpt None world
         | None -> ()
-        let strikeChance = 1.0f - exp (-state.LightningFrequency / 60.0f * delta)
+        let strikeChance = 1.0f - exp (-entity.GetLightningFrequency world / 60.0f * delta)
         if delta > 0.0f && Gen.randomf < strikeChance then strikeLightning entity world
 
     override this.Render (renderPass, entity, world) =
         match renderPass with
         | NormalPass ->
 
-            // compute the flash of the current strike while it flickers
-            let lightningColor = entity.GetLightningColor world
-            let lightningBrightness = computeLightningBrightness entity world
-
-            // request the obstruction map while anything falls or weathers surfaces so that places sheltered from it
+            // request the obstruction map while anything falls or has accumulated so that places sheltered from it
             // stay dry
-            let state = entity.GetWeatherState world
-            let surfacesWeathered =
-                entity.GetSurfaceWeatheringEnabled world &&
-                (entity.GetSurfaceWetness world > 0.0f || entity.GetSurfaceSnowCover world > 0.0f)
+            let rain = entity.GetRain world
+            let snow = entity.GetSnow world
+            let accumulated =
+                entity.GetPrecipitationAccumulating world &&
+                (entity.GetWetnessAccumulation world > 0.0f || entity.GetSnowCoverAccumulation world > 0.0f)
             if  entity.GetObstructionEnabled world &&
-                (state.Rain > 0.0f || state.Snow > 0.0f || surfacesWeathered) then
-                World.requestObstructionRender (entity.GetObstructionSpan world) (entity.GetObstructionHeight world) world
+                (rain > 0.0f || snow > 0.0f || accumulated) then
+                World.requestObstructionRender Constants.Render.ObstructionSpan Constants.Render.ObstructionHeight world
 
             // render precipitation falling from beneath the ceiling
-            if state.Rain > 0.0f || state.Snow > 0.0f then
+            if rain > 0.0f || snow > 0.0f then
                 let light = WeatherFacet.computeLight entity world
-                let wind = state.WindVelocity
+                let wind = entity.GetWindVelocity world
                 let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
                 World.enqueueRenderMessage3d
                     (RenderPrecipitation
-                        { Rain = state.Rain
-                          Snow = state.Snow
-                          Wind = v3 wind.X 0.0f wind.Y
+                        { Wind = v3 wind.X 0.0f wind.Y
+                          Rain = rain
+                          RainColor = entity.GetRainColor world
+                          RainWidth = entity.GetRainWidth world
+                          Snow = snow
+                          SnowColor = entity.GetSnowColor world
+                          SnowSize = entity.GetSnowSize world
                           WindOffset = entity.GetWindOffset world
                           FallOffsets = entity.GetFallOffsets world
                           SwayTime = gameTime % GameTime.ofSeconds Constants.Environment.PrecipitationSwayPeriodSeconds
                           Illuminance = Color (light.X, light.Y, light.Z, 1.0f)
-                          RainAsymmetry = entity.GetRainAsymmetry world
-                          SnowAsymmetry = entity.GetSnowAsymmetry world
                           CeilingOpt = entity.GetPrecipitationCeilingOpt world
                           RenderPass = renderPass })
                     world
 
-            // wet surfaces and cover them in snow where they're open to the sky
-            if surfacesWeathered then
+            // wet surfaces and cover them in snow as much as has accumulated where they're open to the sky
+            if accumulated then
                 World.enqueueRenderMessage3d
                     (RenderSurfaceWeather
-                        { Wetness = entity.GetSurfaceWetness world
-                          SnowCover = entity.GetSurfaceSnowCover world
+                        { Wetness = entity.GetWetnessAccumulation world
+                          SnowCover = entity.GetSnowCoverAccumulation world
+                          SnowColor = entity.GetSnowColor world
                           RenderPass = renderPass })
                     world
 
             // flash the strike's light over the scene from where its bolt leaves the sky, and render its bolt and the
             // glow of the clouds it leaves, placing the light at the eye so that it's never sorted out of the lights
+            let lightningColor = entity.GetLightningColor world
+            let lightningBrightness = computeLightningBrightness entity world
             match entity.GetLightningStrikeOpt world with
             | Some strike when lightningBrightness > 0.0f ->
                 let eyeCenter = World.getEye3dCenter world
