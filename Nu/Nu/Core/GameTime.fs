@@ -141,10 +141,7 @@ and [<Struct; CustomEquality; CustomComparison; TypeConverter (typeof<GameTimeCo
 
     /// Equate GameTimes.
     static member equals left right =
-        match struct (left, right) with
-        | struct (UpdateTime leftTime, UpdateTime rightTime) -> leftTime = rightTime
-        | struct (TickTime leftTime, TickTime rightTime) -> leftTime = rightTime
-        | struct (_, _) -> false
+        GameTime.binary (=) (=) left right
 
     /// Compare GameTimes.
     static member compare left right =
