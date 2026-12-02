@@ -863,15 +863,18 @@ type EnvironmentDispatcher () =
                         entity.SetWeatherTarget preset world
                 ImGui.EndCombo ()
 
-            // sync the weather's state to the target, which skips the rest of the transition
-            if ImGui.Button "Sync Weather State to Target" then
+            // drive the time of day at once, then sync the weather's state to the target, which skips the rest of the
+            // transition, and drive what the state drives, all at once since time may be halted while editing
+            if ImGui.Button "Sync Environment" then
+                append.EditContext.Snapshot (ChangeProperty (None, nameof Entity.WeatherState)) world
+                driveTimeOfDay entity world
                 match tryGetWeather entity world with
                 | Some weather ->
-                    append.EditContext.Snapshot (ChangeProperty (None, nameof Entity.WeatherState)) world
                     let target = entity.GetWeatherTarget world
                     weather.SetWeatherState target world
                     weather.SetSurfaceWetness target.Wetness world
                     weather.SetSurfaceSnowCover target.SnowCover world
+                    driveWeather entity weather world
                 | None -> ()
 
         | _ -> ()
