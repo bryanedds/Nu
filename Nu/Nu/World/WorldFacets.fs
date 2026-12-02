@@ -3448,6 +3448,7 @@ type StaticBillboardFacet () =
         let shadowObstructs = castShadow && transform.ShadowObstructs
         if (not renderPass.IsShadowPass || castShadow) && (not renderPass.IsObstructionPass || shadowObstructs) then
             let affineMatrix = transform.AffineMatrix
+            let static_ = transform.Static
             let presence = transform.Presence
             let insetOpt = entity.GetInsetOpt world
             let material = entity.GetMaterial world
@@ -3459,7 +3460,7 @@ type StaticBillboardFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderBillboardFast (&affineMatrix, castShadow, presence, ValueOption.ofOption insetOpt, orientUp, planar, material, properties, shadowOffset, renderType, renderPass, world)
+            World.renderBillboardFast (&affineMatrix, castShadow, static_, presence, ValueOption.ofOption insetOpt, orientUp, planar, material, properties, shadowOffset, renderType, renderPass, world)
 
     override this.RayCast (ray, entity, world) =
         // TODO: P1: intersect against oriented quad rather than bounds.
@@ -3516,6 +3517,7 @@ type AnimatedBillboardFacet () =
         let shadowObstructs = castShadow && transform.ShadowObstructs
         if (not renderPass.IsShadowPass || castShadow) && (not renderPass.IsObstructionPass || shadowObstructs) then
             let affineMatrix = transform.AffineMatrix
+            let static_ = transform.Static
             let presence = transform.Presence
             let insetOpt = getSpriteInsetOpt entity world
             let material = entity.GetMaterial world
@@ -3527,7 +3529,7 @@ type AnimatedBillboardFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderBillboardFast (&affineMatrix, castShadow, presence, ValueOption.ofOption insetOpt, orientUp, planar, material, properties, shadowOffset, renderType, renderPass, world)
+            World.renderBillboardFast (&affineMatrix, castShadow, static_, presence, ValueOption.ofOption insetOpt, orientUp, planar, material, properties, shadowOffset, renderType, renderPass, world)
 
     override this.RayCast (ray, entity, world) =
         // TODO: P1: intersect against oriented quad rather than bounds.
@@ -3862,6 +3864,7 @@ type StaticModelFacet () =
         let shadowObstructs = castShadow && transform.ShadowObstructs
         if (not renderPass.IsShadowPass || castShadow) && (not renderPass.IsObstructionPass || shadowObstructs) then
             let affineMatrix = transform.AffineMatrix
+            let static_ = transform.Static
             let presence = transform.Presence
             let insetOpt = ValueOption.ofOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
@@ -3871,7 +3874,7 @@ type StaticModelFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderStaticModelFast (&affineMatrix, castShadow, presence, insetOpt, material, properties, staticModel, renderType, renderPass, world)
+            World.renderStaticModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, staticModel, renderType, renderPass, world)
 
     override this.GetAttributesInferred (entity, world) =
         let staticModel = entity.GetStaticModel world
@@ -3933,6 +3936,7 @@ type StaticModelSurfaceFacet () =
         let shadowObstructs = castShadow && transform.ShadowObstructs
         if (not renderPass.IsShadowPass || castShadow) && (not renderPass.IsObstructionPass || shadowObstructs) then
             let affineMatrix = transform.AffineMatrix
+            let static_ = transform.Static
             let presence = transform.Presence
             let insetOpt = Option.toValueOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
@@ -3943,7 +3947,7 @@ type StaticModelSurfaceFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderStaticModelSurfaceFast (&affineMatrix, castShadow, presence, insetOpt, material, properties, staticModel, surfaceIndex, renderType, renderPass, world)
+            World.renderStaticModelSurfaceFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, staticModel, surfaceIndex, renderType, renderPass, world)
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetStaticModelMetadata (entity.GetStaticModel world) with
@@ -4165,6 +4169,7 @@ type AnimatedModelFacet () =
         let shadowObstructs = castShadow && transform.ShadowObstructs
         if (not renderPass.IsShadowPass || castShadow) && (not renderPass.IsObstructionPass || shadowObstructs) then
             let affineMatrix = transform.AffineMatrix
+            let static_ = transform.Static
             let presence = transform.Presence
             let insetOpt = Option.toValueOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
@@ -4177,7 +4182,7 @@ type AnimatedModelFacet () =
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
             match entity.GetBoneTransformsOpt world with
-            | Some boneTransforms -> World.renderAnimatedModelFast (&affineMatrix, castShadow, presence, insetOpt, material, properties, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
+            | Some boneTransforms -> World.renderAnimatedModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
             | None -> ()
 
     override this.GetAttributesInferred (entity, world) =
@@ -4381,6 +4386,7 @@ type TerrainFacet () =
             let terrainDescriptor =
                 { Bounds = transform.Bounds3d
                   CastShadow = castShadow
+                  Static = transform.Static
                   InsetOpt = entity.GetInsetOpt world
                   Material = entity.GetTerrainMaterial world
                   MaterialProperties = entity.GetTerrainMaterialProperties world
@@ -4653,6 +4659,7 @@ type FoliageFacet () =
         let heightMap = terrain.GetHeightMap world
         let normalImageOpt = terrain.GetNormalImageOpt world
         let presenceConferred = entity.GetPresenceConferred world
+        let static_ = entity.GetStatic world
         let castShadow = entity.GetCastShadow world
         let shadowObstructs = entity.GetShadowObstructs world
         let staticModel = entity.GetStaticModel world
@@ -4787,6 +4794,7 @@ type FoliageFacet () =
                                     items.Add
                                         { ModelMatrix = modelMatrix
                                           CastShadow = castShadow
+                                          Static = static_
                                           ShadowObstructs = shadowObstructs
                                           Presence = presenceConferred
                                           Inset = box2Zero
@@ -4883,6 +4891,7 @@ type FoliageFacet () =
 
     override this.Register (entity, world) =
         World.sense (nameof handleGenerationChange) entity.PresenceConferred.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.Static.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.CastShadow.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.ShadowObstructs.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.StaticModel.ChangeEvent entity (nameof FoliageFacet) world

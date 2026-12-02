@@ -152,7 +152,7 @@ module Attachment =
     /// Create geometry attachments.
     let createGeometryAttachments resolutionX resolutionY context =
         let depth = createColorAttachment Texture2d VkImageUsageFlags.Sampled R32f Red resolutionX resolutionY context
-        let albedo = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
+        let albedoPlus = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
         let material = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
         let normalPlus = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
         let subdermalPlus = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
@@ -160,13 +160,13 @@ module Attachment =
         let clearCoatPlus = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
         let userDefinedBuffer = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
         let depthBuffer = createDepthAttachment VkImageUsageFlags.None resolutionX resolutionY context
-        (depth, albedo, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer)
+        (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer)
     
     /// Update size of geometry attachments.
-    let updateGeometryAttachmentsSize resolutionX resolutionY (depth, albedo, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) context =
+    let updateGeometryAttachmentsSize resolutionX resolutionY (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) context =
         let metadata = TextureMetadata.make resolutionX resolutionY
         Texture.updateSize metadata depth context
-        Texture.updateSize metadata albedo context
+        Texture.updateSize metadata albedoPlus context
         Texture.updateSize metadata material context
         Texture.updateSize metadata normalPlus context
         Texture.updateSize metadata subdermalPlus context
@@ -176,9 +176,9 @@ module Attachment =
         Texture.updateSize metadata depthBuffer context
 
     /// Destroy geometry attachments.
-    let destroyGeometryAttachments (depth : Texture, albedo : Texture, material : Texture, normalPlus : Texture, subdermalPlus : Texture, scatterPlus : Texture, clearCoatPlus : Texture, userDefinedBuffer : Texture, depthBuffer : Texture) context =
+    let destroyGeometryAttachments (depth : Texture, albedoPlus : Texture, material : Texture, normalPlus : Texture, subdermalPlus : Texture, scatterPlus : Texture, clearCoatPlus : Texture, userDefinedBuffer : Texture, depthBuffer : Texture) context =
         Texture.destroy depth context
-        Texture.destroy albedo context
+        Texture.destroy albedoPlus context
         Texture.destroy material context
         Texture.destroy normalPlus context
         Texture.destroy subdermalPlus context

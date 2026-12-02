@@ -50,7 +50,7 @@ layout(location = 8) flat in vec4 sharedSettings[2];
 layout(location = 10) flat in vec4 userDefinedSettings[2];
 
 layout(location = 0) out float depthOut;
-layout(location = 1) out vec3 albedoOut;
+layout(location = 1) out vec4 albedoPlusOut;
 layout(location = 2) out vec4 materialOut;
 layout(location = 3) out vec4 normalPlusOut;
 layout(location = 4) out vec4 subdermalPlusOut;
@@ -105,9 +105,9 @@ void main()
     vec3 binormal = -normalize(cross(normal, tangent));
     mat3 toWorld = mat3(tangent, binormal, normal);
 
-    // compute albedo
+    // compute albedo, marking whether the surface accepts snow cover (only static surfaces do)
     vec4 albedoSample = texture(sampler2D(albedoTexture, materialRepeatSampler), texCoords);
-    albedoOut = vec3(userDefinedSettings[0][0]) - pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb;
+    albedoPlusOut = vec4(vec3(userDefinedSettings[0][0]) - pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb, material2.z);
 
     // compute normal and ignore local light maps
     normalPlusOut.xyz = normalize(toWorld * decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), texCoords).xy));
@@ -139,7 +139,7 @@ void main()
         vec4 subdermal = texture(sampler2D(subdermalTexture, materialRepeatSampler), texCoords);
         float finenessOffset = subsurfacePlus.r;
         float fineness = texture(sampler2D(finenessTexture, materialRepeatSampler), texCoords).r;
-        subdermalPlusOut.rgb = subdermal.a == 0.0 ? saturate(albedoOut, 1.5) : subdermal.rgb;
+        subdermalPlusOut.rgb = subdermal.a == 0.0 ? saturate(albedoPlusOut.rgb, 1.5) : subdermal.rgb;
         subdermalPlusOut.a = clamp(fineness + finenessOffset, 0.0, 1.5);
         vec4 scatter = texture(sampler2D(scatterTexture, materialRepeatSampler), texCoords);
         if (scatter.a == 0.0)

@@ -325,6 +325,7 @@ type CharacterDispatcher () =
                  Entity.MountOpt .= None
                  Entity.Visible @= visible
                  Entity.Pickable .= false
+                 Entity.ShadowObstructs .= false
                  Entity.StaticModel @= entity.GetWeaponModel world
                  Entity.BodyType .= Static
                  Entity.BodyShape .= BoxShape { Size = v3 0.3f 1.2f 0.3f; TransformOpt = Some (Affine.makeTranslation (v3 0.0f 0.6f 0.0f)); PropertiesOpt = None }

@@ -74,7 +74,7 @@ layout(set = 0, binding = 1) uniform Lighting2Uniform { Lighting3d2Struct lighti
 layout(set = 0, binding = 2) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
 layout(set = 0, binding = 3) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS]; };
 layout(set = 0, binding = 4) uniform texture2D depthTexture;
-layout(set = 0, binding = 5) uniform texture2D albedoTexture;
+layout(set = 0, binding = 5) uniform texture2D albedoPlusTexture;
 layout(set = 0, binding = 6) uniform texture2D materialTexture;
 layout(set = 0, binding = 7) uniform texture2D normalPlusTexture;
 layout(set = 0, binding = 8) uniform texture2D subdermalPlusTexture;
@@ -598,7 +598,7 @@ void main()
         vec4 position = depthToPosition(depth, texCoords);
 
         // retrieve remaining data from geometry buffers
-        vec3 albedo = texture(sampler2D(albedoTexture, unfilteredSampler), texCoords).rgb;
+        vec3 albedo = texture(sampler2D(albedoPlusTexture, unfilteredSampler), texCoords).rgb;
         vec4 material = texture(sampler2D(materialTexture, unfilteredSampler), texCoords);
         vec3 normal = normalize(texture(sampler2D(normalPlusTexture, unfilteredSampler), texCoords).xyz);
         vec4 subdermalPlus = vec4(0.0);

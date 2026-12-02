@@ -125,6 +125,7 @@ type BlockMapDispatcher () =
                 let blockMapScale = blockMap.Scale
                 let blockMapSize = blockMap.Size
                 let bounds = entity.GetBounds world
+                let static_ = entity.GetStatic world
                 let material =
                     { Material.empty with
                         AlbedoImageOpt = ValueSome Assets.Default.Albedo
@@ -137,7 +138,7 @@ type BlockMapDispatcher () =
                             let modelMatrix = Matrix4x4.CreateTranslation position
                             let properties = { MaterialProperties.empty with AlbedoOpt = ValueSome color }
                             World.renderStaticModelSurfaceFast
-                                (&modelMatrix, blockMap.Config.CastShadows, Omnipresent, ValueNone, material, properties,
+                                (&modelMatrix, blockMap.Config.CastShadows, static_, Omnipresent, ValueNone, material, properties,
                                  Assets.Default.StaticModel, 0, DeferredRenderType, renderPass, world)
                         | None -> ()
 
@@ -166,7 +167,7 @@ type BlockMapDispatcher () =
                                 let offset = offsetI.V3 * blockMapScale
                                 let modelMatrix = Matrix4x4.CreateTranslation (position + offset)
                                 World.renderStaticModelSurfaceFast
-                                    (&modelMatrix, blockMap.Config.CastShadows, Omnipresent, ValueNone, material, properties,
+                                    (&modelMatrix, blockMap.Config.CastShadows, false, Omnipresent, ValueNone, material, properties,
                                      Assets.Default.StaticModel, 0, DeferredRenderType, renderPass, world)
                         | None -> ()
                     | None -> ()

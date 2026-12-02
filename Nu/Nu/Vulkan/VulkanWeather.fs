@@ -74,7 +74,7 @@ type SurfaceWeatherStruct =
 
 /// The geometry buffers that weathered surfaces are written to, read in place of the originals by the passes after.
 type SurfaceWeatherAttachments =
-    { WeatheredAlbedoTexture : Texture
+    { WeatheredAlbedoPlusTexture : Texture
       WeatheredMaterialTexture : Texture
       WeatheredNormalPlusTexture : Texture
       WeatheredClearCoatPlusTexture : Texture }
@@ -388,21 +388,21 @@ module Weather =
 
     /// Create the geometry buffers that weathered surfaces are written to, matching the formats of the originals.
     let createSurfaceWeatherAttachments resolutionX resolutionY context : SurfaceWeatherAttachments =
-        { WeatheredAlbedoTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
+        { WeatheredAlbedoPlusTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
           WeatheredMaterialTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
           WeatheredNormalPlusTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
           WeatheredClearCoatPlusTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context }
 
     /// Update the size of the geometry buffers that weathered surfaces are written to.
     let updateSurfaceWeatherAttachmentsSize resolutionX resolutionY (attachments : SurfaceWeatherAttachments) context =
-        Attachment.updateColorAttachmentSize resolutionX resolutionY attachments.WeatheredAlbedoTexture context
+        Attachment.updateColorAttachmentSize resolutionX resolutionY attachments.WeatheredAlbedoPlusTexture context
         Attachment.updateColorAttachmentSize resolutionX resolutionY attachments.WeatheredMaterialTexture context
         Attachment.updateColorAttachmentSize resolutionX resolutionY attachments.WeatheredNormalPlusTexture context
         Attachment.updateColorAttachmentSize resolutionX resolutionY attachments.WeatheredClearCoatPlusTexture context
 
     /// Destroy the geometry buffers that weathered surfaces are written to.
     let destroySurfaceWeatherAttachments (attachments : SurfaceWeatherAttachments) context =
-        Texture.destroy attachments.WeatheredAlbedoTexture context
+        Texture.destroy attachments.WeatheredAlbedoPlusTexture context
         Texture.destroy attachments.WeatheredMaterialTexture context
         Texture.destroy attachments.WeatheredNormalPlusTexture context
         Texture.destroy attachments.WeatheredClearCoatPlusTexture context
@@ -419,7 +419,7 @@ module Weather =
                     [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // eye
                       Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // surface weather
                       Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
-                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // albedoTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // albedoPlusTexture
                       Pipeline.descriptor 4 SampledImage FragmentStage 1 // materialTexture
                       Pipeline.descriptor 5 SampledImage FragmentStage 1 // normalPlusTexture
                       Pipeline.descriptor 6 SampledImage FragmentStage 1 // clearCoatPlusTexture
@@ -427,7 +427,7 @@ module Weather =
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // unfilteredSampler
                 [||]
-                [|attachments.WeatheredAlbedoTexture.ImageFormat
+                [|attachments.WeatheredAlbedoPlusTexture.ImageFormat
                   attachments.WeatheredMaterialTexture.ImageFormat
                   attachments.WeatheredNormalPlusTexture.ImageFormat
                   attachments.WeatheredClearCoatPlusTexture.ImageFormat|]
@@ -453,7 +453,7 @@ module Weather =
         (obstructionOpt : struct (Matrix4x4 * single) voption)
         (obstructionTexture : Texture)
         (depthTexture : Texture)
-        (albedoTexture : Texture)
+        (albedoPlusTexture : Texture)
         (materialTexture : Texture)
         (normalPlusTexture : Texture)
         (clearCoatPlusTexture : Texture)
@@ -492,7 +492,7 @@ module Weather =
                 VulkanBuffer.uploadValue surfaceWeather pipeline.SurfaceWeatherUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.SurfaceWeatherUniform vkSet
                 Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 3 0 albedoTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 albedoPlusTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 4 0 materialTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 5 0 normalPlusTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 6 0 clearCoatPlusTexture vkSet
@@ -504,7 +504,7 @@ module Weather =
 
             // set up render
             let weatheredTextures =
-                [|attachments.WeatheredAlbedoTexture
+                [|attachments.WeatheredAlbedoPlusTexture
                   attachments.WeatheredMaterialTexture
                   attachments.WeatheredNormalPlusTexture
                   attachments.WeatheredClearCoatPlusTexture|]

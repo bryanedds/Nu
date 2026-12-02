@@ -83,7 +83,7 @@ struct Lighting3dStruct
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 layout(set = 0, binding = 1) uniform Lighting3dUniform { Lighting3dStruct lighting; };
 layout(set = 0, binding = 2) uniform texture2D depthTexture;
-layout(set = 0, binding = 3) uniform texture2D albedoTexture;
+layout(set = 0, binding = 3) uniform texture2D albedoPlusTexture;
 layout(set = 0, binding = 4) uniform texture2D materialTexture;
 layout(set = 0, binding = 5) uniform texture2D normalPlusTexture;
 layout(set = 0, binding = 6) uniform texture2D clearCoatPlusTexture;
@@ -235,7 +235,7 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
                         vec2 offset = roughness * texelSize * SSRL_BLUR_SCALAR * SSRL_BLUR_KERNEL[i];
                         if (i == 0 || texture(sampler2D(depthTexture, unfilteredSampler), currentTexCoords + offset).r > 0.0)
                         {
-                            albedo += texture(sampler2D(albedoTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
+                            albedo += texture(sampler2D(albedoPlusTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
                             lightAccum += texture(sampler2D(lightAccumTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
                             irradiance += texture(sampler2D(irradianceTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
                             environmentFilter += texture(sampler2D(environmentFilterTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
@@ -299,7 +299,7 @@ void main()
     vec4 position = depthToPosition(depth, texCoords);
 
     // retrieve remaining data from geometry buffers
-    vec3 albedo = texture(sampler2D(albedoTexture, unfilteredSampler), texCoords).rgb;
+    vec3 albedo = texture(sampler2D(albedoPlusTexture, unfilteredSampler), texCoords).rgb;
     vec4 material = texture(sampler2D(materialTexture, unfilteredSampler), texCoords);
     vec3 normal = normalize(texture(sampler2D(normalPlusTexture, unfilteredSampler), texCoords).xyz);
     vec2 clearCoatPlus = texture(sampler2D(clearCoatPlusTexture, unfilteredSampler), texCoords).rg;

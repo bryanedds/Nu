@@ -4716,7 +4716,7 @@ module PhysicallyBased =
                       Pipeline.descriptor 2 UniformBuffer FragmentStage 1 // lights
                       Pipeline.descriptor 3 UniformBuffer FragmentStage 1 // shadowMatrices
                       Pipeline.descriptor 4 SampledImage FragmentStage 1 // depth
-                      Pipeline.descriptor 5 SampledImage FragmentStage 1 // albedo
+                      Pipeline.descriptor 5 SampledImage FragmentStage 1 // albedoPlus
                       Pipeline.descriptor 6 SampledImage FragmentStage 1 // material
                       Pipeline.descriptor 7 SampledImage FragmentStage 1 // normalPlus
                       Pipeline.descriptor 8 SampledImage FragmentStage 1 // subdermalPlus
@@ -4761,7 +4761,7 @@ module PhysicallyBased =
         (lightShadowDensity : single)
         (sssEnabled : int)
         (depthTexture : Texture)
-        (albedoTexture : Texture)
+        (albedoPlusTexture : Texture)
         (materialTexture : Texture)
         (normalPlusTexture : Texture)
         (subdermalPlusTexture : Texture)
@@ -4872,7 +4872,7 @@ module PhysicallyBased =
 
                 // specify textures
                 Pipeline.writeDescriptorSampledTexture 4 0 depthTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 5 0 albedoTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 5 0 albedoPlusTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 6 0 materialTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 7 0 normalPlusTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 8 0 subdermalPlusTexture vkSet
@@ -5881,7 +5881,7 @@ module PhysicallyBased =
                     [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // eye
                       Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // lighting
                       Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
-                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // albedoTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // albedoPlusTexture
                       Pipeline.descriptor 4 SampledImage FragmentStage 1 // materialTexture
                       Pipeline.descriptor 5 SampledImage FragmentStage 1 // normalPlusTexture
                       Pipeline.descriptor 6 SampledImage FragmentStage 1 // clearCoatPlusTexture
@@ -5935,7 +5935,7 @@ module PhysicallyBased =
         (ssrlEdgeHorizontalMargin : single)
         (ssrlEdgeVerticalMargin : single)
         (depthTexture : Texture)
-        (albedoTexture : Texture)
+        (albedoPlusTexture : Texture)
         (materialTexture : Texture)
         (normalPlusTexture : Texture)
         (clearCoatPlusTexture : Texture)
@@ -5998,7 +5998,7 @@ module PhysicallyBased =
 
                 // specify textures
                 Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 3 0 albedoTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 albedoPlusTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 4 0 materialTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 5 0 normalPlusTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 6 0 clearCoatPlusTexture vkSet
@@ -6821,10 +6821,10 @@ module PhysicallyBased =
                 context
 
         // create deferred static pipeline
-        let (depth, albedo, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) =
+        let (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) =
             attachments.GeometryAttachments
         let deferredColorAttachmentFormats =
-            [|depth.ImageFormat; albedo.ImageFormat; material.ImageFormat; normalPlus.ImageFormat; subdermalPlus.ImageFormat; scatterPlus.ImageFormat; clearCoatPlus.ImageFormat; userDefinedBuffer.ImageFormat|]
+            [|depth.ImageFormat; albedoPlus.ImageFormat; material.ImageFormat; normalPlus.ImageFormat; subdermalPlus.ImageFormat; scatterPlus.ImageFormat; clearCoatPlus.ImageFormat; userDefinedBuffer.ImageFormat|]
         let deferredStaticPipeline =
             createPhysicallyBasedPipeline
                 lightMapsMax

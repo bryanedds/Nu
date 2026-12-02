@@ -1,11 +1,12 @@
 #version 450 core
 
-// Weathers the surfaces in the geometry buffers where they're open to the sky, writing them to a second set of
-// geometry buffers that the passes after it read in place of the first. Wetness darkens porous surfaces, smooths them,
-// and lays a film of water over them as a clear coat, after Lagarde's 'Water drop' series (2013). Snow settles on
-// surfaces that face up, spreading to steeper ones as it deepens, in patches that vary with position. Shelter comes
-// from the obstruction map rendered looking straight down, checked a little off each surface along its normal so that a
-// wall isn't sheltered by its own top.
+// Weathers the surfaces in the geometry buffers where they're open to the sky, writing them to a second set of geometry
+// buffers that the passes after it read in place of the first. Wetness darkens porous surfaces, smooths them, and lays
+// a film of water over them as a clear coat, after Lagarde's 'Water drop' series (2013). Snow settles on surfaces that
+// face up, spreading to steeper ones as it deepens, in patches that vary with position, but only on those that accept
+// it as marked in albedo plus's alpha, which animated surfaces don't since snow can't follow them. Shelter comes from
+// the obstruction map rendered looking straight down, checked a little off each surface along its normal so that a wall
+// isn't sheltered by its own top.
 
 const float OBSTRUCTION_BIAS = 0.1; // the depth below an obstructor before a surface counts as sheltered
 const float OBSTRUCTION_NORMAL_OFFSET = 0.35; // the distance off a surface along its normal at which shelter is checked
@@ -46,7 +47,7 @@ struct SurfaceWeatherStruct
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 layout(set = 0, binding = 1) uniform SurfaceWeatherUniform { SurfaceWeatherStruct surfaceWeather; };
 layout(set = 0, binding = 2) uniform texture2D depthTexture;
-layout(set = 0, binding = 3) uniform texture2D albedoTexture;
+layout(set = 0, binding = 3) uniform texture2D albedoPlusTexture;
 layout(set = 0, binding = 4) uniform texture2D materialTexture;
 layout(set = 0, binding = 5) uniform texture2D normalPlusTexture;
 layout(set = 0, binding = 6) uniform texture2D clearCoatPlusTexture;
@@ -56,7 +57,7 @@ layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 
 layout(location = 0) in vec2 texCoords;
 
-layout(location = 0) out vec4 albedoOut;
+layout(location = 0) out vec4 albedoPlusOut;
 layout(location = 1) out vec4 materialOut;
 layout(location = 2) out vec4 normalPlusOut;
 layout(location = 3) out vec4 clearCoatPlusOut;
@@ -149,7 +150,7 @@ float computeExposure(vec3 position, vec3 normal)
 void main()
 {
     // retrieve geometry buffers, passing them through where nothing was written
-    vec4 albedo = texture(sampler2D(albedoTexture, unfilteredSampler), texCoords);
+    vec4 albedoPlus = texture(sampler2D(albedoPlusTexture, unfilteredSampler), texCoords);
     vec4 material = texture(sampler2D(materialTexture, unfilteredSampler), texCoords);
     vec4 normalPlus = texture(sampler2D(normalPlusTexture, unfilteredSampler), texCoords);
     vec4 clearCoatPlus = texture(sampler2D(clearCoatPlusTexture, unfilteredSampler), texCoords);
@@ -162,11 +163,13 @@ void main()
         vec3 up = vec3(0.0, 1.0, 0.0);
         float exposure = computeExposure(position.xyz, normal);
 
-        // compute snow, its edge descending from facing straight up toward its steepest slope as it deepens
+        // compute snow, its edge descending from facing straight up toward its steepest slope as it deepens, on
+        // surfaces that accept it
         vec3 patchPosition = position.xyz * SNOW_PATCH_SCALE;
         float patches = (valueNoise(patchPosition) * 0.65 + valueNoise(patchPosition * 4.0) * 0.35) * 2.0 - 1.0;
         float snowEdge = mix(1.0 + SNOW_PATCHINESS, SNOW_SLOPE_MIN, surfaceWeather.snowCover);
-        float snow = smoothstep(snowEdge, snowEdge + SNOW_SOFTNESS, normal.y + patches * SNOW_PATCHINESS) * exposure;
+        float snowSlope = smoothstep(snowEdge, snowEdge + SNOW_SOFTNESS, normal.y + patches * SNOW_PATCHINESS);
+        float snow = snowSlope * exposure * albedoPlus.a;
 
         // wet the surface where it's not under snow, darkening it in proportion to how porous it is
         float wet = surfaceWeather.wetness * exposure * (1.0 - snow);
@@ -175,7 +178,7 @@ void main()
             float porosityRange = POROSITY_ROUGHNESS_END - POROSITY_ROUGHNESS_BEGIN;
             float porosity = clamp((material.r - POROSITY_ROUGHNESS_BEGIN) / porosityRange, 0.0, 1.0);
             porosity *= 1.0 - material.g; // metal doesn't soak
-            albedo.rgb *= 1.0 - WET_DARKENING * wet * porosity;
+            albedoPlus.rgb *= 1.0 - WET_DARKENING * wet * porosity;
             float roughness = material.r;
             float wetRoughness = roughness * WET_ROUGHNESS_SCALAR;
             material.r = mix(roughness, wetRoughness, wet);
@@ -194,7 +197,7 @@ void main()
         // cover the surface in snow, burying its metal, crevices, emission, and clear coat
         if (snow > 0.0)
         {
-            albedo.rgb = mix(albedo.rgb, surfaceWeather.snowAlbedo, snow);
+            albedoPlus.rgb = mix(albedoPlus.rgb, surfaceWeather.snowAlbedo, snow);
             material.r = mix(material.r, SNOW_ROUGHNESS, snow);
             material.g *= 1.0 - snow;
             material.b = mix(material.b, 1.0, snow);
@@ -205,7 +208,7 @@ void main()
     }
 
     // write weathered geometry buffers
-    albedoOut = albedo;
+    albedoPlusOut = albedoPlus;
     materialOut = material;
     normalPlusOut = normalPlus;
     clearCoatPlusOut = clearCoatPlus;
