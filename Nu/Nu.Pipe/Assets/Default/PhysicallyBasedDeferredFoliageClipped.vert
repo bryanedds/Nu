@@ -1,10 +1,18 @@
 #version 450 core
 
+// Places the instances that FoliageFacet generates and animates them by the wind. Each instance bends down-wind by
+// gusts sampled at its root from the red channel of the wind texture, scrolled by how far the wind has carried them,
+// so that the whole instance sways together as gusts travel, and flutters across the wind by its green channel sampled
+// per vertex so that its parts fall out of step. Bending grows toward the tip and lowers it to roughly preserve the
+// instance's length. Instances collapse into their roots as they near the draw distance from the eye and roughen on
+// the way there. The wind and distance settings arrive in the shared settings that FoliageFacet overrides per frame.
+
 const float TAU = 6.28318530718;
 const float GUST_BACKSWING = 0.3; // gust noise below this bends instances slightly against the wind
 const float GUST_SCALE = 1.0 / 24.0; // gust noise tiles per meter (must match Constants.Foliage.GustTileSize)
 const float FLUTTER_SCALE = 0.25; // flutter noise tiles per meter
 const float FLUTTER_OSCILLATIONS = 90.0; // flutter oscillations per wind cycle (a whole number for a seamless wrap)
+const float SETTING_PACK_SCALE = 1024.0; // packing scale of paired settings (must match the Constants.Foliage one)
 
 const int TEX_COORDS_OFFSET_VERTS = 6;
 
@@ -91,23 +99,25 @@ void main()
     // extract wind settings
     float phase = sharedSettings[0].x;
     float strength = sharedSettings[0].y;
-    vec2 gustScroll = sharedSettings[0].zw;
-    float roughenEnd = sharedSettings[1].x;
-    float collapseBegin = sharedSettings[1].y;
-    float drawDistance = sharedSettings[1].z;
+    vec2 gustOffset = sharedSettings[0].zw;
+    float windAngle = sharedSettings[1].x;
+    float drawDistance = sharedSettings[1].y;
+    float distanceFractions = sharedSettings[1].z; // roughening end and collapse beginning, packed
     float flutterStrength = sharedSettings[1].w;
-    vec2 windDirection = dot(gustScroll, gustScroll) > 0.0 ? normalize(gustScroll) : vec2(1.0, 0.0);
+    float roughenEnd = floor(distanceFractions / SETTING_PACK_SCALE) / (SETTING_PACK_SCALE - 1.0) * drawDistance;
+    float collapseBegin = mod(distanceFractions, SETTING_PACK_SCALE) / (SETTING_PACK_SCALE - 1.0) * drawDistance;
+    vec2 windDirection = vec2(cos(windAngle), sin(windAngle));
     vec2 windSide = vec2(-windDirection.y, windDirection.x);
 
     // compute gust, sampled at the root so that the whole instance sways together as gusts travel down-wind
-    vec2 gustCoords = root.xz * GUST_SCALE - gustScroll * phase;
+    vec2 gustCoords = (root.xz - gustOffset) * GUST_SCALE;
     float gust = textureLod(sampler2D(sharedImage0Texture, materialRepeatSampler), gustCoords, 0.0).r;
     float gustBend = (gust - GUST_BACKSWING) * strength;
 
     // compute flutter, sampled per vertex so that the parts of an instance fall out of step
     positionOut = model * vec4(position, 1.0);
     float instanceHash = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
-    vec2 flutterCoords = positionOut.xz * FLUTTER_SCALE - gustScroll * 2.0 * phase;
+    vec2 flutterCoords = positionOut.xz * FLUTTER_SCALE - gustOffset * GUST_SCALE * 2.0;
     float flutterNoise = textureLod(sampler2D(sharedImage0Texture, materialRepeatSampler), flutterCoords, 0.0).g;
     float flutterWave = sin(TAU * (phase * FLUTTER_OSCILLATIONS + instanceHash + position.y * 0.5));
     float flutter = flutterWave * flutterNoise * flutterStrength * (0.5 + gust);

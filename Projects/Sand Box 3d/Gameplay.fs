@@ -27,10 +27,15 @@ type GameplayDispatcher () =
         [define Screen.GameplayState Quit]
 
     // here we define the behavior of our gameplay
-    override this.Process (_, screen, world) =
+    override this.Process (results, screen, world) =
 
         // only process when selected
         if screen.GetSelected world then
+
+            // initialize eye transform
+            if FQueue.contains Select results then
+                World.setEye3dCenter (v3 140.0f -26.75f -55.0f) world
+                World.setEye3dRotation (Math.DegreesToRadians3d (v3 -180.0f 90.0f -180.0f)).RollPitchYaw world
 
             // begin scene declaration
             // NOTE: unlike MMCC, ImSim works more smoothly by placing gui entities in the default Scene group instead

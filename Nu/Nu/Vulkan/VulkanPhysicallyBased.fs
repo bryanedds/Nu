@@ -113,37 +113,42 @@ type Lighting3dStruct =
     [<FieldOffset(72)>] val mutable fogFinish : single
     [<FieldOffset(76)>] val mutable fogDensity : single
     [<FieldOffset(80)>] val mutable fogColor : Vector4
-    [<FieldOffset(96)>] val mutable ssvfEnabled : int
-    [<FieldOffset(100)>] val mutable ssvfIntensity : single
-    [<FieldOffset(104)>] val mutable ssvfSteps : int
-    [<FieldOffset(108)>] val mutable ssvfAsymmetry : single
-    [<FieldOffset(112)>] val mutable ssrrEnabled : int
-    [<FieldOffset(116)>] val mutable ssrrIntensity : single
-    [<FieldOffset(120)>] val mutable ssrrDetail : single
-    [<FieldOffset(124)>] val mutable ssrrRefinementsMax : int
-    [<FieldOffset(128)>] val mutable ssrrRayThickness : single
-    [<FieldOffset(132)>] val mutable ssrrDistanceCutoff : single
-    [<FieldOffset(136)>] val mutable ssrrDistanceCutoffMargin : single
-    [<FieldOffset(140)>] val mutable ssrrEdgeHorizontalMargin : single
-    [<FieldOffset(144)>] val mutable ssrrEdgeVerticalMargin : single
-    [<FieldOffset(148)>] val mutable ssrlEnabled : int
-    [<FieldOffset(152)>] val mutable ssrlIntensity : single
-    [<FieldOffset(156)>] val mutable ssrlDetail : single
-    [<FieldOffset(160)>] val mutable ssrlRefinementsMax : int
-    [<FieldOffset(164)>] val mutable ssrlRayThickness : single
-    [<FieldOffset(168)>] val mutable ssrlTowardEyeCutoff : single
-    [<FieldOffset(172)>] val mutable ssrlDepthCutoff : single
-    [<FieldOffset(176)>] val mutable ssrlDepthCutoffMargin : single
-    [<FieldOffset(180)>] val mutable ssrlDistanceCutoff : single
-    [<FieldOffset(184)>] val mutable ssrlDistanceCutoffMargin : single
-    [<FieldOffset(188)>] val mutable ssrlRoughnessCutoff : single
-    [<FieldOffset(192)>] val mutable ssrlRoughnessCutoffMargin : single
-    [<FieldOffset(196)>] val mutable ssrlSlopeCutoff : single
-    [<FieldOffset(200)>] val mutable ssrlSlopeCutoffMargin : single
-    [<FieldOffset(204)>] val mutable ssrlEdgeHorizontalMargin : single
-    [<FieldOffset(208)>] val mutable ssrlEdgeVerticalMargin : single
-    [<FieldOffset(212)>] val mutable shadowNear : single
-    [<FieldOffset(216)>] val mutable shadowCascadeSplitLambda : single
+    [<FieldOffset(96)>] val mutable fogVarianceOffset : Vector3
+    [<FieldOffset(108)>] val mutable fogVariance : single
+    [<FieldOffset(112)>] val mutable fogVarianceScale : single
+    [<FieldOffset(116)>] val mutable fogBaseHeight : single
+    [<FieldOffset(120)>] val mutable fogHeightFalloff : single
+    [<FieldOffset(124)>] val mutable ssvfEnabled : int
+    [<FieldOffset(128)>] val mutable ssvfIntensity : single
+    [<FieldOffset(132)>] val mutable ssvfSteps : int
+    [<FieldOffset(136)>] val mutable ssvfAsymmetry : single
+    [<FieldOffset(140)>] val mutable ssrrEnabled : int
+    [<FieldOffset(144)>] val mutable ssrrIntensity : single
+    [<FieldOffset(148)>] val mutable ssrrDetail : single
+    [<FieldOffset(152)>] val mutable ssrrRefinementsMax : int
+    [<FieldOffset(156)>] val mutable ssrrRayThickness : single
+    [<FieldOffset(160)>] val mutable ssrrDistanceCutoff : single
+    [<FieldOffset(164)>] val mutable ssrrDistanceCutoffMargin : single
+    [<FieldOffset(168)>] val mutable ssrrEdgeHorizontalMargin : single
+    [<FieldOffset(172)>] val mutable ssrrEdgeVerticalMargin : single
+    [<FieldOffset(176)>] val mutable ssrlEnabled : int
+    [<FieldOffset(180)>] val mutable ssrlIntensity : single
+    [<FieldOffset(184)>] val mutable ssrlDetail : single
+    [<FieldOffset(188)>] val mutable ssrlRefinementsMax : int
+    [<FieldOffset(192)>] val mutable ssrlRayThickness : single
+    [<FieldOffset(196)>] val mutable ssrlTowardEyeCutoff : single
+    [<FieldOffset(200)>] val mutable ssrlDepthCutoff : single
+    [<FieldOffset(204)>] val mutable ssrlDepthCutoffMargin : single
+    [<FieldOffset(208)>] val mutable ssrlDistanceCutoff : single
+    [<FieldOffset(212)>] val mutable ssrlDistanceCutoffMargin : single
+    [<FieldOffset(216)>] val mutable ssrlRoughnessCutoff : single
+    [<FieldOffset(220)>] val mutable ssrlRoughnessCutoffMargin : single
+    [<FieldOffset(224)>] val mutable ssrlSlopeCutoff : single
+    [<FieldOffset(228)>] val mutable ssrlSlopeCutoffMargin : single
+    [<FieldOffset(232)>] val mutable ssrlEdgeHorizontalMargin : single
+    [<FieldOffset(236)>] val mutable ssrlEdgeVerticalMargin : single
+    [<FieldOffset(240)>] val mutable shadowNear : single
+    [<FieldOffset(244)>] val mutable shadowCascadeSplitLambda : single
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type Lighting3d2Struct =
@@ -157,6 +162,11 @@ type Lighting3d2Struct =
     [<FieldOffset(28)>] val mutable lightsCount : int
     [<FieldOffset(32)>] val mutable shadowNear : single
     [<FieldOffset(36)>] val mutable shadowCascadeSplitLambda : single
+    [<FieldOffset(40)>] val mutable cloudShadowCenterX : single
+    [<FieldOffset(44)>] val mutable cloudShadowCenterZ : single
+    [<FieldOffset(48)>] val mutable cloudShadowSpan : single
+    [<FieldOffset(52)>] val mutable cloudShadowEnabled : int
+    [<FieldOffset(56)>] val mutable cloudShadowGroundHeight : single
 
 [<Struct; StructLayout (LayoutKind.Explicit, Size = 64)>]
 type LightMapStruct =
@@ -197,6 +207,54 @@ type SsaoStruct =
     [<FieldOffset(16)>] val mutable radius : single
     [<FieldOffset(20)>] val mutable distanceMax : single
     [<FieldOffset(24)>] val mutable sampleCount : int
+
+/// The atmosphere's uniform values, laid out as the atmosphere shaders' AtmosphereStruct. Distances are in kilometers
+/// and coefficients per kilometer, except for the ground's height and the distance fog's values, which are in meters
+/// of scene.
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type AtmosphereStruct =
+    [<FieldOffset(0)>] val mutable starRotation : Matrix4x4
+    [<FieldOffset(64)>] val mutable sunDirection : Vector3
+    [<FieldOffset(76)>] val mutable sunBrightness : single
+    [<FieldOffset(80)>] val mutable sunColor : Vector3
+    [<FieldOffset(92)>] val mutable sunAngularRadius : single
+    [<FieldOffset(96)>] val mutable moonDirection : Vector3
+    [<FieldOffset(108)>] val mutable moonBrightness : single
+    [<FieldOffset(112)>] val mutable moonAngularRadius : single
+    [<FieldOffset(116)>] val mutable starBrightness : single
+    [<FieldOffset(120)>] val mutable skyBrightness : single
+    [<FieldOffset(124)>] val mutable aerialPerspectiveScalar : single
+    [<FieldOffset(128)>] val mutable rayleighScattering : Vector3
+    [<FieldOffset(140)>] val mutable rayleighScaleHeight : single
+    [<FieldOffset(144)>] val mutable ozoneAbsorption : Vector3
+    [<FieldOffset(156)>] val mutable ozoneCenterAltitude : single
+    [<FieldOffset(160)>] val mutable ozoneWidth : single
+    [<FieldOffset(164)>] val mutable mieScattering : single
+    [<FieldOffset(168)>] val mutable mieAbsorption : single
+    [<FieldOffset(172)>] val mutable mieScaleHeight : single
+    [<FieldOffset(176)>] val mutable mieAsymmetry : single
+    [<FieldOffset(180)>] val mutable planetRadius : single
+    [<FieldOffset(184)>] val mutable atmosphereRadius : single
+    [<FieldOffset(188)>] val mutable groundAltitude : single
+    [<FieldOffset(192)>] val mutable groundAlbedo : Vector3
+    [<FieldOffset(204)>] val mutable groundHeight : single
+    [<FieldOffset(208)>] val mutable cloudOffset : Vector3
+    [<FieldOffset(220)>] val mutable cloudCoverage : single
+    [<FieldOffset(224)>] val mutable cloudBottom : single
+    [<FieldOffset(228)>] val mutable cloudTop : single
+    [<FieldOffset(232)>] val mutable cloudDensity : single
+    [<FieldOffset(236)>] val mutable cloudScale : single
+    [<FieldOffset(240)>] val mutable cloudAmbientScalar : single
+    [<FieldOffset(244)>] val mutable cloudsEnabled : int
+    [<FieldOffset(248)>] val mutable cloudDiffusionScalar : single
+    [<FieldOffset(252)>] val mutable cloudGroundBounceScalar : single
+    [<FieldOffset(256)>] val mutable lightningPosition : Vector3
+    [<FieldOffset(268)>] val mutable lightningBrightness : single
+    [<FieldOffset(272)>] val mutable lightningColor : Vector3
+    [<FieldOffset(284)>] val mutable padding : single
+    [<FieldOffset(288)>] val mutable fogColor : Vector4
+    [<FieldOffset(304)>] val mutable fogParams : Vector4
+    [<FieldOffset(320)>] val mutable fogHeight : Vector4
 
 /// A set of physically-based attachments for 3d rendering.
 type PhysicallyBasedAttachments3d =
@@ -783,6 +841,13 @@ type PhysicallyBasedDeferredCompositionPipeline =
       Lighting3dUniform : VulkanBuffer
       Pipeline : Pipeline }
 
+/// Describes the atmosphere pass of a deferred physically-based pipeline that's loaded into GPU, drawing the sky behind
+/// the scene and the aerial perspective over it.
+type PhysicallyBasedDeferredAtmospherePipeline =
+    { Eye3dUniform : VulkanBuffer
+      AtmosphereUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
 /// Describes a box filter pipeline that's loaded into GPU.
 type FilterBoxPipeline =
     { Pipeline : Pipeline }
@@ -891,6 +956,7 @@ type PhysicallyBasedPipelines =
       DeferredSsaoPipeline : PhysicallyBasedDeferredSsaoPipeline
       DeferredColoringPipeline : PhysicallyBasedDeferredColoringPipeline
       DeferredCompositionPipeline : PhysicallyBasedDeferredCompositionPipeline
+      DeferredAtmospherePipeline : PhysicallyBasedDeferredAtmospherePipeline
       ForwardStaticPipeline : PhysicallyBasedPipeline
       ForwardAnimatedPipeline : PhysicallyBasedPipeline
       UserDefinedDeferredStaticPipelines : Dictionary<string, PhysicallyBasedPipeline>
@@ -4291,7 +4357,8 @@ module PhysicallyBased =
                       Pipeline.descriptor 11 SampledImage FragmentStage 1 // userDefinedBuffer
                       Pipeline.descriptor 12 SampledImage FragmentStage 1 // shadowTextures
                       Pipeline.descriptor 13 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
-                      Pipeline.descriptor 14 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowCascades
+                      Pipeline.descriptor 14 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
+                      Pipeline.descriptor 15 SampledImage FragmentStage 1|] // cloudShadow
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1
                       Pipeline.descriptor 1 Sampler FragmentStage 1|]|]
@@ -4336,6 +4403,7 @@ module PhysicallyBased =
         (shadowTextureArray : Texture)
         (shadowMaps : Texture array)
         (shadowCascades : Texture array)
+        (cloudShadowTexture : Texture)
         (lightOrigins : Vector3 array)
         (lightDirections : Vector3 array)
         (lightColors : Color array)
@@ -4353,6 +4421,7 @@ module PhysicallyBased =
         (lightsCount : int)
         (shadowNear : single)
         (shadowMatrices : Matrix4x4 array)
+        (cloudShadowOpt : struct (Vector2 * single * single) voption)
         (unfilteredSampler : Sampler)
         (filteredSampler : Sampler)
         (resolution : Vector2i)
@@ -4392,6 +4461,14 @@ module PhysicallyBased =
                 lighting2.lightsCount <- lightsCount
                 lighting2.shadowNear <- shadowNear
                 lighting2.shadowCascadeSplitLambda <- Constants.Render.ShadowCascadeSplitLambda
+                match cloudShadowOpt with
+                | ValueSome struct (cloudShadowCenter, cloudShadowSpan, cloudShadowGroundHeight) ->
+                    lighting2.cloudShadowCenterX <- cloudShadowCenter.X
+                    lighting2.cloudShadowCenterZ <- cloudShadowCenter.Y
+                    lighting2.cloudShadowSpan <- cloudShadowSpan
+                    lighting2.cloudShadowEnabled <- 1
+                    lighting2.cloudShadowGroundHeight <- cloudShadowGroundHeight
+                | ValueNone -> lighting2.cloudShadowEnabled <- 0
                 VulkanBuffer.uploadValue lighting2 pipeline.Lighting2Uniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting2Uniform vkSet
 
@@ -4437,6 +4514,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 12 0 shadowTextureArray vkSet
                 Pipeline.writeDescriptorSampledTextures 13 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
                 Pipeline.writeDescriptorSampledTextures 14 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
+                Pipeline.writeDescriptorSampledTexture 15 0 cloudShadowTexture vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
@@ -4511,10 +4589,12 @@ module PhysicallyBased =
                       Pipeline.descriptor 5 SampledImage FragmentStage 1 // depth
                       Pipeline.descriptor 6 SampledImage FragmentStage 1 // shadowTextures
                       Pipeline.descriptor 7 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
-                      Pipeline.descriptor 8 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowCascades
+                      Pipeline.descriptor 8 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
+                      Pipeline.descriptor 9 SampledImage FragmentStage 1|] // fogNoiseTexture
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1
-                      Pipeline.descriptor 1 Sampler FragmentStage 1|]|]
+                      Pipeline.descriptor 1 Sampler FragmentStage 1
+                      Pipeline.descriptor 2 Sampler FragmentStage 1|]|]
                 [||] [|colorAttachmentFormat|] None
                 [|eyeUniform; lightingUniform; lighting3Uniform; lightsUniform; shadowMatricesUniform|]
 
@@ -4540,6 +4620,11 @@ module PhysicallyBased =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (lightCutoffMargin : single)
+        (fogVarianceOffset : Vector3)
+        (fogVariance : single)
+        (fogVarianceScale : single)
+        (fogBaseHeight : single)
+        (fogHeightFalloff : single)
         (ssvfIntensity : single)
         (ssvfSteps : int)
         (ssvfAsymmetry : single)
@@ -4548,6 +4633,7 @@ module PhysicallyBased =
         (shadowTextureArray : Texture)
         (shadowMaps : Texture array)
         (shadowCascades : Texture array)
+        (fogNoiseTexture : Texture)
         (lightMapsCount : int)
         (lightMapSingletonBlendMargin : single)
         (lightOrigins : Vector3 array)
@@ -4568,6 +4654,7 @@ module PhysicallyBased =
         (shadowMatrices : Matrix4x4 array)
         (unfilteredSampler : Sampler)
         (filteredSampler : Sampler)
+        (fogNoiseSampler : Sampler)
         (foggingAttachment : Texture)
         (resolution : Vector2i)
         (renderPassIndex : int)
@@ -4596,6 +4683,11 @@ module PhysicallyBased =
                 // specify lighting
                 let mutable lighting = Lighting3dStruct ()
                 lighting.lightCutoffMargin <- lightCutoffMargin
+                lighting.fogVarianceOffset <- fogVarianceOffset
+                lighting.fogVariance <- fogVariance
+                lighting.fogVarianceScale <- fogVarianceScale
+                lighting.fogBaseHeight <- fogBaseHeight
+                lighting.fogHeightFalloff <- fogHeightFalloff
                 lighting.ssvfEnabled <- 1
                 lighting.ssvfIntensity <- ssvfIntensity
                 lighting.ssvfSteps <- ssvfSteps
@@ -4648,11 +4740,13 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 6 0 shadowTextureArray vkSet
                 Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
                 Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
+                Pipeline.writeDescriptorSampledTexture 9 0 fogNoiseTexture vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
                 Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
                 Pipeline.writeDescriptorSampler 1 0 filteredSampler vkSet
+                Pipeline.writeDescriptorSampler 2 0 fogNoiseSampler vkSet
 
             // set up render
             let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
@@ -5614,9 +5708,11 @@ module PhysicallyBased =
                       Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
                       Pipeline.descriptor 3 SampledImage FragmentStage 1 // userDefinedBufferTexture
                       Pipeline.descriptor 4 SampledImage FragmentStage 1 // colorTexture
-                      Pipeline.descriptor 5 SampledImage FragmentStage 1|] // fogAccumTexture
+                      Pipeline.descriptor 5 SampledImage FragmentStage 1 // fogAccumTexture
+                      Pipeline.descriptor 6 SampledImage FragmentStage 1|] // fogNoiseTexture
                   Pipeline.descriptorSet<Unit>
-                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|]
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1
+                      Pipeline.descriptor 1 Sampler FragmentStage 1|]|] // fogNoiseSampler
                 [||] [|colorAttachmentFormat|] None
                 [|eyeUniform; lightingUniform|]
 
@@ -5644,11 +5740,18 @@ module PhysicallyBased =
         (fogFinish : single)
         (fogDensity : single)
         (fogColor : Color)
+        (fogVarianceOffset : Vector3)
+        (fogVariance : single)
+        (fogVarianceScale : single)
+        (fogBaseHeight : single)
+        (fogHeightFalloff : single)
         (depthTexture : Texture)
         (userDefinedBufferTexture : Texture)
         (colorTexture : Texture)
         (fogAccumTexture : Texture)
+        (fogNoiseTexture : Texture)
         (unfilteredSampler : Sampler)
+        (fogNoiseSampler : Sampler)
         (compositionAttachment : Texture)
         (resolution : Vector2i)
         (renderPassIndex : int)
@@ -5682,6 +5785,11 @@ module PhysicallyBased =
                 lighting.fogFinish <- fogFinish
                 lighting.fogDensity <- fogDensity
                 lighting.fogColor <- fogColor.V4
+                lighting.fogVarianceOffset <- fogVarianceOffset
+                lighting.fogVariance <- fogVariance
+                lighting.fogVarianceScale <- fogVarianceScale
+                lighting.fogBaseHeight <- fogBaseHeight
+                lighting.fogHeightFalloff <- fogHeightFalloff
                 VulkanBuffer.uploadValue lighting pipeline.Lighting3dUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting3dUniform vkSet
 
@@ -5690,10 +5798,12 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 3 0 userDefinedBufferTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 4 0 colorTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 5 0 fogAccumTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 6 0 fogNoiseTexture vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
                 Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+                Pipeline.writeDescriptorSampler 1 0 fogNoiseSampler vkSet
 
             // set up render
             let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
@@ -5738,6 +5848,145 @@ module PhysicallyBased =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
+    /// Create a PhysicallyBasedDeferredAtmospherePipeline.
+    let createPhysicallyBasedDeferredAtmospherePipeline colorAttachmentFormat context =
+
+        // create uniform buffers
+        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
+        let atmosphereUniform = VulkanBuffer.create Uniform sizeof<AtmosphereStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.PhysicallyBasedDeferredAtmosphereShaderFilePath
+                [|VulkanTransmissive|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // eye
+                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // atmosphere
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // fogAccumTexture
+                      Pipeline.descriptor 4 SampledImage FragmentStage 1 // transmittanceTexture
+                      Pipeline.descriptor 5 SampledImage FragmentStage 1 // multiScatteringTexture
+                      Pipeline.descriptor 6 SampledImage FragmentStage 1 // cloudTexture
+                      Pipeline.descriptor 7 SampledImage FragmentStage 1|] // cloudDistanceTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1 // unfilteredSampler
+                      Pipeline.descriptor 1 Sampler FragmentStage 1|]|] // filteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [|eyeUniform; atmosphereUniform|]
+
+        // make PhysicallyBasedDeferredAtmospherePipeline
+        let physicallyBasedDeferredAtmospherePipeline =
+            { PhysicallyBasedDeferredAtmospherePipeline.Eye3dUniform = eyeUniform
+              AtmosphereUniform = atmosphereUniform
+              Pipeline = pipeline }
+
+        // fin
+        physicallyBasedDeferredAtmospherePipeline
+
+    /// Destroy PhysicallyBasedDeferredAtmospherePipeline.
+    let destroyPhysicallyBasedDeferredAtmospherePipeline (pipeline : PhysicallyBasedDeferredAtmospherePipeline) context =
+        Pipeline.destroy pipeline.Pipeline context
+
+    /// Draw the deferred atmosphere pass of a physically-based surface, drawing the sky behind the scene and the aerial
+    /// perspective over it into the composition attachment.
+    let drawPhysicallyBasedDeferredAtmosphereSurface
+        (eyeCenter : Vector3)
+        (view : Matrix4x4)
+        (projectionUnflipped : Matrix4x4)
+        (atmosphere : AtmosphereStruct)
+        (depthTexture : Texture)
+        (fogAccumTexture : Texture)
+        (transmittanceTexture : Texture)
+        (multiScatteringTexture : Texture)
+        (cloudTexture : Texture)
+        (cloudDistanceTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (filteredSampler : Sampler)
+        (compositionAttachment : Texture)
+        (resolution : Vector2i)
+        (renderPassIndex : int)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : PhysicallyBasedDeferredAtmospherePipeline)
+        (context : VulkanContext) =
+
+        // compute vulkan-appropriate matrices
+        let viewInverse = view.Inverted
+        let projection = projectionUnflipped.Flipped
+        let projectionInverse = projection.Inverted
+        let viewProjection = view * projection
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanTransmissive CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 renderPassIndex pipeline.Pipeline $ fun vkSet ->
+
+                // specify eye
+                let eye = Eye3dStruct (center = eyeCenter, view = view, viewInverse = viewInverse, projection = projection, projectionInverse = projectionInverse, viewProjection = viewProjection)
+                VulkanBuffer.uploadValue eye pipeline.Eye3dUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
+
+                // specify atmosphere
+                VulkanBuffer.uploadValue atmosphere pipeline.AtmosphereUniform context
+                Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.AtmosphereUniform vkSet
+
+                // specify textures
+                Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 fogAccumTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 4 0 transmittanceTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 5 0 multiScatteringTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 6 0 cloudTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 7 0 cloudDistanceTexture vkSet
+
+            // specify samplers
+            let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+                Pipeline.writeDescriptorSampler 1 0 filteredSampler vkSet
+
+            // set up render, drawing over the composition while keeping what's there
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|compositionAttachment.ImageView|] None renderArea LoadAttachments $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplersDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+            // advance rendering command buffer
+            VulkanContext.advanceRenderCommandBuffer context
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
     /// Begin the process of drawing physically-based forward surfaces.
     let beginPhysicallyBasedForwardSurfaces
         (eyeCenter : Vector3)
@@ -5759,6 +6008,8 @@ module PhysicallyBased =
         (fogFinish : single)
         (fogDensity : single)
         (fogColor : Color)
+        (fogBaseHeight : single)
+        (fogHeightFalloff : single)
         (ssvfEnabled : int)
         (ssvfIntensity : single)
         (ssvfSteps : int)
@@ -5818,6 +6069,8 @@ module PhysicallyBased =
             lighting.fogFinish <- fogFinish
             lighting.fogDensity <- fogDensity
             lighting.fogColor <- fogColor.V4
+            lighting.fogBaseHeight <- fogBaseHeight
+            lighting.fogHeightFalloff <- fogHeightFalloff
             lighting.ssvfEnabled <- ssvfEnabled
             lighting.ssvfIntensity <- ssvfIntensity
             lighting.ssvfSteps <- ssvfSteps
@@ -6265,6 +6518,7 @@ module PhysicallyBased =
         let deferredSsaoPipeline = createPhysicallyBasedDeferredSsaoPipeline attachments.SsaoUnfilteredAttachment.ImageFormat context
         let deferredColoringPipeline = createPhysicallyBasedDeferredColoringPipeline [|(fst attachments.ColoringAttachments).ImageFormat; (snd attachments.ColoringAttachments).ImageFormat|] context
         let deferredCompositionPipeline = createPhysicallyBasedDeferredCompositionPipeline attachments.CompositionAttachment.ImageFormat context
+        let deferredAtmospherePipeline = createPhysicallyBasedDeferredAtmospherePipeline attachments.CompositionAttachment.ImageFormat context
         
         // create forward static pipeline
         let composition = attachments.CompositionAttachment
@@ -6333,6 +6587,7 @@ module PhysicallyBased =
               DeferredSsaoPipeline = deferredSsaoPipeline
               DeferredColoringPipeline = deferredColoringPipeline
               DeferredCompositionPipeline = deferredCompositionPipeline
+              DeferredAtmospherePipeline = deferredAtmospherePipeline
               ForwardStaticPipeline = forwardStaticPipeline
               ForwardAnimatedPipeline = forwardAnimatedPipeline
               UserDefinedDeferredStaticPipelines = dictPlus StringComparer.Ordinal []
@@ -6386,6 +6641,7 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.DeferredSsaoPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredColoringPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredCompositionPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardStaticPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
@@ -6436,6 +6692,7 @@ module PhysicallyBased =
         destroyPhysicallyBasedDeferredSsaoPipeline physicallyBasedPipelines.DeferredSsaoPipeline context
         destroyPhysicallyBasedDeferredColoringPipeline physicallyBasedPipelines.DeferredColoringPipeline context
         destroyPhysicallyBasedDeferredCompositionPipeline physicallyBasedPipelines.DeferredCompositionPipeline context
+        destroyPhysicallyBasedDeferredAtmospherePipeline physicallyBasedPipelines.DeferredAtmospherePipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardStaticPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardAnimatedPipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
@@ -6486,6 +6743,7 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredSsaoPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredColoringPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredCompositionPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardStaticPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context

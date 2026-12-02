@@ -120,6 +120,13 @@ type BodyJointBreakData =
       BreakingPoint : single
       BreakingOverflow : single }
 
+/// The data for describing a lightning strike event.
+type LightningStrikeData =
+    { LightningTop : Vector3 // where the bolt leaves the sky
+      LightningBottom : Vector3 // where the bolt meets the ground
+      LightningDistance : single // the distance from the eye to where the bolt meets the ground
+      ThunderDelay : GameTime } // until the strike's thunder would reach the eye
+
 /// The data for describing a mounting or unmounting event.
 type MountData =
     { Mount : Entity
@@ -220,6 +227,9 @@ module Events =
 
     /// Raised when a fluid emitter updates.
     let FluidEmitterEvent = stoa<FluidEmitterMessage> "FluidEmitter/Event"
+
+    /// Raised when a weather entity's lightning strikes.
+    let LightningStrikeEvent = stoa<LightningStrikeData> "LightningStrike/Event"
 
     /// Raised when a button is clicked.
     let ClickEvent = stoa<unit> "Click/Event"

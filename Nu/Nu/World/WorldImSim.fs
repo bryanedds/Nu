@@ -243,7 +243,7 @@ module WorldImSim =
                     | ReinitializingArg -> reinitializing
                     | DynamicArg -> true) && group.GetExists world then
                     group.TrySetProperty arg.ArgLens.Name { PropertyType = arg.ArgLens.Type; PropertyValue = arg.ArgValue } world |> ignore
-            if groupCreation && group.GetExists world && WorldModuleInternal.UpdatingSimulants && World.getGroupSelected group world then
+            if groupCreation && group.GetExists world && World.getUpdatingSimulants world && World.getGroupSelected group world then
                 WorldModuleInternal.tryProcessGroup true group world
             let result = match (World.getSimulantJournal group.GroupAddress world).Result with :? 'r as r -> r | _ -> zero
             World.mapSimulantJournal (fun simulantJournal -> { simulantJournal with Result = zero }) group.GroupAddress world
@@ -287,7 +287,7 @@ module WorldImSim =
                     | ReinitializingArg -> reinitializing
                     | DynamicArg -> true) && group.GetExists world then
                     group.TrySetProperty arg.ArgLens.Name { PropertyType = arg.ArgLens.Type; PropertyValue = arg.ArgValue } world |> ignore
-            if groupCreation && group.GetExists world && WorldModuleInternal.UpdatingSimulants && World.getGroupSelected group world then
+            if groupCreation && group.GetExists world && World.getUpdatingSimulants world && World.getGroupSelected group world then
                 WorldModuleInternal.tryProcessGroup true group world
 
         /// Begin the ImSim declaration of a group with the given arguments.
@@ -376,7 +376,7 @@ module WorldImSim =
                 entity.SetMountOpt (Some Address.parent) world
 
             // process entity when appropriate
-            if entityCreation && entity.GetExists world && WorldModuleInternal.UpdatingSimulants && World.getEntitySelected entity world then
+            if entityCreation && entity.GetExists world && World.getUpdatingSimulants world && World.getEntitySelected entity world then
                 WorldModuleInternal.tryProcessEntity true entity world
 
         /// Begin the ImSim declaration of an entity with the given arguments.
@@ -438,7 +438,7 @@ module WorldImSim =
                 entity.SetMountOpt (Some Address.parent) world
 
             // process entity when appropriate
-            if entityCreation && entity.GetExists world && WorldModuleInternal.UpdatingSimulants && World.getEntitySelected entity world then
+            if entityCreation && entity.GetExists world && World.getUpdatingSimulants world && World.getEntitySelected entity world then
                 WorldModuleInternal.tryProcessEntity true entity world
 
             // update result
@@ -716,6 +716,24 @@ module WorldImSim =
         /// See <see cref="SkyBoxDispatcher" />.
         /// </summary>
         static member doSkyBox name args world = World.doEntity<SkyBoxDispatcher> name args world
+
+        /// <summary>
+        /// ImSim declare a physically-based atmosphere with the given arguments.
+        /// See <see cref="AtmosphereDispatcher" />.
+        /// </summary>
+        static member doAtmosphere name args world = World.doEntity<AtmosphereDispatcher> name args world
+
+        /// <summary>
+        /// ImSim declare weather with the given arguments.
+        /// See <see cref="WeatherDispatcher" />.
+        /// </summary>
+        static member doWeather name args world = World.doEntity<WeatherDispatcher> name args world
+
+        /// <summary>
+        /// ImSim declare an environment with the given arguments.
+        /// See <see cref="EnvironmentDispatcher" />.
+        /// </summary>
+        static member doEnvironment name args world = World.doEntity<EnvironmentDispatcher> name args world
 
         /// <summary>
         /// ImSim declare a basic static billboard emitter with the given arguments.

@@ -64,6 +64,7 @@ module WorldEntityModule =
         let mutable VisibleLocal = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable TimeScaled = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable CastShadow = Unchecked.defaultof<Lens<bool, Entity>>
+        let mutable ShadowObstructs = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Pickable = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable AlwaysUpdate = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable AlwaysRender = Unchecked.defaultof<Lens<bool, Entity>>
@@ -213,6 +214,9 @@ module WorldEntityModule =
         member this.GetCastShadow world = World.getEntityCastShadow this world
         member this.SetCastShadow value world = World.setEntityCastShadow value this world |> ignore<bool>
         member this.CastShadow = if notNull (this :> obj) then lens (nameof this.CastShadow) this this.GetCastShadow this.SetCastShadow else Cached.CastShadow
+        member this.GetShadowObstructs world = World.getEntityShadowObstructs this world
+        member this.SetShadowObstructs value world = World.setEntityShadowObstructs value this world |> ignore<bool>
+        member this.ShadowObstructs = if notNull (this :> obj) then lens (nameof this.ShadowObstructs) this this.GetShadowObstructs this.SetShadowObstructs else Cached.ShadowObstructs
         member this.GetPickable world = World.getEntityPickable this world
         member this.SetPickable value world = World.setEntityPickable value this world |> ignore<bool>
         member this.Pickable = if notNull (this :> obj) then lens (nameof this.Pickable) this this.GetPickable this.SetPickable else Cached.Pickable
@@ -301,6 +305,7 @@ module WorldEntityModule =
             Cached.VisibleLocal <- lens (nameof Cached.VisibleLocal) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.TimeScaled <- lens (nameof Cached.TimeScaled) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.CastShadow <- lens (nameof Cached.CastShadow) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
+            Cached.ShadowObstructs <- lens (nameof Cached.ShadowObstructs) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Pickable <- lens (nameof Cached.Pickable) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.AlwaysUpdate <- lens (nameof Cached.AlwaysUpdate) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.AlwaysRender <- lens (nameof Cached.AlwaysRender) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
@@ -594,7 +599,7 @@ module WorldEntityModule =
                 World.updateEntityPresenceOverride destination world
 
                 // process if needed
-                if WorldModuleInternal.UpdatingSimulants && World.getEntitySelected destination world then
+                if World.getUpdatingSimulants world && World.getEntitySelected destination world then
                     WorldModuleInternal.tryProcessEntity true destination world
 
                 // update propagation sources
@@ -935,8 +940,7 @@ module WorldEntityModule =
                     World.setEntityPropagatedDescriptorOpt None descendentEntity world |> ignore<bool>
                     if descendantSource.GetExists world && descendantSource.HasPropagationTargets world then
                         World.setEntityPropagationSourceOpt (Some descendantSource) descendentEntity world |> ignore<bool>
-            let mountOpt = match parent with :? Entity -> Some Address.parent | _ -> None
-            entity.SetMountOptWithAdjustment true mountOpt world
+            entity.SetMountOptWithAdjustment true (entity.GetMountOpt world) world
             entity
 
         /// Paste an entity.
@@ -951,11 +955,11 @@ module WorldEntityModule =
             | Some (cut, (entityDescriptor, entitySource, position) :: entries) ->
                 let entity = World.pasteEntityFromDescriptor distance rightClickPosition positionSnapEir pasteType cut entityDescriptor entitySource parent world
                 let entityPosition = entity.GetPosition world
-                entity ::
-                [for (entityDescriptor', entitySource', position') in entries do
-                    let pasteType' = PasteAt (entityPosition + position' - position)
-                    World.pasteEntityFromDescriptor
-                        distance rightClickPosition positionSnapEir pasteType' cut entityDescriptor' entitySource' parent world]
+                List.cons entity
+                    [for (entityDescriptor', entitySource', position') in entries do
+                        let pasteType' = PasteAt (entityPosition + position' - position)
+                        World.pasteEntityFromDescriptor
+                            distance rightClickPosition positionSnapEir pasteType' cut entityDescriptor' entitySource' parent world]
             | Some (_, []) | None -> []
 
         /// Paste the entities on the world's clipboard, returning the first.

@@ -182,7 +182,7 @@ module WorldGroupModule =
                 then World.destroyGroupImmediate group world
                 else failwith ("Group '" + scstring group + "' already exists and cannot be created.")
             World.addGroup false groupState group world
-            if not skipProcessing && WorldModuleInternal.UpdatingSimulants && group.GetSelected world then
+            if not skipProcessing && World.getUpdatingSimulants world && group.GetSelected world then
                 WorldModuleInternal.tryProcessGroup true group world
             group
 
@@ -230,7 +230,7 @@ module WorldGroupModule =
                     let destination = destination / child.Name
                     World.renameEntityImmediate child destination world
                 World.destroyGroupImmediate source world
-                if WorldModuleInternal.UpdatingSimulants && source.GetSelected world then
+                if World.getUpdatingSimulants world && source.GetSelected world then
                     WorldModuleInternal.tryProcessGroup true destination world
 
         /// Rename a group.
@@ -336,7 +336,7 @@ module WorldGroupModule =
             World.readEntities false true groupDescriptor.EntityDescriptors group world |> ignore<Entity list>
 
             // try to process ImSim group first time if in the middle of simulant update phase
-            if WorldModuleInternal.UpdatingSimulants && group.GetSelected world then
+            if World.getUpdatingSimulants world && group.GetSelected world then
                 WorldModuleInternal.tryProcessGroup true group world
 
             // fin

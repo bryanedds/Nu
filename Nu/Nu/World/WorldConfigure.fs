@@ -49,6 +49,9 @@ module Configure =
                 | nameof Constants.Render.ShadowDisplayScalarMax -> Constants.Render.ShadowDisplayScalarMax <- scvalue value
                 | nameof Constants.Render.ShadowCascadeSplitLambda -> Constants.Render.ShadowCascadeSplitLambda <- scvalue value
                 | nameof Constants.Render.SsaoResolutionDivisor -> Constants.Render.SsaoResolutionDivisor <- scvalue value
+                | nameof Constants.Render.AtmosphereCloudResolutionDivisor -> Constants.Render.AtmosphereCloudResolutionDivisor <- scvalue value
+                | nameof Constants.Render.AtmosphereCloudShadowResolution -> Constants.Render.AtmosphereCloudShadowResolution <- scvalue value
+                | nameof Constants.Render.ObstructionResolution -> Constants.Render.ObstructionResolution <- scvalue value
                 | nameof Constants.Render.StubRenderer3d -> Constants.Render.StubRenderer3d <- scvalue value
                 | nameof Constants.Audio.MasterAudioVolumeDefault -> Constants.Audio.MasterAudioVolumeDefault <- scvalue value
                 | nameof Constants.Audio.MasterSoundVolumeDefault -> Constants.Audio.MasterSoundVolumeDefault <- scvalue value

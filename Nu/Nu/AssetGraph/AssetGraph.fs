@@ -121,6 +121,65 @@ module AssetGraph =
         then List.fold (getAssetExtension2 blockCompression) rawAssetExtension refinements
         else rawAssetExtension
 
+    // block-compress one uncompressed rgba slice of a 3d texture
+    let private compressTexture3dSlice (encoder : BcEncoder) (slice : byte array) width height =
+        let mutable mipWidth = 0
+        let mutable mipHeight = 0
+        encoder.EncodeToRawBytes (ReadOnlySpan<byte> slice, width, height, PixelFormat.Rgba32, 0, &mipWidth, &mipHeight)
+
+    // decompress block-compressed 3d texture data into uncompressed rgba, a slice at a time
+    let private decompressTexture3d (texture3d : Texture3dData) =
+        let decoder = BCnEncoder.Decoder.BcDecoder ()
+        let compressionFormat = if texture3d.Texture3dFormat.IsBc5 then CompressionFormat.Bc5 else CompressionFormat.Bc3
+        let mips =
+            texture3d.Texture3dMips |> Array.map (fun (resolution, bytes) ->
+                let sliceSize = Vulkan.ImageFormat.getImageSize resolution.X resolution.Y texture3d.Texture3dFormat
+                let decompressed = Array.zeroCreate<byte> (resolution.X * resolution.Y * resolution.Z * 4)
+                for z in 0 .. dec resolution.Z do
+                    let colors = decoder.DecodeRaw (Array.sub bytes (z * sliceSize) sliceSize, resolution.X, resolution.Y, compressionFormat)
+                    let offset = z * resolution.X * resolution.Y * 4
+                    for i in 0 .. dec colors.Length do
+                        decompressed[offset + i * 4] <- colors[i].r
+                        decompressed[offset + i * 4 + 1] <- colors[i].g
+                        decompressed[offset + i * 4 + 2] <- colors[i].b
+                        decompressed[offset + i * 4 + 3] <- colors[i].a
+                (resolution, decompressed))
+        { Texture3dFormat = Rgba8; Texture3dMips = mips }
+
+    // refine a 3d texture for the given block compression. A single-channel 3d texture stays uncompressed since
+    // no single-channel block compression is supported, and 3d textures stay uncompressed for astc since few devices
+    // support astc on 3d images.
+    let private refineTexture3d (compression : TextureCompression) blockCompression (texture3d : Texture3dData) refinementFilePath =
+
+        // ensure uncompressed data has a full mip chain
+        let withMips (texture3d : Texture3dData) =
+            match (texture3d.Texture3dMips, Texture3dData.getChannelsOpt texture3d.Texture3dFormat) with
+            | ([|(resolution, bytes)|], Some channels) ->
+                { texture3d with Texture3dMips = Texture3dData.generateMips resolution channels bytes }
+            | (_, _) -> texture3d
+
+        // refine
+        match blockCompression with
+        | BcCompression ->
+            match texture3d.Texture3dFormat with
+            | Rgba8 when not compression.IsUncompressed ->
+                let texture3d = withMips texture3d
+                let (imageFormat, compressionFormat) = if compression.IsNormalCompression then (Bc5, CompressionFormat.Bc5) else (Bc3, CompressionFormat.Bc3)
+                let encoder = BcEncoder ()
+                encoder.OutputOptions.Quality <- CompressionQuality.BestQuality
+                encoder.OutputOptions.GenerateMipMaps <- false
+                encoder.OutputOptions.Format <- compressionFormat
+                let mips =
+                    texture3d.Texture3dMips |> Array.map (fun (resolution, bytes) ->
+                        let sliceSize = resolution.X * resolution.Y * 4
+                        let slices = Array.init resolution.Z (fun z -> compressTexture3dSlice encoder (Array.sub bytes (z * sliceSize) sliceSize) resolution.X resolution.Y)
+                        (resolution, Array.concat slices))
+                Texture3dData.writeDds refinementFilePath { Texture3dFormat = imageFormat; Texture3dMips = mips }
+            | _ -> Texture3dData.writeDds refinementFilePath (withMips texture3d)
+        | AstcCompression ->
+            let texture3d = if texture3d.Texture3dFormat.IsBc3 || texture3d.Texture3dFormat.IsBc5 then decompressTexture3d texture3d else texture3d
+            Texture3dData.writeKtx refinementFilePath (withMips texture3d)
+
     /// Apply a single refinement to an asset.
     let private refineAssetOnce (intermediateFileSubpath : string) intermediateDirectory refinementDirectory blockCompression refinement =
 
@@ -152,104 +211,111 @@ module AssetGraph =
                     File.Copy (intermediateFilePath, refinementFilePath, true)
 
         | BlockCompress ->
-            match Hl.inferTextureCompression refinementFilePath with
-            | Uncompressed ->
-                match blockCompression with
-                | BcCompression ->
-                    use image = new MagickImage (intermediateFilePath)
-                    use stream = File.Create refinementFilePath
-                    let defines = DdsWriteDefines ()
-                    defines.FastMipmaps <- false
-                    defines.Compression <- DdsCompression.None
-                    image.Write (stream, defines)
-                | AstcCompression ->
-                    use image = new MagickImage (intermediateFilePath)
-                    match Hl.tryGenerateUncompressedImage image with
-                    | Some (resolution, mipmapHead) ->
-                        match Hl.tryGenerateUncompressedMipmaps image with
-                        | Some mipmapTail ->
-                            let mipmapLevels = inc mipmapTail.Length
-                            use stream = File.Create refinementFilePath
-                            use writer = new BinaryWriter (stream)
-                            Hl.writeKtxHeader resolution mipmapLevels false writer                      // ktx header
-                            writer.Write (uint mipmapHead.Length)                                       // mip head size
-                            writer.Write mipmapHead                                                     // mip head data
-                            let padding = Array.zeroCreate<byte> ((4 - (mipmapHead.Length % 4)) % 4)    // mip head padding
-                            writer.Write padding                                                        //
-                            for (_, mipmap) in mipmapTail do                                            // mip tail
-                                writer.Write (uint mipmap.Length)                                       // mip tail height
-                                writer.Write mipmap                                                     // mip tail data
-                                let padding = Array.zeroCreate<byte> ((4 - (mipmap.Length % 4)) % 4)    // mip tail padding
+            match Texture3dData.tryRead intermediateFilePath with
+            | None ->
+
+                match Hl.inferTextureCompression refinementFilePath with
+                | Uncompressed ->
+                    match blockCompression with
+                    | BcCompression ->
+                        use image = new MagickImage (intermediateFilePath)
+                        use stream = File.Create refinementFilePath
+                        let defines = DdsWriteDefines ()
+                        defines.FastMipmaps <- false
+                        defines.Compression <- DdsCompression.None
+                        image.Write (stream, defines)
+                    | AstcCompression ->
+                        use image = new MagickImage (intermediateFilePath)
+                        match Hl.tryGenerateUncompressedImage image with
+                        | Some (resolution, mipmapHead) ->
+                            match Hl.tryGenerateUncompressedMipmaps image with
+                            | Some mipmapTail ->
+                                let mipmapLevels = inc mipmapTail.Length
+                                use stream = File.Create refinementFilePath
+                                use writer = new BinaryWriter (stream)
+                                Hl.writeKtxHeader resolution mipmapLevels false writer                      // ktx header
+                                writer.Write (uint mipmapHead.Length)                                       // mip head size
+                                writer.Write mipmapHead                                                     // mip head data
+                                let padding = Array.zeroCreate<byte> ((4 - (mipmapHead.Length % 4)) % 4)    // mip head padding
+                                writer.Write padding                                                        //
+                                for (_, mipmap) in mipmapTail do                                            // mip tail
+                                    writer.Write (uint mipmap.Length)                                       // mip tail height
+                                    writer.Write mipmap                                                     // mip tail data
+                                    let padding = Array.zeroCreate<byte> ((4 - (mipmap.Length % 4)) % 4)    // mip tail padding
+                                    writer.Write padding                                                    //
+                            | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
+                        | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
+
+                | ColorCompression ->
+                    match blockCompression with
+                    | BcCompression ->
+                        use image = new MagickImage (intermediateFilePath)
+                        use stream = File.Create refinementFilePath
+                        let defines = DdsWriteDefines ()
+                        defines.FastMipmaps <- false
+                        image.Alpha AlphaAction.Set // implicitly directs use of dxt5 compression - https://github.com/ImageMagick/ImageMagick/pull/4914#issuecomment-1060654324
+                        image.Write (stream, defines)
+                    | AstcCompression ->
+                        use image = new MagickImage (intermediateFilePath)
+                        match Hl.tryCompressImage image with
+                        | Some (resolution, mipmapHead) ->
+                            match Hl.tryCompressMipmaps image with
+                            | Some mipmapTail ->
+                                let mipmapLevels = inc mipmapTail.Length
+                                use stream = File.Create refinementFilePath
+                                use writer = new BinaryWriter (stream)
+                                Hl.writeKtxHeader resolution mipmapLevels true writer                   // mip header
+                                writer.Write (uint mipmapHead.Length)                                   // mip head size
+                                writer.Write mipmapHead                                                 // mip head data
+                                let padding = 3 - (mipmapHead.Length + 3) % 4 |> Array.zeroCreate<byte> // mip head padding
                                 writer.Write padding                                                    //
+                                for (_, mipmap) in mipmapTail do                                        // mip tail
+                                    writer.Write (uint mipmap.Length)                                   // mip tail N height
+                                    writer.Write mipmap                                                 // mip tail N data
+                                    let padding = 3 - (mipmap.Length + 3) % 4 |> Array.zeroCreate<byte> // mip tail N padding
+                                    writer.Write padding                                                //
+                            | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
                         | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
-                    | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
 
-            | ColorCompression ->
-                match blockCompression with
-                | BcCompression ->
-                    use image = new MagickImage (intermediateFilePath)
-                    use stream = File.Create refinementFilePath
-                    let defines = DdsWriteDefines ()
-                    defines.FastMipmaps <- false
-                    image.Alpha AlphaAction.Set // implicitly directs use of dxt5 compression - https://github.com/ImageMagick/ImageMagick/pull/4914#issuecomment-1060654324
-                    image.Write (stream, defines)
-                | AstcCompression ->
-                    use image = new MagickImage (intermediateFilePath)
-                    match Hl.tryCompressImage image with
-                    | Some (resolution, mipmapHead) ->
-                        match Hl.tryCompressMipmaps image with
-                        | Some mipmapTail ->
-                            let mipmapLevels = inc mipmapTail.Length
-                            use stream = File.Create refinementFilePath
-                            use writer = new BinaryWriter (stream)
-                            Hl.writeKtxHeader resolution mipmapLevels true writer                   // mip header
-                            writer.Write (uint mipmapHead.Length)                                   // mip head size
-                            writer.Write mipmapHead                                                 // mip head data
-                            let padding = 3 - (mipmapHead.Length + 3) % 4 |> Array.zeroCreate<byte> // mip head padding
-                            writer.Write padding                                                    //
-                            for (_, mipmap) in mipmapTail do                                        // mip tail
-                                writer.Write (uint mipmap.Length)                                   // mip tail N height
-                                writer.Write mipmap                                                 // mip tail N data
-                                let padding = 3 - (mipmap.Length + 3) % 4 |> Array.zeroCreate<byte> // mip tail N padding
-                                writer.Write padding                                                //
+                | NormalCompression ->
+                    match blockCompression with
+                    | BcCompression ->
+                        use image = new MagickImage (intermediateFilePath)
+                        image.ColorSpace <- ColorSpace.sRGB
+                        image.Format <- MagickFormat.Rgba
+                        use stream = File.Create refinementFilePath
+                        let encoder = BcEncoder ()
+                        encoder.OutputOptions.Quality <- CompressionQuality.BestQuality
+                        encoder.OutputOptions.GenerateMipMaps <- true
+                        encoder.OutputOptions.FileFormat <- OutputFileFormat.Dds
+                        encoder.OutputOptions.Format <- CompressionFormat.Bc5
+                        let bytes = image.GetPixels().ToByteArray PixelMapping.RGBA
+                        encoder.EncodeToStream (bytes, int image.Width, int image.Height, PixelFormat.Rgba32, stream)
+                    | AstcCompression ->
+                        use image = new MagickImage (intermediateFilePath)
+                        match Hl.tryCompressImage image with
+                        | Some (resolution, mipmapHead) ->
+                            match Hl.tryCompressMipmaps image with
+                            | Some mipmapTail ->
+                                let mipmapLevels = inc mipmapTail.Length
+                                use stream = File.Create refinementFilePath
+                                use writer = new BinaryWriter (stream)
+                                Hl.writeKtxHeader resolution mipmapLevels true writer                   // mip header
+                                writer.Write (uint mipmapHead.Length)                                   // mip head size
+                                writer.Write mipmapHead                                                 // mip head data
+                                let padding = 3 - (mipmapHead.Length + 3) % 4 |> Array.zeroCreate<byte> // mip head padding
+                                writer.Write padding                                                    //
+                                for (_, mipmap) in mipmapTail do                                        // mip tail
+                                    writer.Write (uint mipmap.Length)                                   // mip tail N height
+                                    writer.Write mipmap                                                 // mip tail N data
+                                    let padding = 3 - (mipmap.Length + 3) % 4 |> Array.zeroCreate<byte> // mip tail N padding
+                                    writer.Write padding                                                //
+                            | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
                         | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
-                    | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
 
-            | NormalCompression ->
-                match blockCompression with
-                | BcCompression ->
-                    use image = new MagickImage (intermediateFilePath)
-                    image.ColorSpace <- ColorSpace.sRGB
-                    image.Format <- MagickFormat.Rgba
-                    use stream = File.Create refinementFilePath
-                    let encoder = BcEncoder ()
-                    encoder.OutputOptions.Quality <- CompressionQuality.BestQuality
-                    encoder.OutputOptions.GenerateMipMaps <- true
-                    encoder.OutputOptions.FileFormat <- OutputFileFormat.Dds
-                    encoder.OutputOptions.Format <- CompressionFormat.Bc5
-                    let bytes = image.GetPixels().ToByteArray PixelMapping.RGBA
-                    encoder.EncodeToStream (bytes, int image.Width, int image.Height, PixelFormat.Rgba32, stream)
-                | AstcCompression ->
-                    use image = new MagickImage (intermediateFilePath)
-                    match Hl.tryCompressImage image with
-                    | Some (resolution, mipmapHead) ->
-                        match Hl.tryCompressMipmaps image with
-                        | Some mipmapTail ->
-                            let mipmapLevels = inc mipmapTail.Length
-                            use stream = File.Create refinementFilePath
-                            use writer = new BinaryWriter (stream)
-                            Hl.writeKtxHeader resolution mipmapLevels true writer                   // mip header
-                            writer.Write (uint mipmapHead.Length)                                   // mip head size
-                            writer.Write mipmapHead                                                 // mip head data
-                            let padding = 3 - (mipmapHead.Length + 3) % 4 |> Array.zeroCreate<byte> // mip head padding
-                            writer.Write padding                                                    //
-                            for (_, mipmap) in mipmapTail do                                        // mip tail
-                                writer.Write (uint mipmap.Length)                                   // mip tail N height
-                                writer.Write mipmap                                                 // mip tail N data
-                                let padding = 3 - (mipmap.Length + 3) % 4 |> Array.zeroCreate<byte> // mip tail N padding
-                                writer.Write padding                                                //
-                        | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
-                    | None -> Log.error ("Failed to " + scstring refinement + " refine asset '" + intermediateFilePath + "'.")
+            | Some texture3d ->
+                let compression = Hl.inferTextureCompression refinementFilePath
+                refineTexture3d compression blockCompression texture3d refinementFilePath
 
         // return the latest refinement localities
         (refinementFileSubpath, refinementDirectory)

@@ -5,6 +5,7 @@ const float TWO_PI = PI * 2.0;
 const float REFLECTION_LOD_MAX = 6.0;
 const float GAMMA = 2.2;
 const float ATTENUATION_CONSTANT = 1.0f;
+const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
 const float ENVIRONMENT_FILTER_REFRACTED_SATURATION = 2.0;
 const int LIGHT_MAPS_MAX = 2;
 const int LIGHTS_MAX = 9;
@@ -56,6 +57,11 @@ struct Lighting3dStruct
     float fogFinish;
     float fogDensity;
     vec4 fogColor;
+    vec3 fogVarianceOffset;
+    float fogVariance;
+    float fogVarianceScale;
+    float fogBaseHeight;
+    float fogHeightFalloff;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -455,6 +461,23 @@ float computeShadowScalarCascaded(vec4 position, float shadowCutoff, int shadowI
     return 1.0;
 }
 
+float computeFogHeightDensityAt(float height)
+{
+    // compute the density of fog that thins exponentially above its base height, relative to its density at its base
+    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
+    return exp(-clamp((height - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX));
+}
+
+float computeFogHeightDensity(float heightBegin, float heightEnd)
+{
+    // average the density of fog that thins exponentially above its base height between two heights along a ray
+    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
+    float exponentBegin = clamp((heightBegin - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    float exponentEnd = clamp((heightEnd - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    float delta = exponentEnd - exponentBegin;
+    return abs(delta) < 0.0001 ? exp(-exponentBegin) : (exp(-exponentBegin) - exp(-exponentEnd)) / delta;
+}
+
 vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
 {
     // compute ray info
@@ -504,7 +527,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
             // mie scattering approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * intensity;
+            result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
             
             // step
             validSteps += intensity > 0.0 ? 1.0 : 0.0;
@@ -544,7 +567,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
                 // mie scattering approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * intensity;
+                result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
             }
             
             // step
@@ -605,7 +628,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
             // mie scaterring approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * intensity;
+            result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
 
             // step
             validSteps += intensity > 0.0 ? 1.0 : 0.0;
@@ -649,7 +672,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
                 // mie scaterring approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * intensity;
+                result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
             }
 
             // step
@@ -692,7 +715,7 @@ vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light)
             // mie scaterring approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * stepLength;
+            result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * stepLength;
 
             // step
             currentPosition += step;
@@ -718,7 +741,7 @@ vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light)
                 // mie scaterring approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * stepLength;
+                result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * stepLength;
             }
 
             // step
@@ -810,7 +833,7 @@ vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light)
     for (int i = 0; i < lighting.ssvfSteps; ++i)
     {
         float visibility = shadowIndex < 0 ? 1.0 : computeFogVisibilityCascaded(currentPosition, light.cutoff, shadowIndex);
-        result += fogMoment * stepLength * visibility;
+        result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * stepLength * visibility;
         currentPosition += step;
     }
 
@@ -1281,23 +1304,29 @@ void main()
     // compute and apply distance fog when enabled
     if (lighting.fogEnabled == 1)
     {
+        // stretch the distance through fog by how dense it is along the way as it thins with height, from where linear
+        // fog begins since there's none before it
+        float fogBegin = lighting.fogType == 0 ? min(lighting.fogStart, distance) : 0.0;
+        float fogHeightBegin = eye.center.y + (position.y - eye.center.y) * (fogBegin / max(distance, 0.0001));
+        float fogDistance = fogBegin + (distance - fogBegin) * computeFogHeightDensity(fogHeightBegin, position.y);
+
         switch (lighting.fogType)
         {
             case 0: // linear
             {
-                float fogFactor = smoothstep(lighting.fogStart / lighting.fogFinish, 1.0, min(1.0, distance / lighting.fogFinish)) * lighting.fogColor.a;
+                float fogFactor = smoothstep(lighting.fogStart / lighting.fogFinish, 1.0, min(1.0, fogDistance / lighting.fogFinish)) * lighting.fogColor.a;
                 color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
                 break;
             }
             case 1: // exponential
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * distance)) * lighting.fogColor.a;
+                float fogFactor = (1.0 - exp(-lighting.fogDensity * fogDistance)) * lighting.fogColor.a;
                 color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
                 break;
             }
             default: // exponential squared
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * lighting.fogDensity * distance * distance)) * lighting.fogColor.a;
+                float fogFactor = (1.0 - exp(-lighting.fogDensity * lighting.fogDensity * fogDistance * fogDistance)) * lighting.fogColor.a;
                 color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
                 break;
             }

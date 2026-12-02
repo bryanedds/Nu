@@ -1,5 +1,10 @@
 #version 450 core
 
+// Writes foliage to the geometry buffers as PhysicallyBasedDeferredStatic.frag writes static models, except that albedo
+// is tinted by the instance's vertex colors, roughness rises toward fully rough as the vertex shader roughens the
+// instance with distance, and no clear coat is written since the shared images and settings carry the wind instead.
+// Fragments whose albedo alpha falls below ALBEDO_ALPHA_MIN are discarded so that foliage can be cut out of cards.
+
 const float GAMMA = 2.2;
 const float ALBEDO_ALPHA_MIN = 0.3;
 const float SAA_VARIANCE = 0.1; // TODO: consider exposing as lighting config property.

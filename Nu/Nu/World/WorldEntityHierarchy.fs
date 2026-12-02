@@ -219,6 +219,7 @@ module WorldEntityHierarchyExtensions =
                         elif entity.Has<StaticModelSurfaceFacet> world then
                             let mutable transform = entity.GetTransform world
                             let castShadow = transform.CastShadow
+                            let shadowObstructs = transform.ShadowObstructs
                             let affineMatrix = transform.AffineMatrix
                             let entityBounds = transform.Bounds3d
                             let presence = transform.Presence
@@ -236,6 +237,7 @@ module WorldEntityHierarchyExtensions =
                             let frozenValue =
                                 { ModelMatrix = affineMatrix
                                   CastShadow = castShadow
+                                  ShadowObstructs = shadowObstructs
                                   Presence = presence
                                   Inset = Option.defaultValue box2Zero insetOpt
                                   MaterialProperties = properties
@@ -251,6 +253,7 @@ module WorldEntityHierarchyExtensions =
                         else
                             let mutable transform = entity.GetTransform world
                             let castShadow = transform.CastShadow
+                            let shadowObstructs = transform.ShadowObstructs
                             let affineMatrix = transform.AffineMatrix
                             let insetOpt = match entity.GetInsetOpt world with Some inset -> Some inset | None -> None // OPTIMIZATION: localize boxed value in memory.
                             let material = entity.GetMaterial world
@@ -302,6 +305,7 @@ module WorldEntityHierarchyExtensions =
                                 let frozenValue =
                                     { ModelMatrix = surfaceMatrix
                                       CastShadow = castShadow
+                                      ShadowObstructs = shadowObstructs
                                       Presence = presence
                                       Inset = Option.defaultValue box2Zero insetOpt
                                       MaterialProperties = properties
@@ -462,6 +466,7 @@ module Permafreezer3dDispatcherExtensions =
                     match renderPass with
                     | LightMapPass (_, lightMapBounds) -> not probe && not light && lightMapBounds.Intersects bounds
                     | ShadowPass (_, _, _, _, _, frustum) -> not probe && not light && frustum.Intersects bounds
+                    | ObstructionPass (_, _, frustum) -> not probe && not light && frustum.Intersects bounds
                     | ReflectionPass (_, _) -> false
                     | NormalPass -> Presence.intersects3d interiorOpt exterior imposter probe presence bounds
 

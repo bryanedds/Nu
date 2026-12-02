@@ -16,6 +16,9 @@ open Nu
 type SkyBoxStruct =
     [<FieldOffset(0)>] val mutable color : Vector3
     [<FieldOffset(12)>] val mutable brightness : single
+    [<FieldOffset(16)>] val mutable fogColor : Vector4
+    [<FieldOffset(32)>] val mutable fogParams : Vector4
+    [<FieldOffset(48)>] val mutable fogHeight : Vector4
 
 /// Describes a sky box pipeline that's loaded into GPU.
 type SkyBoxPipeline =
@@ -43,7 +46,8 @@ module SkyBox =
                     [|Pipeline.attribute 0 Single3 0|]|]
                 [|Pipeline.descriptorSet<int>
                     [|Pipeline.descriptor 0 UniformBuffer VertexStage 1
-                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1|]
+                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1|]
                   Pipeline.descriptorSet<Texture>
                     [|Pipeline.descriptor 0 SampledImage FragmentStage 1|]
                   Pipeline.descriptorSet<Unit>
@@ -71,7 +75,11 @@ module SkyBox =
         (projectionUnflipped : Matrix4x4)
         (color : Color)
         (brightness : single)
+        (fogColor : Color)
+        (fogParams : Vector4)
+        (fogHeight : Vector4)
         (cubeMap : Texture)
+        (fogAccumTexture : Texture)
         (geometry : CubeMapGeometry)
         (sampler : Sampler)
         (colorAttachment : Texture)
@@ -99,9 +107,10 @@ module SkyBox =
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
 
                 // specify sky box
-                let skyBox = SkyBoxStruct (color = color.V3, brightness = brightness)
+                let skyBox = SkyBoxStruct (color = color.V3, brightness = brightness, fogColor = Vector4 (fogColor.R, fogColor.G, fogColor.B, fogColor.A), fogParams = fogParams, fogHeight = fogHeight)
                 VulkanBuffer.uploadValue skyBox pipeline.SkyBoxPropertiesUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.SkyBoxPropertiesUniform vkSet
+                Pipeline.writeDescriptorSampledTexture 2 0 fogAccumTexture vkSet
 
             // specify material
             let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 1 cubeMap pipeline.Pipeline $ fun vkSet ->

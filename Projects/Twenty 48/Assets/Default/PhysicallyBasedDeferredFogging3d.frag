@@ -9,6 +9,8 @@ const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;
 const float SHADOW_CASCADE_BLEND = 0.15; // fraction of a cascade's depth range over which it cross-fades into the next (must match the lighting shaders)
 const float SSVF_DIRECTIONAL_SCALAR = 0.01;
+const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
+const float FOG_VARIANCE_CONTRAST = 4.0; // how far fog's density strays from its mean per unit of noise
 
 const vec4 SSVF_DITHERING[4] =
     vec4[](
@@ -45,6 +47,11 @@ struct Lighting3dStruct
     float fogFinish;
     float fogDensity;
     vec4 fogColor;
+    vec3 fogVarianceOffset;
+    float fogVariance;
+    float fogVarianceScale;
+    float fogBaseHeight;
+    float fogHeightFalloff;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -112,9 +119,11 @@ layout(set = 0, binding = 5) uniform texture2D depthTexture;
 layout(set = 0, binding = 6) uniform texture2DArray shadowTextures;
 layout(set = 0, binding = 7) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
 layout(set = 0, binding = 8) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
+layout(set = 0, binding = 9) uniform texture3D fogNoiseTexture;
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 1, binding = 1) uniform sampler filteredSampler;
+layout(set = 1, binding = 2) uniform sampler fogNoiseSampler;
 
 layout(location = 0) in vec2 texCoords;
 
@@ -129,7 +138,55 @@ vec4 depthToPosition(float depth, vec2 texCoords)
     return eye.viewInverse * vec4(positionView, 1.0);
 }
 
-vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
+bool clipRayToReach(vec3 origin, vec3 direction, float rayLength, vec3 center, float radius, out float enter, out float exit)
+{
+    // find where a ray enters and leaves a light's reach, clipped to the ray, failing where it misses it
+    vec3 toOrigin = origin - center;
+    float b = dot(toOrigin, direction);
+    float c = dot(toOrigin, toOrigin) - radius * radius;
+    float discriminant = b * b - c;
+    enter = 0.0;
+    exit = 0.0;
+    if (discriminant <= 0.0) return false;
+    float root = sqrt(discriminant);
+    enter = max(-b - root, 0.0);
+    exit = min(-b + root, rayLength);
+    return exit > enter;
+}
+
+float computeFogLodBias()
+{
+    // compute log2 of how many of the noise's texels a pixel covers per meter of distance from the eye
+    float resolution = float(textureSize(sampler3D(fogNoiseTexture, fogNoiseSampler), 0).x);
+    float pixelHeight = float(textureSize(sampler2D(depthTexture, unfilteredSampler), 0).y);
+    float pixelAngle = 2.0 / (abs(eye.projection[1][1]) * pixelHeight);
+    return log2(pixelAngle * resolution / max(lighting.fogVarianceScale, 0.0001));
+}
+
+float computeFogHeightDensityAt(float height)
+{
+    // compute the density of fog that thins exponentially above its base height, relative to its density at its base
+    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
+    return exp(-clamp((height - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX));
+}
+
+float computeFogDensity(vec3 position, float fogLodBias)
+{
+    // thin fog with height, then vary its density around that by tiled noise that drifts with the wind
+    float density = computeFogHeightDensityAt(position.y);
+    if (lighting.fogVariance <= 0.0 || lighting.fogVarianceScale <= 0.0) return density;
+
+    // choose the noise's mip level from how much of it a pixel covers at the position's distance, keeping it sharp up
+    // close and averaging it out only where it's finer than a pixel
+    float lod = max(log2(length(position - eye.center)) + fogLodBias, 0.0);
+
+    // sample the noise
+    vec3 coords = (position + lighting.fogVarianceOffset) / lighting.fogVarianceScale;
+    float noise = textureLod(sampler3D(fogNoiseTexture, fogNoiseSampler), coords, lod).r;
+    return density * max(1.0 + (noise - 0.5) * FOG_VARIANCE_CONTRAST * lighting.fogVariance, 0.0);
+}
+
+vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)
 {
     // compute ray info
     vec3 startPosition = eye.center;
@@ -137,6 +194,13 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
     vec3 rayVector = stopPosition - startPosition;
     float rayLength = length(rayVector);
     vec3 rayDirection = rayVector / rayLength;
+
+    // march only where the ray passes within the light's reach so that a small light isn't missed between steps or
+    // diluted by the rest of the ray
+    float reachEnter, reachExit;
+    if (!clipRayToReach(startPosition, rayDirection, rayLength, light.origin, light.cutoff, reachEnter, reachExit)) return vec3(0.0);
+    startPosition += rayDirection * reachEnter;
+    rayLength = reachExit - reachEnter;
 
     // compute step info
     float stepLength = rayLength / lighting.ssvfSteps;
@@ -178,7 +242,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
             // mie scattering approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * intensity;
+            result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
             
             // step
             validSteps += intensity > 0.0 ? 1.0 : 0.0;
@@ -218,7 +282,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
                 // mie scattering approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * intensity;
+                result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
             }
             
             // step
@@ -231,13 +295,20 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
     return smoothstep(0.0, 1.0, result / validSteps) * light.color * light.brightness * lighting.ssvfIntensity;
 }
 
-vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
+vec3 computeFogAccumSpot(vec4 position, Light3dStruct light, float fogLodBias)
 {
     // compute ray info
     vec3 startPosition = eye.center;
     vec3 rayVector = position.xyz - startPosition;
     float rayLength = length(rayVector);
     vec3 rayDirection = rayVector / rayLength;
+
+    // march only where the ray passes within the light's reach so that a small light isn't missed between steps or
+    // diluted by the rest of the ray
+    float reachEnter, reachExit;
+    if (!clipRayToReach(startPosition, rayDirection, rayLength, light.origin, light.cutoff, reachEnter, reachExit)) return vec3(0.0);
+    startPosition += rayDirection * reachEnter;
+    rayLength = reachExit - reachEnter;
 
     // compute step info
     float stepLength = rayLength / lighting.ssvfSteps;
@@ -279,7 +350,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
             // mie scaterring approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * intensity;
+            result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
 
             // step
             validSteps += intensity > 0.0 ? 1.0 : 0.0;
@@ -323,7 +394,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
                 // mie scaterring approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * intensity;
+                result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
             }
 
             // step
@@ -336,7 +407,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
     return smoothstep(0.0, 1.0, result / validSteps) * light.color * light.brightness * lighting.ssvfIntensity;
 }
 
-vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light)
+vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light, float fogLodBias)
 {
     // compute ray info
     vec3 startPosition = eye.center;
@@ -366,7 +437,7 @@ vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light)
             // mie scaterring approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * stepLength;
+            result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * stepLength;
 
             // step
             currentPosition += step;
@@ -392,7 +463,7 @@ vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light)
                 // mie scaterring approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * stepLength;
+                result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * stepLength;
             }
 
             // step
@@ -465,7 +536,7 @@ float computeFogVisibilityCascaded(vec3 position, float shadowCutoff, int shadow
     return 1.0; // beyond the cascades, nothing is shadowed
 }
 
-vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light)
+vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light, float fogLodBias)
 {
     // compute ray info
     vec3 startPosition = eye.center;
@@ -494,7 +565,7 @@ vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light)
     for (int i = 0; i < lighting.ssvfSteps; ++i)
     {
         float visibility = shadowIndex < 0 ? 1.0 : computeFogVisibilityCascaded(currentPosition, light.cutoff, shadowIndex);
-        result += fogMoment * stepLength * visibility;
+        result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * stepLength * visibility;
         currentPosition += step;
     }
 
@@ -516,12 +587,24 @@ void main()
     // initialize fog accumulation
     vec3 fogAccum = vec3(0.0);
 
-    // ensure fragment was written and ssvf is enabled
+    // ensure ssvf is enabled
     float depth = texture(sampler2D(depthTexture, unfilteredSampler), texCoords).r;
-    if (depth != 0.0 && lighting.ssvfEnabled == 1)
+    if (lighting.ssvfEnabled == 1)
     {
-        // recover position from depth
-        vec4 position = depthToPosition(depth, texCoords);
+        // prepare to vary fog's density
+        float fogLodBias = computeFogLodBias();
+
+        // recover position from depth, or where nothing was written so that the sky shows, the view direction along
+        // which each light's fog is marched past the light's reach, which matches the fog of the scene beside it since
+        // fog light is averaged along a ray rather than summed
+        bool sky = depth == 0.0;
+        vec4 position = sky ? vec4(0.0) : depthToPosition(depth, texCoords);
+        vec3 skyDirection = vec3(0.0);
+        if (sky)
+        {
+            vec4 rayView = eye.projectionInverse * vec4(texCoords * 2.0 - 1.0, 1.0, 1.0);
+            skyDirection = normalize((eye.viewInverse * vec4(rayView.xyz / rayView.w, 0.0)).xyz);
+        }
 
         // accumulate fog
         for (int i = 0; i < lighting3.lightsCount; ++i)
@@ -529,12 +612,16 @@ void main()
             Light3dStruct light = lights[i];
             if (light.desireFog == 1)
             {
+                // NOTE: a point or spot light reaches its cutoff from its origin, while a directional light's cutoff
+                // bounds its shadows from the eye.
+                float skyDistance = light.lightType < 2 ? length(light.origin - eye.center) + light.cutoff : light.cutoff;
+                vec4 lightPosition = sky ? vec4(eye.center + skyDirection * skyDistance, 1.0) : position;
                 switch (light.lightType)
                 {
-                    case 0: { fogAccum += computeFogAccumPoint(position, light); break; } // point
-                    case 1: { fogAccum += computeFogAccumSpot(position, light); break; } // spot
-                    case 2: { fogAccum += computeFogAccumDirectional(position, light); break; } // directional
-                    default: { fogAccum += computeFogAccumCascaded(position, light); break; } // cascaded
+                    case 0: { fogAccum += computeFogAccumPoint(lightPosition, light, fogLodBias); break; } // point
+                    case 1: { fogAccum += computeFogAccumSpot(lightPosition, light, fogLodBias); break; } // spot
+                    case 2: { fogAccum += computeFogAccumDirectional(lightPosition, light, fogLodBias); break; } // directional
+                    default: { fogAccum += computeFogAccumCascaded(lightPosition, light, fogLodBias); break; } // cascaded
                 }
             }
         }

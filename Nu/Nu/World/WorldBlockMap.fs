@@ -109,62 +109,68 @@ type BlockMapDispatcher () =
 
     override this.Render (renderPass, entity, world) =
 
-        // render block editor when needed
+        // render block editor when output is not generated
         let blockMap = entity.GetBlockMap world
-        if  (renderPass.IsNormalPass || blockMap.Config.CastShadows && renderPass.IsShadowPass) &&
-            not blockMap.Generated then
+        if not blockMap.Generated then
 
-            // render blocks
-            let chunk = blockMap.Chunk
-            let blockMapScale = blockMap.Scale
-            let blockMapSize = blockMap.Size
-            let bounds = entity.GetBounds world
-            let material =
-                { Material.empty with
-                    AlbedoImageOpt = ValueSome Assets.Default.Albedo
-                    NormalImageOpt = ValueSome Assets.Default.Normal }
-            for struct (positionI, block) in chunk.Blocks.Pairs' do
-                if positionI.Y < blockMap.LayersVisible then
-                    match BlockMap.tryGetBlockColor block blockMap with
-                    | Some color ->
-                        let position = bounds.Center + positionI.V3 * blockMapScale - blockMapSize * 0.5f + blockMapScale * 0.5f
-                        let modelMatrix = Matrix4x4.CreateTranslation position
-                        let properties = { MaterialProperties.empty with AlbedoOpt = ValueSome color }
-                        World.renderStaticModelSurfaceFast
-                            (&modelMatrix, blockMap.Config.CastShadows, Omnipresent, ValueNone, material, properties,
-                             Assets.Default.StaticModel, 0, DeferredRenderType, renderPass, world)
-                    | None -> ()
+            // render block editor when appropriate
+            let castShadow = blockMap.Config.CastShadows
+            let shadowObstructs = castShadow && entity.GetShadowObstructs world
+            if  renderPass.IsNormalPass ||
+                renderPass.IsShadowPass && castShadow ||
+                renderPass.IsObstructionPass && shadowObstructs then
 
-            // render cursor when needed
-            let io = ImGui.GetIO ()
-            match world.EditContextOpt with
-            | Some editContext when Seq.tryExactlyOne editContext.SelectedEntities = Some entity && not io.WantCaptureMouseGlobal ->
-                let position = entity.GetPosition world
-                let ray = World.getMouseRay3dWorld world
-                match BlockMap.tryPickPositionI ray position blockMap with
-                | Some positionI ->
-                    match BlockMap.tryGetSelectedColor blockMap with
-                    | Some color ->
-                        let colorBlinking = if int world.DateTime.TimeOfDay.TotalMilliseconds % 666 < 333 then Color.CornflowerBlue else color
-                        let properties = { MaterialProperties.empty with AlbedoOpt = ValueSome colorBlinking }
-                        for i in 0 .. dec blockMap.PaintHeight do
+                // render blocks
+                let chunk = blockMap.Chunk
+                let blockMapScale = blockMap.Scale
+                let blockMapSize = blockMap.Size
+                let bounds = entity.GetBounds world
+                let material =
+                    { Material.empty with
+                        AlbedoImageOpt = ValueSome Assets.Default.Albedo
+                        NormalImageOpt = ValueSome Assets.Default.Normal }
+                for struct (positionI, block) in chunk.Blocks.Pairs' do
+                    if positionI.Y < blockMap.LayersVisible then
+                        match BlockMap.tryGetBlockColor block blockMap with
+                        | Some color ->
                             let position = bounds.Center + positionI.V3 * blockMapScale - blockMapSize * 0.5f + blockMapScale * 0.5f
-                            let offsetI =
-                                match blockMap.EditPlane with
-                                | XPos -> v3i i 0 0
-                                | XNeg -> v3i -i 0 0
-                                | YPos -> v3i 0 i 0
-                                | YNeg -> v3i 0 -i 0
-                                | ZPos -> v3i 0 0 i
-                                | ZNeg -> v3i 0 0 -i
-                            let offset = offsetI.V3 * blockMapScale
-                            let modelMatrix = Matrix4x4.CreateTranslation (position + offset)
+                            let modelMatrix = Matrix4x4.CreateTranslation position
+                            let properties = { MaterialProperties.empty with AlbedoOpt = ValueSome color }
                             World.renderStaticModelSurfaceFast
                                 (&modelMatrix, blockMap.Config.CastShadows, Omnipresent, ValueNone, material, properties,
                                  Assets.Default.StaticModel, 0, DeferredRenderType, renderPass, world)
+                        | None -> ()
+
+                // render cursor when needed
+                let io = ImGui.GetIO ()
+                match world.EditContextOpt with
+                | Some editContext when Seq.tryExactlyOne editContext.SelectedEntities = Some entity && not io.WantCaptureMouseGlobal ->
+                    let position = entity.GetPosition world
+                    let ray = World.getMouseRay3dWorld world
+                    match BlockMap.tryPickPositionI ray position blockMap with
+                    | Some positionI ->
+                        match BlockMap.tryGetSelectedColor blockMap with
+                        | Some color ->
+                            let colorBlinking = if int world.DateTime.TimeOfDay.TotalMilliseconds % 666 < 333 then Color.CornflowerBlue else color
+                            let properties = { MaterialProperties.empty with AlbedoOpt = ValueSome colorBlinking }
+                            for i in 0 .. dec blockMap.PaintHeight do
+                                let position = bounds.Center + positionI.V3 * blockMapScale - blockMapSize * 0.5f + blockMapScale * 0.5f
+                                let offsetI =
+                                    match blockMap.EditPlane with
+                                    | XPos -> v3i i 0 0
+                                    | XNeg -> v3i -i 0 0
+                                    | YPos -> v3i 0 i 0
+                                    | YNeg -> v3i 0 -i 0
+                                    | ZPos -> v3i 0 0 i
+                                    | ZNeg -> v3i 0 0 -i
+                                let offset = offsetI.V3 * blockMapScale
+                                let modelMatrix = Matrix4x4.CreateTranslation (position + offset)
+                                World.renderStaticModelSurfaceFast
+                                    (&modelMatrix, blockMap.Config.CastShadows, Omnipresent, ValueNone, material, properties,
+                                     Assets.Default.StaticModel, 0, DeferredRenderType, renderPass, world)
+                        | None -> ()
                     | None -> ()
-                | None -> ()
-            | Some _ | None -> ()
+                | Some _ | None -> ()
 
     override this.Edit (op, entity, world) =
         match op with

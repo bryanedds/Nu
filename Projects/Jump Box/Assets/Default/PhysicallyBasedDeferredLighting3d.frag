@@ -17,6 +17,8 @@ const float SHADOW_FOV_MAX = 2.1;
 const float CLEAR_COAT_REFRACTIVE_INDEX = 1.5; // typical for automotive clear coat
 const float SSS_TRAVEL_MAX = 2.0; // the most travel any one shadow sample contributes; past this no scatter type passes light, and capping keeps a far occluder from swamping the average
 const float SSS_TRAVEL_RADIUS = 0.3; // world radius over which travel is averaged so scattering fades in and out across an occluder's silhouette like a soft shadow
+const float CLOUD_SHADOW_LIGHT_HEIGHT_MIN = 0.05; // must match AtmosphereCloudShadow.frag
+const float CLOUD_SHADOW_FADE_BEGIN = 0.8; // portion of the cloud shadow map's half span where it begins fading out
 const int SSS_TRAVEL_TAPS = 2; // taps to each side of center, so (2 * SSS_TRAVEL_TAPS + 1)^2 samples
 const float SSS_TRAVEL_SPOT_SPREAD = 4.0; // texels between spot light samples, which lack an orthographic world scale
 
@@ -42,6 +44,11 @@ struct Lighting3d2Struct
     int lightsCount;
     float shadowNear;
     float shadowCascadeSplitLambda;
+    float cloudShadowCenterX;
+    float cloudShadowCenterZ;
+    float cloudShadowSpan;
+    int cloudShadowEnabled;
+    float cloudShadowGroundHeight;
 };
 
 struct Light3dStruct
@@ -77,6 +84,7 @@ layout(set = 0, binding = 11) uniform texture2D userDefinedBufferTexture;
 layout(set = 0, binding = 12) uniform texture2DArray shadowTextures;
 layout(set = 0, binding = 13) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
 layout(set = 0, binding = 14) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
+layout(set = 0, binding = 15) uniform texture2D cloudShadowTexture;
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 1, binding = 1) uniform sampler filteredSampler;
@@ -208,6 +216,21 @@ vec3 interleavedGradientNoise3(vec2 position)
         interleavedGradientNoise(position),
         interleavedGradientNoise(position + vec2(47.0, 17.0)),
         interleavedGradientNoise(position + vec2(13.0, 71.0)));
+}
+
+float computeCloudShadowScalar(vec3 position, vec3 l)
+{
+    // the fraction of a directional light the clouds let through to a position, projecting the position along the
+    // light onto the cloud shadow map's ground plane at the ground's height, fading out toward the map's edges
+    if (lighting2.cloudShadowEnabled == 0 || l.y <= 0.0) return 1.0;
+    vec2 drift = l.xz / max(l.y, CLOUD_SHADOW_LIGHT_HEIGHT_MIN);
+    vec2 ground = position.xz - drift * (position.y - lighting2.cloudShadowGroundHeight);
+    vec2 center = vec2(lighting2.cloudShadowCenterX, lighting2.cloudShadowCenterZ);
+    vec2 shadowTexCoords = (ground - center) / lighting2.cloudShadowSpan + 0.5;
+    float edge = max(abs(shadowTexCoords.x * 2.0 - 1.0), abs(shadowTexCoords.y * 2.0 - 1.0));
+    if (edge >= 1.0) return 1.0;
+    float shadowScalar = texture(sampler2D(cloudShadowTexture, filteredSampler), shadowTexCoords).r;
+    return mix(shadowScalar, 1.0, smoothstep(CLOUD_SHADOW_FADE_BEGIN, 1.0, edge));
 }
 
 float computeShadowScalarPoint(vec4 position, vec3 lightOrigin, int shadowIndex)
@@ -429,7 +452,7 @@ float geometryTravelDirectional(vec4 position, Light3dStruct light, int shadowIn
     return 0.0;
 }
 
-float sampleTravelCascade(vec4 position, Light3dStruct light, int shadowIndex, int cascade, float inset)
+float sampleTravelCascade(vec4 position, int shadowIndex, int cascade, float inset)
 {
     // returns -1.0 when the position falls outside the cascade's usable area (inset by the shadow blur's reach)
     mat4 shadowMatrix = shadowMatrices[SHADOW_TEXTURES_MAX + (shadowIndex - SHADOW_TEXTURES_MAX) * SHADOW_CASCADE_LEVELS + cascade];
@@ -441,7 +464,7 @@ float sampleTravelCascade(vec4 position, Light3dStruct light, int shadowIndex, i
     // world radius so that it fades across an occluder's silhouette instead of stepping at a single texel
     vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
     float shadowZScreen = shadowTexCoordsProj.z; // linear, screen space
-    float shadowFar = light.cutoff;
+    float shadowDepthSpan = 1.0 / length(vec3(shadowMatrix[0][2], shadowMatrix[1][2], shadowMatrix[2][2])); // orthographic depth span
     vec2 worldToTexCoords = 0.5 * vec2(length(vec3(shadowMatrix[0][0], shadowMatrix[1][0], shadowMatrix[2][0])), length(vec3(shadowMatrix[0][1], shadowMatrix[1][1], shadowMatrix[2][1]))); // orthographic scale
     vec2 tapSpacing = worldToTexCoords * (SSS_TRAVEL_RADIUS / float(SSS_TRAVEL_TAPS));
     float travel = 0.0;
@@ -450,7 +473,7 @@ float sampleTravelCascade(vec4 position, Light3dStruct light, int shadowIndex, i
         for (int k = -SSS_TRAVEL_TAPS; k <= SSS_TRAVEL_TAPS; ++k)
         {
             float shadowDepthScreen = texture(sampler2DArray(shadowCascades[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), vec3(shadowTexCoords + vec2(j, k) * tapSpacing, float(cascade))).x; // linear, screen space
-            float delta = (shadowZScreen - shadowDepthScreen) * shadowFar;
+            float delta = (shadowZScreen - shadowDepthScreen) * shadowDepthSpan;
             travel += clamp(delta, 0.0, SSS_TRAVEL_MAX);
         }
     }
@@ -469,7 +492,7 @@ float geometryTravelCascaded(vec4 position, Light3dStruct light, int shadowIndex
         float splitFar = computeShadowCascadeSplit(light.cutoff, i);
         if (depthView < splitFar)
         {
-            float travel = sampleTravelCascade(position, light, shadowIndex, i, inset);
+            float travel = sampleTravelCascade(position, shadowIndex, i, inset);
             if (travel >= 0.0) // otherwise outside this cascade's map, so try the next
             {
                 float splitNear = i == 0 ? 0.0 : computeShadowCascadeSplit(light.cutoff, i - 1);
@@ -477,7 +500,7 @@ float geometryTravelCascaded(vec4 position, Light3dStruct light, int shadowIndex
                 if (blend < 1.0)
                 {
                     // cross-fade into the next cascade over the end of this one's depth range, or toward unoccluded past the last
-                    float travelNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleTravelCascade(position, light, shadowIndex, i + 1, inset) : 0.0;
+                    float travelNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleTravelCascade(position, shadowIndex, i + 1, inset) : 0.0;
                     if (travelNext < 0.0) travelNext = travel;
                     travel = mix(travelNext, travel, smoothstep(0.0, 1.0, blend));
                 }
@@ -654,7 +677,7 @@ void main()
                 hDotV = saturate(dot(h, v));
                 intensity = 1.0;
                 roughnessCompensation = 0.0;
-                radiance = light.color * light.brightness;
+                radiance = light.color * light.brightness * computeCloudShadowScalar(position.xyz, l);
             }
 
             // accumulate light

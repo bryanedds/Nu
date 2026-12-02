@@ -2148,6 +2148,65 @@ type [<Struct>] FocalType =
         | 1 -> DynamicFocalDistance
         | _ -> failwithumf ()
 
+/// Computes where the sun, moon, and stars are over a day and drives the lights that stand in for the sun and moon, as
+/// shared by the facets that keep a time of day.
+[<RequireQualifiedAccess>]
+module Celestial =
+
+    /// Compute the directions toward the sun and the moon and the rotation of the stars at a time of day in hours, a
+    /// day of the year, a latitude and a north yaw, and a phase of the moon.
+    let compute (timeOfDay : single) (dayOfYear : single) (latitude : single) (northYaw : single) (moonPhase : single) =
+        let northRotation = Quaternion.CreateFromAxisAngle (v3Up, northYaw)
+        let north = Vector3.Transform (v3Forward, northRotation)
+        let east = Vector3.Cross (north, v3Up)
+        let computeDirection (hourAngle : single) (declination : single) =
+            let east' = -cos declination * sin hourAngle
+            let north' = cos latitude * sin declination - sin latitude * cos declination * cos hourAngle
+            let up' = sin latitude * sin declination + cos latitude * cos declination * cos hourAngle
+            (east * east' + north * north' + v3Up * up').Normalized
+        let axialTilt = 23.44f.ToRadians ()
+        let season = MathF.Tau / 365.0f * (dayOfYear + 10.0f)
+        let sunHourAngle = MathF.Tau / 24.0f * (timeOfDay - 12.0f)
+        let sunDirection = computeDirection sunHourAngle (-axialTilt * cos season)
+        let moonHourAngle = sunHourAngle - MathF.Tau * moonPhase
+        let moonDirection = computeDirection moonHourAngle (-axialTilt * cos (season + MathF.Tau * moonPhase))
+        let pole = north * cos latitude + v3Up * sin latitude
+        let siderealAngle = MathF.Tau * (timeOfDay / 24.0f + dayOfYear / 365.0f)
+        let starRotation = Matrix4x4.CreateFromQuaternion (Quaternion.CreateFromAxisAngle (pole, siderealAngle))
+        (sunDirection, moonDirection, starRotation)
+
+    /// Advance a time of day by some clock time at a day's length in clock time, advancing the day of the year and the
+    /// phase of the moon continuously by the same fraction of a day so that nothing jumps when the day wraps, each
+    /// wrapped over the span that the computations above repeat over.
+    let advance (timeOfDay : single) (dayOfYear : single) (moonPhase : single) (delta : single) (dayLength : single) =
+        let days = delta / dayLength
+        let wrap span (value : single) = value - floor (value / span) * span
+        (wrap 24.0f (timeOfDay + days * 24.0f), wrap 365.0f (dayOfYear + days), wrap 1.0f (moonPhase + days / 29.53f))
+
+    /// Lift a direction toward a light to at least the given elevation above the horizon, keeping its azimuth.
+    let clampLightElevation (elevationMin : single) (direction : Vector3) =
+        let heightMin = sin elevationMin
+        if direction.Y >= heightMin then direction
+        else
+            let horizontal = v3 direction.X 0.0f direction.Z
+            let horizontal = if horizontal.MagnitudeSquared > 0.0f then horizontal.Normalized else v3Forward
+            horizontal * cos elevationMin + v3Up * heightMin
+
+    /// Compute the rotation of a light shining in a direction.
+    let computeLightRotation (lightDirection : Vector3) =
+        let cosAngle = Vector3.Dot (v3Down, lightDirection)
+        if cosAngle > 0.9999f then quatIdentity
+        elif cosAngle < -0.9999f then Quaternion.CreateFromAxisAngle (v3Right, MathF.PI)
+        else Quaternion.CreateFromAxisAngle ((Vector3.Cross (v3Down, lightDirection)).Normalized, acos cosAngle)
+
+    /// Compute a light's color and brightness as tinted by its transmittance through the atmosphere.
+    let computeLightColorAndBrightness (color : Color) brightness (transmittance : Vector3) =
+        let tinted = color.V3 * transmittance
+        let scalar = max tinted.X (max tinted.Y tinted.Z)
+        if scalar > 0.0f
+        then (Color (tinted.X / scalar, tinted.Y / scalar, tinted.Z / scalar, 1.0f), brightness * scalar)
+        else (color, 0.0f)
+
 namespace System.Collections.Generic
 
 /// Ordered dictionary extensions.

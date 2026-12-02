@@ -112,6 +112,7 @@ module CubeMap =
                                     Uncompressed.ImageFormat Uncompressed.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.upload metadata 0 i bytesPtr thread textureInternal context
+                    | TextureData3d (_, _) -> errorOpt <- Some ("Could not use 3d texture '" + faceFilePath + "' as a cube map face.")
                 | None -> errorOpt <- Some ("Could not create surface for image from '" + faceFilePath + "'")
 
         // attempt to finalize cube map

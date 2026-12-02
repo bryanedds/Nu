@@ -37,14 +37,6 @@ module internal WorldModuleInternal =
     /// LateBindings changing, such as via code reloading.
     let mutable internal UpdateLateBindingsCount = 0
 
-    /// Track if we're in the portion of the frame simulants are being updated.
-    /// TODO: P1: make this an AmbientState flag.
-    let mutable internal UpdatingSimulants = false
-
-    /// Track if we're in the portion of the frame when end-frame processing has started.
-    /// TODO: P1: make this an AmbientState flag.
-    let mutable internal EndFrameProcessingStarted = false
-
     /// F# reach function for checking that a simulant is selected.
     let mutable internal getSelected : Simulant -> World -> bool =
         Unchecked.defaultof<_>
@@ -198,6 +190,20 @@ module WorldModule =
         /// Set whether the world's frame rate is being explicitly paced based on clock progression.
         static member setFramePacing clockPacing (world : World) =
             World.mapAmbientState (AmbientState.setFramePacing clockPacing) world
+
+        /// Check that we're in the portion of the frame when simulants are being updated.
+        static member internal getUpdatingSimulants (world : World) =
+            AmbientState.getUpdatingSimulants world.AmbientState
+
+        static member internal setUpdatingSimulants updatingSimulants (world : World) =
+            World.mapAmbientState (AmbientState.setUpdatingSimulants updatingSimulants) world
+
+        /// Check that we're in the portion of the frame when end-frame processing has started.
+        static member internal getEndFrameProcessingStarted (world : World) =
+            AmbientState.getEndFrameProcessingStarted world.AmbientState
+
+        static member internal setEndFrameProcessingStarted endFrameProcessingStarted (world : World) =
+            World.mapAmbientState (AmbientState.setEndFrameProcessingStarted endFrameProcessingStarted) world
 
         /// Check that the world is executing with imperative semantics where applicable.
         static member getImperative (world : World) =
@@ -507,7 +513,7 @@ module WorldModule =
         /// NOTE: the operation is kept as a closure until it runs, so if a code reload happens before then, it runs the
         /// code it was created from rather than the reloaded code.
         static member defer operation (simulant : Simulant) (world : World) =
-            let gameTime = if WorldModuleInternal.EndFrameProcessingStarted && world.TimeAdvancing then GameTime.epsilon else GameTime.zero
+            let gameTime = if World.getEndFrameProcessingStarted world && world.TimeAdvancing then GameTime.epsilon else GameTime.zero
             World.schedule false gameTime operation simulant world
 
         /// Attempt to get the window flags.
@@ -646,6 +652,21 @@ module WorldModule =
         /// Request a light map render for the current frame, such as when a light probe needs to be rendered.
         static member requestLightMapRender world =
             World.mapAmbientState AmbientState.requestLightMapRender world
+
+        static member internal acknowledgeObstructionRenderRequest world =
+            World.mapAmbientState AmbientState.acknowledgeObstructionRenderRequest world
+
+        /// Get the span of ground around the eye and the height above and below it that the next obstruction pass
+        /// covers, as requested while rendering the current frame, if any.
+        static member getObstructionRenderRequestOpt (world : World) =
+            AmbientState.getObstructionRenderRequestOpt world.AmbientState
+
+        /// Request that the next frame render an obstruction pass covering at least the given span around the eye and
+        /// the given height above and below it, looking straight down and giving the renderer a map of what shelters
+        /// each point from the sky. Call while rendering each frame that the obstruction map is wanted. A span or
+        /// height of zero or less requests nothing.
+        static member requestObstructionRender (span : single) (height : single) (world : World) =
+            World.mapAmbientState (AmbientState.requestObstructionRender span height) world
 
         /// A coroutine launcher with its time scaled.
         member this.LauncherScaled =

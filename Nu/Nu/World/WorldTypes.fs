@@ -672,6 +672,7 @@ and EntityDispatcher (is2d, physical, lightProbe, light) =
          Define? VisibleLocal true
          Define? TimeScaled true
          Define? CastShadow true
+         Define? ShadowObstructs true
          Define? Pickable true
          Define? Static false
          Define? AlwaysUpdate false
@@ -1270,6 +1271,7 @@ and [<ReferenceEquality; CLIMutable>] EntityState =
     member this.VisibleLocal with get () = this.Transform.VisibleLocal and set value = this.Transform.VisibleLocal <- value
     member this.TimeScaled with get () = this.Transform.TimeScaled and set value = this.Transform.TimeScaled <- value
     member this.CastShadow with get () = this.Transform.CastShadow and set value = this.Transform.CastShadow <- value
+    member this.ShadowObstructs with get () = this.Transform.ShadowObstructs and set value = this.Transform.ShadowObstructs <- value
     member this.Pickable with get () = this.Transform.Pickable and internal set value = this.Transform.Pickable <- value
     member this.AlwaysUpdate with get () = this.Transform.AlwaysUpdate and set value = this.Transform.AlwaysUpdate <- value
     member this.AlwaysRender with get () = this.Transform.AlwaysRender and set value = this.Transform.AlwaysRender <- value

@@ -43,6 +43,11 @@ struct Lighting3dStruct
     float fogFinish;
     float fogDensity;
     vec4 fogColor;
+    vec3 fogVarianceOffset;
+    float fogVariance;
+    float fogVarianceScale;
+    float fogBaseHeight;
+    float fogHeightFalloff;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -340,7 +345,7 @@ void main()
     // compute specular term and weight from screen-space
     vec3 forward = vec3(eye.view[0][2], eye.view[1][2], eye.view[2][2]);
     float towardEye = dot(forward, normal);
-    float slope = 1.0 - abs(dot(normal, vec3(0.0, 1.0, 0.0)));
+    float slope = (1.0 - dot(normal, vec3(0.0, 1.0, 0.0))) * 0.5; // 0 facing up, 0.5 sideways, 1 down
     vec4 positionView = eye.view * position;
     vec3 specularScreen = vec3(0.0);
     float specularScreenWeight = 0.0;

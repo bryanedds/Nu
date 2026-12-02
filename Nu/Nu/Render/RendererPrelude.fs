@@ -45,6 +45,7 @@ type [<Struct>] RenderType =
 type [<CustomEquality; NoComparison>] RenderPass =
     | LightMapPass of LightProbeId : uint64 * LightMapBounds : Box3
     | ShadowPass of LightId : uint64 * FaceInfoOpt : (int * Matrix4x4 * Matrix4x4) option * LightType : LightType * DynamicShadowing : bool * ShadowRotation : Quaternion * ShadowFrustum : Frustum
+    | ObstructionPass of ObstructionView : Matrix4x4 * ObstructionProjection : Matrix4x4 * ObstructionFrustum : Frustum
     | ReflectionPass of ReflectorId : int64 * ShadowFrustum : Frustum
     | NormalPass
 
@@ -59,6 +60,7 @@ type [<CustomEquality; NoComparison>] RenderPass =
                  | struct (Some indexInfo, Some indexInfo2) -> Triple.fst indexInfo = Triple.fst indexInfo2
                  | struct (None, None) -> true
                  | struct (_, _) ->  false)
+            | (ObstructionPass (_, _, _), ObstructionPass (_, _, _)) -> true
             | (ReflectionPass (id, _), ReflectionPass (id2, _)) -> id = id2
             | (NormalPass, NormalPass) -> failwithumf ()
             | (_, _) -> false
@@ -74,6 +76,7 @@ type [<CustomEquality; NoComparison>] RenderPass =
             hash id ^^^
             (match indexInfoOpt with Some (index, _, _) -> hash index | None -> 0) ^^^
             hash dynamicShadowing
+        | ObstructionPass (_, _, _) -> 4
         | ReflectionPass (id, _) -> 2 ^^^ hash id
         | NormalPass -> 3
 
@@ -99,6 +102,10 @@ type [<CustomEquality; NoComparison>] RenderPass =
                 dynamicShadowing = dynamicShadowing2 &&
                 rotation = rotation2 &&
                 frustum = frustum2
+            | _ -> false
+        | ObstructionPass (view, projection, _) ->
+            match right with
+            | ObstructionPass (view2, projection2, _) -> view = view2 && projection = projection2
             | _ -> false
         | ReflectionPass (id, frustum) ->
             match right with

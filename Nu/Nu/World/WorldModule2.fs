@@ -1617,7 +1617,7 @@ module WorldModule2 =
             // register shadow pass so that it exists in the renderer even when no simulant renders into it, thus
             // ensuring that the renderer receives every shadow map face and shadow cascade level in numerical order
             match renderPass with
-            | ShadowPass (_, _, _, _, _, _) -> World.enqueueRenderMessage3d (RenderEmptyPass renderPass) world
+            | ShadowPass (_, _, _, _, _, _) | ObstructionPass (_, _, _) -> World.enqueueRenderMessage3d (RenderEmptyPass renderPass) world
             | LightMapPass (_, _) | ReflectionPass (_, _) | NormalPass -> ()
 
             // render game
@@ -1687,11 +1687,16 @@ module WorldModule2 =
                         for element in WorldModuleInternal2.HashSet3dNormalCached do
                             if not element.Static then
                                 WorldModuleInternal2.HashSet3dNormalCached.Remove element |> ignore<bool>
-                | ReflectionPass (_, _) -> ()
-                | NormalPass -> World.getElements3dInView WorldModuleInternal2.HashSet3dNormalCached world
+                | ObstructionPass (_, _, obstructionFrustum) ->
+                    World.getElements3dInViewFrustum false true obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                | ReflectionPass (_, _) ->
+                    () // nothing qualifies here yet
+                | NormalPass ->
+                    World.getElements3dInView WorldModuleInternal2.HashSet3dNormalCached world
                 match renderPass with
                 | LightMapPass (_, _) -> ()
                 | ShadowPass (_, _, _, _, _, _) -> ()
+                | ObstructionPass (_, _, _) -> ()
                 | ReflectionPass (_, _) -> ()
                 | NormalPass -> World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
                 world.Timers.RenderGatherTimer.Stop ()
@@ -1706,7 +1711,7 @@ module WorldModule2 =
                 WorldModuleInternal2.HashSet3dNormalCached.Clear ()
                 WorldModuleInternal2.HashSet2dNormalCached.Clear ()
 
-        static member private renderSimulants lightMapRenderRequested world =
+        static member private renderSimulants lightMapRenderRequested obstructionRenderRequestOpt world =
 
             // use a finally block to free cached values
             try
@@ -1722,16 +1727,17 @@ module WorldModule2 =
                         let boundsPlus = bounds.ScaleUniform 4.0f // TODO: allow user to specify bounds scalar?
                         let renderPass = LightMapPass (id, boundsPlus)
                         World.renderSimulantsInternal excludeGlobalLights renderPass world
-                        World.enqueueRenderMessage3d (RenderLightMap { LightProbeId = id; RenderPass = renderPass }) world
+                        World.enqueueRenderMessage3d (RenderLightMap (RenderSkyBoxLightMap { LightProbeId = id; RenderPass = renderPass })) world
                         lightProbe.SetProbeStale false world
 
-                // create shadow pass descriptors
+                // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them
                 let eyeCenter = World.getEye3dCenter world
+                let lightShadowingEnabled = (World.getRenderer3dConfig world).LightShadowingEnabled
                 let lights = World.getLights3dInView WorldModuleInternal2.HashSet3dShadowCached world // NOTE: this may not be the optimal way to query.
                 let shadowPassDescriptorsSortable =
                     [|for light in lights do
                         let shadowingType = light.GetShadowingType world
-                        if shadowingType.IsShadowing then
+                        if lightShadowingEnabled && shadowingType.IsShadowing then
                             let shadowFrustum =
                                 light.ComputeShadowFrustum world
                             let shadowInView =
@@ -1829,10 +1835,10 @@ module WorldModule2 =
                             // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, and casters toward
                             // the light (which get pancaked onto cascade near planes) must be included, so the cull volume
                             // is padded.
-                            let cascadeDepthExtent = shadowFarDistance * Constants.Render.ShadowCascadeDepthScalar
-                            let cullWidth = shadowFarDistance * 2.0f * Constants.Render.ShadowCascadeCullScalar
+                            let cascadeDepthExtension = shadowFarDistance * Constants.Render.ShadowCascadeDepthExtension
+                            let cullWidth = (shadowFarDistance + shadowFarDistance * Constants.Render.ShadowCascadeCullExtension) * 2.0f
                             let cullView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + shadowForward, shadowUp)
-                            let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtent - shadowFarDistance, cascadeDepthExtent + shadowFarDistance)
+                            let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - shadowFarDistance, cascadeDepthExtension + shadowFarDistance)
                             let cullFrustum = Frustum (cullView * cullProjection)
 
                             // use a finally block to free cached values
@@ -1873,10 +1879,12 @@ module WorldModule2 =
                                         (sectionCenterWorld, sectionRadius)|]
 
                                 // every cascade maps depth with the same scale so that exponential shadow depths (and thus
-                                // shadow darkness) match across cascades; the scale only needs to span the largest cascade
-                                // since casters nearer the light than a cascade's near plane are pancaked onto it by the
-                                // directional shadow vertex shaders
-                                let cascadeDepthScale = sections |> Array.map (fun (_, radius) -> radius * 2.0f) |> Array.max
+                                // shadow darkness) match across cascades; the scale spans the largest cascade plus the gather
+                                // extent toward the light so that gathered casters keep their true depths rather than being
+                                // pancaked onto a near plane right next to what they shadow (which would erase the depth
+                                // difference that exponential shadows need)
+                                let cascadeDiameterMax = sections |> Array.map (fun (_, radius) -> radius * 2.0f) |> Array.max
+                                let cascadeDepthScale = cascadeDiameterMax + cascadeDepthExtension
 
                                 // render cascades
                                 for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
@@ -1896,19 +1904,21 @@ module WorldModule2 =
                                             sectionCenterLight.Z
                                     let sectionCenterSnapped = sectionCenterLightSnapped.Transform lightView.Inverted
 
-                                    // compute ortho view and projection; depth starts at the light-facing edge of the cascade's
-                                    // sphere (view-space z = +radius, as the view looks along the light) and spans the shared scale
+                                    // compute ortho view and projection; depth starts at the light-facing end of the cascade's cull
+                                    // volume (the gather extent past its sphere's edge, as the view looks along the light) and spans
+                                    // the shared scale, so only casters beyond the gather extent would ever be pancaked
                                     let sectionViewOrtho = Matrix4x4.CreateLookAt (sectionCenterSnapped, sectionCenterSnapped + shadowForward, shadowUp)
+                                    let sectionDepthNear = -sectionRadius - cascadeDepthExtension
                                     let sectionProjectionOrtho =
                                         Matrix4x4.CreateOrthographicOffCenter
-                                            (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, -sectionRadius, cascadeDepthScale - sectionRadius)
+                                            (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, sectionDepthNear, sectionDepthNear + cascadeDepthScale)
 
                                     // compute this cascade's cull frustum - its square in light space, reaching toward the light by
-                                    // the gather extent (since casters there get pancaked onto it) and ending at the far side of its
+                                    // the gather extent (since casters there can shadow it) and ending at the far side of its
                                     // sphere (since nothing beyond can shadow inside it)
                                     let cascadeCullProjection =
                                         Matrix4x4.CreateOrthographicOffCenter
-                                            (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, -sectionRadius - cascadeDepthExtent, sectionRadius)
+                                            (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, -sectionRadius - cascadeDepthExtension, sectionRadius)
                                     let cascadeCullFrustum = Frustum (sectionViewOrtho * cascadeCullProjection)
 
                                     // cull the gathered casters to this cascade so smaller cascades don't draw everything, keeping
@@ -1934,6 +1944,26 @@ module WorldModule2 =
 
                             // fin
                             shadowCascadesCount <- inc shadowCascadesCount
+
+                // render the obstruction pass around the eye looking straight down when requested while rendering the
+                // last frame, snapping its center to its texels in its own plane so that what it shelters doesn't
+                // shimmer as the eye moves
+                match obstructionRenderRequestOpt with
+                | Some (obstructionSpan, obstructionHeight) ->
+                    let obstructionForward = v3Down
+                    let obstructionUp = obstructionForward.OrthonormalUp
+                    let obstructionRight = (obstructionForward.Cross obstructionUp).Normalized
+                    let texelLength = obstructionSpan / single (max Constants.Render.ObstructionResolution 1)
+                    let snap (value : single) = MathF.Round (value / texelLength) * texelLength
+                    let eyeCenter = world.Eye3dCenter
+                    let alongRight = eyeCenter.Dot obstructionRight
+                    let alongUp = eyeCenter.Dot obstructionUp
+                    let obstructionCenter = eyeCenter + obstructionRight * (snap alongRight - alongRight) + obstructionUp * (snap alongUp - alongUp)
+                    let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
+                    let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
+                    let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
+                    World.renderSimulantsInternal false (ObstructionPass (obstructionView, obstructionProjection, obstructionFrustum)) world
+                | None -> ()
 
                 // render simulants normally
                 World.renderSimulantsInternal false NormalPass world
@@ -2028,9 +2058,9 @@ module WorldModule2 =
 
                                     // update simulants
                                     world.Timers.UpdateTimer.Restart ()
-                                    WorldModuleInternal.UpdatingSimulants <- true
+                                    World.setUpdatingSimulants true world
                                     World.updateSimulants world
-                                    WorldModuleInternal.UpdatingSimulants <- false
+                                    World.setUpdatingSimulants false world
                                     world.Timers.UpdateTimer.Stop ()
                                     if world.Alive then
 
@@ -2055,7 +2085,7 @@ module WorldModule2 =
 
                                                     // process tasklets that have been scheduled and are ready to run
                                                     world.Timers.TaskletsTimer.Restart ()
-                                                    WorldModuleInternal.EndFrameProcessingStarted <- true
+                                                    World.setEndFrameProcessingStarted true world
                                                     World.processTasklets world
                                                     world.Timers.TaskletsTimer.Stop ()
                                                     if world.Alive then
@@ -2077,8 +2107,10 @@ module WorldModule2 =
                                                                 // render simulants, skipping culling upon request (like when a light probe needs to be rendered)
                                                                 world.Timers.RenderMessagesTimer.Restart ()
                                                                 let lightMapRenderRequested = World.getLightMapRenderRequested world
+                                                                let obstructionRenderRequestOpt = World.getObstructionRenderRequestOpt world
                                                                 World.acknowledgeLightMapRenderRequest world
-                                                                World.renderSimulants lightMapRenderRequested world
+                                                                World.acknowledgeObstructionRenderRequest world
+                                                                World.renderSimulants lightMapRenderRequested obstructionRenderRequestOpt world
                                                                 world.Timers.RenderMessagesTimer.Stop ()
                                                                 if world.Alive then
 
@@ -2183,7 +2215,7 @@ module WorldModule2 =
 
                                                                     // process time and recur
                                                                     world.Timers.FrameTimer.Stop ()
-                                                                    WorldModuleInternal.EndFrameProcessingStarted <- false
+                                                                    World.setEndFrameProcessingStarted false world
                                                                     World.processTime world
                                                                     if world.TimeAdvancing then
                                                                         World.publish () (Events.TimeAdvanceEvent --> Game) Game world
