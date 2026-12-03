@@ -1463,6 +1463,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 MessageBoxOpt <- Some "Cannot copy a protected simulant (such as an entity created by the ImSim or MMCC API)."
                 false
 
+    let private tryCopySelectedEntityAddress (world : World) =
+        match Seq.tryExactlyOne SelectedEntities with
+        | Some entity when entity.GetExists world ->
+            ImGui.SetClipboardText (scstring entity.EntityAddress) // NOTE: symbolic so it pastes into any address text.
+            true
+        | Some _ | None -> false
+
     let private tryPaste atMouse parentOpt world =
         if World.canPasteEntityFromClipboard world then
             snapshot PasteEntity world
@@ -2358,6 +2365,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             if ImGui.MenuItem "Cut Entity" then tryCutSelectedEntity world |> ignore<bool>
             if ImGui.MenuItem "Copy Entity" then tryCopySelectedEntity world |> ignore<bool>
             if singular then
+                if ImGui.MenuItem "Copy Entity Address" then tryCopySelectedEntityAddress world |> ignore<bool>
                 if ImGui.MenuItem "Paste Entity" then tryPaste PasteAtLook (Some entity) world |> ignore<bool>
                 if ImGui.MenuItem "Paste Entity at Local Origin" then
                     if tryPaste PasteAtLook (Some entity) world then
@@ -3150,6 +3158,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                     ImGui.Separator ()
                     if ImGui.MenuItem ("Cut Entity", "Ctrl+X") then tryCutSelectedEntity world |> ignore<bool>
                     if ImGui.MenuItem ("Copy Entity", "Ctrl+C") then tryCopySelectedEntity world |> ignore<bool>
+                    if ImGui.MenuItem ("Copy Entity Address", "", false, SelectedEntities.Count = 1) then tryCopySelectedEntityAddress world |> ignore<bool>
                     if ImGui.MenuItem ("Paste Entity", "Ctrl+V") then tryPaste PasteAtLook (Option.map cast NewEntityParentOpt) world |> ignore<bool>
                     ImGui.Separator ()
                     if ImGui.MenuItem ("Open Entity", "Ctrl+Alt+O") then ShowOpenEntityDialog <- true
@@ -4809,6 +4818,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             if ImGui.Button "Copy Entity" then
                 tryCopySelectedEntity world |> ignore<bool>
                 ShowEntityContextMenu <- false
+            if (Seq.tryExactlyOne SelectedEntities).IsSome then
+                ImGui.SameLine ()
+                if ImGui.Button "Address" then
+                    tryCopySelectedEntityAddress world |> ignore<bool>
+                    ShowEntityContextMenu <- false
             if ImGui.Button "Paste Entity" then
                 tryPaste PasteAtMouse (Option.map cast NewEntityParentOpt) world |> ignore<bool>
                 ShowEntityContextMenu <- false
