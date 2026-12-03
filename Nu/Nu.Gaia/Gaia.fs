@@ -179,6 +179,7 @@ module Gaia =
     let mutable private ReloadAssetsRequested = 0
     let mutable private ReloadCodeRequested = (false, 0)
     let mutable private ReloadAllRequested = (false, 0)
+    let mutable private HighlightModifiedEntitiesRequested = 0
     let modal () =
         MessageBoxOpt.IsSome ||
         RecoverableExceptionOpt.IsSome ||
@@ -200,7 +201,8 @@ module Gaia =
         ShowRestartDialog ||
         ReloadAssetsRequested <> 0 ||
         snd ReloadCodeRequested <> 0 ||
-        snd ReloadAllRequested <> 0
+        snd ReloadAllRequested <> 0 ||
+        HighlightModifiedEntitiesRequested <> 0
 
     (* Memoization *)
 
@@ -2314,7 +2316,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 elif ImGui.IsKeyPressed ImGuiKey.V && ImGui.IsCtrlDown () then tryPaste PasteAtLook (Option.map cast NewEntityParentOpt) world |> ignore<bool>
                 elif ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown () then createEntity false false None None world |> ignore<Entity>
                 elif ImGui.IsKeyPressed ImGuiKey.Delete then tryDeleteSelectedEntity world |> ignore<bool>
-                elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then tryRefreshEntitiesModified world
+                elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then HighlightModifiedEntitiesRequested <- 1
                 elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then EntityModificationsOpt <- None
                 elif ImGui.IsKeyPressed ImGuiKey.M && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ManipulationWorld <- not ManipulationWorld
                 elif ImGui.IsKeyPressed ImGuiKey.I && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ShowInputsDialog <- true
@@ -3173,7 +3175,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                             selectGroup true (Seq.head groupsRemaining)
                         else MessageBoxOpt <- Some "Cannot close protected or only group."
                     if world.Functional then
-                        if ImGui.MenuItem ("Highlight Modified Entities", "H") then tryRefreshEntitiesModified world
+                        if ImGui.MenuItem ("Highlight Modified Entities", "H") then HighlightModifiedEntitiesRequested <- 1
                         if ImGui.MenuItem ("Clear Highlighting", "Shift+H", false, EntityModificationsOpt.IsSome) then EntityModificationsOpt <- None
                     ImGui.EndMenu ()
 
@@ -3404,7 +3406,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                     entityHierarchyFocused <- false
                 if world.Functional then
                     ImGui.SameLine ()
-                    if ImGui.Button "Highlight" then tryRefreshEntitiesModified world
+                    if ImGui.Button "Highlight" then HighlightModifiedEntitiesRequested <- 1
                     if ImGui.IsItemHovered () && ImGui.BeginTooltip () then
                         ImGui.Text "Highlight Modified Entities"
                         ImGui.EndTooltip ()
@@ -4958,6 +4960,21 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             ReloadAllRequested <- (false, 0)
             SelectedWindowRestoreRequested <- 1 // gives focus back to the window that had it before the dialog took it
 
+    let private imGuiHighlightingModifiedEntitiesDialog world =
+        let title = "Highlighting modified entities..."
+        HighlightModifiedEntitiesRequested <- inc HighlightModifiedEntitiesRequested
+        let highlighting = HighlightModifiedEntitiesRequested = 4 // NOTE: takes multiple frames to see dialog.
+        ImGui.SetNextWindowPos (ImGui.MainViewportCenter, ImGuiCond.Appearing, v2Dup 0.5f)
+        if not (ImGui.IsPopupOpen title) then ImGui.OpenPopup title
+        if ImGui.BeginPopupModal (title, ImGuiWindowFlags.AlwaysAutoResize) then
+            ImGui.Text "Gaia is processing your request. Please wait for processing to complete."
+            if highlighting then ImGui.CloseCurrentPopup ()
+            ImGui.EndPopup ()
+        if highlighting then
+            tryRefreshEntitiesModified world
+            HighlightModifiedEntitiesRequested <- 0
+            SelectedWindowRestoreRequested <- 1 // gives focus back to the window that had it before the dialog took it
+
     let private imGuiSelectedWindowRestoration () =
         SelectedWindowRestoreRequested <- inc SelectedWindowRestoreRequested
         if SelectedWindowRestoreRequested = 4 then
@@ -5134,6 +5151,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 if ReloadAssetsRequested > 0 then imGuiReloadingAssetsDialog world
                 if snd ReloadCodeRequested > 0 then imGuiReloadingCodeDialog (fst ReloadCodeRequested) world
                 if snd ReloadAllRequested > 0 then imGuiReloadingAllDialog (fst ReloadAllRequested) world
+
+                // highlighting modified entities dialog
+                if HighlightModifiedEntitiesRequested > 0 then imGuiHighlightingModifiedEntitiesDialog world
 
                 // attempt to update window viewport
                 if OverlayMode then
