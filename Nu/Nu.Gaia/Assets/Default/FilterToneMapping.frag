@@ -5,6 +5,7 @@ struct ToneMappingStruct
     float lightExposure;
     int autoExposureEnabled;
     float autoExposureReference;
+    float autoExposureStrength;
     float autoExposureScalarMin;
     float autoExposureScalarMax;
     int toneMapType;
@@ -220,12 +221,13 @@ vec3 applyKronosNeutralToneMap(vec3 color)
 
 void main()
 {
-    // compute exposure, scaling light exposure by the auto-exposure reference over the adapted luminance when enabled
+    // compute exposure, scaling light exposure by the auto-exposure reference over the adapted luminance when enabled,
+    // raised to the auto-exposure strength so that brighter scenes still look brighter when it's below one
     float exposure = toneMapping.lightExposure;
     if (toneMapping.autoExposureEnabled != 0)
     {
         float luminanceAdapted = exp2(texelFetch(sampler2D(autoExposureTexture, inputSampler), ivec2(0), 0).r);
-        float scalar = toneMapping.autoExposureReference / max(luminanceAdapted, 0.0001);
+        float scalar = pow(toneMapping.autoExposureReference / max(luminanceAdapted, 0.0001), toneMapping.autoExposureStrength);
         exposure *= clamp(scalar, toneMapping.autoExposureScalarMin, toneMapping.autoExposureScalarMax);
     }
 

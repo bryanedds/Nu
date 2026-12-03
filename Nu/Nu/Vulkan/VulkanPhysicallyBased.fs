@@ -49,9 +49,10 @@ type ToneMappingStruct =
     [<FieldOffset(0)>] val mutable lightExposure : single
     [<FieldOffset(4)>] val mutable autoExposureEnabled : int
     [<FieldOffset(8)>] val mutable autoExposureReference : single
-    [<FieldOffset(12)>] val mutable autoExposureScalarMin : single
-    [<FieldOffset(16)>] val mutable autoExposureScalarMax : single
-    [<FieldOffset(20)>] val mutable toneMapType : int
+    [<FieldOffset(12)>] val mutable autoExposureStrength : single
+    [<FieldOffset(16)>] val mutable autoExposureScalarMin : single
+    [<FieldOffset(20)>] val mutable autoExposureScalarMax : single
+    [<FieldOffset(24)>] val mutable toneMapType : int
     [<FieldOffset(32)>] val mutable toneMapSlope : Vector3
     [<FieldOffset(48)>] val mutable toneMapOffset : Vector3
     [<FieldOffset(64)>] val mutable toneMapPower : Vector3
@@ -3642,6 +3643,7 @@ module PhysicallyBased =
         (lightExposure : single)
         (autoExposureEnabled : bool)
         (autoExposureReference : single)
+        (autoExposureStrength : single)
         (autoExposureScalarMin : single)
         (autoExposureScalarMax : single)
         (toneMapType : ToneMapType)
@@ -3672,6 +3674,7 @@ module PhysicallyBased =
                         (lightExposure = lightExposure,
                          autoExposureEnabled = (if autoExposureEnabled then 1 else 0),
                          autoExposureReference = autoExposureReference,
+                         autoExposureStrength = autoExposureStrength,
                          autoExposureScalarMin = autoExposureScalarMin,
                          autoExposureScalarMax = autoExposureScalarMax,
                          toneMapType = toneMapType.Enumerate,

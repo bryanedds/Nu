@@ -1028,6 +1028,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       AutoExposureEnabled : bool
       AutoExposureReference : single // the scene luminance at which auto-exposure leaves light exposure as it is
       AutoExposureCenterWeighted : bool // whether auto-exposure meters the center of the screen more than its edges
+      AutoExposureStrength : single // how fully auto-exposure evens out scene luminance, 0 not at all and 1 fully
       AutoExposurePercentileMin : single // the percentile of metered luminance below which auto-exposure ignores it
       AutoExposurePercentileMax : single // the percentile of metered luminance above which auto-exposure ignores it
       AutoExposureScalarMin : single // the least that auto-exposure scales light exposure by
@@ -1120,6 +1121,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           AutoExposureEnabled = Constants.Render.AutoExposureEnabledLocalDefault
           AutoExposureReference = Constants.Render.AutoExposureReferenceDefault
           AutoExposureCenterWeighted = Constants.Render.AutoExposureCenterWeightedDefault
+          AutoExposureStrength = Constants.Render.AutoExposureStrengthDefault
           AutoExposurePercentileMin = Constants.Render.AutoExposurePercentileMinDefault
           AutoExposurePercentileMax = Constants.Render.AutoExposurePercentileMaxDefault
           AutoExposureScalarMin = Constants.Render.AutoExposureScalarMinDefault
@@ -6447,7 +6449,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawFilterToneMappingSurface
             renderer.LightingConfig.LightExposure
-            autoExposureEnabled renderer.LightingConfig.AutoExposureReference renderer.LightingConfig.AutoExposureScalarMin renderer.LightingConfig.AutoExposureScalarMax
+            autoExposureEnabled renderer.LightingConfig.AutoExposureReference renderer.LightingConfig.AutoExposureStrength
+            renderer.LightingConfig.AutoExposureScalarMin renderer.LightingConfig.AutoExposureScalarMax
             renderer.LightingConfig.ToneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
             renderer.LightingConfig.ToneMapPower renderer.LightingConfig.ToneMapSaturation renderer.LightingConfig.ToneMapWhitePoint
             compositionTexture autoExposureLuminanceTexture renderer.UnfilteredSampler toneMappingTexture geometryResolution

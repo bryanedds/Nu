@@ -1555,6 +1555,7 @@ module WorldImGui =
                 let mutable autoExposureEnabled = lighting3dConfig.AutoExposureEnabled
                 let mutable autoExposureReference = lighting3dConfig.AutoExposureReference
                 let mutable autoExposureCenterWeighted = lighting3dConfig.AutoExposureCenterWeighted
+                let mutable autoExposureStrength = lighting3dConfig.AutoExposureStrength
                 let mutable autoExposurePercentileMin = lighting3dConfig.AutoExposurePercentileMin
                 let mutable autoExposurePercentileMax = lighting3dConfig.AutoExposurePercentileMax
                 let mutable autoExposureScalarMin = lighting3dConfig.AutoExposureScalarMin
@@ -1662,6 +1663,7 @@ module WorldImGui =
                 ImGui.SameLine ()
                 ImGui.Text "Auto Exposure Reference"
                 lighting3dEdited <- ImGui.Checkbox ("Auto Exposure Center Weighted", &autoExposureCenterWeighted) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Strength", &autoExposureStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Min", &autoExposurePercentileMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Max", &autoExposurePercentileMax, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Scalar Min", &autoExposureScalarMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1772,6 +1774,7 @@ module WorldImGui =
                           AutoExposureEnabled = autoExposureEnabled
                           AutoExposureReference = autoExposureReference
                           AutoExposureCenterWeighted = autoExposureCenterWeighted
+                          AutoExposureStrength = autoExposureStrength
                           AutoExposurePercentileMin = autoExposurePercentileMin
                           AutoExposurePercentileMax = autoExposurePercentileMax
                           AutoExposureScalarMin = autoExposureScalarMin

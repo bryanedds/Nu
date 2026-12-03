@@ -294,6 +294,7 @@ module Render =
     let [<Literal>] AutoExposureEnabledLocalDefault = false
     let [<Literal>] AutoExposureReferenceDefault = 0.18f
     let [<Literal>] AutoExposureCenterWeightedDefault = true
+    let [<Literal>] AutoExposureStrengthDefault = 0.6f
     let [<Literal>] AutoExposurePercentileMinDefault = 0.7f
     let [<Literal>] AutoExposurePercentileMaxDefault = 0.95f
     let [<Literal>] AutoExposureScalarMinDefault = 0.25f
