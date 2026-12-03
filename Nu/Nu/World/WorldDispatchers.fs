@@ -836,16 +836,17 @@ type EnvironmentDispatcher () =
         beginWeatherTransition evt.Subscriber world
         Cascade
 
-    static let handleTimeOfDayDriveChange (evt : Event<ChangeData, Entity>) world =
-        driveTimeOfDay evt.Subscriber world
+    static let handleTimeOfDayDriveChange (evt : Event<ChangeData, Entity>) (world : World) =
+        if world.TimeHalted then driveTimeOfDay evt.Subscriber world
         Cascade
 
-    static let handleWeatherDriveChange (evt : Event<ChangeData, Entity>) world =
-        driveWeather evt.Subscriber world
+    static let handleWeatherDriveChange (evt : Event<ChangeData, Entity>) (world : World) =
+        if world.TimeHalted then driveWeather evt.Subscriber world
         Cascade
 
     static member Properties =
-        [define Entity.TimeOfDay 10.0f // in hours, from 0 to 24
+        [define Entity.Presence Omnipresent
+         define Entity.TimeOfDay 10.0f // in hours, from 0 to 24
          define Entity.DayOfYear 172.0f // in days, from 0 to 365, 172 being the northern summer solstice
          define Entity.Latitude 0.61086524f // from -pi/2 to pi/2
          define Entity.NorthYaw 0.0f // from -Z
@@ -881,8 +882,8 @@ type EnvironmentDispatcher () =
         // begin transitioning toward the weather target whenever it changes
         World.monitor (nameof handleWeatherTransitionChange) entity.WeatherTarget.ChangeEvent entity world
 
-        // push property changes to what they drive right away rather than waiting for the next update, which doesn't
-        // come while time is halted for editing
+        // while time is halted for editing, push property changes to what they drive right away since no update will;
+        // otherwise leave it to update, which drives every frame anyway
         World.monitor (nameof handleTimeOfDayDriveChange) entity.TimeOfDay.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.DayOfYear.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.Latitude.ChangeEvent entity world
