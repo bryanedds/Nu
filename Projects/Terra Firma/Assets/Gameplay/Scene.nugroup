@@ -4,13 +4,13 @@
   [Name Scene]
   [Persistent True]]
  [[EnvironmentDispatcher
-   [[Atmosphere Atmosphere]
-    [Lighting3dConfigEntity Lighting3dConfig]
+   [[Atmosphere ~/Atmosphere]
+    [Lighting3dConfigEntity ~/Lighting3dConfig]
     [MountOpt None]
     [Name Environment]
-    [SkyBox SkyBox]
+    [SkyBox ~/SkyBox]
     [SunBrightness 5]
-    [Weather Weather]
+    [Weather ~/Weather]
     [WeatherState
      [[CloudCoverage 0.5]
       [CloudDiffusion 0.6]
