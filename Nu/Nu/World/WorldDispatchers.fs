@@ -836,6 +836,14 @@ type EnvironmentDispatcher () =
         beginWeatherTransition evt.Subscriber world
         Cascade
 
+    static let handleTimeOfDayDriveChange (evt : Event<ChangeData, Entity>) world =
+        driveTimeOfDay evt.Subscriber world
+        Cascade
+
+    static let handleWeatherDriveChange (evt : Event<ChangeData, Entity>) world =
+        driveWeather evt.Subscriber world
+        Cascade
+
     static member Properties =
         [define Entity.TimeOfDay 10.0f // in hours, from 0 to 24
          define Entity.DayOfYear 172.0f // in days, from 0 to 365, 172 being the northern summer solstice
@@ -869,7 +877,36 @@ type EnvironmentDispatcher () =
         ValueSome Omnipresent
 
     override this.Register (entity, world) =
-        World.sense (nameof handleWeatherTransitionChange) entity.WeatherTarget.ChangeEvent entity (nameof EnvironmentDispatcher) world
+
+        // begin transitioning toward the weather target whenever it changes
+        World.monitor (nameof handleWeatherTransitionChange) entity.WeatherTarget.ChangeEvent entity world
+
+        // push property changes to what they drive right away rather than waiting for the next update, which doesn't
+        // come while time is halted for editing
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.TimeOfDay.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.DayOfYear.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.Latitude.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.NorthYaw.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.MoonPhase.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.GroundHeight.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.SkyBrightness.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.SunColor.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.SunBrightness.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.MoonBrightness.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.StarBrightness.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.StarDensity.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.Atmosphere.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientColor.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientBrightness.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.SkyBox.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.GroundHeight.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.WeatherState.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.CloudWindScalar.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.Weather.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.Atmosphere.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.Lighting3dConfigEntity.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.SkyBox.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.Foliages.ChangeEvent entity world
 
         // begin transitioning and drive once the frame's entities have registered since what this controls and drives
         // may register after this entity, starting the weather's accumulations at the state's rather than accumulating

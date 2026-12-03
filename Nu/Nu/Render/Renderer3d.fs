@@ -6397,15 +6397,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let logLuminance = VulkanBuffer.downloadValue<single> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
                 renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminance))
 
-            // compute how far adaptation moves toward the metered luminance over the game time since it last adapted
+            // compute how far adaptation moves toward the metered luminance over the game time since it last adapted,
+            // moving all the way when no game time has passed, such as while time is halted for editing, so that what's
+            // shown still adapts to the view, or when game time has restarted
             let (adaptedPreviously, lightAdaptation, darkAdaptation) =
                 match renderer.AutoExposureAdaptedTimeOpt with
                 | Some gameTimePrevious ->
                     let timeDelta = renderer.GameTime - gameTimePrevious
-                    let timeDelta = max 0.0f timeDelta.SecondsF // game time may have restarted
-                    let lightAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureLightAdaptationSpeed)
-                    let darkAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureDarkAdaptationSpeed)
-                    (true, lightAdaptation, darkAdaptation)
+                    let timeDelta = timeDelta.SecondsF
+                    if timeDelta > 0.0f then
+                        let lightAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureLightAdaptationSpeed)
+                        let darkAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureDarkAdaptationSpeed)
+                        (true, lightAdaptation, darkAdaptation)
+                    else (true, 1.0f, 1.0f)
                 | None -> (false, 1.0f, 1.0f)
             renderer.AutoExposureAdaptedTimeOpt <- Some renderer.GameTime
 
