@@ -6,6 +6,7 @@
 
 namespace Nu.Gaia
 open System
+open System.Collections.Generic
 open System.Numerics
 open Prime
 open Nu
@@ -31,6 +32,12 @@ type DragEyeState =
     | DragEye3dOrbit of DateTime : DateTimeOffset * Center : Vector3 * Pivot : Vector3 * Yaw : single * Pitch : single * Origin : Vector2
     | DragEye3dFreeLook of DateTime : DateTimeOffset * Yaw : single * Pitch : single * Origin : Vector2
     | DragEyeInactive
+
+/// The modifications of a group's entities against its baseline in the Gaia editor.
+type EntityModifications =
+    { Group : Group
+      EntitiesDiffering : Entity HashSet // the entities that differ from the baseline themselves
+      EntitiesModified : Entity HashSet } // the differing entities along with their ancestors
 
 /// The persistent state of the Gaia editor.
 type [<SymbolicExpansion>] GaiaState =

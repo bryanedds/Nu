@@ -123,7 +123,7 @@ module Gaia =
     let mutable private PhysicsDebugRenderingHeightMaps3d = false
     let mutable private ImGuiDebugWindow = false
     let mutable private EntityHierarchySearchStr = ""
-    let mutable private EntityModificationsOpt = Option<Group * Entity HashSet>.None
+    let mutable private EntityModificationsOpt = Option<EntityModifications>.None
     let mutable private PropagationSourcesSearchStr = ""
     let mutable private AssetViewerSearchStr = ""
     let mutable private LoadPackageName = ""
@@ -1119,7 +1119,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let group = simulant :?> Group
             GroupWorldStates <- Map.remove group GroupWorldStates
             match EntityModificationsOpt with
-            | Some (groupModified, _) when group = groupModified -> EntityModificationsOpt <- None
+            | Some modifications when group = modifications.Group -> EntityModificationsOpt <- None
             | Some _ | None -> ()
 
             // when currently the selected group, make sure we select another group, creating a default "Scene" group
@@ -1554,13 +1554,41 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
 
     let private getEntityModified (entity : Entity) =
         match EntityModificationsOpt with
-        | Some (group, entitiesModified) -> entity.Group = group && entitiesModified.Contains entity
+        | Some modifications -> entity.Group = modifications.Group && modifications.EntitiesModified.Contains entity
         | None -> false
 
     let private tryRefreshEntitiesModified (world : World) =
         if world.Functional then
             match Map.tryFind SelectedGroup GroupWorldStates with
-            | Some worldState -> EntityModificationsOpt <- Some (SelectedGroup, World.getEntitiesModified SelectedGroup worldState world)
+            | Some worldState ->
+                let entitiesDiffering = World.getEntitiesDiffering SelectedGroup worldState world
+                EntityModificationsOpt <-
+                    Some
+                        { Group = SelectedGroup
+                          EntitiesDiffering = entitiesDiffering
+                          EntitiesModified = World.getEntityLineages entitiesDiffering }
+            | None -> ()
+
+    /// Refresh the modifications of only the given entities' families, which is much faster than refreshing those of
+    /// the whole group.
+    let private tryRefreshEntityFamiliesModified (entities : Entity seq) (world : World) =
+        if world.Functional then
+            match EntityModificationsOpt with
+            | Some modifications ->
+                match Map.tryFind modifications.Group GroupWorldStates with
+                | Some worldState ->
+                    let entitiesDiffering = modifications.EntitiesDiffering
+                    for entity in entities do
+                        if entity.Group = modifications.Group then
+                            let names = entity.Names
+                            entitiesDiffering.RemoveWhere (fun entityDiffering ->
+                                let namesDiffering = entityDiffering.Names
+                                namesDiffering.Length >= names.Length &&
+                                Array.forall2 (=) names (Array.take names.Length namesDiffering))
+                            |> ignore<int>
+                            entitiesDiffering.UnionWith (World.getEntitiesDiffering entity worldState world)
+                    EntityModificationsOpt <- Some { modifications with EntitiesModified = World.getEntityLineages entitiesDiffering }
+                | None -> ()
             | None -> ()
 
     let private getEntityRevertible (entity : Entity) world =
@@ -1583,7 +1611,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let worldStateOld = world.CurrentState
             try snapshot RevertEntity world
                 for entity in entities do World.revertEntity entity GroupWorldStates[entity.Group] world
-                tryRefreshEntitiesModified world // NOTE: keeping the other entities' modifications shown.
+                tryRefreshEntityFamiliesModified entities world // NOTE: keeping the others' modifications shown.
                 let entitiesSelected = Set.filter (fun (entity : Entity) -> entity.GetExists world) SelectedEntities
                 selectEntities true entitiesSelected world
                 true

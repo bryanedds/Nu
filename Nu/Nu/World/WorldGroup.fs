@@ -247,19 +247,24 @@ module WorldGroupModule =
             let entities = World.getEntitiesSovereign group world
             { groupDescriptor with EntityDescriptors = World.writeEntities false true entities world }
 
-        /// Get the entities of a group whose written descriptors differ from those in the given world state, such as a
-        /// snapshot taken earlier, along with their ancestors. An entity absent from the world state counts as differing,
-        /// as does the parent of one absent from the group. Gives no entities in Imperative mode.
-        static member getEntitiesModified (group : Group) (worldState : WorldState) (world : World) =
-            let entitiesModified = HashSet<Entity> HashIdentity.Structural
+        /// Get the entities of a group, or of an entity's family, whose own written descriptors differ from those in
+        /// the given world state, such as a snapshot taken earlier. An entity absent from the world state counts as
+        /// differing, as does the parent entity of one absent from the world. Gives no entities in Imperative mode.
+        static member getEntitiesDiffering (simulant : Simulant) (worldState : WorldState) (world : World) =
+            let entitiesDiffering = HashSet<Entity> HashIdentity.Structural
             if world.Functional then
-                let entityDescriptors = World.writeEntities false true (World.getEntitiesSovereign group world) world
+                let (parent, getEntities) =
+                    match simulant with
+                    | :? Group as group -> (group :> Simulant, fun world -> World.getEntitiesSovereign group world)
+                    | :? Entity as entity -> (entity.Parent, fun world -> if entity.GetExists world then Seq.singleton entity else Seq.empty)
+                    | _ -> failwith "Only a group or an entity can be compared with a previous world state."
+                let entityDescriptors = World.writeEntities false true (getEntities world) world
                 let entityDescriptorsPrevious =
                     let worldStateCurrent = world.WorldState
                     world.WorldState <- worldState // NOTE: in functional mode, entity states are found per world state.
-                    try World.writeEntities false true (World.getEntitiesSovereign group world) world
+                    try World.writeEntities false true (getEntities world) world
                     finally world.WorldState <- worldStateCurrent
-                let rec diff (lineage : Entity list) (parent : Simulant) entityDescriptors entityDescriptorsPrevious =
+                let rec diff (parent : Simulant) entityDescriptors entityDescriptorsPrevious =
                     let mapByName entityDescriptors =
                         entityDescriptors
                         |> List.choose (fun descriptor -> EntityDescriptor.getNameOpt descriptor |> Option.map (fun name -> (name, descriptor)))
@@ -271,20 +276,40 @@ module WorldGroupModule =
                         match (descriptors.TryFind name, descriptorsPrevious.TryFind name) with
                         | (Some descriptor, Some descriptorPrevious) ->
                             if { descriptor with EntityDescriptors = [] } <> { descriptorPrevious with EntityDescriptors = [] } then
-                                for entity in entity :: lineage do
-                                    entitiesModified.Add entity |> ignore<bool>
-                            diff (entity :: lineage) entity descriptor.EntityDescriptors descriptorPrevious.EntityDescriptors
+                                entitiesDiffering.Add entity |> ignore<bool>
+                            diff entity descriptor.EntityDescriptors descriptorPrevious.EntityDescriptors
                         | (Some descriptor, None) ->
-                            for entity in entity :: lineage do
-                                entitiesModified.Add entity |> ignore<bool>
-                            diff (entity :: lineage) entity descriptor.EntityDescriptors []
+                            entitiesDiffering.Add entity |> ignore<bool>
+                            diff entity descriptor.EntityDescriptors []
                         | (None, Some _) ->
-                            for entity in lineage do
-                                entitiesModified.Add entity |> ignore<bool>
+                            match parent with
+                            | :? Entity as parent -> entitiesDiffering.Add parent |> ignore<bool>
+                            | _ -> ()
                         | (None, None) -> ()
-                diff [] group entityDescriptors entityDescriptorsPrevious
+                diff parent entityDescriptors entityDescriptorsPrevious
             else Log.warn "Comparing entities with a previous world state is unsupported in Imperative mode."
-            entitiesModified
+            entitiesDiffering
+
+        /// Get the given entities along with their ancestors.
+        static member getEntityLineages (entities : Entity seq) =
+            let lineages = HashSet<Entity> HashIdentity.Structural
+            for entity in entities do
+                let mutable entityOpt = Some entity
+                while entityOpt.IsSome do
+                    let entity = entityOpt.Value
+                    entityOpt <-
+                        if lineages.Add entity then // NOTE: an entity already added has its ancestors added as well.
+                            match entity.Parent with
+                            | :? Entity as parent -> Some parent
+                            | _ -> None
+                        else None
+            lineages
+
+        /// Get the entities of a group whose written descriptors differ from those in the given world state, such as a
+        /// snapshot taken earlier, along with their ancestors. An entity absent from the world state counts as differing,
+        /// as does the parent of one absent from the group. Gives no entities in Imperative mode.
+        static member getEntitiesModified (group : Group) (worldState : WorldState) (world : World) =
+            World.getEntityLineages (World.getEntitiesDiffering group worldState world)
 
         /// Write multiple groups to a screen descriptor.
         static member writeGroups groups world =
