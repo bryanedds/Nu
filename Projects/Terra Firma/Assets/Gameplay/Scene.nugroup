@@ -54,6 +54,8 @@
      [[FoliageDispatcher
        [[BrightnessVariation 0.5]
         [CastShadow True]
+        [ControlImageOpt
+         [Some [Gameplay FoliageControlUncompressed]]]
         [Density 0.01]
         [DrawDistance 192]
         [FlutterStrength 0.01]
@@ -94,6 +96,8 @@
        []]
       [FoliageDispatcher
        [[BrightnessVariation 0.5]
+        [ControlImageOpt
+         [Some [Gameplay FoliageControlUncompressed]]]
         [Density 0.75]
         [DrawDistance 48]
         [HeightRange [0.75 1.25]]
@@ -134,6 +138,8 @@
        []]
       [FoliageDispatcher
        [[BrightnessVariation 0.5]
+        [ControlImageOpt
+         [Some [Gameplay FoliageControlUncompressed]]]
         [Density 0.25]
         [DrawDistance 96]
         [HeightRange [0.75 1.25]]
@@ -371,6 +377,7 @@
     [EnvironmentDispatcher
      [[MountOpt [Some ^]]
       [Name Environment]
+      [SunBrightness 5]
       [WeatherState
        [[CloudCoverage 0.5]
         [CloudDiffusion 0.6]
