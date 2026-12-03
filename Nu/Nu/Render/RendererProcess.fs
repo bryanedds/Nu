@@ -105,7 +105,7 @@ type RendererProcess =
         abstract EnqueueMessageImGui : RenderMessageImGui -> unit
 
         /// Submit enqueued render messages for processing.
-        abstract SubmitMessages : GameTime -> Frustum -> Frustum -> Frustum -> Vector3 -> Quaternion -> single -> Vector2 -> Vector2 -> Viewport -> Viewport -> WindowProperties -> ImDrawDataPtr -> unit
+        abstract SubmitMessages : DateTimeOffset -> Frustum -> Frustum -> Frustum -> Vector3 -> Quaternion -> single -> Vector2 -> Vector2 -> Viewport -> Viewport -> WindowProperties -> ImDrawDataPtr -> unit
 
         /// Request to swap the underlying render buffer.
         abstract RequestSwap : unit -> unit
@@ -287,7 +287,7 @@ type RendererInline (windowProperties) =
             | Some _ -> messagesImGui.Add message 
             | None -> raise (InvalidOperationException "Renderers are not yet or are no longer valid.")
 
-        member ri.SubmitMessages gameTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView eye2dCenter eye2dSize geometryViewport windowViewport windowProperties drawData =
+        member ri.SubmitMessages dateTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView eye2dCenter eye2dSize geometryViewport windowViewport windowProperties drawData =
 
             // update cached window properties
             Hl.setWindowProperties windowProperties
@@ -320,7 +320,7 @@ type RendererInline (windowProperties) =
                 VulkanContext.beginFrame resolveTexture.Image context
 
                 // render 3d
-                renderer3d.Render gameTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
+                renderer3d.Render dateTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
 
                 // render 2d
                 renderer2d.Render eye2dCenter eye2dSize windowViewport resolveTexture
@@ -361,7 +361,7 @@ type RendererThread (windowProperties) =
     let [<VolatileField>] mutable threadOpt = None
     let [<VolatileField>] mutable started = false
     let [<VolatileField>] mutable terminated = false
-    let [<VolatileField>] mutable submissionOpt = Option<GameTime * Frustum * Frustum * Frustum * RenderMessage3d List * RenderMessage2d List * RenderMessageImGui List * Vector3 * Quaternion * single * Vector2 * Vector2 * Viewport * Viewport * WindowProperties * ImDrawDataPtr>.None
+    let [<VolatileField>] mutable submissionOpt = Option<DateTimeOffset * Frustum * Frustum * Frustum * RenderMessage3d List * RenderMessage2d List * RenderMessageImGui List * Vector3 * Quaternion * single * Vector2 * Vector2 * Viewport * Viewport * WindowProperties * ImDrawDataPtr>.None
     let [<VolatileField>] mutable swapRequested = false
     let [<VolatileField>] mutable swapRequestAcknowledged = false
     let [<VolatileField>] mutable tryCreateVkSurfaceRequest = TryCreateVkSurfaceRequestUninitiated
@@ -608,7 +608,7 @@ type RendererThread (windowProperties) =
 
             // wait until submission is provided
             while Option.isNone submissionOpt && not terminated do Thread.Yield () |> ignore<bool>
-            let (gameTime, frustumInterior, frustumExterior, frustumImposter, messages3d, messages2d, messagesImGui, eye3dCenter, eye3dRotation, eye3dFieldOfView, eye2dCenter, eye2dSize, geometryViewport, windowViewport, windowProperties, drawData) = Option.get submissionOpt
+            let (dateTime, frustumInterior, frustumExterior, frustumImposter, messages3d, messages2d, messagesImGui, eye3dCenter, eye3dRotation, eye3dFieldOfView, eye2dCenter, eye2dSize, geometryViewport, windowViewport, windowProperties, drawData) = Option.get submissionOpt
             submissionOpt <- None
 
             // update cached window properties
@@ -639,7 +639,7 @@ type RendererThread (windowProperties) =
                 VulkanContext.beginFrame resolveTexture.Image context
 
                 // render 3d, freeing allocated messaages after use
-                renderer3d.Render gameTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
+                renderer3d.Render dateTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
                 autoExposureLuminanceOpt <- renderer3d.AutoExposureLuminanceOpt
                 freeBillboardMessages messages3d
                 freeStaticModelMessages messages3d
@@ -989,7 +989,7 @@ type RendererThread (windowProperties) =
             if Option.isNone threadOpt then raise (InvalidOperationException "Renderer process not yet started or already terminated.")
             messageBuffersImGui[messageBufferIndex].Add message
 
-        member rt.SubmitMessages gameTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView eye2dCenter eye2dSize geometryViewport windowViewport windowProperties drawData =
+        member rt.SubmitMessages dateTime frustumInterior frustumExterior frustumImposter eye3dCenter eye3dRotation eye3dFieldOfView eye2dCenter eye2dSize geometryViewport windowViewport windowProperties drawData =
             if Option.isNone threadOpt then raise (InvalidOperationException "Renderer process not yet started or already terminated.")
             let messages3d = messageBuffers3d[messageBufferIndex]
             let messages2d = messageBuffers2d[messageBufferIndex]
@@ -998,7 +998,7 @@ type RendererThread (windowProperties) =
             messageBuffers3d[messageBufferIndex].Clear ()
             messageBuffers2d[messageBufferIndex].Clear ()
             messageBuffersImGui[messageBufferIndex].Clear ()
-            submissionOpt <- Some (gameTime, frustumInterior, frustumExterior, frustumImposter, messages3d, messages2d, messagesImGui, eye3dCenter, eye3dRotation, eye3dFieldOfView, eye2dCenter, eye2dSize, geometryViewport, windowViewport, windowProperties, drawData)
+            submissionOpt <- Some (dateTime, frustumInterior, frustumExterior, frustumImposter, messages3d, messages2d, messagesImGui, eye3dCenter, eye3dRotation, eye3dFieldOfView, eye2dCenter, eye2dSize, geometryViewport, windowViewport, windowProperties, drawData)
 
         member rt.RequestSwap () =
             if Option.isNone threadOpt then raise (InvalidOperationException "Renderer process not yet started or already terminated.")

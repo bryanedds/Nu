@@ -1820,7 +1820,7 @@ type Renderer3d =
 
     /// Render a frame of the game.
     abstract Render :
-        gameTime : GameTime ->
+        dateTime : DateTimeOffset ->
         frustumInterior : Frustum ->
         frustumExterior : Frustum ->
         frustumImposter : Frustum ->
@@ -1857,7 +1857,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         { VulkanContext : VulkanContext
           mutable GeometryViewport : Viewport
           mutable WindowViewport : Viewport
-          mutable GameTime : GameTime
+          mutable DateTime : DateTimeOffset
           UnfilteredSampler : Sampler
           FilteredSampler : Sampler
           NoiseSampler : Sampler
@@ -1911,7 +1911,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable RendererConfig : Renderer3dConfig
           mutable RendererConfigChanged : bool
           AutoExposureReadbackBuffer : VulkanBuffer
-          mutable AutoExposureAdaptedTimeOpt : GameTime option
+          mutable AutoExposureAdaptedTimeOpt : DateTimeOffset option
           mutable AutoExposureLuminanceOpt : single option
           mutable InstanceFields : single array
           mutable UserDefinedStaticModelFields : single array
@@ -6399,21 +6399,18 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let logLuminance = VulkanBuffer.downloadValue<single> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
                 renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminance))
 
-            // compute how far adaptation moves toward the metered luminance over the game time since it last adapted,
-            // moving all the way when no game time has passed, such as while time is halted for editing, so that what's
-            // shown still adapts to the view, or when game time has restarted
+            // compute how far adaptation moves toward the metered luminance over the real time since it last adapted,
+            // so that what's shown adapts over time even while time is halted for editing
             let (adaptedPreviously, lightAdaptation, darkAdaptation) =
                 match renderer.AutoExposureAdaptedTimeOpt with
-                | Some gameTimePrevious ->
-                    let timeDelta = renderer.GameTime - gameTimePrevious
-                    let timeDelta = timeDelta.SecondsF
-                    if timeDelta > 0.0f then
-                        let lightAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureLightAdaptationSpeed)
-                        let darkAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureDarkAdaptationSpeed)
-                        (true, lightAdaptation, darkAdaptation)
-                    else (true, 1.0f, 1.0f)
+                | Some dateTimePrevious ->
+                    let timeDelta = renderer.DateTime - dateTimePrevious
+                    let timeDelta = max 0.0f (single timeDelta.TotalSeconds)
+                    let lightAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureLightAdaptationSpeed)
+                    let darkAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureDarkAdaptationSpeed)
+                    (true, lightAdaptation, darkAdaptation)
                 | None -> (false, 1.0f, 1.0f)
-            renderer.AutoExposureAdaptedTimeOpt <- Some renderer.GameTime
+            renderer.AutoExposureAdaptedTimeOpt <- Some renderer.DateTime
 
             // run auto-exposure adaptation pass from metering and luminance textures to adaptation texture
             let autoExposureAdaptationTexture = renderer.PhysicallyBasedAttachments.AutoExposureAdaptationAttachment
@@ -6578,7 +6575,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     /// Render 3d surfaces.
     static member render
-        gameTime
+        dateTime
         frustumInterior
         frustumExterior
         frustumImposter
@@ -6591,8 +6588,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         renderGeometry
         (renderer : VulkanRenderer3d) =
 
-        // update game time
-        renderer.GameTime <- gameTime
+        // update date time
+        renderer.DateTime <- dateTime
 
         // update viewports
         if renderer.GeometryViewport <> geometryViewport then
@@ -7023,7 +7020,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let renderer =
             { GeometryViewport = geometryViewport
               WindowViewport = windowViewport
-              GameTime = GameTime.zero
+              DateTime = DateTimeOffset.MinValue
               UnfilteredSampler = unfilteredSampler
               FilteredSampler = filteredSampler
               NoiseSampler = noiseSampler
@@ -7109,8 +7106,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         member renderer.PreRender frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation renderMessages =
             VulkanRenderer3d.preRender frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation renderMessages renderer
 
-        member renderer.Render gameTime frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages =
-            VulkanRenderer3d.render gameTime frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages renderer
+        member renderer.Render dateTime frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages =
+            VulkanRenderer3d.render dateTime frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages renderer
 
         member renderer.CleanUp () =
 
