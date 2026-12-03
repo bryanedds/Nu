@@ -150,7 +150,7 @@ module WorldRender =
                     let slice = box3Slice i margin perimeter
                     let insetOpt =
                         match Metadata.tryGetTextureSizeF spriteImage with
-                        | ValueSome imageSize -> ValueSome (box2SliceInverted i margin (box2 v2Zero imageSize))
+                        | ValueSome imageSize -> ValueSome (box2SliceInverted i margin (box2 v2Zero imageSize.V2))
                         | ValueNone -> ValueNone
                     let mutable spriteTransform = Transform.makePerimeter absolute slice offset elevation // out-of-box gui ignores rotation
                     let perimeter = ValueSome perimeter.Box2

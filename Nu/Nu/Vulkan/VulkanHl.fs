@@ -1181,12 +1181,22 @@ module Hl =
         name.EndsWith "_f" ||
         name.EndsWith "Filtered"
         
+    /// Infer that the texture at the given file path is a 3d texture, which is always uncompressed.
+    let inferTexture3d filePath =
+        let name = PathF.GetFileNameWithoutExtension filePath
+        name.EndsWith "_v" ||
+        name.EndsWith "Volume" ||
+        name.EndsWith "3d" // works for "_3d" as well
+        
     /// Infer whether the texture at the given file path may be compressed.
     let inferTextureCompressible filePath =
-        match PathF.GetExtensionLower filePath with
-        | ".dds" | ".ktx" -> true
-        | _ -> false
-        
+        if inferTexture3d filePath then
+            false
+        else
+            match PathF.GetExtensionLower filePath with
+            | ".dds" | ".ktx" -> true
+            | _ -> false
+
     /// Infer the type of block compression that an asset with the given file path should utilize.
     let inferTextureCompression filePath =
         if inferTextureCompressible filePath then

@@ -51,7 +51,7 @@ module Atmosphere =
         let multiScatteringTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba multiScatteringResolution.X multiScatteringResolution.Y context
         let cloudNoiseTexture =
             let extension = match Constants.Render.TextureBlockCompression with BcCompression -> ".dds" | AstcCompression -> ".ktx"
-            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/CloudNoiseUncompressed" + extension) RenderThread context with
+            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/CloudNoise3d" + extension) RenderThread context with
             | Right textureInternal -> EagerTexture textureInternal
             | Left error -> failwith ("Could not load cloud noise texture due to: " + error)
         let cloudShadowResolution = Constants.Render.AtmosphereCloudShadowResolution

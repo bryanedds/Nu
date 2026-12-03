@@ -213,13 +213,13 @@ type FluidSimDispatcher () =
                     fluidEmitter.FluidParticleRenders.Map (Map.map (fun key render -> 
                         let mutable transform = render.Transform
                         if key = "Smoke" then // smoke uses its own sprite.
-                            transform.Size <- (Metadata.getTextureSizeF Assets.Default.Gas).V3
+                            transform.Size <- Metadata.getTextureSizeF(Assets.Default.Gas).WithZ(0.0f)
                             // image credit: https://github.com/a-piece-of-snake/sfml-box2d-fluid/blob/master/sfmlSetup/Assets/Textures/smoke.png
                             { render with Image = Assets.Default.Gas; Transform = transform }
                         else
                             // in Paint.NET (canvas size = 31 x 31), use the Brush (size = 31, hardness = 50%, fill = solid color #0094FF)
                             // and click the center once, to generate this Fluid image.
-                            transform.Size <- (Metadata.getTextureSizeF Assets.Default.Fluid).V3
+                            transform.Size <- Metadata.getTextureSizeF(Assets.Default.Fluid).WithZ(0.0f)
                             { render with Image = Assets.Default.Fluid; Transform = transform })) world
                 elif particleImage = Assets.Default.Fluid then
                     fluidEmitter.FluidParticleRenders.Map (Map.map (fun _ render ->

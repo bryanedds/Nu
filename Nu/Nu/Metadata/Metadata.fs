@@ -52,19 +52,21 @@ module Metadata =
             let platform = Environment.OSVersion.Platform
             let fileExtension = PathF.GetExtensionLower filePath
             if fileExtension = ".dds" then
-                let ddsHeader = Array.zeroCreate<byte> 20
+                let ddsHeader = Array.zeroCreate<byte> 28
                 use fileStream = new FileStream (filePath, FileMode.Open, FileAccess.Read, FileShare.Read)
                 fileStream.ReadExactly ddsHeader
                 let height = BinaryPrimitives.ReadUInt32LittleEndian (ddsHeader.AsSpan (12, 4))
                 let width = BinaryPrimitives.ReadUInt32LittleEndian (ddsHeader.AsSpan (16, 4))
-                Some (TextureMetadata.make (int width) (int height))
+                let depth = if Hl.inferTexture3d filePath then max 1 (int (BinaryPrimitives.ReadUInt32LittleEndian (ddsHeader.AsSpan (24, 4)))) else 1
+                Some (TextureMetadata.make3d (int width) (int height) depth)
             elif fileExtension = ".ktx" then
-                let ktxHeader = Array.zeroCreate<byte> 44
+                let ktxHeader = Array.zeroCreate<byte> 48
                 use fileStream = new FileStream (filePath, FileMode.Open, FileAccess.Read, FileShare.Read)
                 fileStream.ReadExactly ktxHeader
                 let width = BinaryPrimitives.ReadUInt32LittleEndian (ktxHeader.AsSpan (36, 4))
                 let height = BinaryPrimitives.ReadUInt32LittleEndian (ktxHeader.AsSpan (40, 4))
-                Some (TextureMetadata.make (int width) (int height))
+                let depth = if Hl.inferTexture3d filePath then max 1 (int (BinaryPrimitives.ReadUInt32LittleEndian (ktxHeader.AsSpan (44, 4)))) else 1
+                Some (TextureMetadata.make3d (int width) (int height) depth)
             elif fileExtension = ".tga" then
                 let ddsHeader = Array.zeroCreate<byte> 16
                 use fileStream = new FileStream (filePath, FileMode.Open, FileAccess.Read, FileShare.Read)
@@ -321,11 +323,11 @@ module Metadata =
     let getTextureMetadata image =
         ValueOption.get (tryGetTextureMetadata image)
 
-    /// Attempt to get the texture size of the given image.
+    /// Attempt to get the texture size of the given image, its depth being 1 for all but 3d textures.
     /// Thread-safe.
     let tryGetTextureSize (image : Image AssetTag) =
         match tryGetTextureMetadata image with
-        | ValueSome metadata -> ValueSome (v2i metadata.TextureWidth metadata.TextureHeight)
+        | ValueSome metadata -> ValueSome (v3i metadata.TextureWidth metadata.TextureHeight metadata.TextureDepth)
         | ValueNone -> ValueNone
 
     /// Forcibly get the texture size of the given image (throwing on failure).
@@ -333,11 +335,11 @@ module Metadata =
     let getTextureSize image =
         ValueOption.get (tryGetTextureSize image)
 
-    /// Attempt to get the texture size of the given image.
+    /// Attempt to get the texture size of the given image, its depth being 1 for all but 3d textures.
     /// Thread-safe.
     let tryGetTextureSizeF image =
         match tryGetTextureSize image with
-        | ValueSome size -> ValueSome (v2 (single size.X) (single size.Y))
+        | ValueSome size -> ValueSome size.V3
         | ValueNone -> ValueNone
 
     /// Forcibly get the texture size of the given image (throwing on failure).

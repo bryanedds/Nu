@@ -71,8 +71,7 @@ type AssetClient (textureClient : TextureClient, cubeMapClient : CubeMapClient, 
                         textureClient.LazyTextureQueue.Enqueue lazyTexture
                         LazyTexture lazyTexture
                     else
-                        if not textureData.IsTextureData3d then // NOTE: 3d textures aren't streamable regardless.
-                            Log.infoOnce "One or more textures for non-2D usage are not streamable; consider using the BlockCompress refinement with them for more efficient loading."
+                        Log.infoOnce "One or more textures for non-2D usage are not streamable; consider using the BlockCompress refinement with them for more efficient loading."
                         let textureInternal = TextureInternal.createFromData true (Hl.inferTextureCompression filePath) textureData RenderThread context
                         EagerTexture textureInternal
                 textureClient.Textures[filePath] <- textureInternal

@@ -98,7 +98,7 @@ type StaticSpriteFacet () =
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetTextureSizeF (entity.GetStaticImage world) with
-        | ValueSome size -> AttributesInferred.important size.V3 v3Zero
+        | ValueSome size -> AttributesInferred.important (size.WithZ 0.0f) v3Zero
         | ValueNone -> AttributesInferred.important Constants.Engine.Entity2dSizeDefault v3Zero
 
 [<AutoOpen>]
@@ -568,7 +568,7 @@ type BackdroppableFacet () =
         match entity.GetBackdropImageOpt world with
         | Some backdropImage ->
             match Metadata.tryGetTextureSizeF backdropImage with
-            | ValueSome size -> AttributesInferred.important size.V3 v3Zero
+            | ValueSome size -> AttributesInferred.important (size.WithZ 0.0f) v3Zero
             | ValueNone -> AttributesInferred.important Constants.Engine.EntityGuiSizeDefault v3Zero
         | None -> AttributesInferred.important Constants.Engine.EntityGuiSizeDefault v3Zero
 
@@ -668,7 +668,7 @@ type ButtonFacet () =
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetTextureSizeF (entity.GetUpImage world) with
-        | ValueSome size -> AttributesInferred.important size.V3 v3Zero
+        | ValueSome size -> AttributesInferred.important (size.WithZ 0.0f) v3Zero
         | ValueNone -> AttributesInferred.important Constants.Engine.EntityGuiSizeDefault v3Zero
 
 [<AutoOpen>]
@@ -784,7 +784,7 @@ type ToggleButtonFacet () =
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetTextureSizeF (entity.GetUntoggledImage world) with
-        | ValueSome size -> AttributesInferred.important size.V3 v3Zero
+        | ValueSome size -> AttributesInferred.important (size.WithZ 0.0f) v3Zero
         | ValueNone -> AttributesInferred.important Constants.Engine.EntityGuiSizeDefault v3Zero
 
 [<AutoOpen>]
@@ -895,7 +895,7 @@ type RadioButtonFacet () =
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetTextureSizeF (entity.GetUndialedImage world) with
-        | ValueSome size -> AttributesInferred.important size.V3 v3Zero
+        | ValueSome size -> AttributesInferred.important (size.WithZ 0.0f) v3Zero
         | ValueNone -> AttributesInferred.important Constants.Engine.EntityGuiSizeDefault v3Zero
 
 [<AutoOpen>]
@@ -977,7 +977,7 @@ type FillBarFacet () =
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetTextureSizeF (entity.GetBorderImage world) with
-        | ValueSome size -> AttributesInferred.important size.V3 v3Zero
+        | ValueSome size -> AttributesInferred.important (size.WithZ 0.0f) v3Zero
         | ValueNone -> AttributesInferred.important Constants.Engine.EntityGuiSizeDefault v3Zero
 
 [<AutoOpen>]
@@ -4264,7 +4264,7 @@ module TerrainFacetExtensions =
             match this.GetHeightMap world with
             | ImageHeightMap map ->
                 match Metadata.tryGetTextureSize map with
-                | ValueSome textureSize -> Some textureSize
+                | ValueSome textureSize -> Some textureSize.V2i
                 | ValueNone -> None
             | RawHeightMap map -> Some map.Resolution
 

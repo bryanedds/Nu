@@ -6874,7 +6874,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // load fog noise texture
         let fogNoiseTexture =
             let extension = match Constants.Render.TextureBlockCompression with BcCompression -> ".dds" | AstcCompression -> ".ktx"
-            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/FogNoiseUncompressed" + extension) RenderThread context with
+            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/FogNoise3d" + extension) RenderThread context with
             | Right textureInternal -> EagerTexture textureInternal
             | Left error -> failwith ("Could not load fog noise texture due to: " + error)
 

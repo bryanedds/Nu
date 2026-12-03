@@ -122,28 +122,37 @@ type TextureType =
 type TextureMetadata =
     { TextureWidth : int
       TextureHeight : int
+      TextureDepth : int
       TextureTexelWidth : single
-      TextureTexelHeight : single }
+      TextureTexelHeight : single
+      TextureTexelDepth : single }
+
+    /// Make 3d texture metadata.
+    static member make3d width height depth =
+        { TextureWidth = width
+          TextureHeight = height
+          TextureDepth = depth
+          TextureTexelWidth = 1.0f / single width
+          TextureTexelHeight = 1.0f / single height
+          TextureTexelDepth = 1.0f / single depth }
 
     /// Make texture metadata.
     static member make width height =
-        { TextureWidth = width
-          TextureHeight = height
-          TextureTexelWidth = 1.0f / single width
-          TextureTexelHeight = 1.0f / single height }
+        TextureMetadata.make3d width height 1
 
     /// Unpopulated texture data.
     static member empty =
         { TextureWidth = 0
           TextureHeight = 0
+          TextureDepth = 0
           TextureTexelWidth = 0.0f
-          TextureTexelHeight = 0.0f }
+          TextureTexelHeight = 0.0f
+          TextureTexelDepth = 0.0f }
 
-/// 3d texture data, its mip levels in order from the largest, each as its resolution and its bytes with its
-/// slices laid out one after another.
+/// 3d texture data, always uncompressed rgba8, its mip levels in order from the largest, each as its resolution and its
+/// bytes with its slices laid out one after another.
 type Texture3dData =
-    { Texture3dFormat : Vulkan.ImageFormat // R8, Rgba8, Bc3, or Bc5
-      Texture3dMips : (Vector3i * byte array) array }
+    { Texture3dMips : (Vector3i * byte array) array }
 
 /// 3d texture data operations, including reading and writing 3d textures as dds files with dx10 headers and as
 /// ktx (version 1) files.
@@ -152,34 +161,20 @@ module Texture3dData =
 
     let [<Literal>] private DdsMagic = 0x20534444u // "DDS "
     let [<Literal>] private DdsFourCcDx10 = 0x30315844u // "DX10"
-    let [<Literal>] private DdsFourCcDxt5 = 0x35545844u // "DXT5"
-    let [<Literal>] private DdsFourCcAti2 = 0x32495441u // "ATI2"
-    let [<Literal>] private DdsFourCcBc5u = 0x55354342u // "BC5U"
     let [<Literal>] private DdsFlagsVolume = 0x00801007u // caps, height, width, pixel format, and depth
     let [<Literal>] private DdsFlagsPitch = 0x00000008u
-    let [<Literal>] private DdsFlagsLinearSize = 0x00080000u
     let [<Literal>] private DdsFlagsMipmapCount = 0x00020000u
     let [<Literal>] private DdsPixelFormatFourCc = 0x4u
     let [<Literal>] private DdsPixelFormatRgb = 0x40u
-    let [<Literal>] private DdsPixelFormatLuminance = 0x20000u
     let [<Literal>] private DdsCapsComplex = 0x8u
     let [<Literal>] private DdsCapsTexture = 0x1000u
     let [<Literal>] private DdsCapsMipmap = 0x400000u
     let [<Literal>] private DdsCaps2Volume = 0x200000u
     let [<Literal>] private DxgiR8g8b8a8Unorm = 28u
     let [<Literal>] private DxgiR8g8b8a8UnormSrgb = 29u
-    let [<Literal>] private DxgiR8Unorm = 61u
-    let [<Literal>] private DxgiBc3Unorm = 77u
-    let [<Literal>] private DxgiBc3UnormSrgb = 78u
-    let [<Literal>] private DxgiBc5Unorm = 83u
-    let [<Literal>] private DxgiB8g8r8a8Unorm = 87u
-    let [<Literal>] private DxgiB8g8r8a8UnormSrgb = 91u
     let [<Literal>] private DxgiDimensionTexture3d = 4u
     let [<Literal>] private GlUnsignedByte = 0x1401u
-    let [<Literal>] private GlRed = 0x1903u
     let [<Literal>] private GlRgba = 0x1908u
-    let [<Literal>] private GlBgra = 0x80E1u
-    let [<Literal>] private GlR8 = 0x8229u
     let [<Literal>] private GlRgba8 = 0x8058u
     let [<Uniform>] private KtxIdentifier = [|0xABuy; 0x4Buy; 0x54uy; 0x58uy; 0x20uy; 0x31uy; 0x31uy; 0xBBuy; 0x0Duy; 0x0Auy; 0x1Auy; 0x0Auy|]
 
@@ -191,22 +186,15 @@ module Texture3dData =
     let getMipLevels (resolution : Vector3i) =
         inc (int (floor (Math.Log2 (double (max resolution.X (max resolution.Y resolution.Z))))))
 
-    /// Compute the size in bytes of a mip level of the given resolution and format.
-    let getMipSize (resolution : Vector3i) format =
-        Vulkan.ImageFormat.getImageSize resolution.X resolution.Y format * resolution.Z
+    /// Compute the size in bytes of a mip level of the given resolution.
+    let getMipSize (resolution : Vector3i) =
+        resolution.X * resolution.Y * resolution.Z * 4
 
-    /// Get the number of channels of an uncompressed 3d texture format, or none for a compressed one.
-    let getChannelsOpt format =
-        match format with
-        | R8 -> Some 1
-        | Rgba8 -> Some 4
-        | _ -> None
-
-    /// Generate the mip level below uncompressed 3d texture data of the given resolution and channel count by
-    /// averaging each 2x2x2 block of texels, or each smaller block along an axis that's already a single texel.
-    let generateMip (resolution : Vector3i) channels (bytes : byte array) =
+    /// Generate the mip level below 3d texture data of the given resolution by averaging each 2x2x2 block of texels, or
+    /// each smaller block along an axis that's already a single texel.
+    let generateMip (resolution : Vector3i) (bytes : byte array) =
         let mipResolution = getMipResolution resolution
-        let mipBytes = Array.zeroCreate<byte> (mipResolution.X * mipResolution.Y * mipResolution.Z * channels)
+        let mipBytes = Array.zeroCreate<byte> (getMipSize mipResolution)
         let spanX = if resolution.X > 1 then 2 else 1
         let spanY = if resolution.Y > 1 then 2 else 1
         let spanZ = if resolution.Z > 1 then 2 else 1
@@ -214,7 +202,7 @@ module Texture3dData =
         for z in 0 .. dec mipResolution.Z do
             for y in 0 .. dec mipResolution.Y do
                 for x in 0 .. dec mipResolution.X do
-                    for c in 0 .. dec channels do
+                    for c in 0 .. dec 4 do
                         let mutable sum = 0
                         for dz in 0 .. dec spanZ do
                             for dy in 0 .. dec spanY do
@@ -222,60 +210,33 @@ module Texture3dData =
                                     let sx = x * spanX + dx
                                     let sy = y * spanY + dy
                                     let sz = z * spanZ + dz
-                                    sum <- sum + int bytes[((sz * resolution.Y + sy) * resolution.X + sx) * channels + c]
-                        mipBytes[((z * mipResolution.Y + y) * mipResolution.X + x) * channels + c] <- byte ((sum + count / 2) / count)
+                                    sum <- sum + int bytes[((sz * resolution.Y + sy) * resolution.X + sx) * 4 + c]
+                        mipBytes[((z * mipResolution.Y + y) * mipResolution.X + x) * 4 + c] <- byte ((sum + count / 2) / count)
         (mipResolution, mipBytes)
 
-    /// Generate a full mip chain from uncompressed 3d texture data of the given resolution and channel count,
-    /// including the given data as its first level.
-    let generateMips (resolution : Vector3i) channels (bytes : byte array) =
+    /// Generate a full mip chain from 3d texture data of the given resolution, including the given data as its first
+    /// level.
+    let generateMips (resolution : Vector3i) (bytes : byte array) =
         let mips = Array.zeroCreate (getMipLevels resolution)
         mips[0] <- (resolution, bytes)
         for i in 1 .. dec mips.Length do
             let (resolution, bytes) = mips[dec i]
-            mips[i] <- generateMip resolution channels bytes
+            mips[i] <- generateMip resolution bytes
         mips
 
-    // swap the red and blue channels of bgra bytes in place, making them rgba
-    let private swapRedBlue (bytes : byte array) =
-        for i in 0 .. 4 .. bytes.Length - 4 do
-            let red = bytes[i + 2]
-            bytes[i + 2] <- bytes[i]
-            bytes[i] <- red
-
-    // read the mip levels of 3d texture data laid out one after another from the given reader, swapping red and blue
-    // when stored as bgra
-    let private readMips (reader : BinaryReader) (resolution : Vector3i) mipLevels format bgra =
+    // read the mip levels of 3d texture data laid out one after another from the given reader
+    let private readMips (reader : BinaryReader) (resolution : Vector3i) mipLevels =
         let mutable mipResolution = resolution
         [|for _ in 0 .. dec mipLevels do
-            let size = getMipSize mipResolution format
+            let size = getMipSize mipResolution
             let bytes = reader.ReadBytes size
             if bytes.Length <> size then failwith "3d texture data is truncated."
-            if bgra then swapRedBlue bytes
             yield (mipResolution, bytes)
             mipResolution <- getMipResolution mipResolution|]
 
-    // compute the size in bytes of a mip level of the given resolution and uncompressed format as stored in a ktx
-    // file, where each row is padded to four bytes
-    let private getMipSizeKtx (resolution : Vector3i) channels =
-        let rowSize = resolution.X * channels
-        let rowPitch = (rowSize + 3) / 4 * 4
-        rowPitch * resolution.Y * resolution.Z
-
-    // strip the padding that pads each row of an uncompressed mip level to four bytes in a ktx file
-    let private unpadMipKtx (resolution : Vector3i) channels (bytes : byte array) =
-        let rowSize = resolution.X * channels
-        let rowPitch = (rowSize + 3) / 4 * 4
-        if rowPitch = rowSize then bytes
-        else
-            let rowCount = resolution.Y * resolution.Z
-            let unpadded = Array.zeroCreate<byte> (rowSize * rowCount)
-            for row in 0 .. dec rowCount do Array.blit bytes (row * rowPitch) unpadded (row * rowSize) rowSize
-            unpadded
-
-    /// Attempt to read 3d texture data from a stream holding a dds file, returning None when it's not a 3d texture or
-    /// not of a supported format. Leaves the stream open.
-    let tryReadDds (stream : Stream) (filePath : string) =
+    // attempt to read 3d texture data from a stream holding a dds file, returning None when it's not an rgba8 3d
+    // texture
+    let private tryReadDds (stream : Stream) (filePath : string) =
         try use reader = new BinaryReader (stream, Text.Encoding.UTF8, true)
             if stream.Length >= 128L && reader.ReadUInt32 () = DdsMagic then
 
@@ -296,44 +257,34 @@ module Texture3dData =
                 let caps2 = reader.ReadUInt32 ()
                 stream.Position <- 128L
 
-                // determine whether it's a 3d texture and of which format
-                let formatOpt =
+                // determine whether it's an rgba8 3d texture
+                let rgba8 =
                     if pixelFormatFlags &&& DdsPixelFormatFourCc <> 0u && fourCc = DdsFourCcDx10 then
                         let dxgiFormat = reader.ReadUInt32 ()
                         let dimension = reader.ReadUInt32 ()
                         stream.Position <- 148L
                         if dimension = DxgiDimensionTexture3d then
                             match dxgiFormat with
-                            | DxgiR8Unorm -> Some (R8, false)
-                            | DxgiR8g8b8a8Unorm | DxgiR8g8b8a8UnormSrgb -> Some (Rgba8, false)
-                            | DxgiB8g8r8a8Unorm | DxgiB8g8r8a8UnormSrgb -> Some (Rgba8, true)
-                            | DxgiBc3Unorm | DxgiBc3UnormSrgb -> Some (Bc3, false)
-                            | DxgiBc5Unorm -> Some (Bc5, false)
-                            | _ -> Log.info ("Unsupported dxgi format " + string dxgiFormat + " of 3d texture '" + filePath + "'."); None
-                        else None
+                            | DxgiR8g8b8a8Unorm | DxgiR8g8b8a8UnormSrgb -> true
+                            | _ -> Log.info ("Unsupported dxgi format " + string dxgiFormat + " of 3d texture '" + filePath + "'; 3d textures must be RGBA8."); false
+                        else false
                     elif caps2 &&& DdsCaps2Volume <> 0u && depth > 0 then
-                        if pixelFormatFlags &&& DdsPixelFormatFourCc <> 0u then
-                            if fourCc = DdsFourCcDxt5 then Some (Bc3, false)
-                            elif fourCc = DdsFourCcAti2 || fourCc = DdsFourCcBc5u then Some (Bc5, false)
-                            else Log.info ("Unsupported four cc format of 3d texture '" + filePath + "'."); None
-                        elif bitCount = 32u && pixelFormatFlags &&& DdsPixelFormatRgb <> 0u then Some (Rgba8, (redMask = 0x00FF0000u))
-                        elif bitCount = 8u && (pixelFormatFlags &&& DdsPixelFormatLuminance <> 0u || redMask = 0xFFu) then Some (R8, false)
-                        else Log.info ("Unsupported pixel format of 3d texture '" + filePath + "'."); None
-                    else None
+                        if bitCount = 32u && pixelFormatFlags &&& DdsPixelFormatRgb <> 0u && redMask = 0x000000FFu then true
+                        else Log.info ("Unsupported pixel format of 3d texture '" + filePath + "'; 3d textures must be RGBA8."); false
+                    else false
 
                 // read mips
-                match formatOpt with
-                | Some (format, bgra) ->
-                    let mips = readMips reader (v3i width height (max 1 depth)) mipLevels format bgra
-                    Some { Texture3dFormat = format; Texture3dMips = mips }
-                | None -> None
+                if rgba8 then
+                    let mips = readMips reader (v3i width height (max 1 depth)) mipLevels
+                    Some { Texture3dMips = mips }
+                else None
 
             else None
         with exn -> Log.info ("Could not read 3d texture '" + filePath + "' due to: " + scstring exn); None
 
-    /// Attempt to read 3d texture data from a stream holding a ktx (version 1) file, returning None when it's not a 3d
-    /// texture or not of a supported format. Leaves the stream open.
-    let tryReadKtx (stream : Stream) (filePath : string) =
+    // attempt to read 3d texture data from a stream holding a ktx (version 1) file, returning None when it's not an
+    // rgba8 3d texture
+    let private tryReadKtx (stream : Stream) (filePath : string) =
         try use reader = new BinaryReader (stream, Text.Encoding.UTF8, true)
             if stream.Length >= 64L && reader.ReadBytes 12 = KtxIdentifier && reader.ReadUInt32 () = 0x04030201u then
 
@@ -352,19 +303,16 @@ module Texture3dData =
                 let keyValueSize = reader.ReadUInt32 ()
                 stream.Position <- 64L + int64 keyValueSize
 
-                // determine whether it's a 3d texture and of which format
-                let formatOpt =
+                // determine whether it's an rgba8 3d texture
+                let rgba8 =
                     if depth > 0 then
-                        match glInternalFormat with
-                        | GlR8 -> Some (R8, 1, false)
-                        | GlRgba8 -> Some (Rgba8, 4, (glFormat = GlBgra))
-                        | _ -> Log.info ("Unsupported gl internal format of 3d texture '" + filePath + "'."); None
-                    else None
+                        if glInternalFormat = GlRgba8 && glFormat = GlRgba then true
+                        else Log.info ("Unsupported gl format of 3d texture '" + filePath + "'; 3d textures must be RGBA8."); false
+                    else false
 
-                // read mips, each preceded by its size, its rows padded to four bytes, and followed by padding to four
-                // bytes, also accepting rows without padding as written by earlier versions of the engine
-                match formatOpt with
-                | Some (format, channels, bgra) ->
+                // read mips, each preceded by its size and followed by padding to four bytes, their rows needing no
+                // padding since rgba8 rows are always a multiple of four bytes
+                if rgba8 then
                     let mutable resolution = v3i width height depth
                     let mips =
                         [|for _ in 0 .. dec mipLevels do
@@ -372,83 +320,68 @@ module Texture3dData =
                             let bytes = reader.ReadBytes size
                             if bytes.Length <> size then failwith "3d texture data is truncated."
                             reader.ReadBytes ((4 - size % 4) % 4) |> ignore<byte array>
-                            let bytes =
-                                if size = getMipSizeKtx resolution channels then unpadMipKtx resolution channels bytes
-                                elif size = getMipSize resolution format then bytes
-                                else failwith "3d texture data is of an unexpected size."
-                            if bgra then swapRedBlue bytes
+                            if size <> getMipSize resolution then failwith "3d texture data is of an unexpected size."
                             yield (resolution, bytes)
                             resolution <- getMipResolution resolution|]
-                    Some { Texture3dFormat = format; Texture3dMips = mips }
-                | None -> None
+                    Some { Texture3dMips = mips }
+                else None
 
             else None
         with exn -> Log.info ("Could not read 3d texture '" + filePath + "' due to: " + scstring exn); None
 
-    /// Attempt to read 3d texture data from a dds or ktx file, returning None when it's not a 3d texture.
+    /// Attempt to read 3d texture data from a dds or ktx file, logging why and returning None when it's not an rgba8 3d
+    /// texture.
     let tryRead (filePath : string) =
-        try match PathF.GetExtensionLower filePath with
-            | ".dds" -> use stream = File.OpenRead filePath in tryReadDds stream filePath
-            | ".ktx" -> use stream = File.OpenRead filePath in tryReadKtx stream filePath
-            | _ -> None
-        with _ -> None
+        let texture3dOpt =
+            try match PathF.GetExtensionLower filePath with
+                | ".dds" -> use stream = File.OpenRead filePath in tryReadDds stream filePath
+                | ".ktx" -> use stream = File.OpenRead filePath in tryReadKtx stream filePath
+                | _ -> None
+            with _ -> None
+        if texture3dOpt.IsNone then Log.info ("Could not read '" + filePath + "' as a 3d texture as its name says it is.")
+        texture3dOpt
 
     /// Write 3d texture data to a dds file with a dx10 header.
     let writeDds (filePath : string) (texture3d : Texture3dData) =
         let (resolution, _) = texture3d.Texture3dMips[0]
-        let dxgiFormat =
-            match texture3d.Texture3dFormat with
-            | R8 -> DxgiR8Unorm
-            | Rgba8 -> DxgiR8g8b8a8Unorm
-            | Bc3 -> DxgiBc3Unorm
-            | Bc5 -> DxgiBc5Unorm
-            | format -> failwith ("Cannot write 3d texture of format " + scstring format + " to dds.")
-        let compressed = texture3d.Texture3dFormat.IsBc3 || texture3d.Texture3dFormat.IsBc5
         use stream = File.Create filePath
         use writer = new BinaryWriter (stream)
-        writer.Write DdsMagic                                               // identifier
-        writer.Write 124u                                                   // header size
-        writer.Write (DdsFlagsVolume ||| DdsFlagsMipmapCount ||| (if compressed then DdsFlagsLinearSize else DdsFlagsPitch))
-        writer.Write (uint resolution.Y)                                    // height
-        writer.Write (uint resolution.X)                                    // width
-        if compressed                                                       //
-        then writer.Write (uint (Vulkan.ImageFormat.getImageSize resolution.X resolution.Y texture3d.Texture3dFormat)) // linear size of a slice
-        else writer.Write (uint (Vulkan.ImageFormat.getImageSize resolution.X 1 texture3d.Texture3dFormat)) // pitch
-        writer.Write (uint resolution.Z)                                    // depth
-        writer.Write (uint texture3d.Texture3dMips.Length)                  // mipmap count
-        for _ in 0 .. dec 11 do writer.Write 0u                             // reserved
-        writer.Write 32u                                                    // pixel format size
-        writer.Write DdsPixelFormatFourCc                                   //
-        writer.Write DdsFourCcDx10                                          //
-        for _ in 0 .. dec 5 do writer.Write 0u                              // bit count and masks
-        writer.Write (DdsCapsComplex ||| DdsCapsTexture ||| DdsCapsMipmap)  //
-        writer.Write DdsCaps2Volume                                         //
-        for _ in 0 .. dec 3 do writer.Write 0u                              // caps 3, caps 4, and reserved
-        writer.Write dxgiFormat                                             //
-        writer.Write DxgiDimensionTexture3d                                 //
-        writer.Write 0u                                                     // misc flags
-        writer.Write 1u                                                     // array size
-        writer.Write 0u                                                     // misc flags 2
-        for (_, bytes) in texture3d.Texture3dMips do writer.Write bytes     //
+        writer.Write DdsMagic                                                   // identifier
+        writer.Write 124u                                                       // header size
+        writer.Write (DdsFlagsVolume ||| DdsFlagsMipmapCount ||| DdsFlagsPitch) //
+        writer.Write (uint resolution.Y)                                        // height
+        writer.Write (uint resolution.X)                                        // width
+        writer.Write (uint (resolution.X * 4))                                  // pitch
+        writer.Write (uint resolution.Z)                                        // depth
+        writer.Write (uint texture3d.Texture3dMips.Length)                      // mipmap count
+        for _ in 0 .. dec 11 do writer.Write 0u                                 // reserved
+        writer.Write 32u                                                        // pixel format size
+        writer.Write DdsPixelFormatFourCc                                       //
+        writer.Write DdsFourCcDx10                                              //
+        for _ in 0 .. dec 5 do writer.Write 0u                                  // bit count and masks
+        writer.Write (DdsCapsComplex ||| DdsCapsTexture ||| DdsCapsMipmap)      //
+        writer.Write DdsCaps2Volume                                             //
+        for _ in 0 .. dec 3 do writer.Write 0u                                  // caps 3, caps 4, and reserved
+        writer.Write DxgiR8g8b8a8Unorm                                          //
+        writer.Write DxgiDimensionTexture3d                                     //
+        writer.Write 0u                                                         // misc flags
+        writer.Write 1u                                                         // array size
+        writer.Write 0u                                                         // misc flags 2
+        for (_, bytes) in texture3d.Texture3dMips do writer.Write bytes         //
 
-    /// Write uncompressed 3d texture data to a ktx (version 1) file.
+    /// Write 3d texture data to a ktx (version 1) file.
     /// Implementation based on https://registry.khronos.org/KTX/specs/1.0/ktxspec.v1.html
     let writeKtx (filePath : string) (texture3d : Texture3dData) =
         let (resolution, _) = texture3d.Texture3dMips[0]
-        let (glFormat, glInternalFormat, channels) =
-            match texture3d.Texture3dFormat with
-            | R8 -> (GlRed, GlR8, 1)
-            | Rgba8 -> (GlRgba, GlRgba8, 4)
-            | format -> failwith ("Cannot write 3d texture of format " + scstring format + " to ktx.")
         use stream = File.Create filePath
         use writer = new BinaryWriter (stream)
         writer.Write KtxIdentifier                          // identifier
         writer.Write 0x04030201u                            // endianness
         writer.Write GlUnsignedByte                         //
         writer.Write 1u                                     // gl type size
-        writer.Write glFormat                               //
-        writer.Write glInternalFormat                       //
-        writer.Write glFormat                               // gl base internal format
+        writer.Write GlRgba                                 // gl format
+        writer.Write GlRgba8                                // gl internal format
+        writer.Write GlRgba                                 // gl base internal format
         writer.Write (uint resolution.X)                    //
         writer.Write (uint resolution.Y)                    //
         writer.Write (uint resolution.Z)                    //
@@ -456,22 +389,16 @@ module Texture3dData =
         writer.Write 1u                                     // faces
         writer.Write (uint texture3d.Texture3dMips.Length)  //
         writer.Write 0u                                     // key-value data size
-        for (resolution, bytes) in texture3d.Texture3dMips do
-            let rowSize = resolution.X * channels
-            let rowPadding = Array.zeroCreate<byte> ((4 - rowSize % 4) % 4)
-            let size = getMipSizeKtx resolution channels
-            writer.Write (uint size)
-            for row in 0 .. dec (resolution.Y * resolution.Z) do
-                writer.Write (bytes, row * rowSize, rowSize)
-                writer.Write rowPadding
-            writer.Write (Array.zeroCreate<byte> ((4 - size % 4) % 4))
+        for (_, bytes) in texture3d.Texture3dMips do
+            writer.Write (uint bytes.Length)                // mip size
+            writer.Write bytes                              // mip data
 
-/// Describes data loaded from a texture.
+/// Describes data loaded from a texture. Mipmap data is of a 3d texture when its metadata's depth is greater than 1,
+/// each of its mipmaps halving that depth.
 type TextureData =
     | TextureDataDotNet of Metadata : TextureMetadata * Bytes : byte array
     | TextureDataMipmap of Metadata : TextureMetadata * BlockCompressed : bool * Bytes : byte array * Mipmaps : (Vector2i * byte array) array
     | TextureDataNative of Metadata : TextureMetadata * TextureDataPtr : nativeint * Disposer : IDisposable
-    | TextureData3d of Metadata : TextureMetadata * Data : Texture3dData
     
     /// Whether the texture can be loaded lazily.
     member this.LazyLoadable =
@@ -479,7 +406,6 @@ type TextureData =
         | TextureDataDotNet (_, _) -> false
         | TextureDataMipmap (_, _, _, _) -> true
         | TextureDataNative (_, _, _) -> false
-        | TextureData3d (_, _) -> false
     
     /// The metadata portion of this texture data.
     member this.Metadata =
@@ -487,7 +413,6 @@ type TextureData =
         | TextureDataDotNet (metadata, _) -> metadata
         | TextureDataMipmap (metadata, _, _, _) -> metadata
         | TextureDataNative (metadata, _, _) -> metadata
-        | TextureData3d (metadata, _) -> metadata
     
     /// The texture byte data.
     member this.Bytes =
@@ -498,15 +423,13 @@ type TextureData =
             let bytes = Array.zeroCreate<byte> (metadata.TextureWidth * metadata.TextureHeight * sizeof<uint>)
             Marshal.Copy (textureDataPtr, bytes, 0, bytes.Length)
             (false, bytes)
-        | TextureData3d (_, texture3d) ->
-            let compressed = texture3d.Texture3dFormat.IsBc3 || texture3d.Texture3dFormat.IsBc5
-            let bytes = snd texture3d.Texture3dMips[0]
-            (compressed, bytes)
 
-    /// Make uploadable texture data from 3d texture data, its metadata describing its largest mip level's slices.
+    /// Make uploadable mipmap texture data from 3d texture data, its metadata describing its largest mip level.
     static member makeFromTexture3dData (texture3d : Texture3dData) =
-        let (resolution, _) = texture3d.Texture3dMips[0]
-        TextureData3d (TextureMetadata.make resolution.X resolution.Y, texture3d)
+        let (resolution, bytes) = texture3d.Texture3dMips[0]
+        let metadata = TextureMetadata.make3d resolution.X resolution.Y resolution.Z
+        let mipmaps = texture3d.Texture3dMips |> Array.tail |> Array.map (fun (resolution, bytes) -> (resolution.V2i, bytes))
+        TextureDataMipmap (metadata, false, bytes, mipmaps)
 
     /// Attempt to create uploadable texture data from the given file path.
     static member tryCreate minimal (filePath : string) =
@@ -516,54 +439,56 @@ type TextureData =
             let platform = Environment.OSVersion.Platform
             let fileExtension = PathF.GetExtensionLower filePath
 
-            // attempt to load data as dds (compressed or uncompressed), or as a 3d texture when its header
-            // says it's one, reading the file once
-            if fileExtension = ".dds" then
+            // attempt to load data as an uncompressed 3d texture when its name says it's one, skipping its largest mips
+            // when minimal as with other textures
+            if (fileExtension = ".dds" || fileExtension = ".ktx") && Hl.inferTexture3d filePath then
+                match Texture3dData.tryRead filePath with
+                | Some texture3d ->
+                    let texture3d =
+                        if minimal && texture3d.Texture3dMips.Length > Constants.Render.TextureMinimalMipmapIndex
+                        then { Texture3dMips = Array.skip Constants.Render.TextureMinimalMipmapIndex texture3d.Texture3dMips }
+                        else texture3d
+                    Some (TextureData.makeFromTexture3dData texture3d)
+                | None -> None
+
+            // attempt to load data as dds (compressed or uncompressed)
+            elif fileExtension = ".dds" then
                 try use fileStream = File.OpenRead filePath
-                    match Texture3dData.tryReadDds fileStream filePath with
-                    | None ->
-                        fileStream.Position <- 0L
-                        let config = PfimConfig (decompress = false)
-                        use dds = Dds.Create (fileStream, config)
-                        if dds.Compressed then
-                            let (resolution, bytes, mipmapBytesArray) = Hl.formatCompressedPfdds minimal dds
+                    let config = PfimConfig (decompress = false)
+                    use dds = Dds.Create (fileStream, config)
+                    if dds.Compressed then
+                        let (resolution, bytes, mipmapBytesArray) = Hl.formatCompressedPfdds minimal dds
+                        let metadata = TextureMetadata.make resolution.X resolution.Y
+                        Some (TextureDataMipmap (metadata, true, bytes, mipmapBytesArray))
+                    else
+                        match Hl.tryFormatUncompressedPfimage minimal dds with
+                        | Some (resolution, bytes, mipmapBytesArray) ->
                             let metadata = TextureMetadata.make resolution.X resolution.Y
-                            Some (TextureDataMipmap (metadata, true, bytes, mipmapBytesArray))
-                        else
-                            match Hl.tryFormatUncompressedPfimage minimal dds with
-                            | Some (resolution, bytes, mipmapBytesArray) ->
-                                let metadata = TextureMetadata.make resolution.X resolution.Y
-                                Some (TextureDataMipmap (metadata, false, bytes, mipmapBytesArray))
-                            | None -> None
-                    | Some texture3d -> Some (TextureData.makeFromTexture3dData texture3d)
+                            Some (TextureDataMipmap (metadata, false, bytes, mipmapBytesArray))
+                        | None -> None
                 with _ -> None
 
-            // attempt to load data as ktx (compressed or uncompressed), or as a 3d texture when its header
-            // says it's one, reading the file once
+            // attempt to load data as ktx (compressed or uncompressed)
             elif fileExtension = ".ktx" then
                 try use fileStream = File.OpenRead filePath
-                    match Texture3dData.tryReadKtx fileStream filePath with
-                    | None ->
-                        fileStream.Position <- 0L
-                        let ktx = KtxFile.Load fileStream
-                        let compressed = Hl.detectTextureCompressionKtx ktx
-                        let bytesArray =
-                            ktx.MipMaps
-                            |> Array.ofSeq
-                            |> Array.map (fun mip ->
-                                let resolution = v2i (int mip.Width) (int mip.Height)
-                                let bytes = mip.Faces[0].Data
-                                (resolution, bytes))
-                        if minimal && bytesArray.Length > Constants.Render.TextureMinimalMipmapIndex then
-                            let bytesArray = Array.skip Constants.Render.TextureMinimalMipmapIndex bytesArray
-                            let (resolution, bytes) = Array.head bytesArray
-                            let metadata = TextureMetadata.make resolution.X resolution.Y
-                            Some (TextureDataMipmap (metadata, compressed, bytes, Array.tail bytesArray))
-                        else
-                            let (resolution, bytes) = Array.head bytesArray
-                            let metadata = TextureMetadata.make resolution.X resolution.Y
-                            Some (TextureDataMipmap (metadata, compressed, bytes, Array.tail bytesArray))
-                    | Some texture3d -> Some (TextureData.makeFromTexture3dData texture3d)
+                    let ktx = KtxFile.Load fileStream
+                    let compressed = Hl.detectTextureCompressionKtx ktx
+                    let bytesArray =
+                        ktx.MipMaps
+                        |> Array.ofSeq
+                        |> Array.map (fun mip ->
+                            let resolution = v2i (int mip.Width) (int mip.Height)
+                            let bytes = mip.Faces[0].Data
+                            (resolution, bytes))
+                    if minimal && bytesArray.Length > Constants.Render.TextureMinimalMipmapIndex then
+                        let bytesArray = Array.skip Constants.Render.TextureMinimalMipmapIndex bytesArray
+                        let (resolution, bytes) = Array.head bytesArray
+                        let metadata = TextureMetadata.make resolution.X resolution.Y
+                        Some (TextureDataMipmap (metadata, compressed, bytes, Array.tail bytesArray))
+                    else
+                        let (resolution, bytes) = Array.head bytesArray
+                        let metadata = TextureMetadata.make resolution.X resolution.Y
+                        Some (TextureDataMipmap (metadata, compressed, bytes, Array.tail bytesArray))
                 with _ -> None
         
             // attempt to load data as tga
@@ -613,7 +538,6 @@ type TextureData =
         | TextureDataDotNet (_, _) -> ()
         | TextureDataMipmap (_, _, _, _) -> ()
         | TextureDataNative (_, _, disposer) -> disposer.Dispose ()
-        | TextureData3d (_, _) -> ()
 
 /// Wraps a vulkan texture in the various ways that vulkan provides.
 type TextureWrapper =
@@ -854,24 +778,30 @@ type [<CustomEquality; NoComparison>] TextureInternal =
                     else compression
                 else Uncompressed
         
-            // if pregenerated mipmap images are available then that determines texture mipmaps, otherwise determined by parameter as usual
+            // a texture whose metadata has depth is a 3d texture
+            let textureType = if metadata.TextureDepth > 1 then Texture3d metadata.TextureDepth else Texture2d
+
+            // if pregenerated mipmap images are available then that determines texture mipmaps, otherwise determined by
+            // parameter as usual, except that mipmaps aren't generated for 3d textures
             let mipmapMode =
                 if mipmapBytesArray.Length > 0 then MipmapManual (inc mipmapBytesArray.Length)
-                elif mipmaps then MipmapAuto
+                elif mipmaps && textureType.IsTexture2d then MipmapAuto
                 else MipmapNone
 
             // create texture and upload original image
-            let textureInternal = TextureInternal.create mipmapMode AttachmentNone Texture2d VkImageUsageFlags.None compression.ImageFormat compression.PixelFormat metadata context
+            let pixelFormat = if textureType.IsTexture3d then Rgba else compression.PixelFormat // 3d data comes in as rgba
+            let textureInternal = TextureInternal.create mipmapMode AttachmentNone textureType VkImageUsageFlags.None compression.ImageFormat pixelFormat metadata context
             TextureInternal.uploadArray metadata 0 0 bytes thread textureInternal context
 
-            // populate mipmaps as determined
+            // populate mipmaps as determined, each halving the depth of a 3d texture
             match mipmapMode with
             | MipmapNone -> ()
             | MipmapManual mipLevels ->
                 let mutable mipmapIndex = 0
                 while mipmapIndex < mipLevels - 1 do
                     let (mipmapResolution, mipmapBytes) = mipmapBytesArray[mipmapIndex]
-                    let metadata = TextureMetadata.make mipmapResolution.X mipmapResolution.Y
+                    let mipmapDepth = max 1 (metadata.TextureDepth >>> inc mipmapIndex)
+                    let metadata = TextureMetadata.make3d mipmapResolution.X mipmapResolution.Y mipmapDepth
                     TextureInternal.uploadArray metadata (inc mipmapIndex) 0 mipmapBytes thread textureInternal context
                     mipmapIndex <- inc mipmapIndex
             | MipmapAuto -> TextureInternal.generateMipmaps metadata 0 thread textureInternal context
@@ -886,35 +816,6 @@ type [<CustomEquality; NoComparison>] TextureInternal =
             TextureInternal.upload metadata 0 0 bytesPtr thread textureInternal context
             if mipmaps then TextureInternal.generateMipmaps metadata 0 thread textureInternal context
             textureInternal
-
-        | TextureData3d (_, texture3d) ->
-            let pixelFormat = if texture3d.Texture3dFormat.IsR8 then Red else Rgba
-            TextureInternal.createTexture3d texture3d.Texture3dFormat pixelFormat texture3d.Texture3dMips thread context
-
-    /// Create an internal 3d texture representation from 3d texture data, its mip levels given in order from the
-    /// largest, each as its resolution and its bytes with its slices laid out one after another.
-    static member createTexture3d (internalFormat : Vulkan.ImageFormat) pixelFormat (mipmaps : (Vector3i * byte array) array) thread context =
-
-        // create texture
-        let (resolution, _) = mipmaps[0]
-        let metadata = TextureMetadata.make resolution.X resolution.Y
-        let mipmapMode = if mipmaps.Length > 1 then MipmapManual mipmaps.Length else MipmapNone
-        let textureInternal = TextureInternal.create mipmapMode AttachmentNone (Texture3d resolution.Z) VkImageUsageFlags.None internalFormat pixelFormat metadata context
-
-        // upload every mip level in one submission
-        let (queue, pool, fence) = TextureLoadThread.getResources thread context
-        let commandBuffer = Hl.createTransientCommandBuffer pool
-        let stagingBuffers =
-            [|for mipLevel in 0 .. dec mipmaps.Length do
-                let (resolution, bytes) = mipmaps[mipLevel]
-                let size = ImageFormat.getImageSize resolution.X resolution.Y internalFormat * resolution.Z
-                use bytesPin = new ArrayPin<_> (bytes)
-                let stagingBuffer = VulkanBuffer.stageData size bytesPin.NativeInt context
-                Hl.recordCopyBufferToImage3d commandBuffer resolution.X resolution.Y resolution.Z mipLevel stagingBuffer.VkBuffer textureInternal.Image
-                stagingBuffer|]
-        ConcurrentCommandQueue.runTransient commandBuffer pool fence queue
-        for stagingBuffer in stagingBuffers do VulkanBuffer.destroy stagingBuffer context
-        textureInternal
 
     /// Attempt to create an internal texture representation from a file.
     static member tryCreate minimal mipmaps (compression : TextureCompression) filePath thread context =
@@ -937,14 +838,17 @@ type [<CustomEquality; NoComparison>] TextureInternal =
             textureInternal.TextureWrapper_ <- textureWrapper
             textureInternal.TextureMetadata_ <- textureMetadata
     
-    /// Record commands to upload pixel data to TextureInternal. Can only be done once.
+    /// Record commands to upload pixel data to TextureInternal, all of a 3d texture's slices when it has depth.
+    /// Can only be done once.
     static member uploadAsync commandBuffer metadata mipLevel layer pixels (textureInternal : TextureInternal) (context : VulkanContext) =
         match textureInternal.AttachmentMode_ with
         | AttachmentNone ->
-            let uploadSize = ImageFormat.getImageSize metadata.TextureWidth metadata.TextureHeight textureInternal.ImageFormat_
+            let uploadSize = ImageFormat.getImageSize metadata.TextureWidth metadata.TextureHeight textureInternal.ImageFormat_ * metadata.TextureDepth
             let stagingBuffer = VulkanBuffer.stageData uploadSize pixels context
             textureInternal.TextureWrapper_.StagingBuffers.Add stagingBuffer
-            Hl.recordCopyBufferToImage commandBuffer metadata.TextureWidth metadata.TextureHeight mipLevel layer stagingBuffer.VkBuffer textureInternal.Image
+            if textureInternal.TextureType_.IsTexture3d
+            then Hl.recordCopyBufferToImage3d commandBuffer metadata.TextureWidth metadata.TextureHeight metadata.TextureDepth mipLevel stagingBuffer.VkBuffer textureInternal.Image
+            else Hl.recordCopyBufferToImage commandBuffer metadata.TextureWidth metadata.TextureHeight mipLevel layer stagingBuffer.VkBuffer textureInternal.Image
         | AttachmentColor _
         | AttachmentDepth _ -> Log.warn "Upload not supported for attachment texture."
 
@@ -1176,7 +1080,6 @@ type TextureClient (lazyTextureQueuesOpt : ConcurrentDictionary<_, _> option) =
             | Right textureInternal ->
                 let texture =
                     if  desireLazy &&
-                        not textureInternal.TextureType.IsTexture3d && // TODO: P1: consider supporting lazy 3d texture loading.
                         (PathF.GetExtensionLower filePath = ".dds" || PathF.GetExtensionLower filePath = ".ktx") then
                         let lazyTexture = new LazyTexture (filePath, textureInternal)
                         lazyTextureQueue.Enqueue lazyTexture
