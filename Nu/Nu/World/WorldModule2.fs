@@ -2191,6 +2191,7 @@ module WorldModule2 =
 
                                                                     // process rendering (2/2)
                                                                     rendererProcess.SubmitMessages
+                                                                        world.UnscaledTime
                                                                         world.Eye3dFrustumInterior
                                                                         world.Eye3dFrustumExterior
                                                                         world.Eye3dFrustumImposter

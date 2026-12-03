@@ -1039,10 +1039,29 @@ module Hl =
         region.imageSubresource <- makeSubresourceLayers mipLevel layer VkImageAspectFlags.Color
         region.imageExtent <- VkExtent3D (width, height, 1)
         DeviceApi.vkCmdCopyBufferToImage
-            (commandBuffer, vkBuffer, vkImage,
+            (commandBuffer,
+             vkBuffer,
+             vkImage,
              TransferDst.VkImageLayout,
              1u, &&region)
         recordTransitionLayout false mipLevel layer 1 VkImageAspectFlags.Color TransferDst ColorAttachmentRead vkImage commandBuffer
+
+    /// Record command to copy an image in the transfer source layout to a buffer, making the copy visible to the host
+    /// once the command buffer has finished executing.
+    let recordCopyImageToBuffer commandBuffer width height mipLevel layer vkImage vkBuffer =
+        let mutable region = VkBufferImageCopy ()
+        region.imageSubresource <- makeSubresourceLayers mipLevel layer VkImageAspectFlags.Color
+        region.imageExtent <- VkExtent3D (width, height, 1)
+        DeviceApi.vkCmdCopyImageToBuffer (commandBuffer, vkImage, TransferSrc.VkImageLayout, vkBuffer, 1u, &&region)
+        let mutable barrier = VkMemoryBarrier ()
+        barrier.srcAccessMask <- VkAccessFlags.TransferWrite
+        barrier.dstAccessMask <- VkAccessFlags.HostRead
+        DeviceApi.vkCmdPipelineBarrier
+            (commandBuffer,
+             VkPipelineStageFlags.Transfer,
+             VkPipelineStageFlags.Host,
+             VkDependencyFlags.None,
+             1u, &&barrier, 0u, nullPtr, 0u, nullPtr)
 
     /// Record command to copy buffer to a mip level of a 3d image.
     let recordCopyBufferToImage3d commandBuffer (width : int) (height : int) (depth : int) mipLevel vkBuffer vkImage =
@@ -1050,7 +1069,12 @@ module Hl =
         let mutable region = VkBufferImageCopy ()
         region.imageSubresource <- makeSubresourceLayers mipLevel 0 VkImageAspectFlags.Color
         region.imageExtent <- VkExtent3D (width, height, depth)
-        DeviceApi.vkCmdCopyBufferToImage (commandBuffer, vkBuffer, vkImage, TransferDst.VkImageLayout, 1u, &&region)
+        DeviceApi.vkCmdCopyBufferToImage
+            (commandBuffer,
+             vkBuffer,
+             vkImage,
+             TransferDst.VkImageLayout,
+             1u, &&region)
         recordTransitionLayout false mipLevel 0 1 VkImageAspectFlags.Color TransferDst ColorAttachmentRead vkImage commandBuffer
 
     /// Record commands to generate mipmaps.

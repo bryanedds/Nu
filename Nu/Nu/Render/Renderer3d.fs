@@ -1025,6 +1025,15 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       LightShadowDensity : single
       LightMapSingletonBlendMargin : single
       LightExposure : single
+      AutoExposureEnabled : bool
+      AutoExposureReference : single // the scene luminance at which auto-exposure leaves light exposure as it is
+      AutoExposureCenterWeighted : bool // whether auto-exposure meters the center of the screen more than its edges
+      AutoExposurePercentileMin : single // the percentile of metered luminance below which auto-exposure ignores it
+      AutoExposurePercentileMax : single // the percentile of metered luminance above which auto-exposure ignores it
+      AutoExposureScalarMin : single // the least that auto-exposure scales light exposure by
+      AutoExposureScalarMax : single // the most that auto-exposure scales light exposure by
+      AutoExposureLightAdaptationSpeed : single // how quickly auto-exposure adapts to a brighter scene, per second
+      AutoExposureDarkAdaptationSpeed : single // how quickly auto-exposure adapts to a darker scene, per second
       ToneMapType : ToneMapType
       ToneMapSlope : Vector3
       ToneMapOffset : Vector3
@@ -1108,6 +1117,15 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           LightShadowDensity = Constants.Render.LightShadowDensityDefault
           LightMapSingletonBlendMargin = Constants.Render.LightMapSingletonBlendMarginDefault
           LightExposure = Constants.Render.LightExposureDefault
+          AutoExposureEnabled = Constants.Render.AutoExposureEnabledLocalDefault
+          AutoExposureReference = Constants.Render.AutoExposureReferenceDefault
+          AutoExposureCenterWeighted = Constants.Render.AutoExposureCenterWeightedDefault
+          AutoExposurePercentileMin = Constants.Render.AutoExposurePercentileMinDefault
+          AutoExposurePercentileMax = Constants.Render.AutoExposurePercentileMaxDefault
+          AutoExposureScalarMin = Constants.Render.AutoExposureScalarMinDefault
+          AutoExposureScalarMax = Constants.Render.AutoExposureScalarMaxDefault
+          AutoExposureLightAdaptationSpeed = Constants.Render.AutoExposureLightAdaptationSpeedDefault
+          AutoExposureDarkAdaptationSpeed = Constants.Render.AutoExposureDarkAdaptationSpeedDefault
           ToneMapType = Constants.Render.ToneMapTypeDefault
           ToneMapSlope = Constants.Render.ToneMapSlopeDefault
           ToneMapOffset = Constants.Render.ToneMapOffsetDefault
@@ -1192,6 +1210,7 @@ type [<SymbolicExpansion>] Renderer3dConfig =
       SsrrEnabled : bool
       BloomEnabled : bool
       DepthOfFieldEnabled : bool
+      AutoExposureEnabled : bool
       SmaaEnabled : bool
       SmaaEdgeDetection : SmaaEdgeDetection
       SmaaThreshold : single
@@ -1216,6 +1235,7 @@ type [<SymbolicExpansion>] Renderer3dConfig =
           SsrrEnabled = Constants.Render.SsrrEnabledGlobalDefault
           BloomEnabled = Constants.Render.BloomEnabledGlobalDefault
           DepthOfFieldEnabled = Constants.Render.DepthOfFieldEnabledGlobalDefault
+          AutoExposureEnabled = Constants.Render.AutoExposureEnabledGlobalDefault
           SmaaEnabled = Constants.Render.SmaaEnabledDefault
           SmaaEdgeDetection = Constants.Render.SmaaEdgeDetectionDefault
           SmaaThreshold = Constants.Render.SmaaThresholdDefault
@@ -1784,6 +1804,9 @@ type Renderer3d =
     /// The current renderer configuration.
     abstract RendererConfig : Renderer3dConfig
 
+    /// The adapted scene luminance that auto-exposure last metered, before exposure, when it's adapting.
+    abstract AutoExposureLuminanceOpt : single option
+
     /// Pre-render a frame of the game.
     abstract PreRender :
         frustumInterior : Frustum ->
@@ -1795,6 +1818,7 @@ type Renderer3d =
 
     /// Render a frame of the game.
     abstract Render :
+        gameTime : GameTime ->
         frustumInterior : Frustum ->
         frustumExterior : Frustum ->
         frustumImposter : Frustum ->
@@ -1820,8 +1844,9 @@ type [<ReferenceEquality>] StubRenderer3d =
 
     interface Renderer3d with
         member renderer.RendererConfig = Renderer3dConfig.defaultConfig
+        member renderer.AutoExposureLuminanceOpt = None
         member renderer.PreRender _ _ _ _ _ _ = ()
-        member renderer.Render _ _ _ _ _ _ _ _ _ _ = ()
+        member renderer.Render _ _ _ _ _ _ _ _ _ _ _ = ()
         member renderer.CleanUp () = ()
 
 /// The Vulkan implementation of Renderer3d.
@@ -1830,8 +1855,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         { VulkanContext : VulkanContext
           mutable GeometryViewport : Viewport
           mutable WindowViewport : Viewport
+          mutable GameTime : GameTime
           UnfilteredSampler : Sampler
           FilteredSampler : Sampler
+          NoiseSampler : Sampler
           MaterialSamplers : Sampler array // TODO: consider making this a record type with named fields.
           mutable RenderPassIndex : int
           GeometryInstanced : PhysicallyBasedGeometry HashSet
@@ -1849,8 +1876,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable AtmosphereCloudShadowPipeline : AtmosphereCloudShadowPipeline
           mutable AtmosphereCloudShadowOpt : struct (Vector2 * single * single) voption // center, span, ground height
           AtmosphereLookups : AtmosphereLookups
-          NoiseSampler : Sampler // tiles the cloud and fog 3d noise textures
-          FogNoiseTexture : Texture
           mutable IrradiancePipeline : IrradiancePipeline
           mutable EnvironmentFilterPipeline : EnvironmentFilterPipeline
           mutable PhysicallyBasedPipelines : PhysicallyBasedPipelines
@@ -1871,25 +1896,28 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           BrdfTexture : Texture
           SmaaAreaTexture : Texture
           SmaaSearchTexture : Texture
+          FogNoiseTexture : Texture
           IrradianceMap : Texture
           EnvironmentFilterMap : Texture
           PhysicallyBasedMaterial : PhysicallyBasedMaterial
           mutable PhysicallyBasedAttachments : PhysicallyBasedAttachments3d
           LightMaps : Dictionary<uint64, LightMap>
-          mutable AtmosphereLightMapOpt : LightMap option // lights where no light probe applies
+          mutable AtmosphereLightMapOpt : LightMap option
           mutable AtmosphereLightMapRequested : bool
           mutable LightingConfig : Lighting3dConfig
           mutable LightShadowConfigChanged : bool
           mutable RendererConfig : Renderer3dConfig
           mutable RendererConfigChanged : bool
+          AutoExposureReadbackBuffer : VulkanBuffer
+          mutable AutoExposureAdaptedTimeOpt : GameTime option
+          mutable AutoExposureLuminanceOpt : single option
           mutable InstanceFields : single array
           mutable UserDefinedStaticModelFields : single array
           UserDefinedStaticModelsToDestroy : StaticModel AssetTag SList
           ForwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>
           ForwardSurfacesSortBuffer : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int) List
           RenderPackages : Packages<RenderAsset, AssetClient>
-          // NOTE: render passes are ordered since shadow passes must be processed in the order they were received.
-          mutable RenderPasses : OrderedDictionary<RenderPass, RenderTasks>
+          mutable RenderPasses : OrderedDictionary<RenderPass, RenderTasks> // render passes are ordered since shadow passes must be processed in the order they were received
           mutable RenderPasses2 : OrderedDictionary<RenderPass, RenderTasks>
           mutable RenderPackageCachedOpt : RenderPackageCached
           mutable RenderAssetCached : RenderAssetCached
@@ -6349,13 +6377,76 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
 
+        // apply auto-exposure adaptation when desired
+        let autoExposureEnabled = topLevelRender && renderer.RendererConfig.AutoExposureEnabled && renderer.LightingConfig.AutoExposureEnabled
+        let autoExposureLuminanceTexture = renderer.PhysicallyBasedAttachments.AutoExposureLuminanceAttachment
+        if autoExposureEnabled then
+
+            // run auto-exposure metering pass from composition texture to auto-exposure metering texture
+            let autoExposureMeteringTexture = renderer.PhysicallyBasedAttachments.AutoExposureMeteringAttachment
+            let autoExposureMeteringResolution = v2iDup Constants.Render.AutoExposureMeteringResolution
+            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
+            PhysicallyBased.drawFilterAutoExposureMeteringSurface
+                compositionTexture renderer.FilteredSampler autoExposureMeteringTexture autoExposureMeteringResolution
+                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureMeteringPipeline renderer.VulkanContext
+            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
+
+            // read back the adapted luminance that the previous frame copied, which the device has finished writing
+            // since the frame began by awaiting it
+            if renderer.AutoExposureAdaptedTimeOpt.IsSome then
+                let logLuminance = VulkanBuffer.downloadValue<single> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
+                renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminance))
+
+            // compute how far adaptation moves toward the metered luminance over the game time since it last adapted
+            let (adaptedPreviously, lightAdaptation, darkAdaptation) =
+                match renderer.AutoExposureAdaptedTimeOpt with
+                | Some gameTimePrevious ->
+                    let timeDelta = renderer.GameTime - gameTimePrevious
+                    let timeDelta = max 0.0f timeDelta.SecondsF // game time may have restarted
+                    let lightAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureLightAdaptationSpeed)
+                    let darkAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureDarkAdaptationSpeed)
+                    (true, lightAdaptation, darkAdaptation)
+                | None -> (false, 1.0f, 1.0f)
+            renderer.AutoExposureAdaptedTimeOpt <- Some renderer.GameTime
+
+            // run auto-exposure adaptation pass from metering and luminance textures to adaptation texture
+            let autoExposureAdaptationTexture = renderer.PhysicallyBasedAttachments.AutoExposureAdaptationAttachment
+            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+            PhysicallyBased.drawFilterAutoExposureAdaptationSurface
+                renderer.LightingConfig.AutoExposureCenterWeighted (single geometryResolution.X / single (max geometryResolution.Y 1))
+                renderer.LightingConfig.AutoExposurePercentileMin renderer.LightingConfig.AutoExposurePercentileMax
+                adaptedPreviously lightAdaptation darkAdaptation
+                autoExposureMeteringTexture autoExposureLuminanceTexture renderer.UnfilteredSampler autoExposureAdaptationTexture v2iOne
+                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureAdaptationPipeline renderer.VulkanContext
+
+            // blit auto-exposure adaptation texture to luminance texture
+            Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+            Texture.recordTransitionLayout ColorAttachmentRead TransferDst autoExposureLuminanceTexture renderer.VulkanContext.RenderCommandBuffer
+            let bounds = VkRect2D (0, 0, 1u, 1u)
+            let mutable region = Hl.makeBlit false 0 0 0 0 bounds bounds
+            DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, autoExposureAdaptationTexture.Image, TransferSrc.VkImageLayout, autoExposureLuminanceTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
+
+            // copy auto-exposure adaptation texture to readback buffer for reading back next frame
+            Hl.recordCopyImageToBuffer
+                renderer.VulkanContext.RenderCommandBuffer 1 1 0 0
+                autoExposureAdaptationTexture.Image renderer.AutoExposureReadbackBuffer.VkBuffer
+            Texture.recordTransitionLayout TransferSrc ColorAttachmentRead autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+            Texture.recordTransitionLayout TransferDst ColorAttachmentRead autoExposureLuminanceTexture renderer.VulkanContext.RenderCommandBuffer
+
+        // otherwise, forget adaptation in the top-level render so it starts afresh when next enabled
+        elif topLevelRender then
+            renderer.AutoExposureAdaptedTimeOpt <- None
+            renderer.AutoExposureLuminanceOpt <- None
+
         // run tone-mapping pass
         let toneMappingTexture = renderer.PhysicallyBasedAttachments.ToneMappingAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawFilterToneMappingSurface
-            renderer.LightingConfig.LightExposure renderer.LightingConfig.ToneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
+            renderer.LightingConfig.LightExposure
+            autoExposureEnabled renderer.LightingConfig.AutoExposureReference renderer.LightingConfig.AutoExposureScalarMin renderer.LightingConfig.AutoExposureScalarMax
+            renderer.LightingConfig.ToneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
             renderer.LightingConfig.ToneMapPower renderer.LightingConfig.ToneMapSaturation renderer.LightingConfig.ToneMapWhitePoint
-            compositionTexture renderer.UnfilteredSampler toneMappingTexture geometryResolution
+            compositionTexture autoExposureLuminanceTexture renderer.UnfilteredSampler toneMappingTexture geometryResolution
             renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterToneMappingPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
 
@@ -6480,6 +6571,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     /// Render 3d surfaces.
     static member render
+        gameTime
         frustumInterior
         frustumExterior
         frustumImposter
@@ -6491,6 +6583,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         (resolveTexture : Texture)
         renderGeometry
         (renderer : VulkanRenderer3d) =
+
+        // update game time
+        renderer.GameTime <- gameTime
 
         // update viewports
         if renderer.GeometryViewport <> geometryViewport then
@@ -6639,6 +6734,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // create samplers
         let unfilteredSampler = Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Nearest VkFilter.Nearest false context
         let filteredSampler = Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
+        let noiseSampler = Sampler.create VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear false context
         let materialSamplers =
             [|Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Nearest VkFilter.Nearest false context
               Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
@@ -6649,6 +6745,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // create physically-based attachments using the geometry viewport
         let physicallyBasedAttachments = PhysicallyBased.createPhysicallyBasedAttachments geometryViewport context
+
+        // create auto-exposure readback buffer
+        let autoExposureReadbackBuffer = VulkanBuffer.create Readback sizeof<single> context
 
         // create sky box pipeline
         let compositionTexture = physicallyBasedAttachments.CompositionAttachment
@@ -6662,12 +6761,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let atmosphereCloudsPipeline =
             Atmosphere.createAtmosphereCloudsPipeline
                 atmosphereLookups.CloudTexture.ImageFormat atmosphereLookups.CloudDistanceTexture.ImageFormat context
-        let noiseSampler = Sampler.create VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear false context
-        let fogNoiseTexture =
-            let extension = match Constants.Render.TextureBlockCompression with BcCompression -> ".dds" | AstcCompression -> ".ktx"
-            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/FogNoiseUncompressed" + extension) RenderThread context with
-            | Right textureInternal -> EagerTexture textureInternal
-            | Left error -> failwith ("Could not load fog noise texture due to: " + error)
         let atmosphereCloudShadowPipeline = Atmosphere.createAtmosphereCloudShadowPipeline atmosphereLookups.CloudShadowTexture.ImageFormat context
 
         // create obstruction attachments
@@ -6773,6 +6866,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             EagerTexture textureInternal
         let smaaAreaTexture = loadSmaaTexture "Assets/Default/SmaaArea.raw" Constants.Render.SmaaAreaTextureResolution Rg8 Rg
         let smaaSearchTexture = loadSmaaTexture "Assets/Default/SmaaSearch.raw" Constants.Render.SmaaSearchTextureResolution R8 Red
+
+        // load fog noise texture
+        let fogNoiseTexture =
+            let extension = match Constants.Render.TextureBlockCompression with BcCompression -> ".dds" | AstcCompression -> ".ktx"
+            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/FogNoiseUncompressed" + extension) RenderThread context with
+            | Right textureInternal -> EagerTexture textureInternal
+            | Left error -> failwith ("Could not load fog noise texture due to: " + error)
 
         // create default irradiance map and default environment filter map and set up transiently
         let commandBuffer = Hl.createTransientCommandBuffer context.TransientCommandPool
@@ -6916,8 +7016,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let renderer =
             { GeometryViewport = geometryViewport
               WindowViewport = windowViewport
+              GameTime = GameTime.zero
               UnfilteredSampler = unfilteredSampler
               FilteredSampler = filteredSampler
+              NoiseSampler = noiseSampler
               MaterialSamplers = materialSamplers
               RenderPassIndex = 0
               GeometryInstanced = hashSetPlus HashIdentity.Reference []
@@ -6935,8 +7037,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               AtmosphereCloudShadowPipeline = atmosphereCloudShadowPipeline
               AtmosphereCloudShadowOpt = ValueNone
               AtmosphereLookups = atmosphereLookups
-              NoiseSampler = noiseSampler
-              FogNoiseTexture = fogNoiseTexture
               IrradiancePipeline = irradiancePipeline
               EnvironmentFilterPipeline = environmentFilterPipeline
               PhysicallyBasedPipelines = physicallyBasedPipelines
@@ -6957,6 +7057,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               BrdfTexture = brdfTexture
               SmaaAreaTexture = smaaAreaTexture
               SmaaSearchTexture = smaaSearchTexture
+              FogNoiseTexture = fogNoiseTexture
               IrradianceMap = irradianceMap
               EnvironmentFilterMap = environmentFilterMap
               PhysicallyBasedMaterial = physicallyBasedMaterial
@@ -6968,6 +7069,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               LightShadowConfigChanged = false
               RendererConfig = Renderer3dConfig.defaultConfig
               RendererConfigChanged = false
+              AutoExposureReadbackBuffer = autoExposureReadbackBuffer
+              AutoExposureAdaptedTimeOpt = None
+              AutoExposureLuminanceOpt = None
               InstanceFields = Array.zeroCreate<single> (Constants.Render.InstanceFieldCount * Constants.Render.InstanceBatchPrealloc)
               UserDefinedStaticModelFields = [||]
               UserDefinedStaticModelsToDestroy = SList.make ()
@@ -6992,17 +7096,21 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         member renderer.RendererConfig =
             renderer.RendererConfig
 
+        member renderer.AutoExposureLuminanceOpt =
+            renderer.AutoExposureLuminanceOpt
+
         member renderer.PreRender frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation renderMessages =
             VulkanRenderer3d.preRender frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation renderMessages renderer
 
-        member renderer.Render frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages =
-            VulkanRenderer3d.render frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages renderer
+        member renderer.Render gameTime frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages =
+            VulkanRenderer3d.render gameTime frustumInterior frustumExterior frustumImposter eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages renderer
 
         member renderer.CleanUp () =
 
             // destroy omnipresent samplers
             Sampler.destroy renderer.FilteredSampler
             Sampler.destroy renderer.UnfilteredSampler
+            Sampler.destroy renderer.NoiseSampler
             for sampler in renderer.MaterialSamplers do Sampler.destroy sampler
 
             // destroy omnipresent pipelines
@@ -7018,8 +7126,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.destroy renderer.ObstructionColorTexture renderer.VulkanContext
             Texture.destroy renderer.ObstructionDepthTexture renderer.VulkanContext
             Atmosphere.destroyAtmosphereLookups renderer.AtmosphereLookups renderer.VulkanContext
-            Sampler.destroy renderer.NoiseSampler
-            Texture.destroy renderer.FogNoiseTexture renderer.VulkanContext
             LightMap.destroyIrradiancePipeline renderer.IrradiancePipeline renderer.VulkanContext
             LightMap.destroyEnvironmentFilterPipeline renderer.EnvironmentFilterPipeline renderer.VulkanContext
             PhysicallyBased.destroyPhysicallyBasedPipelines renderer.PhysicallyBasedPipelines renderer.VulkanContext
@@ -7042,6 +7148,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.destroy renderer.BrdfTexture renderer.VulkanContext
             Texture.destroy renderer.SmaaAreaTexture renderer.VulkanContext
             Texture.destroy renderer.SmaaSearchTexture renderer.VulkanContext
+            Texture.destroy renderer.FogNoiseTexture renderer.VulkanContext
             Texture.destroy renderer.IrradianceMap renderer.VulkanContext
             Texture.destroy renderer.EnvironmentFilterMap renderer.VulkanContext
 
@@ -7064,6 +7171,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // destroy omnipresent attachments
             PhysicallyBased.destroyPhysicallyBasedAttachments renderer.PhysicallyBasedAttachments renderer.VulkanContext
+
+            // destroy auto-exposure readback buffer
+            VulkanBuffer.destroy renderer.AutoExposureReadbackBuffer renderer.VulkanContext
 
             // destroy light maps
             for lightMap in renderer.LightMaps.Values do

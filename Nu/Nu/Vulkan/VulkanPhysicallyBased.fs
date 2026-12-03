@@ -35,14 +35,28 @@ type DepthOfFieldStruct =
     [<FieldOffset(16)>] val mutable focalPoint : Vector2
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
+type AutoExposureAdaptationStruct =
+    [<FieldOffset(0)>] val mutable centerWeighted : int
+    [<FieldOffset(4)>] val mutable aspectRatio : single
+    [<FieldOffset(8)>] val mutable percentileMin : single
+    [<FieldOffset(12)>] val mutable percentileMax : single
+    [<FieldOffset(16)>] val mutable adaptedPreviously : int
+    [<FieldOffset(20)>] val mutable lightAdaptation : single
+    [<FieldOffset(24)>] val mutable darkAdaptation : single
+
+[<Struct; StructLayout (LayoutKind.Explicit)>]
 type ToneMappingStruct =
     [<FieldOffset(0)>] val mutable lightExposure : single
-    [<FieldOffset(4)>] val mutable toneMapType : int
-    [<FieldOffset(16)>] val mutable toneMapSlope : Vector3
-    [<FieldOffset(32)>] val mutable toneMapOffset : Vector3
-    [<FieldOffset(48)>] val mutable toneMapPower : Vector3
-    [<FieldOffset(60)>] val mutable toneMapSaturation : single
-    [<FieldOffset(64)>] val mutable toneMapWhitePoint : single
+    [<FieldOffset(4)>] val mutable autoExposureEnabled : int
+    [<FieldOffset(8)>] val mutable autoExposureReference : single
+    [<FieldOffset(12)>] val mutable autoExposureScalarMin : single
+    [<FieldOffset(16)>] val mutable autoExposureScalarMax : single
+    [<FieldOffset(20)>] val mutable toneMapType : int
+    [<FieldOffset(32)>] val mutable toneMapSlope : Vector3
+    [<FieldOffset(48)>] val mutable toneMapOffset : Vector3
+    [<FieldOffset(64)>] val mutable toneMapPower : Vector3
+    [<FieldOffset(76)>] val mutable toneMapSaturation : single
+    [<FieldOffset(80)>] val mutable toneMapWhitePoint : single
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type ColorGradeStruct =
@@ -289,6 +303,9 @@ type PhysicallyBasedAttachments3d =
       BloomExtractAttachment : Texture
       BloomSampleAttachments : Texture array
       BloomApplyAttachment : Texture
+      AutoExposureMeteringAttachment : Texture
+      AutoExposureAdaptationAttachment : Texture
+      AutoExposureLuminanceAttachment : Texture
       ToneMappingAttachment : Texture
       SmaaEdgeAttachment : Texture
       SmaaBlendingWeightAttachment : Texture
@@ -918,6 +935,15 @@ type FilterBloomApplyPipeline =
     { BloomApplyUniform : VulkanBuffer
       Pipeline : Pipeline }
 
+/// Describes an auto-exposure metering filter pipeline that's loaded into GPU.
+type FilterAutoExposureMeteringPipeline =
+    { Pipeline : Pipeline }
+
+/// Describes an auto-exposure adaptation filter pipeline that's loaded into GPU.
+type FilterAutoExposureAdaptationPipeline =
+    { AutoExposureAdaptationUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
 /// Describes a tone-mapping filter pipeline that's loaded into GPU.
 type FilterToneMappingPipeline =
     { ToneMappingUniform : VulkanBuffer
@@ -964,6 +990,8 @@ type PhysicallyBasedPipelines =
       FilterBloomDownSamplePipeline : FilterBloomDownSamplePipeline
       FilterBloomUpSamplePipeline : FilterBloomUpSamplePipeline
       FilterBloomApplyPipeline : FilterBloomApplyPipeline
+      FilterAutoExposureMeteringPipeline : FilterAutoExposureMeteringPipeline
+      FilterAutoExposureAdaptationPipeline : FilterAutoExposureAdaptationPipeline
       FilterToneMappingPipeline : FilterToneMappingPipeline
       FilterSmaaEdgeDetectionPipeline : FilterSmaaEdgeDetectionPipeline
       FilterSmaaBlendingWeightPipeline : FilterSmaaBlendingWeightPipeline
@@ -1123,6 +1151,14 @@ module PhysicallyBased =
         let bloomSampleAttachments = Attachment.createBloomSampleAttachments (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
         let bloomApplyAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
+        // create auto-exposure attachments, which keep their resolutions so the adapted luminance survives resizing
+        let autoExposureMeteringAttachment =
+            Attachment.createColorAttachment
+                Texture2d VkImageUsageFlags.Sampled R16f Red
+                Constants.Render.AutoExposureMeteringResolution Constants.Render.AutoExposureMeteringResolution context
+        let autoExposureAdaptationAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) R32f Red 1 1 context
+        let autoExposureLuminanceAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
+
         // create tone-mapping attachment
         let toneMappingAttachment = Attachment.createToneMappingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
@@ -1196,6 +1232,9 @@ module PhysicallyBased =
           BloomExtractAttachment = bloomExtractAttachment
           BloomSampleAttachments = bloomSampleAttachments
           BloomApplyAttachment = bloomApplyAttachment
+          AutoExposureMeteringAttachment = autoExposureMeteringAttachment
+          AutoExposureAdaptationAttachment = autoExposureAdaptationAttachment
+          AutoExposureLuminanceAttachment = autoExposureLuminanceAttachment
           ToneMappingAttachment = toneMappingAttachment
           SmaaEdgeAttachment = smaaEdgeAttachment
           SmaaBlendingWeightAttachment = smaaBlendingWeightAttachment
@@ -1267,6 +1306,9 @@ module PhysicallyBased =
         Attachment.destroyColorAttachment attachments.BloomExtractAttachment context
         Attachment.destroyBloomSampleAttachments attachments.BloomSampleAttachments context
         Attachment.destroyColorAttachment attachments.BloomApplyAttachment context
+        Attachment.destroyColorAttachment attachments.AutoExposureMeteringAttachment context
+        Attachment.destroyColorAttachment attachments.AutoExposureAdaptationAttachment context
+        Attachment.destroyColorAttachment attachments.AutoExposureLuminanceAttachment context
         Attachment.destroyToneMappingAttachment attachments.ToneMappingAttachment context
         Attachment.destroyColorAttachment attachments.SmaaEdgeAttachment context
         Attachment.destroyColorAttachment attachments.SmaaBlendingWeightAttachment context
@@ -3351,6 +3393,218 @@ module PhysicallyBased =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
+    /// Create an auto-exposure metering filter pipeline.
+    let createFilterAutoExposureMeteringPipeline colorAttachmentFormat =
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.FilterAutoExposureMeteringShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 SampledImage FragmentStage 1|] // inputTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // inputSampler
+                [||] [|colorAttachmentFormat|] None
+                [||]
+
+        // make pipeline
+        let filterAutoExposureMeteringPipeline =
+            { FilterAutoExposureMeteringPipeline.Pipeline = pipeline }
+
+        // fin
+        filterAutoExposureMeteringPipeline
+
+    /// Destroy an auto-exposure metering filter pipeline.
+    let destroyFilterAutoExposureMeteringPipeline (autoExposureMeteringPipeline : FilterAutoExposureMeteringPipeline) context =
+        Pipeline.destroy autoExposureMeteringPipeline.Pipeline context
+
+    /// Draw the auto-exposure metering filter pass of a physically-based surface, writing the log luminance of the
+    /// input texture over a small grid of texels.
+    let drawFilterAutoExposureMeteringSurface
+        (inputTexture : Texture)
+        (inputSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : FilterAutoExposureMeteringPipeline)
+        (context : VulkanContext) =
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify texture
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampledTexture 0 0 inputTexture vkSet
+
+            // specify sampler
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 inputSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+            // advance rendering command buffer
+            VulkanContext.advanceRenderCommandBuffer context
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Create an auto-exposure adaptation filter pipeline.
+    let createFilterAutoExposureAdaptationPipeline colorAttachmentFormat context =
+
+        // create set 0 uniform buffers
+        let autoExposureAdaptationUniform = VulkanBuffer.create Uniform sizeof<AutoExposureAdaptationStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.FilterAutoExposureAdaptationShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // autoExposureAdaptation
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1 // meteringTexture
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1|] // luminanceTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // unfilteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [|autoExposureAdaptationUniform|]
+
+        // make pipeline
+        let filterAutoExposureAdaptationPipeline =
+            { AutoExposureAdaptationUniform = autoExposureAdaptationUniform
+              Pipeline = pipeline }
+
+        // fin
+        filterAutoExposureAdaptationPipeline
+
+    /// Destroy an auto-exposure adaptation filter pipeline.
+    let destroyFilterAutoExposureAdaptationPipeline (autoExposureAdaptationPipeline : FilterAutoExposureAdaptationPipeline) context =
+        Pipeline.destroy autoExposureAdaptationPipeline.Pipeline context
+
+    /// Draw the auto-exposure adaptation filter pass of a physically-based surface, writing the adapted log luminance
+    /// moved toward the metered average by the given amounts, or set to it when not adapted previously.
+    let drawFilterAutoExposureAdaptationSurface
+        (centerWeighted : bool)
+        (aspectRatio : single)
+        (percentileMin : single)
+        (percentileMax : single)
+        (adaptedPreviously : bool)
+        (lightAdaptation : single)
+        (darkAdaptation : single)
+        (meteringTexture : Texture)
+        (luminanceTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : FilterAutoExposureAdaptationPipeline)
+        (context : VulkanContext) =
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+
+                // specify auto-exposure adaptation
+                let autoExposureAdaptation =
+                    AutoExposureAdaptationStruct
+                        (centerWeighted = (if centerWeighted then 1 else 0),
+                         aspectRatio = aspectRatio,
+                         percentileMin = percentileMin,
+                         percentileMax = percentileMax,
+                         adaptedPreviously = (if adaptedPreviously then 1 else 0),
+                         lightAdaptation = lightAdaptation,
+                         darkAdaptation = darkAdaptation)
+                VulkanBuffer.uploadValue autoExposureAdaptation pipeline.AutoExposureAdaptationUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.AutoExposureAdaptationUniform vkSet
+
+                // specify textures
+                Pipeline.writeDescriptorSampledTexture 1 0 meteringTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 2 0 luminanceTexture vkSet
+
+            // specify sampler
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+            // advance rendering command buffer
+            VulkanContext.advanceRenderCommandBuffer context
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
     /// Create a tone-mapping filter pipeline.
     let createFilterToneMappingPipeline colorAttachmentFormat context =
 
@@ -3364,7 +3618,8 @@ module PhysicallyBased =
                 [|VulkanUnblended|] [|CullNone|] StaticVertices
                 [|Pipeline.descriptorSet<int>
                     [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // toneMapping
-                      Pipeline.descriptor 1 SampledImage FragmentStage 1|] // inputTexture
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1 // inputTexture
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1|] // autoExposureTexture
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // inputSampler
                 [||] [|colorAttachmentFormat|] None
@@ -3385,6 +3640,10 @@ module PhysicallyBased =
     /// Draw the tone-mapping filter pass of a physically-based surface.
     let drawFilterToneMappingSurface
         (lightExposure : single)
+        (autoExposureEnabled : bool)
+        (autoExposureReference : single)
+        (autoExposureScalarMin : single)
+        (autoExposureScalarMax : single)
         (toneMapType : ToneMapType)
         (toneMapSlope : Vector3)
         (toneMapOffset : Vector3)
@@ -3392,6 +3651,7 @@ module PhysicallyBased =
         (toneMapSaturation : single)
         (toneMapWhitePoint : single)
         (inputTexture : Texture)
+        (autoExposureTexture : Texture)
         (inputSampler : Sampler)
         (colorAttachment : Texture)
         (resolution : Vector2i)
@@ -3410,6 +3670,10 @@ module PhysicallyBased =
                 let toneMapping =
                     ToneMappingStruct
                         (lightExposure = lightExposure,
+                         autoExposureEnabled = (if autoExposureEnabled then 1 else 0),
+                         autoExposureReference = autoExposureReference,
+                         autoExposureScalarMin = autoExposureScalarMin,
+                         autoExposureScalarMax = autoExposureScalarMax,
                          toneMapType = toneMapType.Enumerate,
                          toneMapSlope = toneMapSlope,
                          toneMapOffset = toneMapOffset,
@@ -3419,8 +3683,9 @@ module PhysicallyBased =
                 VulkanBuffer.uploadValue toneMapping pipeline.ToneMappingUniform context
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.ToneMappingUniform vkSet
 
-                // specify input texture
+                // specify textures
                 Pipeline.writeDescriptorSampledTexture 1 0 inputTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 2 0 autoExposureTexture vkSet
 
             // specify sampler
             let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
@@ -6723,6 +6988,10 @@ module PhysicallyBased =
         // create bloom apply filter pipeline
         let filterBloomApplyPipeline = createFilterBloomApplyPipeline attachments.BloomApplyAttachment.ImageFormat context
 
+        // create auto-exposure filter pipelines
+        let filterAutoExposureMeteringPipeline = createFilterAutoExposureMeteringPipeline attachments.AutoExposureMeteringAttachment.ImageFormat
+        let filterAutoExposureAdaptationPipeline = createFilterAutoExposureAdaptationPipeline attachments.AutoExposureAdaptationAttachment.ImageFormat context
+
         // create tone-mapping filter pipeline
         let filterToneMappingPipeline = createFilterToneMappingPipeline attachments.ToneMappingAttachment.ImageFormat context
 
@@ -6948,6 +7217,8 @@ module PhysicallyBased =
               FilterBloomDownSamplePipeline = filterBloomDownSamplePipeline
               FilterBloomUpSamplePipeline = filterBloomUpSamplePipeline
               FilterBloomApplyPipeline = filterBloomApplyPipeline
+              FilterAutoExposureMeteringPipeline = filterAutoExposureMeteringPipeline
+              FilterAutoExposureAdaptationPipeline = filterAutoExposureAdaptationPipeline
               FilterToneMappingPipeline = filterToneMappingPipeline
               FilterSmaaEdgeDetectionPipeline = filterSmaaEdgeDetectionPipeline
               FilterSmaaBlendingWeightPipeline = filterSmaaBlendingWeightPipeline
@@ -7005,6 +7276,8 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.FilterBloomDownSamplePipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterBloomUpSamplePipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterBloomApplyPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.FilterAutoExposureMeteringPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.FilterAutoExposureAdaptationPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterToneMappingPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline.Pipeline
@@ -7059,6 +7332,8 @@ module PhysicallyBased =
         destroyFilterBloomDownSamplePipeline physicallyBasedPipelines.FilterBloomDownSamplePipeline context
         destroyFilterBloomUpSamplePipeline physicallyBasedPipelines.FilterBloomUpSamplePipeline context
         destroyFilterBloomApplyPipeline physicallyBasedPipelines.FilterBloomApplyPipeline context
+        destroyFilterAutoExposureMeteringPipeline physicallyBasedPipelines.FilterAutoExposureMeteringPipeline context
+        destroyFilterAutoExposureAdaptationPipeline physicallyBasedPipelines.FilterAutoExposureAdaptationPipeline context
         destroyFilterToneMappingPipeline physicallyBasedPipelines.FilterToneMappingPipeline context
         destroyFilterSmaaEdgeDetectionPipeline physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline context
         destroyFilterSmaaBlendingWeightPipeline physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline context
@@ -7113,6 +7388,8 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.FilterBloomDownSamplePipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterBloomUpSamplePipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterBloomApplyPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.FilterAutoExposureMeteringPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.FilterAutoExposureAdaptationPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterToneMappingPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.FilterSmaaBlendingWeightPipeline.Pipeline context

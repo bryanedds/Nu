@@ -15,6 +15,7 @@ open Nu
 /// The type of vulkan buffer being utilized.
 type BufferType =
     | Staging
+    | Readback
     | Vertex of UploadEnabled : bool
     | Index of UploadEnabled : bool
     | Instance
@@ -31,7 +32,8 @@ type [<Struct>] BufferWrapper =
           Mapping_ : voidptr
           Size_ : int
           mutable Stale_ : bool
-          UploadEnabled_ : bool }
+          UploadEnabled_ : bool
+          DownloadEnabled_ : bool }
 
     /// The underlying vulkan buffer.
     member this.VkBuffer = this.VkBuffer_
@@ -47,13 +49,15 @@ type [<Struct>] BufferWrapper =
         info
 
     /// Create buffer wrapper.
-    static member createPlus (uploadEnabled, bufferUsage, stale, bufferInfo : VkBufferCreateInfo byref, context : VulkanContext) =
+    static member createPlus (uploadEnabled, downloadEnabled, bufferUsage, stale, bufferInfo : VkBufferCreateInfo byref, context : VulkanContext) =
 
         // allocation create info
         let mutable allocInfo = VmaAllocationCreateInfo ()
         allocInfo.usage <- bufferUsage
         if uploadEnabled then
             allocInfo.flags <- VmaAllocationCreateFlags.HostAccessSequentialWrite ||| VmaAllocationCreateFlags.Mapped
+        elif downloadEnabled then
+            allocInfo.flags <- VmaAllocationCreateFlags.HostAccessRandom ||| VmaAllocationCreateFlags.Mapped
 
         // create vma buffer
         let mutable vkBuffer = Unchecked.defaultof<VkBuffer>
@@ -71,7 +75,8 @@ type [<Struct>] BufferWrapper =
               Mapping_ = vmaAllocationInfo.pMappedData
               Size_ = int bufferInfo.size
               Stale_ = stale
-              UploadEnabled_ = uploadEnabled }
+              UploadEnabled_ = uploadEnabled
+              DownloadEnabled_ = downloadEnabled }
 
         // fin
         bufferWrapper
@@ -79,23 +84,27 @@ type [<Struct>] BufferWrapper =
     /// Create buffer wrapper.
     static member create bufferType bufferSize stale context =
 
-        // compute uploadability
-        let struct (uploadEnabled, bufferUsage) =
+        // compute uploadability and downloadability
+        let struct (uploadEnabled, downloadEnabled, bufferUsage) =
             match bufferType with
-            | Staging -> struct (true, VmaMemoryUsage.AutoPreferDevice)
-            | Vertex true -> struct (true, VmaMemoryUsage.AutoPreferDevice)
-            | Vertex false -> struct (false, VmaMemoryUsage.AutoPreferDevice)
-            | Index true -> struct (true, VmaMemoryUsage.AutoPreferDevice)
-            | Index false -> struct (false, VmaMemoryUsage.AutoPreferDevice)
-            | Instance -> struct (true, VmaMemoryUsage.AutoPreferDevice)
-            | Uniform -> struct (true, VmaMemoryUsage.AutoPreferDevice)
-            | Storage -> struct (true, VmaMemoryUsage.AutoPreferDevice)
+            | Staging -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
+            | Readback -> struct (false, true, VmaMemoryUsage.AutoPreferHost)
+            | Vertex true -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
+            | Vertex false -> struct (false, false, VmaMemoryUsage.AutoPreferDevice)
+            | Index true -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
+            | Index false -> struct (false, false, VmaMemoryUsage.AutoPreferDevice)
+            | Instance -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
+            | Uniform -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
+            | Storage -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
 
         // make create info
         let mutable createInfo =
             match bufferType with
             | Staging ->
                 let usage = VkBufferUsageFlags.TransferSrc
+                BufferWrapper.makeCreateInfo usage bufferSize
+            | Readback ->
+                let usage = VkBufferUsageFlags.TransferDst
                 BufferWrapper.makeCreateInfo usage bufferSize
             | Vertex uploadEnabled ->
                 let usage =
@@ -120,7 +129,7 @@ type [<Struct>] BufferWrapper =
                 BufferWrapper.makeCreateInfo usage bufferSize
 
         // make buffer
-        BufferWrapper.createPlus (uploadEnabled, bufferUsage, stale, &createInfo, context)
+        BufferWrapper.createPlus (uploadEnabled, downloadEnabled, bufferUsage, stale, &createInfo, context)
 
     /// Write data to buffer if upload is enabled.
     static member write (offset, alignment, size, count, data, bufferWrapper : BufferWrapper byref, _ : VulkanContext) =
@@ -158,6 +167,22 @@ type [<Struct>] BufferWrapper =
                 else Log.warn "Flush of Vulkan buffer failed because it exceeded the size of that buffer."
             else Log.warn "Flush of Vulkan buffer failed because 'size' argument was less than or equal to zero."
         else Log.warn "Flush of Vulkan buffer failed because upload was not enabled for that buffer."
+
+    /// Read data from buffer if download is enabled, which the device must have finished writing.
+    static member read (offset, size, data, bufferWrapper : BufferWrapper inref, context : VulkanContext) =
+        if bufferWrapper.DownloadEnabled_ then
+            if size > 0 then
+                if offset + size <= bufferWrapper.Size_ then
+
+                    // NOTE: we manually invalidate as memory may not be host-coherent on non-windows platforms:
+                    // https://gpuopen-librariesandsdks.github.io/VulkanMemoryAllocator/html/memory_mapping.html#memory_mapping_cache_control
+                    Vma.vmaInvalidateAllocation (context.VmaAllocator, bufferWrapper.VmaAllocation_, uint64 offset, uint64 size) |> Hl.check
+                    let source = NativePtr.add (NativePtr.ofVoidPtr<byte> bufferWrapper.Mapping_) offset
+                    NativePtr.memCopy 0 size (NativePtr.toVoidPtr source) (NativePtr.nativeintToVoidPtr data)
+
+                else Log.warn "Read of Vulkan buffer failed because it exceeded the size of that buffer."
+            else Log.warn "Read of Vulkan buffer failed because 'size' argument was less than or equal to zero."
+        else Log.warn "Read of Vulkan buffer failed because download was not enabled for that buffer."
 
     /// Destroy buffer and allocation.
     static member destroy (bufferWrapper : BufferWrapper byref, context : VulkanContext) =
@@ -294,6 +319,17 @@ type VulkanBuffer =
     static member uploadArray (array : 'a array) buffer context =
         use arrayPin = new ArrayPin<_> (array)
         VulkanBuffer.uploadData sizeof<'a> array.Length arrayPin.NativeInt buffer context
+
+    /// Download data from buffer, which the device must have finished writing.
+    static member downloadData size data (buffer : VulkanBuffer) context =
+        let bufferWrapper = &buffer.BufferWrappers_[buffer.BufferWrappersCursor_]
+        BufferWrapper.read (0, size, data, &bufferWrapper, context)
+
+    /// Download a value from buffer, which the device must have finished writing.
+    static member downloadValue<'a when 'a : unmanaged> (buffer : VulkanBuffer) context =
+        let mutable value = Unchecked.defaultof<'a>
+        VulkanBuffer.downloadData sizeof<'a> (asNativeInt &value) buffer context
+        value
 
     /// Create a staging buffer and stage the data.
     static member stageData size data context =

@@ -3,6 +3,10 @@
 struct ToneMappingStruct
 {
     float lightExposure;
+    int autoExposureEnabled;
+    float autoExposureReference;
+    float autoExposureScalarMin;
+    float autoExposureScalarMax;
     int toneMapType;
     vec3 toneMapSlope;
     vec3 toneMapOffset;
@@ -13,6 +17,7 @@ struct ToneMappingStruct
 
 layout(set = 0, binding = 0) uniform ToneMappingUniform { ToneMappingStruct toneMapping; };
 layout(set = 0, binding = 1) uniform texture2D inputTexture;
+layout(set = 0, binding = 2) uniform texture2D autoExposureTexture;
 
 layout(set = 1, binding = 0) uniform sampler inputSampler;
 
@@ -215,20 +220,29 @@ vec3 applyKronosNeutralToneMap(vec3 color)
 
 void main()
 {
+    // compute exposure, scaling light exposure by the auto-exposure reference over the adapted luminance when enabled
+    float exposure = toneMapping.lightExposure;
+    if (toneMapping.autoExposureEnabled != 0)
+    {
+        float luminanceAdapted = exp2(texelFetch(sampler2D(autoExposureTexture, inputSampler), ivec2(0), 0).r);
+        float scalar = toneMapping.autoExposureReference / max(luminanceAdapted, 0.0001);
+        exposure *= clamp(scalar, toneMapping.autoExposureScalarMin, toneMapping.autoExposureScalarMax);
+    }
+
     // apply tone mapping
     vec3 color = texture(sampler2D(inputTexture, inputSampler), texCoords, 0).xyz;
     switch (toneMapping.toneMapType)
     {
-        case 0: color = applyAgXToneMap(color * toneMapping.lightExposure, toneMapping.toneMapSlope, toneMapping.toneMapOffset, toneMapping.toneMapPower, toneMapping.toneMapSaturation); break;
-        case 1: color = applyReinhardToneMap(color * toneMapping.lightExposure); break;
-        case 2: color = applyReinhardExtendedToneMap(color * toneMapping.lightExposure, toneMapping.toneMapWhitePoint); break;
-        case 3: color = applyUnrealToneMap(color * toneMapping.lightExposure); break;
-        case 4: color = applyAcesFittedToneMap(color * toneMapping.lightExposure); break;
-        case 5: color = applyAcesFilmicToneMap(color * toneMapping.lightExposure); break;
-        case 6: color = applyUncharted2ToneMap(color * toneMapping.lightExposure); break;
-        case 7: color = applyUncharted2FilmicToneMap(color * toneMapping.lightExposure); break;
-        case 8: color = applyLottesToneMap(color * toneMapping.lightExposure); break;
-        default: color = applyKronosNeutralToneMap(color * toneMapping.lightExposure); break;
+        case 0: color = applyAgXToneMap(color * exposure, toneMapping.toneMapSlope, toneMapping.toneMapOffset, toneMapping.toneMapPower, toneMapping.toneMapSaturation); break;
+        case 1: color = applyReinhardToneMap(color * exposure); break;
+        case 2: color = applyReinhardExtendedToneMap(color * exposure, toneMapping.toneMapWhitePoint); break;
+        case 3: color = applyUnrealToneMap(color * exposure); break;
+        case 4: color = applyAcesFittedToneMap(color * exposure); break;
+        case 5: color = applyAcesFilmicToneMap(color * exposure); break;
+        case 6: color = applyUncharted2ToneMap(color * exposure); break;
+        case 7: color = applyUncharted2FilmicToneMap(color * exposure); break;
+        case 8: color = applyLottesToneMap(color * exposure); break;
+        default: color = applyKronosNeutralToneMap(color * exposure); break;
     }
 
     // write fragment

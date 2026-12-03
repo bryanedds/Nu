@@ -4064,6 +4064,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let mutable ssrrEnabled = renderer3dConfig.SsrrEnabled
             let mutable bloomEnabled = renderer3dConfig.BloomEnabled
             let mutable depthOfFieldEnabled = renderer3dConfig.DepthOfFieldEnabled
+            let mutable autoExposureEnabled = renderer3dConfig.AutoExposureEnabled
             let mutable smaaEnabled = renderer3dConfig.SmaaEnabled
             let mutable smaaEdgeDetection = renderer3dConfig.SmaaEdgeDetection.Enumerate
             let mutable smaaThreshold = renderer3dConfig.SmaaThreshold
@@ -4086,6 +4087,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             renderer3dEdited <- ImGui.Checkbox ("Ssrr Enabled", &ssrrEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Bloom Enabled", &bloomEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Depth Of Field Enabled", &depthOfFieldEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox ("Auto Exposure Enabled", &autoExposureEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Smaa Enabled", &smaaEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Combo ("Smaa Edge Detection", &smaaEdgeDetection, SmaaEdgeDetection.Names, SmaaEdgeDetection.Names.Length) || renderer3dEdited
             renderer3dEdited <- ImGui.SliderFloat ("Smaa Threshold", &smaaThreshold, 0.0f, 0.5f) || renderer3dEdited
@@ -4110,6 +4112,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                       SsrrEnabled = ssrrEnabled
                       BloomEnabled = bloomEnabled
                       DepthOfFieldEnabled = depthOfFieldEnabled
+                      AutoExposureEnabled = autoExposureEnabled
                       SmaaEnabled = smaaEnabled
                       SmaaEdgeDetection = SmaaEdgeDetection.makeFromEnumeration smaaEdgeDetection
                       SmaaThreshold = smaaThreshold

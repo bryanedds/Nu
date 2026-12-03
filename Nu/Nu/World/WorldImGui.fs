@@ -1552,6 +1552,15 @@ module WorldImGui =
                 let mutable lightShadowDensity = lighting3dConfig.LightShadowDensity
                 let mutable lightMapSingletonBlendMargin = lighting3dConfig.LightMapSingletonBlendMargin
                 let mutable lightExposure = lighting3dConfig.LightExposure
+                let mutable autoExposureEnabled = lighting3dConfig.AutoExposureEnabled
+                let mutable autoExposureReference = lighting3dConfig.AutoExposureReference
+                let mutable autoExposureCenterWeighted = lighting3dConfig.AutoExposureCenterWeighted
+                let mutable autoExposurePercentileMin = lighting3dConfig.AutoExposurePercentileMin
+                let mutable autoExposurePercentileMax = lighting3dConfig.AutoExposurePercentileMax
+                let mutable autoExposureScalarMin = lighting3dConfig.AutoExposureScalarMin
+                let mutable autoExposureScalarMax = lighting3dConfig.AutoExposureScalarMax
+                let mutable autoExposureLightAdaptationSpeed = lighting3dConfig.AutoExposureLightAdaptationSpeed
+                let mutable autoExposureDarkAdaptationSpeed = lighting3dConfig.AutoExposureDarkAdaptationSpeed
                 let mutable toneMapType = lighting3dConfig.ToneMapType.Enumerate
                 let mutable toneMapSlope = lighting3dConfig.ToneMapSlope
                 let mutable toneMapOffset = lighting3dConfig.ToneMapOffset
@@ -1634,6 +1643,31 @@ module WorldImGui =
                 lighting3dEdited <- ImGui.SliderFloat ("Light Map Singleton Blend Margin", &lightMapSingletonBlendMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.Text "Exposure / Tone Mapping"
                 lighting3dEdited <- ImGui.SliderFloat ("Light Exposure", &lightExposure, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.Checkbox ("Auto Exposure Enabled", &autoExposureEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("##autoExposureReference", &autoExposureReference, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                ImGui.SameLine ()
+                ImGui.PushID "##captureAutoExposureReference"
+                let autoExposureLuminanceOpt = World.getAutoExposureLuminanceOpt world // NOTE: some only when adapting.
+                ImGui.BeginDisabled autoExposureLuminanceOpt.IsNone
+                if ImGui.Button ("@", v2Dup 19.0f) then
+                    autoExposureReference <- autoExposureLuminanceOpt.Value // keeps the current look here
+                    lighting3dEdited <- true
+                if ImGui.IsItemFocused () then context.FocusProperty ()
+                ImGui.EndDisabled ()
+                ImGui.PopID ()
+                if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
+                    ImGui.Text "Set the reference to the current luminance, so this view keeps its look."
+                    ImGui.Text "Available while auto-exposure is running."
+                    ImGui.EndTooltip ()
+                ImGui.SameLine ()
+                ImGui.Text "Auto Exposure Reference"
+                lighting3dEdited <- ImGui.Checkbox ("Auto Exposure Center Weighted", &autoExposureCenterWeighted) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Min", &autoExposurePercentileMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Max", &autoExposurePercentileMax, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Scalar Min", &autoExposureScalarMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Scalar Max", &autoExposureScalarMax, 1.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Light Adaptation Speed", &autoExposureLightAdaptationSpeed, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Dark Adaptation Speed", &autoExposureDarkAdaptationSpeed, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.Combo ("Tone Map Type", &toneMapType, ToneMapType.Names, ToneMapType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if toneMapType = AgXToneMap.Enumerate then
                     lighting3dEdited <- ImGui.SliderFloat3 ("Tone Map Slope", &toneMapSlope, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1735,6 +1769,15 @@ module WorldImGui =
                           LightShadowDensity = lightShadowDensity
                           LightMapSingletonBlendMargin = lightMapSingletonBlendMargin
                           LightExposure = lightExposure
+                          AutoExposureEnabled = autoExposureEnabled
+                          AutoExposureReference = autoExposureReference
+                          AutoExposureCenterWeighted = autoExposureCenterWeighted
+                          AutoExposurePercentileMin = autoExposurePercentileMin
+                          AutoExposurePercentileMax = autoExposurePercentileMax
+                          AutoExposureScalarMin = autoExposureScalarMin
+                          AutoExposureScalarMax = autoExposureScalarMax
+                          AutoExposureLightAdaptationSpeed = autoExposureLightAdaptationSpeed
+                          AutoExposureDarkAdaptationSpeed = autoExposureDarkAdaptationSpeed
                           ToneMapType = ToneMapType.makeFromEnumeration toneMapType
                           ToneMapSlope = toneMapSlope
                           ToneMapOffset = toneMapOffset
