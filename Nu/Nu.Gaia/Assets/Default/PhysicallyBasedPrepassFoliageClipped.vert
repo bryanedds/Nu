@@ -1,0 +1,110 @@
+#version 450 core
+
+// Places clipped foliage for the depth prepass as PhysicallyBasedDeferredFoliageClipped.vert does. Its position
+// computation must be kept in sync with that shader's so that both passes compute identical depth. Texture coordinates
+// are passed on for the alpha test.
+
+const float TAU = 6.28318530718;
+const float GUST_BACKSWING = 0.3; // gust noise below this bends instances slightly against the wind
+const float GUST_SCALE = 1.0 / 24.0; // gust noise tiles per meter (must match Constants.Foliage.GustTileSize)
+const float FLUTTER_SCALE = 0.25; // flutter noise tiles per meter
+const float FLUTTER_OSCILLATIONS = 90.0; // flutter oscillations per wind cycle (a whole number for a seamless wrap)
+const float SETTING_PACK_SCALE = 1024.0; // packing scale of paired settings (must match the Constants.Foliage one)
+
+const int TEX_COORDS_OFFSET_VERTS = 6;
+
+const vec2 TEX_COORDS_OFFSET_FILTERS[TEX_COORDS_OFFSET_VERTS] =
+    vec2[TEX_COORDS_OFFSET_VERTS](
+        vec2(1,1),
+        vec2(0,1),
+        vec2(0,0),
+        vec2(1,1),
+        vec2(0,0),
+        vec2(1,0));
+
+const vec2 TEX_COORDS_OFFSET_FILTERS_2[TEX_COORDS_OFFSET_VERTS] =
+    vec2[TEX_COORDS_OFFSET_VERTS](
+        vec2(0,0),
+        vec2(1,0),
+        vec2(1,1),
+        vec2(0,0),
+        vec2(1,1),
+        vec2(0,1));
+
+struct Eye3dStruct
+{
+    vec3 center;
+    mat4 view;
+    mat4 viewInverse;
+    mat4 projection;
+    mat4 projectionInverse;
+    mat4 viewProjection;
+};
+
+layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
+
+layout(set = 1, binding = 9) uniform texture2D sharedImage0Texture;
+
+layout(set = 3, binding = 2) uniform sampler materialRepeatSampler;
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec2 texCoords;
+layout(location = 7) in mat4 model;
+layout(location = 11) in vec4 texCoordsOffset;
+layout(location = 16) in vec4 sharedSettings[2];
+
+layout(location = 1) out vec2 texCoordsOut;
+
+invariant gl_Position;
+
+void main()
+{
+    // compute instance root and axis
+    vec4 root = model * vec4(0.0, 0.0, 0.0, 1.0);
+    vec3 axis = mat3(model) * vec3(0.0, 1.0, 0.0);
+    float instanceHeight = length(axis);
+
+    // extract wind settings
+    float phase = sharedSettings[0].x;
+    float strength = sharedSettings[0].y;
+    vec2 gustOffset = sharedSettings[0].zw;
+    float windAngle = sharedSettings[1].x;
+    float drawDistance = sharedSettings[1].y;
+    float distanceFractions = sharedSettings[1].z; // roughening end and collapse beginning, packed
+    float flutterStrength = sharedSettings[1].w;
+    float collapseBegin = mod(distanceFractions, SETTING_PACK_SCALE) / (SETTING_PACK_SCALE - 1.0) * drawDistance;
+    vec2 windDirection = vec2(cos(windAngle), sin(windAngle));
+    vec2 windSide = vec2(-windDirection.y, windDirection.x);
+
+    // compute gust, sampled at the root so that the whole instance sways together as gusts travel down-wind
+    vec2 gustCoords = (root.xz - gustOffset) * GUST_SCALE;
+    float gust = textureLod(sampler2D(sharedImage0Texture, materialRepeatSampler), gustCoords, 0.0).r;
+    float gustBend = (gust - GUST_BACKSWING) * strength;
+
+    // compute flutter, sampled per vertex so that the parts of an instance fall out of step
+    vec4 positionOut = model * vec4(position, 1.0);
+    float instanceHash = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
+    vec2 flutterCoords = positionOut.xz * FLUTTER_SCALE - gustOffset * GUST_SCALE * 2.0;
+    float flutterNoise = textureLod(sampler2D(sharedImage0Texture, materialRepeatSampler), flutterCoords, 0.0).g;
+    float flutterWave = sin(TAU * (phase * FLUTTER_OSCILLATIONS + instanceHash + position.y * 0.5));
+    float flutter = flutterWave * flutterNoise * flutterStrength * (0.5 + gust);
+
+    // bend the instance, more toward its tip, lowering it to roughly preserve its length
+    float heightLocal = clamp(position.y, 0.0, 1.0);
+    float bendWeight = heightLocal * heightLocal;
+    vec2 bend = (windDirection * gustBend + windSide * flutter) * bendWeight * instanceHeight;
+    positionOut.xz += bend;
+    positionOut.y -= dot(bend, bend) / max(2.0 * instanceHeight, 0.001);
+
+    // collapse the instance toward its root as it nears the draw distance
+    float rootDistance = distance(root.xyz, eye.center);
+    float collapse = 1.0 - smoothstep(collapseBegin, max(drawDistance, collapseBegin + 0.001), rootDistance);
+    positionOut.xyz = root.xyz + (positionOut.xyz - root.xyz) * collapse;
+
+    // compute remaining outputs
+    int texCoordsOffsetIndex = gl_VertexIndex % TEX_COORDS_OFFSET_VERTS;
+    vec2 texCoordsOffsetFilter = TEX_COORDS_OFFSET_FILTERS[texCoordsOffsetIndex];
+    vec2 texCoordsOffsetFilter2 = TEX_COORDS_OFFSET_FILTERS_2[texCoordsOffsetIndex];
+    texCoordsOut = texCoords + texCoordsOffset.xy * texCoordsOffsetFilter + texCoordsOffset.zw * texCoordsOffsetFilter2;
+    gl_Position = eye.viewProjection * positionOut;
+}
