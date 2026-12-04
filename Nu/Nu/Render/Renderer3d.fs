@@ -1068,6 +1068,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       SsrlEnabled : bool
       SsrlIntensity : single
       SsrlTemporal : bool
+      SsrlTemporalBlend : single // portion of each frame's ssrl blended into its history, lower being smoother
       SsrlDetail : single
       SsrlRefinementsMax : int
       SsrlRayThickness : single
@@ -1162,6 +1163,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           SsrlEnabled = Constants.Render.SsrlEnabledLocalDefault
           SsrlIntensity = Constants.Render.SsrlIntensityDefault
           SsrlTemporal = Constants.Render.SsrlTemporalDefault
+          SsrlTemporalBlend = Constants.Render.SsrlTemporalBlendDefault
           SsrlDetail = Constants.Render.SsrlDetailDefault
           SsrlRefinementsMax = Constants.Render.SsrlRefinementsMaxDefault
           SsrlRayThickness = Constants.Render.SsrlRayThicknessDefault
@@ -6188,7 +6190,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite resolveDistanceTexture renderer.VulkanContext.RenderCommandBuffer
                     PhysicallyBased.drawPhysicallyBasedDeferredSsrlTemporalSurface
                         eyeCenter view geometryProjection renderer.SsrlViewProjectionPrevious renderer.SsrlEyeCenterPrevious
-                        Constants.Render.SsrlTemporalBlend historyValid Constants.Render.SsrlTemporalDepthTolerance renderer.LightingConfig.SsrlRoughnessCutoff
+                        renderer.LightingConfig.SsrlTemporalBlend historyValid Constants.Render.SsrlTemporalDepthTolerance renderer.LightingConfig.SsrlRoughnessCutoff
                         depthTexture materialTexture clearCoatPlusTexture ssrlColorTexture ssrlDistanceTexture historyColorTexture historyDistanceTexture
                         renderer.UnfilteredSampler renderer.FilteredSampler [|resolveColorTexture.ImageView; resolveDistanceTexture.ImageView|]
                         geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsrlTemporalPipeline renderer.VulkanContext

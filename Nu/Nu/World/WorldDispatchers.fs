@@ -1351,11 +1351,6 @@ type TerrainDispatcher () =
 type FoliageDispatcher () =
     inherit Entity3dDispatcher (false, false, false)
 
-    static member Properties =
-        [define Entity.Static true
-         define Entity.CastShadow false
-         define Entity.ShadowObstructs false]
-
     static member Facets =
         [typeof<FoliageFacet>]
 

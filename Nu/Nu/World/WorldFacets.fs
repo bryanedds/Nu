@@ -4285,9 +4285,10 @@ type TerrainFacet () =
 
     static member Properties =
         [define Entity.Size (v3 512.0f 128.0f 512.0f)
+         define Entity.ShadowObstructs false
+         define Entity.AlwaysRender true
          define Entity.Presence Omnipresent
          define Entity.Static true
-         define Entity.AlwaysRender true
          define Entity.BodyEnabled true
          define Entity.Friction Constants.Physics.FrictionDefault
          define Entity.Restitution 0.0f
