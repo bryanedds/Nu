@@ -1553,9 +1553,9 @@ module WorldImGui =
                 let mutable lightMapSingletonBlendMargin = lighting3dConfig.LightMapSingletonBlendMargin
                 let mutable lightExposure = lighting3dConfig.LightExposure
                 let mutable autoExposureEnabled = lighting3dConfig.AutoExposureEnabled
+                let mutable autoExposureStrength = lighting3dConfig.AutoExposureStrength
                 let mutable autoExposureReference = lighting3dConfig.AutoExposureReference
                 let mutable autoExposureCenterWeighted = lighting3dConfig.AutoExposureCenterWeighted
-                let mutable autoExposureStrength = lighting3dConfig.AutoExposureStrength
                 let mutable autoExposurePercentileMin = lighting3dConfig.AutoExposurePercentileMin
                 let mutable autoExposurePercentileMax = lighting3dConfig.AutoExposurePercentileMax
                 let mutable autoExposureScalarMin = lighting3dConfig.AutoExposureScalarMin
@@ -1593,6 +1593,7 @@ module WorldImGui =
                 let mutable ssvfAsymmetry = lighting3dConfig.SsvfAsymmetry
                 let mutable ssrlEnabled = lighting3dConfig.SsrlEnabled
                 let mutable ssrlIntensity = lighting3dConfig.SsrlIntensity
+                let mutable ssrlTemporal = lighting3dConfig.SsrlTemporal
                 let mutable ssrlDetail = lighting3dConfig.SsrlDetail
                 let mutable ssrlRefinementsMax = lighting3dConfig.SsrlRefinementsMax
                 let mutable ssrlRayThickness = lighting3dConfig.SsrlRayThickness
@@ -1645,6 +1646,7 @@ module WorldImGui =
                 ImGui.Text "Exposure / Tone Mapping"
                 lighting3dEdited <- ImGui.SliderFloat ("Light Exposure", &lightExposure, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.Checkbox ("Auto Exposure Enabled", &autoExposureEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Strength", &autoExposureStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("##autoExposureReference", &autoExposureReference, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.SameLine ()
                 ImGui.PushID "##captureAutoExposureReference"
@@ -1663,7 +1665,6 @@ module WorldImGui =
                 ImGui.SameLine ()
                 ImGui.Text "Auto Exposure Reference"
                 lighting3dEdited <- ImGui.Checkbox ("Auto Exposure Center Weighted", &autoExposureCenterWeighted) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Strength", &autoExposureStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Min", &autoExposurePercentileMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Max", &autoExposurePercentileMax, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Scalar Min", &autoExposureScalarMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1714,9 +1715,10 @@ module WorldImGui =
                 ImGui.Text "Screen-Space Reflection"
                 lighting3dEdited <- ImGui.Checkbox ("Ssrl Enabled", &ssrlEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Ssrl Intensity", &ssrlIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.Checkbox ("Ssrl Temporal", &ssrlTemporal) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Ssrl Detail", &ssrlDetail, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderInt ("Ssrl Refinements Max", &ssrlRefinementsMax, 0, 32) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                lighting3dEdited <- ImGui.SliderFloat ("Ssrl Ray Thickness", &ssrlRayThickness, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat ("Ssrl Ray Thickness", &ssrlRayThickness, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Ssrl Toward Eye Cutoff", &ssrlTowardEyeCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Ssrl Depth Cutoff", &ssrlDepthCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Ssrl Depth Cutoff Margin", &ssrlDepthCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1772,9 +1774,9 @@ module WorldImGui =
                           LightMapSingletonBlendMargin = lightMapSingletonBlendMargin
                           LightExposure = lightExposure
                           AutoExposureEnabled = autoExposureEnabled
+                          AutoExposureStrength = autoExposureStrength
                           AutoExposureReference = autoExposureReference
                           AutoExposureCenterWeighted = autoExposureCenterWeighted
-                          AutoExposureStrength = autoExposureStrength
                           AutoExposurePercentileMin = autoExposurePercentileMin
                           AutoExposurePercentileMax = autoExposurePercentileMax
                           AutoExposureScalarMin = autoExposureScalarMin
@@ -1813,6 +1815,7 @@ module WorldImGui =
                           SsvfAsymmetry = ssvfAsymmetry
                           SsrlEnabled = ssrlEnabled
                           SsrlIntensity = ssrlIntensity
+                          SsrlTemporal = ssrlTemporal
                           SsrlDetail = ssrlDetail
                           SsrlRefinementsMax = ssrlRefinementsMax
                           SsrlRayThickness = ssrlRayThickness

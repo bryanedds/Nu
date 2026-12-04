@@ -1026,9 +1026,9 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       LightMapSingletonBlendMargin : single
       LightExposure : single
       AutoExposureEnabled : bool
+      AutoExposureStrength : single // how fully auto-exposure evens out scene luminance, 0 not at all and 1 fully
       AutoExposureReference : single // the scene luminance at which auto-exposure leaves light exposure as it is
       AutoExposureCenterWeighted : bool // whether auto-exposure meters the center of the screen more than its edges
-      AutoExposureStrength : single // how fully auto-exposure evens out scene luminance, 0 not at all and 1 fully
       AutoExposurePercentileMin : single // the percentile of metered luminance below which auto-exposure ignores it
       AutoExposurePercentileMax : single // the percentile of metered luminance above which auto-exposure ignores it
       AutoExposureScalarMin : single // the least that auto-exposure scales light exposure by
@@ -1067,6 +1067,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       SsvfAsymmetry : single
       SsrlEnabled : bool
       SsrlIntensity : single
+      SsrlTemporal : bool
       SsrlDetail : single
       SsrlRefinementsMax : int
       SsrlRayThickness : single
@@ -1119,9 +1120,9 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           LightMapSingletonBlendMargin = Constants.Render.LightMapSingletonBlendMarginDefault
           LightExposure = Constants.Render.LightExposureDefault
           AutoExposureEnabled = Constants.Render.AutoExposureEnabledLocalDefault
+          AutoExposureStrength = Constants.Render.AutoExposureStrengthDefault
           AutoExposureReference = Constants.Render.AutoExposureReferenceDefault
           AutoExposureCenterWeighted = Constants.Render.AutoExposureCenterWeightedDefault
-          AutoExposureStrength = Constants.Render.AutoExposureStrengthDefault
           AutoExposurePercentileMin = Constants.Render.AutoExposurePercentileMinDefault
           AutoExposurePercentileMax = Constants.Render.AutoExposurePercentileMaxDefault
           AutoExposureScalarMin = Constants.Render.AutoExposureScalarMinDefault
@@ -1160,6 +1161,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           SsvfAsymmetry = Constants.Render.SsvfAsymmetryDefault
           SsrlEnabled = Constants.Render.SsrlEnabledLocalDefault
           SsrlIntensity = Constants.Render.SsrlIntensityDefault
+          SsrlTemporal = Constants.Render.SsrlTemporalDefault
           SsrlDetail = Constants.Render.SsrlDetailDefault
           SsrlRefinementsMax = Constants.Render.SsrlRefinementsMaxDefault
           SsrlRayThickness = Constants.Render.SsrlRayThicknessDefault
@@ -1913,6 +1915,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           AutoExposureReadbackBuffer : VulkanBuffer
           mutable AutoExposureAdaptedTimeOpt : DateTimeOffset option
           mutable AutoExposureLuminanceOpt : single option
+          mutable SsrlFrameIndex : int
+          mutable SsrlHistoryIndex : int
+          mutable SsrlHistoryValid : bool
+          mutable SsrlEyeCenterPrevious : Vector3
+          mutable SsrlEyeForwardPrevious : Vector3
+          mutable SsrlViewProjectionPrevious : Matrix4x4
           mutable InstanceFields : single array
           mutable UserDefinedStaticModelFields : single array
           UserDefinedStaticModelsToDestroy : StaticModel AssetTag SList
@@ -6135,18 +6143,84 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // just use white texture
             else renderer.WhiteTexture
 
+        // run ssrl pass
+        let ssrlEnabled = renderer.RendererConfig.SsrlEnabled && renderer.LightingConfig.SsrlEnabled
+        let ssrlTemporal = topLevelRender && ssrlEnabled && renderer.LightingConfig.SsrlTemporal
+        let ssrlTexture =
+
+            // but only when desired
+            if ssrlEnabled then
+
+                // render deferred ssrl, jittering its march when it's to be accumulated over time
+                let (ssrlColorTexture, ssrlDistanceTexture) = renderer.PhysicallyBasedAttachments.SsrlAttachments
+                let jitterEnabled = if ssrlTemporal then 1 else 0
+                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssrlColorTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssrlDistanceTexture renderer.VulkanContext.RenderCommandBuffer
+                PhysicallyBased.drawPhysicallyBasedDeferredSsrlSurface
+                    eyeCenter view geometryProjection
+                    renderer.LightingConfig.SsrlIntensity renderer.LightingConfig.SsrlDetail renderer.LightingConfig.SsrlRefinementsMax renderer.LightingConfig.SsrlRayThickness renderer.LightingConfig.SsrlTowardEyeCutoff
+                    renderer.LightingConfig.SsrlDepthCutoff renderer.LightingConfig.SsrlDepthCutoffMargin renderer.LightingConfig.SsrlDistanceCutoff renderer.LightingConfig.SsrlDistanceCutoffMargin
+                    renderer.LightingConfig.SsrlRoughnessCutoff renderer.LightingConfig.SsrlRoughnessCutoffMargin renderer.LightingConfig.SsrlSlopeCutoff renderer.LightingConfig.SsrlSlopeCutoffMargin
+                    renderer.LightingConfig.SsrlEdgeHorizontalMargin renderer.LightingConfig.SsrlEdgeVerticalMargin
+                    renderer.SsrlFrameIndex jitterEnabled
+                    depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture lightAccumTexture ambientTexture irradianceTexture
+                    renderer.UnfilteredSampler [|ssrlColorTexture.ImageView; ssrlDistanceTexture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsrlPipeline renderer.VulkanContext
+                Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssrlColorTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssrlDistanceTexture renderer.VulkanContext.RenderCommandBuffer
+
+                // accumulate deferred ssrl over time when desired
+                if ssrlTemporal then
+
+                    // discard history when the eye cuts to somewhere else since nothing in it would be reusable
+                    let eyeForward = v3 view.M13 view.M23 view.M33
+                    let eyeMovement = (eyeCenter - renderer.SsrlEyeCenterPrevious).Magnitude
+                    let eyeRotation = acos (Math.Clamp (Vector3.Dot (eyeForward, renderer.SsrlEyeForwardPrevious), -1.0f, 1.0f))
+                    if  eyeMovement > Constants.Render.SsrlTemporalCutDistance ||
+                        eyeRotation > Constants.Render.SsrlTemporalCutAngle then
+                        renderer.SsrlHistoryValid <- false
+
+                    // resolve current ssrl with history read from one history attachment into the other
+                    let (historyColorTexture, historyDistanceTexture) = renderer.PhysicallyBasedAttachments.SsrlTemporalAttachments[renderer.SsrlHistoryIndex]
+                    let historyIndexNext = 1 - renderer.SsrlHistoryIndex
+                    let (resolveColorTexture, resolveDistanceTexture) = renderer.PhysicallyBasedAttachments.SsrlTemporalAttachments[historyIndexNext]
+                    let historyValid = if renderer.SsrlHistoryValid then 1 else 0
+                    Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite resolveColorTexture renderer.VulkanContext.RenderCommandBuffer
+                    Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite resolveDistanceTexture renderer.VulkanContext.RenderCommandBuffer
+                    PhysicallyBased.drawPhysicallyBasedDeferredSsrlTemporalSurface
+                        eyeCenter view geometryProjection renderer.SsrlViewProjectionPrevious renderer.SsrlEyeCenterPrevious
+                        Constants.Render.SsrlTemporalBlend historyValid Constants.Render.SsrlTemporalDepthTolerance renderer.LightingConfig.SsrlRoughnessCutoff
+                        depthTexture materialTexture clearCoatPlusTexture ssrlColorTexture ssrlDistanceTexture historyColorTexture historyDistanceTexture
+                        renderer.UnfilteredSampler renderer.FilteredSampler [|resolveColorTexture.ImageView; resolveDistanceTexture.ImageView|]
+                        geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsrlTemporalPipeline renderer.VulkanContext
+                    Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveColorTexture renderer.VulkanContext.RenderCommandBuffer
+                    Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveDistanceTexture renderer.VulkanContext.RenderCommandBuffer
+
+                    // advance temporal state
+                    renderer.SsrlHistoryIndex <- historyIndexNext
+                    renderer.SsrlHistoryValid <- true
+                    renderer.SsrlEyeCenterPrevious <- eyeCenter
+                    renderer.SsrlEyeForwardPrevious <- eyeForward
+                    renderer.SsrlViewProjectionPrevious <- view * geometryProjection.Flipped
+                    renderer.SsrlFrameIndex <- (inc renderer.SsrlFrameIndex) % Constants.Render.SsrlJitterFrames
+                    resolveColorTexture
+
+                // otherwise use current ssrl alone
+                else ssrlColorTexture
+
+            // just use black texture
+            else renderer.BlackTexture
+
+        // discard ssrl history while it's not being accumulated so that stale history isn't used when it resumes
+        if topLevelRender && not ssrlTemporal then renderer.SsrlHistoryValid <- false
+
         // setup coloring attachments
-        let ssrlEnabled = if renderer.RendererConfig.SsrlEnabled && renderer.LightingConfig.SsrlEnabled then 1 else 0
         let (colorTexture, depth2Texture) = renderer.PhysicallyBasedAttachments.ColoringAttachments
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depth2Texture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredColoringSurface
             eyeCenter view geometryProjection renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostScalar
-            ssrlEnabled renderer.LightingConfig.SsrlIntensity renderer.LightingConfig.SsrlDetail renderer.LightingConfig.SsrlRefinementsMax renderer.LightingConfig.SsrlRayThickness renderer.LightingConfig.SsrlTowardEyeCutoff
-            renderer.LightingConfig.SsrlDepthCutoff renderer.LightingConfig.SsrlDepthCutoffMargin renderer.LightingConfig.SsrlDistanceCutoff renderer.LightingConfig.SsrlDistanceCutoffMargin
-            renderer.LightingConfig.SsrlRoughnessCutoff renderer.LightingConfig.SsrlRoughnessCutoffMargin renderer.LightingConfig.SsrlSlopeCutoff renderer.LightingConfig.SsrlSlopeCutoffMargin
-            renderer.LightingConfig.SsrlEdgeHorizontalMargin renderer.LightingConfig.SsrlEdgeVerticalMargin
-            depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture userDefinedBufferTexture lightAccumTexture renderer.BrdfTexture ambientTexture irradianceTexture environmentFilterTexture ssaoTexture
+            (if ssrlEnabled then 1 else 0)
+            depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture userDefinedBufferTexture lightAccumTexture renderer.BrdfTexture ambientTexture irradianceTexture environmentFilterTexture ssaoTexture ssrlTexture
             renderer.UnfilteredSampler renderer.FilteredSampler [|colorTexture.ImageView; depth2Texture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredColoringPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depth2Texture renderer.VulkanContext.RenderCommandBuffer
@@ -6446,7 +6520,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawFilterToneMappingSurface
             renderer.LightingConfig.LightExposure
-            autoExposureEnabled renderer.LightingConfig.AutoExposureReference renderer.LightingConfig.AutoExposureStrength
+            autoExposureEnabled renderer.LightingConfig.AutoExposureStrength renderer.LightingConfig.AutoExposureReference
             renderer.LightingConfig.AutoExposureScalarMin renderer.LightingConfig.AutoExposureScalarMax
             renderer.LightingConfig.ToneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
             renderer.LightingConfig.ToneMapPower renderer.LightingConfig.ToneMapSaturation renderer.LightingConfig.ToneMapWhitePoint
@@ -6594,6 +6668,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // update viewports
         if renderer.GeometryViewport <> geometryViewport then
             VulkanRenderer3d.invalidateCaches renderer
+            // discard ssrl history since it no longer matches the viewport
+            renderer.SsrlHistoryValid <- false
             // force shadows to rerender by clearing their cache source rather than this frame's render passes
             renderer.RenderPasses2.Clear ()
             renderer.GeometryViewport <- geometryViewport
@@ -7076,6 +7152,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               AutoExposureReadbackBuffer = autoExposureReadbackBuffer
               AutoExposureAdaptedTimeOpt = None
               AutoExposureLuminanceOpt = None
+              SsrlFrameIndex = 0
+              SsrlHistoryIndex = 0
+              SsrlHistoryValid = false
+              SsrlEyeCenterPrevious = v3Zero
+              SsrlEyeForwardPrevious = v3Zero
+              SsrlViewProjectionPrevious = m4Identity
               InstanceFields = Array.zeroCreate<single> (Constants.Render.InstanceFieldCount * Constants.Render.InstanceBatchPrealloc)
               UserDefinedStaticModelFields = [||]
               UserDefinedStaticModelsToDestroy = SList.make ()

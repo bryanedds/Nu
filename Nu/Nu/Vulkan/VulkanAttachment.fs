@@ -265,6 +265,40 @@ module Attachment =
     let destroyFoggingAttachment (fogging : Texture) context =
         Texture.destroy fogging context
 
+    /// Create ssrl attachments.
+    let createSsrlAttachments resolutionX resolutionY context =
+        let color = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        let distance = createColorAttachment Texture2d VkImageUsageFlags.Sampled R16f Red resolutionX resolutionY context
+        (color, distance)
+
+    /// Update size of ssrl attachments.
+    let updateSsrlAttachmentsSize resolutionX resolutionY (color, distance) context =
+        let metadata = TextureMetadata.make resolutionX resolutionY
+        Texture.updateSize metadata color context
+        Texture.updateSize metadata distance context
+
+    /// Destroy ssrl attachments.
+    let destroySsrlAttachments (color : Texture, distance : Texture) context =
+        Texture.destroy color context
+        Texture.destroy distance context
+
+    /// Create ssrl temporal attachments, a pair of histories that are alternately read from and written to.
+    let createSsrlTemporalAttachments resolutionX resolutionY context =
+        Array.init 2 $ fun _ ->
+            let color = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+            let distance = createColorAttachment Texture2d VkImageUsageFlags.Sampled R32f Red resolutionX resolutionY context
+            (color, distance)
+
+    /// Update size of ssrl temporal attachments.
+    let updateSsrlTemporalAttachmentsSize resolutionX resolutionY (attachments : (Texture * Texture) array) context =
+        for attachment in attachments do
+            updateSsrlAttachmentsSize resolutionX resolutionY attachment context
+
+    /// Destroy ssrl temporal attachments.
+    let destroySsrlTemporalAttachments (attachments : (Texture * Texture) array) context =
+        for attachment in attachments do
+            destroySsrlAttachments attachment context
+
     /// Create coloring attachments.
     let createColoringAttachments resolutionX resolutionY context =
         let color = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX resolutionY context
