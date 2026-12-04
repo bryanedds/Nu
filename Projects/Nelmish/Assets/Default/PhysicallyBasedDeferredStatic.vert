@@ -73,9 +73,6 @@ layout(location = 7) flat out vec4 subsurfacePlusOut;
 layout(location = 8) flat out vec4 sharedSettingsOut[2];
 layout(location = 10) flat out vec4 userDefinedSettingsOut[2];
 
-// position is invariant so that PhysicallyBasedPrepassStatic.vert, which mirrors its computation, writes identical depth
-invariant gl_Position;
-
 void main()
 {
     positionOut = model * vec4(position, 1.0);

@@ -79,9 +79,6 @@ layout(location = 7) flat out vec4 subsurfacePlusOut;
 layout(location = 8) flat out vec4 sharedSettingsOut[2];
 layout(location = 10) flat out vec4 userDefinedSettingsOut[2];
 
-// position is invariant so that PhysicallyBasedPrepassAnimated.vert, which mirrors its computation, writes identical depth
-invariant gl_Position;
-
 void main()
 {
     // compute blended bone influences

@@ -4316,7 +4316,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             eyeCenter view projection materialSamplers loadOperation colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedDeferredSurfaces
-        prepass bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        prepassMode bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
                                                                       
         // ensure we have a large enough instance fields array
@@ -4392,14 +4392,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            prepass bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            prepassMode bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
     static member private renderPhysicallyBasedDeferredSurfacePreBatch
-        prepass frustumInterior frustumExterior frustumImposter renderPass bones (parameters : StaticModelSurfacePreBatchItem array)
+        prepassMode frustumInterior frustumExterior frustumImposter renderPass bones (parameters : StaticModelSurfacePreBatchItem array)
         (propertiesOverride : MaterialProperties voption) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
@@ -4586,7 +4586,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            prepass bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            prepassMode bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -5710,12 +5710,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBeginRendering (renderer.VulkanContext.RenderCommandBuffer, &&renderingInfo)
         DeviceApi.vkCmdEndRendering renderer.VulkanContext.RenderCommandBuffer
 
-        // render deferred geometry twice, first as a depth prepass that writes only the depth of each deferred surface,
-        // then as the geometry pass that writes the geometry buffers only where each surface's depth equals that depth
+        // render deferred geometry in two passes, first a depth prepass that writes only the depth of terrain and
+        // foliage, then the geometry pass where terrain and foliage are drawn only where their depth equals that depth
+        // while other surfaces test and write depth as usual
         for prepass in [|true; false|] do
 
-            // compute color attachments, where the prepass has none
+            // compute color attachments and prepass mode, where the prepass has no color attachments
             let colorAttachments = if prepass then [||] else geometryTextureViews
+            let prepassMode = if prepass then Prepass else Prepassed
 
             // deferred terrain rendering, ahead of other geometry so that it occludes what's behind it early
             let pipelineNames = hashSetPlus StringComparer.Ordinal renderTasks.DeferredTerrains.Keys
@@ -5738,129 +5740,129 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         descriptor renderer.MaterialSamplers geometry depthTest depthWrite colorAttachments depthBufferTexture
                         geometryResolution renderer.RenderPassIndex pipeline renderer
 
-            // deferred static surface rendering
-            // TODO: consider getting rid of frame-based allocation here.
-            let pipelineNames =
-                renderTasks.DeferredStatic.Keys
-                |> Seq.append renderTasks.DeferredStaticPreBatches.Keys
-                |> Seq.map (fun name -> if name = Constants.Render.PipelineNameDefault || renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticPipelines.ContainsKey name then Some name else None)
-                |> Seq.definitize
-                |> Seq.filter (fun name ->
-                    (match renderTasks.DeferredStatic.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false) ||
-                    (match renderTasks.DeferredStaticPreBatches.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false))
-                |> hashSetPlus StringComparer.Ordinal
-            for pipelineName in pipelineNames do
+            // deferred static surface rendering, which has no prepass
+            if not prepass then
 
-                // compute pipeline
-                let pipeline =
-                    if prepass then renderer.PhysicallyBasedPipelines.PrepassStaticPipeline
-                    else
+                // TODO: consider getting rid of frame-based allocation here.
+                let pipelineNames =
+                    renderTasks.DeferredStatic.Keys
+                    |> Seq.append renderTasks.DeferredStaticPreBatches.Keys
+                    |> Seq.map (fun name -> if name = Constants.Render.PipelineNameDefault || renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticPipelines.ContainsKey name then Some name else None)
+                    |> Seq.definitize
+                    |> Seq.filter (fun name ->
+                        (match renderTasks.DeferredStatic.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false) ||
+                        (match renderTasks.DeferredStaticPreBatches.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false))
+                    |> hashSetPlus StringComparer.Ordinal
+                for pipelineName in pipelineNames do
+
+                    // compute pipeline
+                    let pipeline =
                         match renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticPipelines.TryGetValue pipelineName with
                         | (true, pipeline) -> pipeline
                         | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredStaticPipeline
 
-                // begin deferred static surface rendering
-                let mutable counted = 0
-                let mutable committed = 0
-                let mutable eyeDescriptorSet = Unchecked.defaultof<_>
-                let mutable samplerDescriptorSet = Unchecked.defaultof<_>
-                let beginBatch = fun () ->
-                    let (eyeDescriptorSet', samplerDescriptorSet') =
-                        VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
-                            eyeCenter view geometryProjection renderer.MaterialSamplers LoadAttachments colorAttachments depthBufferTexture
-                            geometryResolution renderer.RenderPassIndex pipeline renderer
-                    eyeDescriptorSet <- eyeDescriptorSet'
-                    samplerDescriptorSet <- samplerDescriptorSet'
-                let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
-                let advanceBatch = fun instances ->
-                    counted <- counted + instances
-                    let delta = counted - committed
-                    if delta >= Constants.Vulkan.DeferredSurfaceInstanceThreshold then
-                        endBatch ()
-                        beginBatch ()
-                        committed <- counted
-                beginBatch ()
+                    // begin deferred static surface rendering
+                    let mutable counted = 0
+                    let mutable committed = 0
+                    let mutable eyeDescriptorSet = Unchecked.defaultof<_>
+                    let mutable samplerDescriptorSet = Unchecked.defaultof<_>
+                    let beginBatch = fun () ->
+                        let (eyeDescriptorSet', samplerDescriptorSet') =
+                            VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
+                                eyeCenter view geometryProjection renderer.MaterialSamplers LoadAttachments geometryTextureViews depthBufferTexture
+                                geometryResolution renderer.RenderPassIndex pipeline renderer
+                        eyeDescriptorSet <- eyeDescriptorSet'
+                        samplerDescriptorSet <- samplerDescriptorSet'
+                    let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
+                    let advanceBatch = fun instances ->
+                        counted <- counted + instances
+                        let delta = counted - committed
+                        if delta >= Constants.Vulkan.DeferredSurfaceInstanceThreshold then
+                            endBatch ()
+                            beginBatch ()
+                            committed <- counted
+                    beginBatch ()
 
-                // render deferred static surfaces
-                match renderTasks.DeferredStatic.TryGetValue pipelineName with
-                | (true, item) ->
-                    for entry in item do
-                        VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces prepass [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
-                        advanceBatch entry.Value.Count
-                | (false, _) -> ()
+                    // render deferred static surfaces
+                    match renderTasks.DeferredStatic.TryGetValue pipelineName with
+                    | (true, item) ->
+                        for entry in item do
+                            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces Unprepassed [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                            advanceBatch entry.Value.Count
+                    | (false, _) -> ()
 
-                // render deferred static surface pre-batches
-                match renderTasks.DeferredStaticPreBatches.TryGetValue pipelineName with
-                | (true, item) ->
-                    for entry in item do
-                        let struct (surface, preBatch) = entry.Value
-                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepass frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
-                | (false, _) -> ()
+                    // render deferred static surface pre-batches
+                    match renderTasks.DeferredStaticPreBatches.TryGetValue pipelineName with
+                    | (true, item) ->
+                        for entry in item do
+                            let struct (surface, preBatch) = entry.Value
+                            advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch Unprepassed frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    | (false, _) -> ()
 
-                // end deferred static surface rendering
-                endBatch ()
+                    // end deferred static surface rendering
+                    endBatch ()
 
-            // deferred static surface clipped rendering
-            // TODO: consider getting rid of frame-based allocation here.
-            let pipelineNames =
-                renderTasks.DeferredStaticClipped.Keys
-                |> Seq.append renderTasks.DeferredStaticClippedPreBatches.Keys
-                |> Seq.map (fun name -> if name = Constants.Render.PipelineNameDefault || renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.ContainsKey name then Some name else None)
-                |> Seq.definitize
-                |> Seq.filter (fun name ->
-                    (match renderTasks.DeferredStaticClipped.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false) ||
-                    (match renderTasks.DeferredStaticClippedPreBatches.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false))
-                |> hashSetPlus StringComparer.Ordinal
-            for pipelineName in pipelineNames do
+            // deferred static surface clipped rendering, which has no prepass
+            if not prepass then
 
-                // compute pipeline
-                let pipeline =
-                    if prepass then renderer.PhysicallyBasedPipelines.PrepassStaticClippedPipeline
-                    else
+                // TODO: consider getting rid of frame-based allocation here.
+                let pipelineNames =
+                    renderTasks.DeferredStaticClipped.Keys
+                    |> Seq.append renderTasks.DeferredStaticClippedPreBatches.Keys
+                    |> Seq.map (fun name -> if name = Constants.Render.PipelineNameDefault || renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.ContainsKey name then Some name else None)
+                    |> Seq.definitize
+                    |> Seq.filter (fun name ->
+                        (match renderTasks.DeferredStaticClipped.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false) ||
+                        (match renderTasks.DeferredStaticClippedPreBatches.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false))
+                    |> hashSetPlus StringComparer.Ordinal
+                for pipelineName in pipelineNames do
+
+                    // compute pipeline
+                    let pipeline =
                         match renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.TryGetValue pipelineName with
                         | (true, pipeline) -> pipeline
                         | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredStaticClippedPipeline
 
-                // begin deferred static surface clipped rendering
-                let mutable counted = 0
-                let mutable committed = 0
-                let mutable eyeDescriptorSet = Unchecked.defaultof<_>
-                let mutable samplerDescriptorSet = Unchecked.defaultof<_>
-                let beginBatch = fun () ->
-                    let (eyeDescriptorSet', samplerDescriptorSet') =
-                        VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
-                            eyeCenter view geometryProjection renderer.MaterialSamplers LoadAttachments colorAttachments depthBufferTexture
-                            geometryResolution renderer.RenderPassIndex pipeline renderer
-                    eyeDescriptorSet <- eyeDescriptorSet'
-                    samplerDescriptorSet <- samplerDescriptorSet'
-                let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
-                let advanceBatch = fun instances ->
-                    counted <- counted + instances
-                    let delta = counted - committed
-                    if delta >= Constants.Vulkan.DeferredSurfaceInstanceThreshold then
-                        endBatch ()
-                        beginBatch ()
-                        committed <- counted
-                beginBatch ()
+                    // begin deferred static surface clipped rendering
+                    let mutable counted = 0
+                    let mutable committed = 0
+                    let mutable eyeDescriptorSet = Unchecked.defaultof<_>
+                    let mutable samplerDescriptorSet = Unchecked.defaultof<_>
+                    let beginBatch = fun () ->
+                        let (eyeDescriptorSet', samplerDescriptorSet') =
+                            VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
+                                eyeCenter view geometryProjection renderer.MaterialSamplers LoadAttachments geometryTextureViews depthBufferTexture
+                                geometryResolution renderer.RenderPassIndex pipeline renderer
+                        eyeDescriptorSet <- eyeDescriptorSet'
+                        samplerDescriptorSet <- samplerDescriptorSet'
+                    let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
+                    let advanceBatch = fun instances ->
+                        counted <- counted + instances
+                        let delta = counted - committed
+                        if delta >= Constants.Vulkan.DeferredSurfaceInstanceThreshold then
+                            endBatch ()
+                            beginBatch ()
+                            committed <- counted
+                    beginBatch ()
 
-                // render deferred static surfaces clipped
-                match renderTasks.DeferredStaticClipped.TryGetValue pipelineName with
-                | (true, item) ->
-                    for entry in item do
-                        VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces prepass [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
-                        advanceBatch entry.Value.Count
-                | (false, _) -> ()
+                    // render deferred static surfaces clipped
+                    match renderTasks.DeferredStaticClipped.TryGetValue pipelineName with
+                    | (true, item) ->
+                        for entry in item do
+                            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces Unprepassed [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                            advanceBatch entry.Value.Count
+                    | (false, _) -> ()
         
-                // render deferred static surface clipped pre-batches
-                match renderTasks.DeferredStaticClippedPreBatches.TryGetValue pipelineName with
-                | (true, item) ->
-                    for entry in item do
-                        let struct (surface, preBatch) = entry.Value
-                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepass frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
-                | (false, _) -> ()
+                    // render deferred static surface clipped pre-batches
+                    match renderTasks.DeferredStaticClippedPreBatches.TryGetValue pipelineName with
+                    | (true, item) ->
+                        for entry in item do
+                            let struct (surface, preBatch) = entry.Value
+                            advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch Unprepassed frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    | (false, _) -> ()
 
-                // end deferred static surface clipped rendering
-                endBatch ()
+                    // end deferred static surface clipped rendering
+                    endBatch ()
 
             // deferred foliage rendering
             // TODO: consider getting rid of frame-based allocation here.
@@ -5907,7 +5909,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (true, item) ->
                     for entry in item do
                         let struct (surface, propertiesOverride, preBatch) = entry.Value
-                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepass frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepassMode frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
                 | (false, _) -> ()
 
                 // end deferred foliage rendering
@@ -5958,46 +5960,45 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (true, item) ->
                     for entry in item do
                         let struct (surface, propertiesOverride, preBatch) = entry.Value
-                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepass frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepassMode frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
                 | (false, _) -> ()
 
                 // end deferred foliage clipped rendering
                 endBatch ()
 
-            // deferred animated rendering
-            let pipelineNames =
-                renderTasks.DeferredAnimated.Keys
-                |> Seq.map (fun name -> if name = Constants.Render.PipelineNameDefault || renderer.PhysicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.ContainsKey name then Some name else None)
-                |> Seq.definitize
-                |> Seq.filter (fun name -> match renderTasks.DeferredAnimated.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false)
-                |> hashSetPlus StringComparer.Ordinal
-            for pipelineName in pipelineNames do
+            // deferred animated rendering, which has no prepass
+            if not prepass then
+                let pipelineNames =
+                    renderTasks.DeferredAnimated.Keys
+                    |> Seq.map (fun name -> if name = Constants.Render.PipelineNameDefault || renderer.PhysicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.ContainsKey name then Some name else None)
+                    |> Seq.definitize
+                    |> Seq.filter (fun name -> match renderTasks.DeferredAnimated.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false)
+                    |> hashSetPlus StringComparer.Ordinal
+                for pipelineName in pipelineNames do
 
-                // compute pipeline
-                let pipeline =
-                    if prepass then renderer.PhysicallyBasedPipelines.PrepassAnimatedPipeline
-                    else
+                    // compute pipeline
+                    let pipeline =
                         match renderer.PhysicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.TryGetValue pipelineName with
                         | (true, pipeline) -> pipeline
                         | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredAnimatedPipeline
 
-                // begin deferred animated rendering
-                let (eyeDescriptorSet, samplerDescriptorSet) =
-                    VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
-                        eyeCenter view geometryProjection renderer.MaterialSamplers LoadAttachments colorAttachments depthBufferTexture
-                        geometryResolution renderer.RenderPassIndex pipeline renderer
+                    // begin deferred animated rendering
+                    let (eyeDescriptorSet, samplerDescriptorSet) =
+                        VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
+                            eyeCenter view geometryProjection renderer.MaterialSamplers LoadAttachments geometryTextureViews depthBufferTexture
+                            geometryResolution renderer.RenderPassIndex pipeline renderer
         
-                // render animated surfaces deferred
-                for entry in renderTasks.DeferredAnimated[pipelineName] do
-                    let surfaceKey = entry.Key
-                    let parameters = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces
-                        prepass surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface
-                        eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    // render animated surfaces deferred
+                    for entry in renderTasks.DeferredAnimated[pipelineName] do
+                        let surfaceKey = entry.Key
+                        let parameters = entry.Value
+                        VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces
+                            Unprepassed surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface
+                            eyeDescriptorSet samplerDescriptorSet pipeline renderer
 
-                // end deferred animated rendering
-                VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces
-                    pipeline renderer.VulkanContext
+                    // end deferred animated rendering
+                    VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces
+                        pipeline renderer.VulkanContext
 
         // transition geometry textures (except depthBufferTexture) back to reading
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depthTexture renderer.VulkanContext.RenderCommandBuffer
