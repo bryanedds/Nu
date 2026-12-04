@@ -2650,10 +2650,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     let cubeMapOpt = Some (cubeMapColor, cubeMapBrightness, cubeMap, cubeMapIrradianceAndEnvironmentMapOptRef)
                     (lightAmbientColor, lightAmbientBrightness, cubeMapOpt)
                 | _ ->
-                    Log.info "Could not utilize sky box due to mismatched cube map asset."
+                    Log.infoOnce "Could not utilize sky box due to mismatched cube map asset."
                     (lightAmbientColor, lightAmbientBrightness, None)
             | ValueNone ->
-                Log.info "Could not utilize sky box due to non-existent cube map asset."
+                Log.infoOnce "Could not utilize sky box due to non-existent cube map asset."
                 (lightAmbientColor, lightAmbientBrightness, None)
         | Some _ | None -> (Color.White, 1.0f, None)
 
