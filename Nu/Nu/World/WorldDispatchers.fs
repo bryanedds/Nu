@@ -621,8 +621,8 @@ module EnvironmentDispatcherExtensions =
             this.SetWeatherTarget target world
 
 /// Gives an entity the base behavior of an environment that controls a time of day and a weather state. It drives its
-/// time of day and the look of its sky, sun, moon, and stars into its atmosphere and sky box, its ambient lighting into
-/// its atmosphere, and its ground height into its atmosphere and fog, transitions its weather state toward a target
+/// time of day and the look of its sky, sun, moon, and stars into its atmosphere and sky box, its ground height into
+/// its atmosphere and fog, and its ambient lighting into its atmosphere, transitions its weather state toward a target
 /// state, and drives from its weather state the precipitation, wind, surfaces, and lightning of its weather, the clouds
 /// of its atmosphere, its fog, its sky box, and the wind of its foliages, along with the light that its weather's
 /// precipitation scatters and the ceiling that it falls from.
@@ -720,8 +720,8 @@ type EnvironmentDispatcher () =
         | None -> None
 
     // drive the environment's time of day, the color and brightness of its sun, and the brightness of its moon into
-    // its atmosphere and sky box, along with the ambient lighting, the ground height, the brightness of its sky, and
-    // the brightness and density of its stars into its atmosphere, which keep their own for when they stand alone
+    // its atmosphere and sky box, along with the brightness of its sky, the brightness and density of its stars, the
+    // ground height, and the ambient lighting into its atmosphere, which keep their own for when they stand alone
     static let driveTimeOfDay (entity : Entity) world =
         let timeOfDay = entity.GetTimeOfDay world
         let dayOfYear = entity.GetDayOfYear world
@@ -738,9 +738,6 @@ type EnvironmentDispatcher () =
             atmosphere.SetLatitude latitude world
             atmosphere.SetNorthYaw northYaw world
             atmosphere.SetMoonPhase moonPhase world
-            atmosphere.SetAmbientColor (entity.GetAtmosphereAmbientColor world) world
-            atmosphere.SetAmbientBrightness (entity.GetAtmosphereAmbientBrightness world) world
-            atmosphere.SetGroundHeight (entity.GetGroundHeight world) world
             atmosphere.SetSunColor sunColor world
             atmosphere.SetSunBrightness sunBrightness world
             atmosphere.SetMoonBrightness moonBrightness world
@@ -757,6 +754,9 @@ type EnvironmentDispatcher () =
                         StarBrightness = starBrightness
                         StarDensity = starDensity }
                 atmosphere.SetAtmosphereProperties properties world
+            atmosphere.SetGroundHeight (entity.GetGroundHeight world) world
+            atmosphere.SetAmbientColor (entity.GetAtmosphereAmbientColor world) world
+            atmosphere.SetAmbientBrightness (entity.GetAtmosphereAmbientBrightness world) world
         | None -> ()
         match tryGetSkyBox entity world with
         | Some skyBox ->
@@ -852,13 +852,13 @@ type EnvironmentDispatcher () =
          define Entity.NorthYaw 0.0f // from -Z
          define Entity.MoonPhase 0.5f // from 0 to 1, with 0 being a new moon and 0.5 being a full moon
          define Entity.DayLengthOpt None // per day, with none halting time of day
-         define Entity.GroundHeight 0.0f // the ground's scene height for fog, sky, and clouds
          define Entity.SkyBrightness Constants.Environment.SkyBrightnessDefault
          define Entity.SunColor Color.White
          define Entity.SunBrightness Constants.Environment.SunBrightnessDefault
          define Entity.MoonBrightness Constants.Environment.MoonBrightnessDefault
          define Entity.StarBrightness Constants.Environment.StarBrightnessDefault
          define Entity.StarDensity Constants.Environment.StarDensityDefault
+         define Entity.GroundHeight 0.0f // the ground's scene height for fog, sky, and clouds
          define Entity.WeatherState WeatherState.cloudy
          define Entity.WeatherTarget WeatherState.cloudy
          define Entity.WeatherTransitionTime (GameTime.ofSeconds 10.0)
@@ -889,13 +889,13 @@ type EnvironmentDispatcher () =
         World.monitor (nameof handleTimeOfDayDriveChange) entity.Latitude.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.NorthYaw.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.MoonPhase.ChangeEvent entity world
-        World.monitor (nameof handleTimeOfDayDriveChange) entity.GroundHeight.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.SkyBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.SunColor.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.SunBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.MoonBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarDensity.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.GroundHeight.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.Atmosphere.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientColor.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientBrightness.ChangeEvent entity world
