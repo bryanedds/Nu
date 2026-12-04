@@ -230,7 +230,7 @@ type [<ReferenceEquality>] SdlAudioPlayer =
 
         // handle error case
         | Left failedAssetNames ->
-            Log.info ("Audio package load failed due to unloadable assets '" + failedAssetNames + "' for package '" + packageName + "'.")
+            Log.infoOnce ("Audio package load failed due to unloadable assets '" + failedAssetNames + "' for package '" + packageName + "'.")
 
     static member private tryGetAudioAsset (assetTag : AssetTag) audioPlayer =
         match Dictionary.tryFind assetTag.PackageName audioPlayer.AudioPackages with
@@ -268,7 +268,7 @@ type [<ReferenceEquality>] SdlAudioPlayer =
                         Log.info ("Could not play song asset '" + scstring song + "' due to '" + SDL3.SDL_GetError () + "'.")
                     audioPlayer.SongOpt <- Some (songDescriptor, songTrack)
                 | (false, _) -> Log.info ("PlaySongMessage failed due to no free tracks for '" + scstring song + "'.")
-            | None -> Log.info ("PlaySongMessage failed due to unloadable assets for '" + scstring song + "'.")
+            | None -> Log.infoOnce ("PlaySongMessage failed due to unloadable assets for '" + scstring song + "'.")
 
     static member private handleLoadAudioPackage packageName audioPlayer =
         SdlAudioPlayer.tryLoadAudioPackage packageName audioPlayer
@@ -296,7 +296,7 @@ type [<ReferenceEquality>] SdlAudioPlayer =
                     SDL3_mixer.MIX_SetTrack3DPosition (soundTrack, &&mixPoint) |> ignore<SDLBool>
                     SDL3_mixer.MIX_PlayTrack (soundTrack, Unchecked.defaultof<SDL_PropertiesID>) |> ignore<SDLBool>
                 | (false, _) -> Log.info ("PlaySoundMessage failed due to no free tracks for '" + scstring soundDescriptor.Sound + "'.")
-            | None -> Log.info ("PlaySoundMessage failed due to unloadable assets for '" + scstring soundDescriptor.Sound + "'.")
+            | None -> Log.infoOnce ("PlaySoundMessage failed due to unloadable assets for '" + scstring soundDescriptor.Sound + "'.")
 
     static member private handlePlaySong songDescriptor audioPlayer =
         SdlAudioPlayer.playSong songDescriptor audioPlayer
