@@ -1,7 +1,6 @@
 #version 450 core
 
 const float GAMMA = 2.2;
-const float ALBEDO_ALPHA_MIN = 0.3;
 const float SAA_VARIANCE = 0.1; // TODO: consider exposing as lighting config property.
 const float SAA_THRESHOLD = 0.1; // TODO: consider exposing as lighting config property.
 
@@ -116,7 +115,6 @@ void main()
 
     // compute albedo, marking whether the surface accepts snow cover (only static surfaces do)
     vec4 albedoSample = texture(sampler2D(albedoTexture, materialRepeatSampler), texCoords);
-    if (albedoSample.a < ALBEDO_ALPHA_MIN) discard;
     albedoPlusOut = vec4(pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb, material2.z);
 
     // compute normal and ignore local light maps

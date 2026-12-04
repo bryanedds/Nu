@@ -78,6 +78,9 @@ layout(location = 7) flat out vec4 materialOut;
 layout(location = 8) flat out vec4 material2Out;
 layout(location = 9) flat out vec4 userDefinedSettingsOut[2];
 
+// position is invariant so that PhysicallyBasedPrepassTerrain.vert, which mirrors its computation, writes identical depth
+invariant gl_Position;
+
 void main()
 {
     positionOut = model * vec4(position, 1.0);

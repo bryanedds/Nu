@@ -3,10 +3,9 @@
 // Writes foliage to the geometry buffers as PhysicallyBasedDeferredStatic.frag writes static models, except that albedo
 // is tinted by the instance's vertex colors, roughness rises toward fully rough as the vertex shader roughens the
 // instance with distance, and no clear coat is written since the shared images and settings carry the wind instead.
-// Fragments whose albedo alpha falls below ALBEDO_ALPHA_MIN are discarded so that foliage can be cut out of cards.
+// Foliage is cut out of cards by PhysicallyBasedPrepassFoliageClipped.frag, whose depth this pass matches exactly.
 
 const float GAMMA = 2.2;
-const float ALBEDO_ALPHA_MIN = 0.3;
 const float SAA_VARIANCE = 0.1; // TODO: consider exposing as lighting config property.
 const float SAA_THRESHOLD = 0.1; // TODO: consider exposing as lighting config property.
 
@@ -123,7 +122,6 @@ void main()
 
     // compute albedo, marking whether the surface accepts snow cover (only static surfaces do)
     vec4 albedoSample = texture(sampler2D(albedoTexture, materialRepeatSampler), texCoords);
-    if (albedoSample.a < ALBEDO_ALPHA_MIN) discard;
     albedoPlusOut = vec4(pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb * tint, material2.z);
 
     // compute normal and ignore local light maps
