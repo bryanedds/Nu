@@ -837,11 +837,11 @@ type EnvironmentDispatcher () =
         Cascade
 
     static let handleTimeOfDayDriveChange (evt : Event<ChangeData, Entity>) (world : World) =
-        if world.TimeHalted then driveTimeOfDay evt.Subscriber world
+        if world.TimeHalted then driveTimeOfDay evt.Subscriber world // else driven by update
         Cascade
 
     static let handleWeatherDriveChange (evt : Event<ChangeData, Entity>) (world : World) =
-        if world.TimeHalted then driveWeather evt.Subscriber world
+        if world.TimeHalted then driveWeather evt.Subscriber world // else driven by update
         Cascade
 
     static member Properties =
