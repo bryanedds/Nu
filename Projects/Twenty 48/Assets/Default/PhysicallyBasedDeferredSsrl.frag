@@ -1,6 +1,7 @@
 #version 450 core
 
 const float SSRL_STEP_COUNT_MAX = 256;
+const float SSRL_JITTER_RADIUS = 1.5;
 const float SSRL_BLUR_SCALAR = 32.0;
 const vec2 SSRL_BLUR_KERNEL[] = vec2[9](
     vec2(0.0, 0.0),     // center
@@ -149,12 +150,13 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
     stopFrag *= texSize;
     float lengthFrag = length(stopFrag - startFrag);
 
-    // when jittering, offset the ray by up to half a pixel in a direction that varies per pixel and per frame. Since
-    // refinement finds the same crossing wherever the march starts, this is what varies which depth texels the crossing
-    // lands in so that accumulating over time averages out the pattern they'd otherwise make
+    // when jittering, offset the ray by up to the jitter radius in a direction that varies per pixel and per frame.
+    // Since refinement finds the same crossing wherever the march starts, this is what varies which depth texels the
+    // crossing lands in so that accumulating over time averages out the pattern they'd otherwise make
     if (ssrl.jitterEnabled == 1)
     {
-        vec2 jitter = vec2(interleavedGradientNoise(gl_FragCoord.xy), interleavedGradientNoise(gl_FragCoord.yx + 17.0)) - 0.5;
+        vec2 noise = vec2(interleavedGradientNoise(gl_FragCoord.xy), interleavedGradientNoise(gl_FragCoord.yx + 17.0));
+        vec2 jitter = (noise * 2.0 - 1.0) * SSRL_JITTER_RADIUS;
         startFrag += jitter;
         stopFrag += jitter;
     }
