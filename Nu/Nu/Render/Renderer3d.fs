@@ -2326,6 +2326,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private tryCreateUserDefinedPipeline (descriptor : UserDefinedPipeline3dDescriptor) renderer =
 
+        if descriptor.PrePassShaderPathOpt.IsSome then
+            match descriptor.Pipeline3dType with
+            | FoliagePipeline | FoliageClippedPipeline | TerrainPipeline -> ()
+            | DeferredStaticPipeline | DeferredStaticClippedPipeline | DeferredAnimatedPipeline | ForwardStaticPipeline | ForwardAnimatedPipeline ->
+                Log.warn
+                    ("Ignoring PrePassShaderPathOpt of user-defined pipeline '" + descriptor.PipelineName + "' since " +
+                     scstring descriptor.Pipeline3dType + " does not utilize a depth pre-pass.")
+
         let (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) =
             renderer.PhysicallyBasedAttachments.GeometryAttachments
 
@@ -2360,7 +2368,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         match descriptor.Pipeline3dType with
         | DeferredStaticPipeline ->
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticPipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.PerPassShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
@@ -2369,7 +2377,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             pipelines[descriptor.PipelineName] <- pipeline
         | DeferredStaticClippedPipeline ->
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.PerPassShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
@@ -2378,7 +2386,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             pipelines[descriptor.PipelineName] <- pipeline
         | DeferredAnimatedPipeline ->
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.PerPassShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
@@ -2386,26 +2394,52 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
         | FoliagePipeline ->
+            let prePassPipelines = renderer.PhysicallyBasedPipelines.UserDefinedPrePassFoliagePipelines
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedFoliagePipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let prePassPipelineOpt =
+                match descriptor.PrePassShaderPathOpt with
+                | Some prePassShaderPath -> Some (PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax prePassShaderPath blends cullModes vertexBindings [||] depthAttachmentFormat renderer.VulkanContext)
+                | None -> None
+            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.PerPassShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                match prePassPipelines.TryGetValue descriptor.PipelineName with
+                | (true, prePassPipeline) ->
+                    PhysicallyBased.destroyPhysicallyBasedPipeline prePassPipeline renderer.VulkanContext
+                    prePassPipelines.Remove descriptor.PipelineName |> ignore<bool>
+                | (false, _) -> ()
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
+            match prePassPipelineOpt with
+            | Some prePassPipeline -> prePassPipelines[descriptor.PipelineName] <- prePassPipeline
+            | None -> ()
             pipelines[descriptor.PipelineName] <- pipeline
         | FoliageClippedPipeline ->
+            let prePassPipelines = renderer.PhysicallyBasedPipelines.UserDefinedPrePassFoliageClippedPipelines
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedFoliageClippedPipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let prePassPipelineOpt =
+                match descriptor.PrePassShaderPathOpt with
+                | Some prePassShaderPath -> Some (PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax prePassShaderPath blends cullModes vertexBindings [||] depthAttachmentFormat renderer.VulkanContext)
+                | None -> None
+            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.PerPassShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                match prePassPipelines.TryGetValue descriptor.PipelineName with
+                | (true, prePassPipeline) ->
+                    PhysicallyBased.destroyPhysicallyBasedPipeline prePassPipeline renderer.VulkanContext
+                    prePassPipelines.Remove descriptor.PipelineName |> ignore<bool>
+                | (false, _) -> ()
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
+            match prePassPipelineOpt with
+            | Some prePassPipeline -> prePassPipelines[descriptor.PipelineName] <- prePassPipeline
+            | None -> ()
             pipelines[descriptor.PipelineName] <- pipeline
         | ForwardStaticPipeline ->
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedForwardStaticPipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.PerPassShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
@@ -2414,7 +2448,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             pipelines[descriptor.PipelineName] <- pipeline
         | ForwardAnimatedPipeline ->
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedForwardAnimatedPipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.PerPassShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
@@ -2422,13 +2456,26 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
         | TerrainPipeline ->
+            let prePassPipelines = renderer.PhysicallyBasedPipelines.UserDefinedPrePassTerrainPipelines
             let pipelines = renderer.PhysicallyBasedPipelines.UserDefinedTerrainPipelines
-            let pipeline = PhysicallyBased.createPhysicallyBasedTerrainPipeline descriptor.ShaderPath colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
+            let prePassPipelineOpt =
+                match descriptor.PrePassShaderPathOpt with
+                | Some prePassShaderPath -> Some (PhysicallyBased.createPhysicallyBasedTerrainPipeline prePassShaderPath [||] depthAttachmentFormat renderer.VulkanContext)
+                | None -> None
+            let pipeline = PhysicallyBased.createPhysicallyBasedTerrainPipeline descriptor.PerPassShaderPath colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
                 ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                match prePassPipelines.TryGetValue descriptor.PipelineName with
+                | (true, prePassPipeline) ->
+                    PhysicallyBased.destroyPhysicallyBasedDeferredTerrainPipeline prePassPipeline renderer.VulkanContext
+                    prePassPipelines.Remove descriptor.PipelineName |> ignore<bool>
+                | (false, _) -> ()
                 PhysicallyBased.destroyPhysicallyBasedDeferredTerrainPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
+            match prePassPipelineOpt with
+            | Some prePassPipeline -> prePassPipelines[descriptor.PipelineName] <- prePassPipeline
+            | None -> ()
             pipelines[descriptor.PipelineName] <- pipeline
 
     static member private tryCreateUserDefinedStaticModel surfaceDescriptors bounds (assetTag : StaticModel AssetTag) renderer =
@@ -4316,7 +4363,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             eyeCenter view projection materialSamplers loadOperation colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedDeferredSurfaces
-        prepassMode bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        prePassMode bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
                                                                       
         // ensure we have a large enough instance fields array
@@ -4392,14 +4439,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            prepassMode bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            prePassMode bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
     static member private renderPhysicallyBasedDeferredSurfacePreBatch
-        prepassMode frustumInterior frustumExterior frustumImposter renderPass bones (parameters : StaticModelSurfacePreBatchItem array)
+        prePassMode frustumInterior frustumExterior frustumImposter renderPass bones (parameters : StaticModelSurfacePreBatchItem array)
         (propertiesOverride : MaterialProperties voption) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
@@ -4586,7 +4633,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            prepassMode bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            prePassMode bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -5710,14 +5757,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBeginRendering (renderer.VulkanContext.RenderCommandBuffer, &&renderingInfo)
         DeviceApi.vkCmdEndRendering renderer.VulkanContext.RenderCommandBuffer
 
-        // render deferred geometry in two passes, first a depth prepass that writes only the depth of terrain and
+        // render deferred geometry in two passes, first a depth pre-pass that writes only the depth of terrain and
         // foliage, then the geometry pass where terrain and foliage are drawn only where their depth equals that depth
         // while other surfaces test and write depth as usual
-        for prepass in [|true; false|] do
+        for prePass in [|true; false|] do
 
-            // compute color attachments and prepass mode, where the prepass has no color attachments
-            let colorAttachments = if prepass then [||] else geometryTextureViews
-            let prepassMode = if prepass then Prepass else Prepassed
+            // compute color attachments and pre-pass mode, where the pre-pass has no color attachments
+            let colorAttachments = if prePass then [||] else geometryTextureViews
+            let prePassMode = if prePass then PrePass else PrePassed
 
             // deferred terrain rendering, ahead of other geometry so that it occludes what's behind it early
             let pipelineNames = hashSetPlus StringComparer.Ordinal renderTasks.DeferredTerrains.Keys
@@ -5725,14 +5772,17 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // compute pipeline
                 let pipeline =
-                    if prepass then renderer.PhysicallyBasedPipelines.PrepassTerrainPipeline
+                    if prePass then
+                        match renderer.PhysicallyBasedPipelines.UserDefinedPrePassTerrainPipelines.TryGetValue pipelineName with
+                        | (true, pipeline) -> pipeline
+                        | (false, _) -> renderer.PhysicallyBasedPipelines.PrePassTerrainPipeline
                     else
                         match renderer.PhysicallyBasedPipelines.UserDefinedTerrainPipelines.TryGetValue pipelineName with
                         | (true, pipeline) -> pipeline
                         | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredTerrainPipeline
 
-                // render terrains deferred, the geometry pass drawing them only where their depth equals the prepass's
-                let (depthTest, depthWrite) = if prepass then (LessThanTest, true) else (EqualTest, false)
+                // render terrains deferred, the geometry pass drawing them only where their depth equals the pre-pass's
+                let (depthTest, depthWrite) = if prePass then (LessThanTest, true) else (EqualTest, false)
                 for struct (descriptor, _, geometry) in renderTasks.DeferredTerrains[pipelineName] do
                     VulkanRenderer3d.renderPhysicallyBasedTerrain
                         false eyeCenter view geometryProjection
@@ -5740,8 +5790,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         descriptor renderer.MaterialSamplers geometry depthTest depthWrite colorAttachments depthBufferTexture
                         geometryResolution renderer.RenderPassIndex pipeline renderer
 
-            // deferred static surface rendering, which has no prepass
-            if not prepass then
+            // deferred static surface rendering, which has no pre-pass
+            if not prePass then
 
                 // TODO: consider getting rid of frame-based allocation here.
                 let pipelineNames =
@@ -5787,7 +5837,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     match renderTasks.DeferredStatic.TryGetValue pipelineName with
                     | (true, item) ->
                         for entry in item do
-                            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces Unprepassed [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces UnPrePassed [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
                             advanceBatch entry.Value.Count
                     | (false, _) -> ()
 
@@ -5796,14 +5846,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | (true, item) ->
                         for entry in item do
                             let struct (surface, preBatch) = entry.Value
-                            advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch Unprepassed frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                            advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch UnPrePassed frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
                     | (false, _) -> ()
 
                     // end deferred static surface rendering
                     endBatch ()
 
-            // deferred static surface clipped rendering, which has no prepass
-            if not prepass then
+            // deferred static surface clipped rendering, which has no pre-pass
+            if not prePass then
 
                 // TODO: consider getting rid of frame-based allocation here.
                 let pipelineNames =
@@ -5849,7 +5899,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     match renderTasks.DeferredStaticClipped.TryGetValue pipelineName with
                     | (true, item) ->
                         for entry in item do
-                            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces Unprepassed [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces UnPrePassed [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
                             advanceBatch entry.Value.Count
                     | (false, _) -> ()
         
@@ -5858,7 +5908,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | (true, item) ->
                         for entry in item do
                             let struct (surface, preBatch) = entry.Value
-                            advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch Unprepassed frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                            advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch UnPrePassed frustumInterior frustumExterior frustumImposter renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
                     | (false, _) -> ()
 
                     // end deferred static surface clipped rendering
@@ -5876,7 +5926,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // compute pipeline
                 let pipeline =
-                    if prepass then renderer.PhysicallyBasedPipelines.PrepassFoliagePipeline
+                    if prePass then
+                        match renderer.PhysicallyBasedPipelines.UserDefinedPrePassFoliagePipelines.TryGetValue pipelineName with
+                        | (true, pipeline) -> pipeline
+                        | (false, _) -> renderer.PhysicallyBasedPipelines.PrePassFoliagePipeline
                     else
                         match renderer.PhysicallyBasedPipelines.UserDefinedFoliagePipelines.TryGetValue pipelineName with
                         | (true, pipeline) -> pipeline
@@ -5909,7 +5962,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (true, item) ->
                     for entry in item do
                         let struct (surface, propertiesOverride, preBatch) = entry.Value
-                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepassMode frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prePassMode frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
                 | (false, _) -> ()
 
                 // end deferred foliage rendering
@@ -5927,7 +5980,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // compute pipeline
                 let pipeline =
-                    if prepass then renderer.PhysicallyBasedPipelines.PrepassFoliageClippedPipeline
+                    if prePass then
+                        match renderer.PhysicallyBasedPipelines.UserDefinedPrePassFoliageClippedPipelines.TryGetValue pipelineName with
+                        | (true, pipeline) -> pipeline
+                        | (false, _) -> renderer.PhysicallyBasedPipelines.PrePassFoliageClippedPipeline
                     else
                         match renderer.PhysicallyBasedPipelines.UserDefinedFoliageClippedPipelines.TryGetValue pipelineName with
                         | (true, pipeline) -> pipeline
@@ -5960,14 +6016,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (true, item) ->
                     for entry in item do
                         let struct (surface, propertiesOverride, preBatch) = entry.Value
-                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prepassMode frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                        advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch prePassMode frustumInterior frustumExterior frustumImposter renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
                 | (false, _) -> ()
 
                 // end deferred foliage clipped rendering
                 endBatch ()
 
-            // deferred animated rendering, which has no prepass
-            if not prepass then
+            // deferred animated rendering, which has no pre-pass
+            if not prePass then
                 let pipelineNames =
                     renderTasks.DeferredAnimated.Keys
                     |> Seq.map (fun name -> if name = Constants.Render.PipelineNameDefault || renderer.PhysicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.ContainsKey name then Some name else None)
@@ -5993,7 +6049,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         let surfaceKey = entry.Key
                         let parameters = entry.Value
                         VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces
-                            Unprepassed surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface
+                            UnPrePassed surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface
                             eyeDescriptorSet samplerDescriptorSet pipeline renderer
 
                     // end deferred animated rendering

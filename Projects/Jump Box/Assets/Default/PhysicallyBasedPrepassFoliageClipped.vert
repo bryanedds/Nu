@@ -1,6 +1,6 @@
 #version 450 core
 
-// Places clipped foliage for the depth prepass as PhysicallyBasedDeferredFoliageClipped.vert does. Its position
+// Places clipped foliage for the depth pre-pass as PhysicallyBasedDeferredFoliageClipped.vert does. Its position
 // computation must be kept in sync with that shader's so that both passes compute identical depth. Texture coordinates
 // are passed on for the alpha test.
 

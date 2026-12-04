@@ -1,6 +1,6 @@
 #version 450 core
 
-// Places terrain for the depth prepass as PhysicallyBasedDeferredTerrain.vert does. Its position computation must be
+// Places terrain for the depth pre-pass as PhysicallyBasedDeferredTerrain.vert does. Its position computation must be
 // kept in sync with that shader's so that both passes compute identical depth.
 
 struct Eye3dStruct

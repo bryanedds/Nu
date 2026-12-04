@@ -1947,7 +1947,8 @@ type Pipeline3dType =
 type UserDefinedPipeline3dDescriptor =
     { Pipeline3dType : Pipeline3dType
       PipelineName : string
-      ShaderPath : string
+      PrePassShaderPathOpt : string option
+      PerPassShaderPath : string
       UserDefinedImageNames : string array
       UserDefinedSettingNames : string array }
 

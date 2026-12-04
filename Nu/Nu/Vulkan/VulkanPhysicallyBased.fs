@@ -814,11 +814,11 @@ type PhysicallyBasedModel =
       SceneOpt : Assimp.Scene option
       PhysicallyBasedHierarchy : PhysicallyBasedPart array TreeNode }
 
-/// How a draw of physically-based deferred surfaces relates to the depth prepass.
-type PrepassMode =
-    | Unprepassed // the surfaces have no prepass, so they test and write depth as their material says
-    | Prepass // the surfaces' prepass, which writes only their depth
-    | Prepassed // the surfaces' geometry pass, which draws only where their depth equals what their prepass wrote
+/// How a draw of physically-based deferred surfaces relates to the depth pre-pass.
+type PrePassMode =
+    | UnPrePassed // the surfaces have no pre-pass, so they test and write depth as their material says
+    | PrePass // the surfaces' pre-pass, which writes only their depth
+    | PrePassed // the surfaces' geometry pass, which draws only where their depth equals what their pre-pass wrote
 
 /// Describes a physically-based depth pipeline that's loaded into GPU.
 type PhysicallyBasedShadowPipeline =
@@ -1046,9 +1046,9 @@ type PhysicallyBasedPipelines =
       ShadowTerrainPointPipeline : PhysicallyBasedDeferredTerrainPipeline
       ShadowTerrainSpotPipeline : PhysicallyBasedDeferredTerrainPipeline
       ShadowTerrainDirectionalPipeline : PhysicallyBasedDeferredTerrainPipeline
-      PrepassFoliagePipeline : PhysicallyBasedPipeline
-      PrepassFoliageClippedPipeline : PhysicallyBasedPipeline
-      PrepassTerrainPipeline : PhysicallyBasedDeferredTerrainPipeline
+      PrePassFoliagePipeline : PhysicallyBasedPipeline
+      PrePassFoliageClippedPipeline : PhysicallyBasedPipeline
+      PrePassTerrainPipeline : PhysicallyBasedDeferredTerrainPipeline
       DeferredStaticPipeline : PhysicallyBasedPipeline
       DeferredStaticClippedPipeline : PhysicallyBasedPipeline
       DeferredAnimatedPipeline : PhysicallyBasedPipeline
@@ -1069,6 +1069,9 @@ type PhysicallyBasedPipelines =
       DeferredAtmospherePipeline : PhysicallyBasedDeferredAtmospherePipeline
       ForwardStaticPipeline : PhysicallyBasedPipeline
       ForwardAnimatedPipeline : PhysicallyBasedPipeline
+      UserDefinedPrePassFoliagePipelines : Dictionary<string, PhysicallyBasedPipeline>
+      UserDefinedPrePassFoliageClippedPipelines : Dictionary<string, PhysicallyBasedPipeline>
+      UserDefinedPrePassTerrainPipelines : Dictionary<string, PhysicallyBasedDeferredTerrainPipeline>
       UserDefinedDeferredStaticPipelines : Dictionary<string, PhysicallyBasedPipeline>
       UserDefinedDeferredStaticClippedPipelines : Dictionary<string, PhysicallyBasedPipeline>
       UserDefinedDeferredAnimatedPipelines : Dictionary<string, PhysicallyBasedPipeline>
@@ -4739,7 +4742,7 @@ module PhysicallyBased =
 
     /// Draw a batch of physically-based deferred surfaces.
     let drawPhysicallyBasedDeferredSurfaces
-        (prepassMode : PrepassMode)
+        (prePassMode : PrePassMode)
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
@@ -4751,8 +4754,8 @@ module PhysicallyBased =
         (context : VulkanContext) =
 
         // only set up when there is a surface to render to avoid potentially utilizing destroyed textures, and only
-        // prepass a surface that writes depth since depth is all that the prepass writes
-        if surfacesCount > 0 && (not prepassMode.IsPrepass || material.DepthWrite) then
+        // pre-pass a surface that writes depth since depth is all that the pre-pass writes
+        if surfacesCount > 0 && (not prePassMode.IsPrePass || material.DepthWrite) then
 
             // only draw when required vkPipeline exists
             match Pipeline.tryGetVkPipeline VulkanUnblended material.CullMode pipeline.Pipeline with
@@ -4790,13 +4793,13 @@ module PhysicallyBased =
                             VulkanBuffer.uploadData sizeof<Matrix4x4> (min bones.Length Constants.Render.BonesMax) bonesPin.NativeInt pipeline.BoneUniform context
                             Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.BoneUniform vkSet
 
-                // set up pipeline, where a prepassed surface that writes depth is drawn only where its depth equals
-                // what its prepass wrote
+                // set up pipeline, where a pre-passed surface that writes depth is drawn only where its depth equals
+                // what its pre-pass wrote
                 let (depthTest, depthWrite) =
-                    match prepassMode with
-                    | Unprepassed -> (material.DepthTest, material.DepthWrite)
-                    | Prepass -> (material.DepthTest, true)
-                    | Prepassed -> if material.DepthWrite then (EqualTest, false) else (material.DepthTest, false)
+                    match prePassMode with
+                    | UnPrePassed -> (material.DepthTest, material.DepthWrite)
+                    | PrePass -> (material.DepthTest, true)
+                    | PrePassed -> if material.DepthWrite then (EqualTest, false) else (material.DepthTest, false)
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, not depthTest.IsAlwaysPassTest)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, depthWrite)
@@ -7462,14 +7465,14 @@ module PhysicallyBased =
                 shadowTextureArrayZAttachment.ImageFormat
                 context
 
-        // create prepass foliage pipeline
+        // create pre-pass foliage pipeline
         let (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) =
             attachments.GeometryAttachments
-        let prepassFoliagePipeline =
+        let prePassFoliagePipeline =
             createPhysicallyBasedPipeline
                 lightMapsMax
                 lightsMax
-                Constants.Paths.PhysicallyBasedPrepassFoliageShaderFilePath
+                Constants.Paths.PhysicallyBasedPrePassFoliageShaderFilePath
                 [|VulkanUnblended|]
                 [|CullNone; CullBack; CullFront|]
                 StaticVertices
@@ -7477,12 +7480,12 @@ module PhysicallyBased =
                 depthBuffer.ImageFormat
                 context
 
-        // create prepass foliage clipped pipeline
-        let prepassFoliageClippedPipeline =
+        // create pre-pass foliage clipped pipeline
+        let prePassFoliageClippedPipeline =
             createPhysicallyBasedPipeline
                 lightMapsMax
                 lightsMax
-                Constants.Paths.PhysicallyBasedPrepassFoliageClippedShaderFilePath
+                Constants.Paths.PhysicallyBasedPrePassFoliageClippedShaderFilePath
                 [|VulkanUnblended|]
                 [|CullNone; CullBack; CullFront|]
                 StaticVertices
@@ -7490,10 +7493,10 @@ module PhysicallyBased =
                 depthBuffer.ImageFormat
                 context
 
-        // create prepass terrain pipeline
-        let prepassTerrainPipeline =
+        // create pre-pass terrain pipeline
+        let prePassTerrainPipeline =
             createPhysicallyBasedTerrainPipeline
-                Constants.Paths.PhysicallyBasedPrepassTerrainShaderFilePath
+                Constants.Paths.PhysicallyBasedPrePassTerrainShaderFilePath
                 [||]
                 depthBuffer.ImageFormat
                 context
@@ -7644,9 +7647,9 @@ module PhysicallyBased =
               ShadowTerrainPointPipeline = shadowTerrainPointPipeline
               ShadowTerrainSpotPipeline = shadowTerrainSpotPipeline
               ShadowTerrainDirectionalPipeline = shadowTerrainDirectionalPipeline
-              PrepassFoliagePipeline = prepassFoliagePipeline
-              PrepassFoliageClippedPipeline = prepassFoliageClippedPipeline
-              PrepassTerrainPipeline = prepassTerrainPipeline
+              PrePassFoliagePipeline = prePassFoliagePipeline
+              PrePassFoliageClippedPipeline = prePassFoliageClippedPipeline
+              PrePassTerrainPipeline = prePassTerrainPipeline
               DeferredStaticPipeline = deferredStaticPipeline
               DeferredStaticClippedPipeline = deferredStaticClippedPipeline
               DeferredAnimatedPipeline = deferredAnimatedPipeline
@@ -7667,6 +7670,9 @@ module PhysicallyBased =
               DeferredAtmospherePipeline = deferredAtmospherePipeline
               ForwardStaticPipeline = forwardStaticPipeline
               ForwardAnimatedPipeline = forwardAnimatedPipeline
+              UserDefinedPrePassFoliagePipelines = dictPlus StringComparer.Ordinal []
+              UserDefinedPrePassFoliageClippedPipelines = dictPlus StringComparer.Ordinal []
+              UserDefinedPrePassTerrainPipelines = dictPlus StringComparer.Ordinal []
               UserDefinedDeferredStaticPipelines = dictPlus StringComparer.Ordinal []
               UserDefinedDeferredStaticClippedPipelines = dictPlus StringComparer.Ordinal []
               UserDefinedDeferredAnimatedPipelines = dictPlus StringComparer.Ordinal []
@@ -7708,9 +7714,9 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.ShadowTerrainPointPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ShadowTerrainSpotPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ShadowTerrainDirectionalPipeline.Pipeline
-        Pipeline.beginFrame physicallyBasedPipelines.PrepassFoliagePipeline.Pipeline
-        Pipeline.beginFrame physicallyBasedPipelines.PrepassFoliageClippedPipeline.Pipeline
-        Pipeline.beginFrame physicallyBasedPipelines.PrepassTerrainPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.PrePassFoliagePipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.PrePassFoliageClippedPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.PrePassTerrainPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredStaticPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredStaticClippedPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredAnimatedPipeline.Pipeline
@@ -7731,6 +7737,9 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardStaticPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassFoliagePipelines.Values do Pipeline.beginFrame pipeline.Pipeline
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassFoliageClippedPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassTerrainPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
@@ -7769,9 +7778,9 @@ module PhysicallyBased =
         destroyPhysicallyBasedDeferredTerrainPipeline physicallyBasedPipelines.ShadowTerrainPointPipeline context
         destroyPhysicallyBasedDeferredTerrainPipeline physicallyBasedPipelines.ShadowTerrainSpotPipeline context
         destroyPhysicallyBasedDeferredTerrainPipeline physicallyBasedPipelines.ShadowTerrainDirectionalPipeline context
-        destroyPhysicallyBasedPipeline physicallyBasedPipelines.PrepassFoliagePipeline context
-        destroyPhysicallyBasedPipeline physicallyBasedPipelines.PrepassFoliageClippedPipeline context
-        destroyPhysicallyBasedDeferredTerrainPipeline physicallyBasedPipelines.PrepassTerrainPipeline context
+        destroyPhysicallyBasedPipeline physicallyBasedPipelines.PrePassFoliagePipeline context
+        destroyPhysicallyBasedPipeline physicallyBasedPipelines.PrePassFoliageClippedPipeline context
+        destroyPhysicallyBasedDeferredTerrainPipeline physicallyBasedPipelines.PrePassTerrainPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredStaticPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredStaticClippedPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredAnimatedPipeline context
@@ -7792,6 +7801,9 @@ module PhysicallyBased =
         destroyPhysicallyBasedDeferredAtmospherePipeline physicallyBasedPipelines.DeferredAtmospherePipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardStaticPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardAnimatedPipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassFoliagePipelines.Values do destroyPhysicallyBasedPipeline pipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassFoliageClippedPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassTerrainPipelines.Values do destroyPhysicallyBasedDeferredTerrainPipeline pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
@@ -7830,9 +7842,9 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowTerrainPointPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowTerrainSpotPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowTerrainDirectionalPipeline.Pipeline context
-        Pipeline.reloadShaders physicallyBasedPipelines.PrepassFoliagePipeline.Pipeline context
-        Pipeline.reloadShaders physicallyBasedPipelines.PrepassFoliageClippedPipeline.Pipeline context
-        Pipeline.reloadShaders physicallyBasedPipelines.PrepassTerrainPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.PrePassFoliagePipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.PrePassFoliageClippedPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.PrePassTerrainPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredStaticPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredStaticClippedPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredAnimatedPipeline.Pipeline context
@@ -7853,6 +7865,9 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardStaticPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassFoliagePipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassFoliageClippedPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedPrePassTerrainPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context

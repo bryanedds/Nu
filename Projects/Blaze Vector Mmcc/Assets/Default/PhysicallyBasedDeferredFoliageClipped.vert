@@ -89,7 +89,7 @@ layout(location = 10) flat out vec4 userDefinedSettingsOut[2];
 layout(location = 12) out vec3 tintOut;
 layout(location = 13) out float roughenOut;
 
-// position is invariant so that PhysicallyBasedPrepassFoliageClipped.vert, which mirrors its computation, writes identical depth
+// position is invariant so that PhysicallyBasedPrePassFoliageClipped.vert, which mirrors its computation, writes identical depth
 invariant gl_Position;
 
 void main()

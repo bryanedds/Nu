@@ -29,14 +29,16 @@ type SandBox3dPlugin () =
     let DeferredStaticFlipped =
         { Pipeline3dType = DeferredStaticPipeline
           PipelineName = "DeferredStaticFlipped"
-          ShaderPath = "Assets/Gameplay/DeferredStaticFlipped"
+          PrePassShaderPathOpt = None
+          PerPassShaderPath = "Assets/Gameplay/DeferredStaticFlipped"
           UserDefinedImageNames = [|"TestImageOpt"|]
           UserDefinedSettingNames = [|"TestSettingOpt"|] }
 
     let TerrainFlipped =
         { Pipeline3dType = TerrainPipeline
           PipelineName = "TerrainFlipped"
-          ShaderPath = "Assets/Gameplay/DeferredTerrainFlipped"
+          PrePassShaderPathOpt = None
+          PerPassShaderPath = "Assets/Gameplay/DeferredTerrainFlipped"
           UserDefinedImageNames = [||]
           UserDefinedSettingNames = [|"TestSettingOpt"|] }
 

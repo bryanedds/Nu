@@ -1,6 +1,6 @@
 #version 450 core
 
-// Places foliage for the depth prepass as PhysicallyBasedDeferredFoliage.vert does. Its position computation must be
+// Places foliage for the depth pre-pass as PhysicallyBasedDeferredFoliage.vert does. Its position computation must be
 // kept in sync with that shader's so that both passes compute identical depth.
 
 const float TAU = 6.28318530718;
