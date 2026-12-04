@@ -7,6 +7,8 @@ const float GAMMA = 2.2;
 const float ATTENUATION_CONSTANT = 1.0f;
 const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
 const float ENVIRONMENT_FILTER_REFRACTED_SATURATION = 2.0;
+const float SSRR_STEP_COUNT_MAX = 256;
+const bool SSRR_HIDDEN_FALLBACK = false; // whether refraction shows geometry that hides what a ray reaches
 const int LIGHT_MAPS_MAX = 2;
 const int LIGHTS_MAX = 9;
 const int SHADOW_TEXTURES_MAX = 12;
@@ -859,10 +861,9 @@ void computeSsrr(float depth, vec4 position, vec3 normal, float refractiveIndex,
     vec3 refractionView = refract(positionViewNormal, normalView, refractiveIndex);
     vec4 startView = vec4(positionView.xyz, 1.0);
     vec4 stopView = vec4(positionView.xyz + refractionView * lighting.ssrrDistanceCutoff, 1.0);
-    float eyeDistanceFromPlane = abs(dot(normalView, positionView.xyz));
 
     // compute the fragment at which to start marching
-    vec2 texSize = textureSize(sampler2D(depthTexture, filteredSampler), 0).xy;
+    vec2 texSize = textureSize(sampler2D(depthTexture, unfilteredSampler), 0).xy;
     vec4 startFrag4 = eye.projection * startView;
     vec2 startFrag = startFrag4.xy / startFrag4.w;
     startFrag = startFrag * 0.5 + 0.5;
@@ -886,82 +887,101 @@ void computeSsrr(float depth, vec4 position, vec3 normal, float refractiveIndex,
     float marchHorizontal = stopFrag.x - startFrag.x;
     float marchVertical = stopFrag.y - startFrag.y;
     bool shouldMarchHorizontal = abs(marchHorizontal) >= abs(marchVertical);
-    float stepCount = abs(shouldMarchHorizontal ? marchHorizontal : marchVertical) * lighting.ssrrDetail;
-    vec2 stepAmount = vec2(marchHorizontal, marchVertical) / max(stepCount, 0.001);
+    float stepCount = clamp(abs(shouldMarchHorizontal ? marchHorizontal : marchVertical) * lighting.ssrrDetail, 1.0, SSRR_STEP_COUNT_MAX); // NOTE: at least one step so rays heading nearly straight away from the eye don't overshoot.
+    vec2 stepAmount = vec2(marchHorizontal, marchVertical) / stepCount;
 
-    // march fragment
+    // march fragment until the ray passes behind geometry
     float currentProgressA = 0.0;
     float currentProgressB = 0.0;
-    float currentDepthView = 0.0;
+    float currentDepthView = -startView.z;
+    bool inFrontPrevious = true;
+    bool hit = false;
+    float hitFade = 0.0;
     for (int i = 0; i < stepCount && currentTexCoords.x >= 0.0 && currentTexCoords.x < 1.0 && currentTexCoords.y >= 0.0 && currentTexCoords.y < 1.0; ++i)
     {
-        // advance frag values
+        // advance frag values, remembering the progress of the previous step
+        currentProgressA = currentProgressB;
         currentFrag += stepAmount;
         currentTexCoords = currentFrag / texSize;
-        currentDepth = texture(sampler2D(depthTexture, filteredSampler), currentTexCoords).r;
+        currentDepth = texture(sampler2D(depthTexture, unfilteredSampler), currentTexCoords).r;
         currentPosition = depthToPosition(currentDepth, currentTexCoords);
         currentPositionView = eye.view * currentPosition;
         currentProgressB = length(currentFrag - startFrag) / lengthFrag;
         currentDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressB)); // NOTE: uses perspective correct interpolation for depth.
 
-        // compute depth delta and thickness based on view state
+        // compute depth delta based on view state
         float depthDelta = currentDepthView - -currentPositionView.z;
-        float thickness = max(pow(-currentPositionView.z, 32.0) * lighting.ssrrRayThickness, lighting.ssrrRayThickness);
 
-        // determine whether we hit geometry within acceptable thickness
-        if (currentDepth != 0.0 && depthDelta >= 0.0 && depthDelta <= thickness)
+        // determine whether the ray crossed behind geometry since the last step. Thickness isn't tested here since a
+        // coarse step can land far behind the surface it crossed, such as near an edge or when the ray heads away
+        // from the eye, so it's tested once refinement has narrowed down where the ray actually crossed
+        bool inFront = currentDepth == 0.0 || depthDelta < 0.0;
+        if (!inFront && inFrontPrevious)
         {
-            // perform refinements within walk
-            currentProgressB = currentProgressA + (currentProgressB - currentProgressA) * 0.5;
+            // refine by binary searching between the last step in front of geometry and the first step behind it
             for (int j = 0; j < lighting.ssrrRefinementsMax; ++j)
             {
-                // advance frag values
-                currentFrag = mix(startFrag, stopFrag, currentProgressB);
-                currentTexCoords = currentFrag / texSize;
-                currentDepth = texture(sampler2D(depthTexture, filteredSampler), currentTexCoords).r;
-                currentPosition = depthToPosition(currentDepth, currentTexCoords);
-                currentPositionView = eye.view * currentPosition;
-                currentDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressB)); // NOTE: uses perspective correct interpolation for depth.
+                // sample midway
+                float currentProgressMid = (currentProgressA + currentProgressB) * 0.5;
+                vec2 midFrag = mix(startFrag, stopFrag, currentProgressMid);
+                vec2 midTexCoords = midFrag / texSize;
+                float midDepth = texture(sampler2D(depthTexture, unfilteredSampler), midTexCoords).r;
+                vec4 midPositionView = eye.view * depthToPosition(midDepth, midTexCoords);
+                float midDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressMid));
 
-                // compute depth delta and thickness based on view state
-                float depthDelta = currentDepthView - -currentPositionView.z;
-                float thickness = max(pow(-currentPositionView.z, 32.0) * lighting.ssrrRayThickness, lighting.ssrrRayThickness);
-
-                // determine whether we hit geometry within acceptable thickness
-                if (currentDepth != 0.0 && depthDelta >= 0.0 && depthDelta <= thickness)
-                {
-                    // compute screen-space diffuse color
-                    diffuseScreen = texture(sampler2D(colorTexture, unfilteredSampler), currentTexCoords).rgb * lighting.ssrrIntensity;
-
-                    // compute diffuse surface weight
-                    diffuseSurfaceWeight =
-                        smoothstep(1.0 - subsurfaceCutoffMargin, 1.0, abs(currentPositionView.z - positionView.z) / subsurfaceCutoff) * // weight toward surface as penetration nears max depth
-                        (subsurfaceCutoff == 0.0 ? 0.0 : 1.0); // disable when cutoff is zero
-                    diffuseSurfaceWeight = clamp(diffuseSurfaceWeight, 0.0, 1.0);
-
-                    // compute diffuse screen-space weight
-                    diffuseScreenWeight =
-                        (1.0 - smoothstep(1.0 - lighting.ssrrDistanceCutoffMargin, 1.0, length(currentPositionView - positionView) / lighting.ssrrDistanceCutoff)) * // filter out as reflection point reaches max distance from fragment
-                        smoothstep(0.0, 0.5, eyeDistanceFromPlane) * // filter out as eye nears plane
-                        smoothstep(0.0, lighting.ssrrEdgeHorizontalMargin, min(currentTexCoords.x, 1.0 - currentTexCoords.x)) *
-                        smoothstep(0.0, lighting.ssrrEdgeVerticalMargin, min(currentTexCoords.y, 1.0 - currentTexCoords.y));
-                    diffuseScreenWeight = clamp(diffuseScreenWeight, 0.0, 1.0);
-                    break;
-                }
-
-                // continue in the same direction
-                float temp = currentProgressB;
-                currentProgressB = currentProgressB + (currentProgressB - currentProgressA) * 0.5;
-                currentProgressA = temp;
+                // narrow to whichever half contains the crossing
+                if (midDepth != 0.0 && midDepthView - -midPositionView.z >= 0.0) currentProgressB = currentProgressMid;
+                else currentProgressA = currentProgressMid;
             }
 
-            // fin
+            // take refined values
+            currentFrag = mix(startFrag, stopFrag, currentProgressB);
+            currentTexCoords = currentFrag / texSize;
+            currentDepth = texture(sampler2D(depthTexture, unfilteredSampler), currentTexCoords).r;
+            currentPosition = depthToPosition(currentDepth, currentTexCoords);
+            currentPositionView = eye.view * currentPosition;
+            currentDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressB));
+
+            // accept refined hit when within acceptable thickness, fading it as the ray lands further behind geometry
+            // so that hits near the edge of acceptable thickness don't switch sharply between neighboring texels
+            float refinedDepthDelta = currentDepthView - -currentPositionView.z;
+            float refinedThickness = max(-currentPositionView.z * lighting.ssrrRayThickness, lighting.ssrrRayThickness);
+            hit = currentDepth != 0.0 && refinedDepthDelta >= 0.0 && refinedDepthDelta <= refinedThickness;
+            hitFade = 1.0 - smoothstep(0.0, refinedThickness, refinedDepthDelta);
+
+            // when falling back to hidden geometry, accept any refined hit instead, showing the geometry the ray passed
+            // behind since what it actually reaches there is hidden from the screen. This removes light outlines around
+            // edges, but shows that geometry in place of the environment wherever a ray passes behind it
+            if (SSRR_HIDDEN_FALLBACK)
+            {
+                hit = currentDepth != 0.0;
+                hitFade = 1.0;
+            }
             break;
         }
+        inFrontPrevious = inFront;
     }
 
-    // otherwise loop
-    currentProgressA = currentProgressB;
+    // shade hit
+    if (hit)
+    {
+        // compute screen-space diffuse color
+        diffuseScreen = texture(sampler2D(colorTexture, filteredSampler), currentTexCoords).rgb * lighting.ssrrIntensity;
+
+        // compute diffuse surface weight
+        diffuseSurfaceWeight =
+            smoothstep(1.0 - subsurfaceCutoffMargin, 1.0, abs(currentPositionView.z - positionView.z) / subsurfaceCutoff) * // weight toward surface as penetration nears max depth
+            (subsurfaceCutoff == 0.0 ? 0.0 : 1.0); // disable when cutoff is zero
+        diffuseSurfaceWeight = clamp(diffuseSurfaceWeight, 0.0, 1.0);
+
+        // compute diffuse screen-space weight
+        diffuseScreenWeight =
+            (1.0 - smoothstep(1.0 - lighting.ssrrDistanceCutoffMargin, 1.0, length(currentPositionView - positionView) / lighting.ssrrDistanceCutoff)) * // filter out as reflection point reaches max distance from fragment
+            smoothstep(0.0, lighting.ssrrEdgeHorizontalMargin, min(currentTexCoords.x, 1.0 - currentTexCoords.x)) *
+            smoothstep(0.0, lighting.ssrrEdgeVerticalMargin, min(currentTexCoords.y, 1.0 - currentTexCoords.y)) *
+            hitFade; // filter out as ray lands further behind geometry
+        diffuseScreenWeight = clamp(diffuseScreenWeight, 0.0, 1.0);
+    }
 }
 
 void main()

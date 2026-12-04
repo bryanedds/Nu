@@ -4,8 +4,8 @@ struct ToneMappingStruct
 {
     float lightExposure;
     int autoExposureEnabled;
-    float autoExposureReference;
     float autoExposureStrength;
+    float autoExposureReference;
     float autoExposureScalarMin;
     float autoExposureScalarMax;
     int toneMapType;

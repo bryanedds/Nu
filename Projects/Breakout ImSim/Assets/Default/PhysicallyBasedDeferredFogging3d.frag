@@ -587,42 +587,40 @@ void main()
     // initialize fog accumulation
     vec3 fogAccum = vec3(0.0);
 
-    // ensure ssvf is enabled
+    // retrieve depth
     float depth = texture(sampler2D(depthTexture, unfilteredSampler), texCoords).r;
-    if (lighting.ssvfEnabled == 1)
+
+    // prepare to vary fog's density
+    float fogLodBias = computeFogLodBias();
+
+    // recover position from depth, or where nothing was written so that the sky shows, the view direction along
+    // which each light's fog is marched past the light's reach, which matches the fog of the scene beside it since
+    // fog light is averaged along a ray rather than summed
+    bool sky = depth == 0.0;
+    vec4 position = sky ? vec4(0.0) : depthToPosition(depth, texCoords);
+    vec3 skyDirection = vec3(0.0);
+    if (sky)
     {
-        // prepare to vary fog's density
-        float fogLodBias = computeFogLodBias();
+        vec4 rayView = eye.projectionInverse * vec4(texCoords * 2.0 - 1.0, 1.0, 1.0);
+        skyDirection = normalize((eye.viewInverse * vec4(rayView.xyz / rayView.w, 0.0)).xyz);
+    }
 
-        // recover position from depth, or where nothing was written so that the sky shows, the view direction along
-        // which each light's fog is marched past the light's reach, which matches the fog of the scene beside it since
-        // fog light is averaged along a ray rather than summed
-        bool sky = depth == 0.0;
-        vec4 position = sky ? vec4(0.0) : depthToPosition(depth, texCoords);
-        vec3 skyDirection = vec3(0.0);
-        if (sky)
+    // accumulate fog
+    for (int i = 0; i < lighting3.lightsCount; ++i)
+    {
+        Light3dStruct light = lights[i];
+        if (light.desireFog == 1)
         {
-            vec4 rayView = eye.projectionInverse * vec4(texCoords * 2.0 - 1.0, 1.0, 1.0);
-            skyDirection = normalize((eye.viewInverse * vec4(rayView.xyz / rayView.w, 0.0)).xyz);
-        }
-
-        // accumulate fog
-        for (int i = 0; i < lighting3.lightsCount; ++i)
-        {
-            Light3dStruct light = lights[i];
-            if (light.desireFog == 1)
+            // NOTE: a point or spot light reaches its cutoff from its origin, while a directional light's cutoff
+            // bounds its shadows from the eye.
+            float skyDistance = light.lightType < 2 ? length(light.origin - eye.center) + light.cutoff : light.cutoff;
+            vec4 lightPosition = sky ? vec4(eye.center + skyDirection * skyDistance, 1.0) : position;
+            switch (light.lightType)
             {
-                // NOTE: a point or spot light reaches its cutoff from its origin, while a directional light's cutoff
-                // bounds its shadows from the eye.
-                float skyDistance = light.lightType < 2 ? length(light.origin - eye.center) + light.cutoff : light.cutoff;
-                vec4 lightPosition = sky ? vec4(eye.center + skyDirection * skyDistance, 1.0) : position;
-                switch (light.lightType)
-                {
-                    case 0: { fogAccum += computeFogAccumPoint(lightPosition, light, fogLodBias); break; } // point
-                    case 1: { fogAccum += computeFogAccumSpot(lightPosition, light, fogLodBias); break; } // spot
-                    case 2: { fogAccum += computeFogAccumDirectional(lightPosition, light, fogLodBias); break; } // directional
-                    default: { fogAccum += computeFogAccumCascaded(lightPosition, light, fogLodBias); break; } // cascaded
-                }
+                case 0: { fogAccum += computeFogAccumPoint(lightPosition, light, fogLodBias); break; } // point
+                case 1: { fogAccum += computeFogAccumSpot(lightPosition, light, fogLodBias); break; } // spot
+                case 2: { fogAccum += computeFogAccumDirectional(lightPosition, light, fogLodBias); break; } // directional
+                default: { fogAccum += computeFogAccumCascaded(lightPosition, light, fogLodBias); break; } // cascaded
             }
         }
     }
