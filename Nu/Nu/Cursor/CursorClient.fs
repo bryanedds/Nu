@@ -184,7 +184,7 @@ type [<ReferenceEquality>] SdlCursorClient =
         match Dictionary.tryFind assetTag.PackageName cursorClient.CursorPackages with
         | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c
         | None ->
-            Log.info ("Loading Cursor package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+            Log.infoOnce ("Loading Cursor package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
             SdlCursorClient.tryLoadCursorPackage assetTag.PackageName cursorClient
             match Dictionary.tryFind assetTag.PackageName cursorClient.CursorPackages with
             | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c

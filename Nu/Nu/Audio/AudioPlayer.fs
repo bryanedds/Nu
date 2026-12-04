@@ -236,7 +236,7 @@ type [<ReferenceEquality>] SdlAudioPlayer =
         match Dictionary.tryFind assetTag.PackageName audioPlayer.AudioPackages with
         | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c
         | None ->
-            Log.info ("Loading Audio package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+            Log.infoOnce ("Loading Audio package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
             SdlAudioPlayer.tryLoadAudioPackage assetTag.PackageName audioPlayer
             match Dictionary.tryFind assetTag.PackageName audioPlayer.AudioPackages with
             | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c

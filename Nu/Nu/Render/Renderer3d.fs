@@ -2275,7 +2275,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     ValueSome asset
                 else VulkanRenderer3d.handleRenderAssetUnavailable assetTag renderer
             | None ->
-                Log.info ("Loading Render3d package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+                Log.infoOnce ("Loading Render3d package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
                 VulkanRenderer3d.tryLoadRenderPackage assetTag.PackageName renderer
                 match renderer.RenderPackages.TryGetValue assetTag.PackageName with
                 | (true, package) ->

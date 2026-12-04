@@ -77,7 +77,7 @@ module Symbolics =
         match Dictionary.tryFind assetTag.PackageName symbolics.SymbolPackages with
         | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c
         | None ->
-            Log.info ("Loading Symbol package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+            Log.infoOnce ("Loading Symbol package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
             tryLoadSymbolPackage assetTag.PackageName metadata symbolics
             match Dictionary.tryFind assetTag.PackageName symbolics.SymbolPackages with
             | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c

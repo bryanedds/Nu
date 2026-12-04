@@ -264,7 +264,7 @@ module Metadata =
             match AssetGraphOpt with
             | Some assetGraph ->
                 if assetGraph.PackageDescriptors.ContainsKey assetTag.PackageName then
-                    Log.info ("Loading Metadata package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+                    Log.infoOnce ("Loading Metadata package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
                     let package = tryGenerateMetadataPackage assetTag.PackageName assetGraph
                     MetadataPackagesLoaded.TryAdd (assetTag.PackageName, package) |> ignore<bool>
                     ValueSome package
