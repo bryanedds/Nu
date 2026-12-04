@@ -327,7 +327,9 @@ void main()
     vec4 position = depthToPosition(depth, texCoords);
 
     // retrieve remaining data from geometry buffers
-    vec3 albedo = texture(sampler2D(albedoPlusTexture, unfilteredSampler), texCoords).rgb;
+    vec4 albedoPlus = texture(sampler2D(albedoPlusTexture, unfilteredSampler), texCoords);
+    vec3 albedo = albedoPlus.rgb;
+    bool static_ = albedoPlus.a > 0.5; // only reflect from static surfaces since history assumes they don't move
     vec4 material = texture(sampler2D(materialTexture, unfilteredSampler), texCoords);
     vec3 normal = normalize(texture(sampler2D(normalPlusTexture, unfilteredSampler), texCoords).xyz);
     vec2 clearCoatPlus = texture(sampler2D(clearCoatPlusTexture, unfilteredSampler), texCoords).rg;
@@ -346,7 +348,7 @@ void main()
     vec3 specularScreen = vec3(0.0);
     float specularScreenWeight = 0.0;
     float hitDistance = 0.0;
-    if (towardEye <= lighting.ssrlTowardEyeCutoff && -positionView.z <= lighting.ssrlDepthCutoff && roughness <= lighting.ssrlRoughnessCutoff && slope <= lighting.ssrlSlopeCutoff)
+    if (static_ && towardEye <= lighting.ssrlTowardEyeCutoff && -positionView.z <= lighting.ssrlDepthCutoff && roughness <= lighting.ssrlRoughnessCutoff && slope <= lighting.ssrlSlopeCutoff)
     {
         // compute ssrl for the fragment
         computeSsrl(depth, position, albedo, roughness, metallic, normal, slope, specularScreen, specularScreenWeight, hitDistance);
