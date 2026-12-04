@@ -883,7 +883,8 @@ module WorldModule2 =
             let outputOverlayerFilePath = outputDirectory + "/" + Assets.Global.OverlayerFilePath
             try if File.Exists outputOverlayerFilePath then File.SetAttributes (outputOverlayerFilePath, FileAttributes.None)
                 File.Copy (inputOverlayerFilePath, outputOverlayerFilePath, true)
-                File.SetAttributes (outputOverlayerFilePath, FileAttributes.ReadOnly)
+                // NOTE: dummied out the following because it seems to be somehow responsible for the asset graph's file lock leaking when closing Gaia...
+                //File.SetAttributes (outputOverlayerFilePath, FileAttributes.ReadOnly)
 
                 // cache old overlayer and make new one
                 let overlayerOld = World.getOverlayer world
