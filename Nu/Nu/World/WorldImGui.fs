@@ -863,9 +863,9 @@ module WorldImGui =
                                         let mutable value = field
                                         let mutable valueStr = scstring value
                                         let valueEdited = ImGui.InputText (imageNames[index], &valueStr, 4096u)
+                                        if ImGui.IsItemFocused () then context.FocusProperty ()
+                                        ImGui.PopID ()
                                         try let value = scvalue<Image AssetTag> valueStr
-                                            if ImGui.IsItemFocused () then context.FocusProperty ()
-                                            ImGui.PopID ()
                                             Some (valueEdited, value :> obj)
                                         with _ -> Some (false, field)
                                     else Some (false, field)
@@ -1097,12 +1097,60 @@ module WorldImGui =
                 (false, edited, material :> obj)
 
             | :? Material as material ->
-                let tryReplaceUserDefinedImageOpt (fieldInfo : PropertyInfo) (field : obj) =
+                let editImageOpt (imageName : string) (imageDefault : Image AssetTag) (field : obj) =
+                    let mutable valueOpt = field :?> Image AssetTag voption
+                    let mutable isSome = valueOpt.IsSome
+                    let isSomeEdited = ImGui.Checkbox ("##" + imageName, &isSome)
+                    if ImGui.IsItemFocused () then context.FocusProperty ()
+                    if isSomeEdited then
+                        if isSome
+                        then valueOpt <- ValueSome imageDefault
+                        else valueOpt <- ValueNone
+                    match valueOpt with
+                    | ValueSome value ->
+                        ImGui.SameLine ()
+                        ImGui.PushID name
+                        let mutable value = value
+                        let mutable valueStr = scstring value
+                        let valueEdited = ImGui.InputText (imageName, &valueStr, 4096u)
+                        if ImGui.IsItemFocused () then context.FocusProperty ()
+                        ImGui.PopID ()
+                        try let value = scvalue<Image AssetTag> valueStr
+                            (isSomeEdited || valueEdited, ValueSome value :> obj)
+                        with _ -> (false, field)
+                    | ValueNone ->
+                        ImGui.SameLine ()
+                        ImGui.Text imageName
+                        (isSomeEdited, valueOpt :> obj)
+                let tryReplaceImageOpt (fieldInfo : PropertyInfo) (field : obj) =
                     match Seq.tryExactlyOne context.SelectedEntities with
                     | Some selectedEntity ->
+                        let sharedImageSubstring = "SharedImage"
                         let userDefinedImageSubstring = "UserDefinedImage"
                         let optSubstring = "Opt"
-                        if fieldInfo.Name.StartsWith userDefinedImageSubstring && fieldInfo.Name.EndsWith optSubstring then
+                        if fieldInfo.Name.StartsWith sharedImageSubstring && fieldInfo.Name.EndsWith optSubstring then
+                            let indexStr = fieldInfo.Name.Substring (sharedImageSubstring.Length, fieldInfo.Name.Length - sharedImageSubstring.Length - optSubstring.Length)
+                            let indexOpt =
+                                match Int32.TryParse indexStr with
+                                | (true, number) -> Some number
+                                | (false, _) -> None
+                            match indexOpt with
+                            | Some index ->
+                                let imageNames =
+                                    selectedEntity.GetFacets world
+                                    |> Array.tryPick (fun facet -> Map.tryFind (getTypeName facet) Constants.Render.FacetSharedImageNames)
+                                    |> Option.defaultValue [||]
+                                if index < imageNames.Length then
+                                    let imageDefault =
+                                        match index with
+                                        | 0 -> Assets.Default.SharedImage0
+                                        | 1 -> Assets.Default.SharedImage1
+                                        | 2 -> Assets.Default.SharedImage2
+                                        | _ -> failwithumf ()
+                                    Some (editImageOpt imageNames[index] imageDefault field)
+                                else Some (false, field)
+                            | None -> Some (false, field)
+                        elif fieldInfo.Name.StartsWith userDefinedImageSubstring && fieldInfo.Name.EndsWith optSubstring then
                             let indexStr = fieldInfo.Name.Substring (userDefinedImageSubstring.Length, fieldInfo.Name.Length - userDefinedImageSubstring.Length - optSubstring.Length)
                             let indexOpt =
                                 match Int32.TryParse indexStr with
@@ -1143,30 +1191,7 @@ module WorldImGui =
                                             | 1 -> Assets.Default.UserDefinedImage1
                                             | 2 -> Assets.Default.UserDefinedImage2
                                             | _ -> failwithumf ()
-                                        let mutable valueOpt = field :?> Image AssetTag voption
-                                        let mutable isSome = valueOpt.IsSome
-                                        let isSomeEdited = ImGui.Checkbox ("##" + imageNames[index], &isSome)
-                                        if ImGui.IsItemFocused () then context.FocusProperty ()
-                                        if isSomeEdited then
-                                            if isSome
-                                            then valueOpt <- ValueSome (asset index)
-                                            else valueOpt <- ValueNone
-                                        match valueOpt with
-                                        | ValueSome value ->
-                                            ImGui.SameLine ()
-                                            ImGui.PushID name
-                                            let mutable value = value
-                                            let mutable valueStr = scstring value
-                                            let valueEdited = ImGui.InputText (imageNames[index], &valueStr, 4096u)
-                                            try let value = scvalue<Image AssetTag> valueStr
-                                                if ImGui.IsItemFocused () then context.FocusProperty ()
-                                                ImGui.PopID ()
-                                                Some (isSomeEdited || valueEdited, ValueSome value :> obj)
-                                            with _ -> Some (false, field)
-                                        | ValueNone ->
-                                            ImGui.SameLine ()
-                                            ImGui.Text imageNames[index]
-                                            Some (isSomeEdited, valueOpt :> obj)
+                                        Some (editImageOpt imageNames[index] (asset index) field)
                                     else Some (false, field)
                                 | (false, _) -> Some (false, field)
                             | None -> Some (false, field)
@@ -1202,7 +1227,7 @@ module WorldImGui =
                                 Some (isSomeEdited, pipelineNameOpt :> obj)
                         else None
                     | None -> None
-                World.imGuiEditPropertyRecordPlus tryReplaceUserDefinedImageOpt false name (typeof<Material>) material context world
+                World.imGuiEditPropertyRecordPlus tryReplaceImageOpt false name (typeof<Material>) material context world
             | :? MaterialProperties as properties ->
                 let editSettingOpt (settingName : string) (field : obj) =
                     let mutable valueOpt = field :?> single voption
