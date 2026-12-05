@@ -1204,12 +1204,51 @@ module WorldImGui =
                     | None -> None
                 World.imGuiEditPropertyRecordPlus tryReplaceUserDefinedImageOpt false name (typeof<Material>) material context world
             | :? MaterialProperties as properties ->
-                let tryReplaceUserDefinedSettingOpt (fieldInfo : PropertyInfo) (field : obj) =
+                let editSettingOpt (settingName : string) (field : obj) =
+                    let mutable valueOpt = field :?> single voption
+                    let mutable isSome = valueOpt.IsSome
+                    let isSomeEdited = ImGui.Checkbox ("##" + settingName, &isSome)
+                    if ImGui.IsItemFocused () then context.FocusProperty ()
+                    if isSomeEdited then
+                        if isSome
+                        then valueOpt <- ValueSome 0.0f
+                        else valueOpt <- ValueNone
+                    match valueOpt with
+                    | ValueSome value ->
+                        ImGui.SameLine ()
+                        ImGui.PushID name
+                        let mutable value = value
+                        let valueEdited = ImGui.DragFloat (settingName, &value, context.SnapDrag)
+                        if ImGui.IsItemFocused () then context.FocusProperty ()
+                        ImGui.PopID ()
+                        (isSomeEdited || valueEdited, ValueSome value :> obj)
+                    | ValueNone ->
+                        ImGui.SameLine ()
+                        ImGui.Text settingName
+                        (isSomeEdited, valueOpt :> obj)
+                let tryReplaceSettingOpt (fieldInfo : PropertyInfo) (field : obj) =
                     match Seq.tryExactlyOne context.SelectedEntities with
                     | Some selectedEntity ->
+                        let sharedSettingSubstring = "SharedSetting"
                         let userDefinedSettingSubstring = "UserDefinedSetting"
                         let optSubstring = "Opt"
-                        if fieldInfo.Name.StartsWith userDefinedSettingSubstring && fieldInfo.Name.EndsWith optSubstring then
+                        if fieldInfo.Name.StartsWith sharedSettingSubstring && fieldInfo.Name.EndsWith optSubstring then
+                            let indexStr = fieldInfo.Name.Substring (sharedSettingSubstring.Length, fieldInfo.Name.Length - sharedSettingSubstring.Length - optSubstring.Length)
+                            let indexOpt =
+                                match Int32.TryParse indexStr with
+                                | (true, number) -> Some number
+                                | (false, _) -> None
+                            match indexOpt with
+                            | Some index ->
+                                let settingNames =
+                                    selectedEntity.GetFacets world
+                                    |> Array.tryPick (fun facet -> Map.tryFind (getTypeName facet) Constants.Render.FacetSharedSettingNames)
+                                    |> Option.defaultValue [||]
+                                if index < settingNames.Length
+                                then Some (editSettingOpt settingNames[index] field)
+                                else Some (false, field)
+                            | None -> Some (false, field)
+                        elif fieldInfo.Name.StartsWith userDefinedSettingSubstring && fieldInfo.Name.EndsWith optSubstring then
                             let indexStr = fieldInfo.Name.Substring (userDefinedSettingSubstring.Length, fieldInfo.Name.Length - userDefinedSettingSubstring.Length - optSubstring.Length)
                             let indexOpt =
                                 match Int32.TryParse indexStr with
@@ -1248,33 +1287,13 @@ module WorldImGui =
                                 | (true, pipelineDescriptor) ->
                                     let settingNames = pipelineDescriptor.UserDefinedSettingNames
                                     if index < settingNames.Length then
-                                        let mutable valueOpt = field :?> single voption
-                                        let mutable isSome = valueOpt.IsSome
-                                        let isSomeEdited = ImGui.Checkbox ("##" + settingNames[index], &isSome)
-                                        if ImGui.IsItemFocused () then context.FocusProperty ()
-                                        if isSomeEdited then
-                                            if isSome
-                                            then valueOpt <- ValueSome 0.0f
-                                            else valueOpt <- ValueNone
-                                        match valueOpt with
-                                        | ValueSome value ->
-                                            ImGui.SameLine ()
-                                            ImGui.PushID name
-                                            let mutable value = value
-                                            let valueEdited = ImGui.DragFloat (settingNames[index], &value, context.SnapDrag)
-                                            if ImGui.IsItemFocused () then context.FocusProperty ()
-                                            ImGui.PopID ()
-                                            Some (isSomeEdited || valueEdited, ValueSome value :> obj)
-                                        | ValueNone ->
-                                            ImGui.SameLine ()
-                                            ImGui.Text settingNames[index]
-                                            Some (isSomeEdited, valueOpt :> obj)
+                                        Some (editSettingOpt settingNames[index] field)
                                     else Some (false, field)
                                 | (false, _) -> Some (false, field)
                             | None -> Some (false, field)
                         else None
                     | None -> None
-                World.imGuiEditPropertyRecordPlus tryReplaceUserDefinedSettingOpt false name (typeof<MaterialProperties>) properties context world
+                World.imGuiEditPropertyRecordPlus tryReplaceSettingOpt false name (typeof<MaterialProperties>) properties context world
             | :? AtmosphereProperties as atmosphereProperties ->
                 let mutable atmosphereEdited = false
                 let mutable aerialPerspectiveScalar = atmosphereProperties.AerialPerspectiveScalar
