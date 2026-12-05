@@ -39,6 +39,7 @@ type ImageFormat =
     | Rgba32f
     | Rgb32f
     | Rg32f
+    | Rg16f
     | R16f
     | R32f
     | Bc3
@@ -61,6 +62,7 @@ type ImageFormat =
         | Rgba32f -> VkFormat.R32G32B32A32Sfloat
         | Rgb32f -> VkFormat.R32G32B32Sfloat
         | Rg32f -> VkFormat.R32G32Sfloat
+        | Rg16f -> VkFormat.R16G16Sfloat
         | R16f -> VkFormat.R16Sfloat
         | R32f -> VkFormat.R32Sfloat
         | Bc3 -> VkFormat.Bc3UnormBlock
@@ -86,6 +88,7 @@ type ImageFormat =
         | Astc -> true
         | Rgb32f
         | Rg32f
+        | Rg16f
         | R16f
         | R32f
         | D16
@@ -105,6 +108,7 @@ type ImageFormat =
         | Rgba32f
         | Rgb32f
         | Rg32f
+        | Rg16f
         | R16f
         | R32f
         | Bc3
@@ -127,6 +131,7 @@ type ImageFormat =
         | Rgba32f -> width * height * 16
         | Rgb32f -> width * height * 12
         | Rg32f -> width * height * 8
+        | Rg16f -> width * height * 4
         | R16f -> width * height * 2
         | R32f -> width * height * 4
         | Bc3
@@ -511,6 +516,7 @@ module Hl =
             | Rgba32f
             | Rgb32f
             | Rg32f
+            | Rg16f
             | R16f
             | R32f
             | Bc3
@@ -540,7 +546,7 @@ module Hl =
                     checkAttachmentFormat vkPhysicalDevice Rgba32f
                 | Rgba32f ->
                     checkAttachmentFormat vkPhysicalDevice Rgba16f
-                | Rgba8 | Rg8 | R8 | Rgba16f | Rg32f | R16f | R32f ->
+                | Rgba8 | Rg8 | R8 | Rgba16f | Rg32f | Rg16f | R16f | R32f ->
                     Log.fail ("Vulkan attachment image format '" + scstring format.VkFormat + "' support is absent but required. Further, it's a requirement in the Vulkan specification!")
                 | D32f ->
                     checkAttachmentFormat vkPhysicalDevice D32fs8ui

@@ -614,6 +614,9 @@ module EnvironmentDispatcherExtensions =
         member this.GetFoliages world : Entity Address list = this.Get (nameof this.Foliages) world
         member this.SetFoliages (value : Entity Address list) world = this.Set (nameof this.Foliages) value world
         member this.Foliages = lens (nameof this.Foliages) this this.GetFoliages this.SetFoliages
+        member this.GetWaters world : Entity Address list = this.Get (nameof this.Waters) world
+        member this.SetWaters (value : Entity Address list) world = this.Set (nameof this.Waters) value world
+        member this.Waters = lens (nameof this.Waters) this this.GetWaters this.SetWaters
 
         /// Begin transitioning from the current weather state to the given one over the given time.
         member this.TransitionWeather (target : WeatherState) (transitionTime : GameTime) world =
@@ -624,8 +627,8 @@ module EnvironmentDispatcherExtensions =
 /// time of day and the look of its sky, sun, moon, and stars into its atmosphere and sky box, its ground height into
 /// its atmosphere and fog, and its ambient lighting into its atmosphere, transitions its weather state toward a target
 /// state, and drives from its weather state the precipitation, wind, surfaces, and lightning of its weather, the clouds
-/// of its atmosphere, its fog, its sky box, and the wind of its foliages, along with the light that its weather's
-/// precipitation scatters and the ceiling that it falls from.
+/// of its atmosphere, its fog, its sky box, the wind of its foliages, and the waves of its waters, along with the light
+/// that its weather's precipitation scatters and the ceiling that it falls from.
 type EnvironmentDispatcher () =
     inherit Entity3dDispatcher (false, false, false)
 
@@ -771,7 +774,8 @@ type EnvironmentDispatcher () =
         | None -> ()
 
     // drive from the weather state the weather's precipitation, wind, surfaces, and lightning along with the light that
-    // its precipitation scatters and the ceiling that it falls from, then the atmosphere, fog, sky box, and foliages
+    // its precipitation scatters and the ceiling that it falls from, then the atmosphere, fog, sky box, foliages, and
+    // waters
     static let driveWeather (entity : Entity) world =
 
         // drive weather
@@ -827,6 +831,15 @@ type EnvironmentDispatcher () =
                 foliage.SetWindSpeed windSpeed world
             | Some _ | None -> ()
 
+        // drive waters
+        for waterAddress in entity.GetWaters world do
+            match tryResolve waterAddress entity with
+            | Some water when water.GetExists world && water.Has<WaterFacet> world ->
+                if windSpeed > 0.0f then water.SetWaveDirection (wind / windSpeed) world
+                water.SetWaveHeight state.WaveHeight world
+                water.SetWaveChoppiness state.WaveChoppiness world
+            | Some _ | None -> ()
+
     static let beginWeatherTransition (entity : Entity) world =
         entity.SetWeatherTransitionSource (entity.GetWeatherState world) world
         let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
@@ -872,7 +885,8 @@ type EnvironmentDispatcher () =
          define Entity.AtmosphereAmbientBrightness 0.5f // scales the atmosphere's light map where no probe applies
          define Entity.Lighting3dConfigEntity (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Lighting3dConfig"|])
          define Entity.SkyBox (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "SkyBox"|])
-         define Entity.Foliages ([] : Entity Address list)]
+         define Entity.Foliages ([] : Entity Address list)
+         define Entity.Waters ([] : Entity Address list)]
 
     override this.PresenceOverride =
         ValueSome Omnipresent
@@ -908,6 +922,7 @@ type EnvironmentDispatcher () =
         World.monitor (nameof handleWeatherDriveChange) entity.Lighting3dConfigEntity.ChangeEvent entity world
         World.monitor (nameof handleWeatherDriveChange) entity.SkyBox.ChangeEvent entity world
         World.monitor (nameof handleWeatherDriveChange) entity.Foliages.ChangeEvent entity world
+        World.monitor (nameof handleWeatherDriveChange) entity.Waters.ChangeEvent entity world
 
         // begin transitioning and drive once the frame's entities have registered since what this controls and drives
         // may register after this entity, starting the weather's accumulations at the state's rather than accumulating
@@ -1356,6 +1371,19 @@ type FoliageDispatcher () =
 
     static member Facets =
         [typeof<FoliageFacet>]
+
+/// Gives an entity the base behavior of a body of water surrounding a terrain.
+type WaterDispatcher () =
+    inherit Entity3dDispatcher (false, false, false)
+
+    static member Properties =
+        [define Entity.CastShadow false]
+
+    static member Facets =
+        [typeof<WaterFacet>]
+
+    override this.PresenceOverride =
+        ValueSome Omnipresent
 
 [<AutoOpen>]
 module Nav3dConfigDispatcherExtensions =

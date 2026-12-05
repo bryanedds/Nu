@@ -1942,6 +1942,7 @@ type Pipeline3dType =
     | FoliagePipeline
     | FoliageClippedPipeline
     | TerrainPipeline
+    | WaterPipeline
 
 /// Describes a user-defined 3d rendering pipeline.
 type UserDefinedPipeline3dDescriptor =

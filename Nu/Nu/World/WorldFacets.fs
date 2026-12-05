@@ -4429,6 +4429,9 @@ module FoliageFacetExtensions =
         member this.GetDrawDistance world : single = this.Get (nameof this.DrawDistance) world
         member this.SetDrawDistance (value : single) world = this.Set (nameof this.DrawDistance) value world
         member this.DrawDistance = lens (nameof this.DrawDistance) this this.GetDrawDistance this.SetDrawDistance
+        member this.GetLodDistance world : single = this.Get (nameof this.LodDistance) world
+        member this.SetLodDistance (value : single) world = this.Set (nameof this.LodDistance) value world
+        member this.LodDistance = lens (nameof this.LodDistance) this this.GetLodDistance this.SetLodDistance
         member this.GetCollapseBegin world : single = this.Get (nameof this.CollapseBegin) world
         member this.SetCollapseBegin (value : single) world = this.Set (nameof this.CollapseBegin) value world
         member this.CollapseBegin = lens (nameof this.CollapseBegin) this this.GetCollapseBegin this.SetCollapseBegin
@@ -4497,6 +4500,10 @@ module FoliageFacetExtensions =
         member this.GustTime = lens (nameof this.GustTime) this this.GetGustTime this.SetGustTime
 
 /// Augments an entity with wind-blown foliage covering a terrain.
+/// NOTE: a static model whose name ends in 0 is the finest of its levels of detail, with coarser levels named by the
+/// digits after it (Tree0, Tree1, Tree2...), each cell using a coarser level for each lod distance it is from the eye.
+/// The levels should share the finest level's bounds, since instances are sized by it. A static model whose name ends
+/// otherwise is used at every distance.
 /// NOTE: the optional control image is sampled across the terrain with its first row at the terrain's minimum z and
 /// its first column at the terrain's minimum x. Its RG channels are a lean in x and z encoded like a normal map, B is
 /// density, and A is height. It should be uncompressed, such as by giving its name a _u suffix.
@@ -4508,6 +4515,18 @@ type FoliageFacet () =
         match tryResolve (entity.GetTerrain world) entity with
         | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world -> Some terrain
         | Some _ | None -> None
+
+    // find the levels of detail of a static model, finest first, from the digit its name ends in
+    static let findLods (staticModel : StaticModel AssetTag) =
+        let name = staticModel.AssetName
+        if name.EndsWith "0" then
+            let stem = name.Substring (0, dec name.Length)
+            let coarser =
+                Seq.init (dec Constants.Foliage.LodsMax) (fun i -> stem + string (inc i))
+                |> Seq.map (asset<StaticModel> staticModel.PackageName)
+                |> Seq.takeWhile (Metadata.tryGetStaticModelMetadata >> ValueOption.isSome)
+            Array.ofSeq (Seq.append [staticModel] coarser)
+        else [|staticModel|]
 
     // attempt to read the pixels of an uncompressed image as colors in [0, 1]
     static let tryReadImage (image : Image AssetTag) =
@@ -4696,7 +4715,9 @@ type FoliageFacet () =
                       Variation = generateVariation seed
                       ControlOpt = Option.bind tryReadImage controlImageOpt
                       ModelBounds = model.Bounds
-                      SurfaceCount = model.Surfaces.Length
+                      Lods =
+                        findLods staticModel
+                        |> Array.map (fun lod -> struct (lod, (Metadata.getStaticModelMetadata lod).Surfaces.Length))
                       Cells = [||] }
 
                 // generate the instances of a cell
@@ -4808,7 +4829,8 @@ type FoliageFacet () =
                         if items.Length > 0
                         then items |> Array.fold (fun (bounds : Box3) item -> bounds.Combine item.Bounds) items[0].Bounds
                         else box3 (v3 cellMin.X bounds.Min.Y cellMin.Y) (v3 cellSize bounds.Size.Y cellSize)
-                    let preBatchIds = Array.init field.SurfaceCount (fun _ -> Gen.id)
+                    let preBatchIds =
+                        field.Lods |> Array.map (fun struct (_, surfaceCount) -> Array.init surfaceCount (fun _ -> Gen.id))
                     { Bounds = cellBounds; Items = items; PreBatchIds = preBatchIds }
 
                 // generate every cell of the terrain, in parallel since each cell is seeded independently
@@ -4867,6 +4889,7 @@ type FoliageFacet () =
          define Entity.Density 1.0f // instances per square meter at full density
          define Entity.CellSize 32.0f // edge length of the square cells that instances generate in
          define Entity.DrawDistance 64.0f // distance at which instances are fully collapsed into their roots
+         define Entity.LodDistance 32.0f // distance over which each level of detail is used before the next coarser one
          define Entity.CollapseBegin 0.75f // fraction of the draw distance at which instances begin collapsing
          define Entity.RoughenEnd 1.0f // fraction of the draw distance at which instances become fully rough
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
@@ -4941,10 +4964,12 @@ type FoliageFacet () =
             // instances beyond the draw distance from that origin.
             let drawDistance = max (entity.GetDrawDistance world) 0.0f
             let eyeCenter = World.getEye3dCenter world
+            let cellDistanceSquared (center : Vector3) (cell : FoliageCell) = // horizontally to the nearest point
+                let dx = max (max (cell.Bounds.Min.X - center.X) (center.X - cell.Bounds.Max.X)) 0.0f
+                let dz = max (max (cell.Bounds.Min.Z - center.Z) (center.Z - cell.Bounds.Max.Z)) 0.0f
+                dx * dx + dz * dz
             let withinDrawDistance (cell : FoliageCell) =
-                let dx = max (max (cell.Bounds.Min.X - eyeCenter.X) (eyeCenter.X - cell.Bounds.Max.X)) 0.0f
-                let dz = max (max (cell.Bounds.Min.Z - eyeCenter.Z) (eyeCenter.Z - cell.Bounds.Max.Z)) 0.0f
-                dx * dx + dz * dz <= drawDistance * drawDistance
+                cellDistanceSquared eyeCenter cell <= drawDistance * drawDistance
             let cullingOpt =
                 match renderPass with
                 | NormalPass ->
@@ -5014,14 +5039,21 @@ type FoliageFacet () =
                     |> Array.filter cellVisible
                     |> Array.sortBy (fun cell -> Vector3.DistanceSquared (cell.Bounds.Center, sortCenter))
 
-                // build pre-batches of the visible cells from their cached items
+                // build pre-batches of the visible cells from their cached items, each cell at the level of detail for
+                // its distance from where they render nearest first from
                 let material = entity.GetMaterial world
-                let staticModel = entity.GetStaticModel world
+                let lodDistance = entity.GetLodDistance world
+                let lodLast = dec field.Lods.Length
                 let preBatches = List<FoliagePreBatch> ()
                 for cell in cellsVisible do
-                    for surfaceIndex in 0 .. dec field.SurfaceCount do
+                    let lod =
+                        if lodDistance > 0.0f
+                        then min (int (sqrt (cellDistanceSquared sortCenter cell) / lodDistance)) lodLast
+                        else 0
+                    let struct (staticModel, surfaceCount) = field.Lods[lod]
+                    for surfaceIndex in 0 .. dec surfaceCount do
                         preBatches.Add
-                            { PreBatchId = cell.PreBatchIds[surfaceIndex]
+                            { PreBatchId = cell.PreBatchIds[lod][surfaceIndex]
                               PreBatchItems = cell.Items
                               Material = material
                               MaterialPropertiesOverride = ValueSome windProperties
@@ -5038,6 +5070,210 @@ type FoliageFacet () =
 
             | None -> ()
         | Some _ | None -> ()
+
+[<AutoOpen>]
+module WaterFacetExtensions =
+    type Entity with
+        member this.GetWaveDirection world : Vector2 = this.Get (nameof this.WaveDirection) world
+        member this.SetWaveDirection (value : Vector2) world = this.Set (nameof this.WaveDirection) value world
+        member this.WaveDirection = lens (nameof this.WaveDirection) this this.GetWaveDirection this.SetWaveDirection
+        member this.GetWaveHeight world : single = this.Get (nameof this.WaveHeight) world
+        member this.SetWaveHeight (value : single) world = this.Set (nameof this.WaveHeight) value world
+        member this.WaveHeight = lens (nameof this.WaveHeight) this this.GetWaveHeight this.SetWaveHeight
+        member this.GetWaveChoppiness world : single = this.Get (nameof this.WaveChoppiness) world
+        member this.SetWaveChoppiness (value : single) world = this.Set (nameof this.WaveChoppiness) value world
+        member this.WaveChoppiness = lens (nameof this.WaveChoppiness) this this.GetWaveChoppiness this.SetWaveChoppiness
+        member this.GetWaterShoreMapOpt world : WaterShoreMap option = this.Get (nameof this.WaterShoreMapOpt) world
+        member this.SetWaterShoreMapOpt (value : WaterShoreMap option) world = this.Set (nameof this.WaterShoreMapOpt) value world
+        member this.WaterShoreMapOpt = lens (nameof this.WaterShoreMapOpt) this this.GetWaterShoreMapOpt this.SetWaterShoreMapOpt
+
+/// Augments an entity with a body of water whose surface follows the eye out to the horizon. Its height is the sea
+/// level, its waves travel and steepen with the wind, and its shallows, shoreline, and foam are measured from the depth
+/// of the water above the terrain that it surrounds.
+type WaterFacet () =
+    inherit Facet (false, false, false)
+
+    // attempt to get the terrain that this water surrounds
+    static let tryGetTerrain (entity : Entity) world =
+        match tryResolve (entity.GetTerrain world) entity with
+        | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world -> Some terrain
+        | Some _ | None -> None
+
+    // compute the distance of each cell of a grid from its nearest seed cell, from the squared distances of its cells
+    // to seeds, which are zero at seeds and a large number elsewhere, transforming each row and then each column in
+    // linear time (Felzenszwalb and Huttenlocher, 2012)
+    static let computeDistances (squared : single array) (resolution : Vector2i) (cellSize : Vector2) =
+        let transform (input : single array) (count : int) (spacing : single) (output : single array) =
+            let peaks = Array.zeroCreate<int> count
+            let bounds = Array.zeroCreate<single> (inc count)
+            let mutable k = 0
+            bounds[0] <- Single.MinValue
+            bounds[1] <- Single.MaxValue
+            for q in 1 .. dec count do
+                let xq = single q * spacing
+                let intersect () =
+                    let xp = single peaks[k] * spacing
+                    ((input[q] + xq * xq) - (input[peaks[k]] + xp * xp)) / (2.0f * (xq - xp))
+                let mutable s = intersect ()
+                while s <= bounds[k] do
+                    k <- dec k
+                    s <- intersect ()
+                k <- inc k
+                peaks[k] <- q
+                bounds[k] <- s
+                bounds[inc k] <- Single.MaxValue
+            k <- 0
+            for q in 0 .. dec count do
+                let xq = single q * spacing
+                while bounds[inc k] < xq do k <- inc k
+                let dx = xq - single peaks[k] * spacing
+                output[q] <- dx * dx + input[peaks[k]]
+        let squared = Array.copy squared
+        let row = Array.zeroCreate<single> resolution.X
+        let rowOut = Array.zeroCreate<single> resolution.X
+        for y in 0 .. dec resolution.Y do
+            Array.blit squared (y * resolution.X) row 0 resolution.X
+            transform row resolution.X cellSize.X rowOut
+            Array.blit rowOut 0 squared (y * resolution.X) resolution.X
+        let column = Array.zeroCreate<single> resolution.Y
+        let columnOut = Array.zeroCreate<single> resolution.Y
+        for x in 0 .. dec resolution.X do
+            for y in 0 .. dec resolution.Y do column[y] <- squared[y * resolution.X + x]
+            transform column resolution.Y cellSize.Y columnOut
+            for y in 0 .. dec resolution.Y do squared[y * resolution.X + x] <- columnOut[y]
+        Array.map sqrt squared
+
+    // attempt to measure the depth of the water and its distance out from shore across the terrain, sampling the
+    // terrain's height at each texel's center
+    static let tryCreateShoreMap (entity : Entity) (terrain : Entity) world =
+        let terrainBounds = terrain.GetBounds world
+        let seaLevel = (entity.GetPosition world).Y
+        match HeightMap.tryGetMetadata Metadata.tryGetFilePath terrainBounds v2One (terrain.GetHeightMap world) with
+        | ValueSome heightMapMetadata when heightMapMetadata.Resolution.X > 1 && heightMapMetadata.Resolution.Y > 1 ->
+
+            // sample the terrain's height bilinearly at a fraction across it
+            let heightResolution = heightMapMetadata.Resolution
+            let positions = heightMapMetadata.PositionsAndTexCoordses
+            let sampleHeight (u : single) (v : single) =
+                let x = Math.Clamp (u, 0.0f, 1.0f) * single (dec heightResolution.X)
+                let y = Math.Clamp (v, 0.0f, 1.0f) * single (dec heightResolution.Y)
+                let x0 = min (int x) (heightResolution.X - 2)
+                let y0 = min (int y) (heightResolution.Y - 2)
+                let tx = x - single x0
+                let ty = y - single y0
+                let height i j = (fst' positions[(y0 + j) * heightResolution.X + x0 + i]).Y
+                let top = height 0 0 + (height 1 0 - height 0 0) * tx
+                let bottom = height 0 1 + (height 1 1 - height 0 1) * tx
+                top + (bottom - top) * ty
+
+            // measure depths, where land has a negative depth
+            let resolution = v2i Constants.Water.ShoreMapResolution Constants.Water.ShoreMapResolution
+            let depths =
+                Array.init (resolution.X * resolution.Y) (fun i ->
+                    let u = (single (i % resolution.X) + 0.5f) / single resolution.X
+                    let v = (single (i / resolution.X) + 0.5f) / single resolution.Y
+                    seaLevel - sampleHeight u v)
+
+            // measure distances out from shore, capped where shore maps stop measuring them
+            let cellSize = v2 (terrainBounds.Size.X / single resolution.X) (terrainBounds.Size.Z / single resolution.Y)
+            let distanceMax = Constants.Water.ShoreDistanceMax
+            let squared = depths |> Array.map (fun depth -> if depth <= 0.0f then 0.0f else distanceMax * distanceMax * 4.0f)
+            let distances = computeDistances squared resolution cellSize
+
+            // fin
+            Some
+                { Bounds = box2 (v2 terrainBounds.Min.X terrainBounds.Min.Z) (v2 terrainBounds.Size.X terrainBounds.Size.Z)
+                  Resolution = resolution
+                  Texels = Array.map2 (fun depth distance -> v2 depth (min distance distanceMax)) depths distances }
+
+        | ValueSome _ | ValueNone -> None
+
+    // discard the measured shore map so that the next render measures it again from its changed inputs
+    static let handleShoreChange (evt : Event<ChangeData, Entity>) (world : World) =
+        evt.Subscriber.SetWaterShoreMapOpt None world
+        Cascade
+
+    // watch the terrain's inputs to the shore map
+    // NOTE: using manual unsubscription (in Unregister, which also runs when the facet is removed, and when the terrain
+    // address changes) since the terrain can change during the life of the facet.
+    static let subscribeTerrain (entity : Entity) world =
+        match tryGetTerrain entity world with
+        | Some terrain ->
+            World.subscribeFacetPlus Gen.id64 (nameof handleShoreChange) (terrain.ChangeEvent (nameof terrain.Transform)) entity (nameof WaterFacet) world |> ignore
+            World.subscribeFacetPlus Gen.id64 (nameof handleShoreChange) terrain.HeightMap.ChangeEvent entity (nameof WaterFacet) world |> ignore
+        | None -> ()
+
+    // stop watching the terrain at the given address, which may no longer exist
+    static let unsubscribeTerrain (terrainAddress : Entity Address) (entity : Entity) world =
+        match tryResolve terrainAddress entity with
+        | Some terrain ->
+            World.unsubscribeFacet5 (nameof handleShoreChange) (terrain.ChangeEvent (nameof terrain.Transform)) entity (nameof WaterFacet) world
+            World.unsubscribeFacet5 (nameof handleShoreChange) terrain.HeightMap.ChangeEvent entity (nameof WaterFacet) world
+        | None -> ()
+
+    // move the terrain subscriptions from the previously addressed terrain to the newly addressed one and discard the
+    // shore map measured from the old one
+    static let handleTerrainChange (evt : Event<ChangeData, Entity>) (world : World) =
+        let entity = evt.Subscriber
+        unsubscribeTerrain (evt.Data.Previous :?> Entity Address) entity world
+        subscribeTerrain entity world
+        entity.SetWaterShoreMapOpt None world
+        Cascade
+
+    static member Properties =
+        [define Entity.Presence Omnipresent
+         define Entity.Static true
+         define Entity.CastShadow false
+         define Entity.Material { Material.empty with NormalImageOpt = ValueSome Assets.Default.WaterNormal }
+         define Entity.MaterialProperties
+            { MaterialProperties.empty with
+                AlbedoOpt = ValueSome (Color (0.02f, 0.12f, 0.15f, 1.0f)) // color of light scattered within the water
+                RoughnessOpt = ValueSome 0.05f
+                RefractiveIndexOpt = ValueSome 0.75f } // the ratio of the refractive indices of air and water
+         define Entity.WaveDirection (v2 1.0f 0.5f) // horizontal direction (x, z) that waves travel toward
+         define Entity.WaveHeight 0.4f // from trough to crest of the largest waves
+         define Entity.WaveChoppiness 0.35f // from 0 to 1, how steep and sharp-crested waves become
+         define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
+         nonPersistent Entity.WaterShoreMapOpt None]
+
+    override this.Register (entity, world) =
+        World.sense (nameof handleShoreChange) (entity.ChangeEvent (nameof entity.Transform)) entity (nameof WaterFacet) world
+        World.sense (nameof handleTerrainChange) entity.Terrain.ChangeEvent entity (nameof WaterFacet) world
+        subscribeTerrain entity world
+
+    override this.Unregister (entity, world) =
+        unsubscribeTerrain (entity.GetTerrain world) entity world
+
+    override this.Render (renderPass, entity, world) =
+        match renderPass with
+        | NormalPass ->
+
+            // measure the shore map if it was discarded, doing so when rendering rather than updating so that water can
+            // be static
+            if (entity.GetWaterShoreMapOpt world).IsNone then
+                match tryGetTerrain entity world with
+                | Some terrain -> entity.SetWaterShoreMapOpt (tryCreateShoreMap entity terrain world) world
+                | None -> ()
+
+            // render water, its waves through their cycle by time
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let wavePhase = single ((time.Seconds / float Constants.Water.WaveCycle) % 1.0)
+            let waveDirection = entity.GetWaveDirection world
+            World.enqueueRenderMessage3d
+                (RenderWater
+                    { WaterId = entity.GetId world
+                      SeaLevel = (entity.GetPosition world).Y
+                      WaveDirection = if waveDirection.MagnitudeSquared > 0.0f then waveDirection.Normalized else v2 1.0f 0.0f
+                      WaveHeight = max (entity.GetWaveHeight world) 0.0f
+                      WaveChoppiness = Math.Clamp (entity.GetWaveChoppiness world, 0.0f, 1.0f)
+                      WavePhase = wavePhase
+                      ShoreMapOpt = entity.GetWaterShoreMapOpt world
+                      Material = entity.GetMaterial world
+                      MaterialProperties = entity.GetMaterialProperties world
+                      RenderPass = renderPass })
+                world
+
+        | _ -> ()
 
 [<AutoOpen>]
 module WeatherFacetExtensions =

@@ -88,6 +88,7 @@ module Assets =
         let [<Uniform>] AnimatedModel = asset<AnimatedModel> PackageName Assets.Default.AnimatedModelName
         let [<Uniform>] FoliageModel = asset<StaticModel> PackageName Assets.Default.FoliageModelName
         let [<Uniform>] FoliageWindUncompressed = asset<Image> PackageName Assets.Default.FoliageWindUncompressedName
+        let [<Uniform>] WaterNormal = asset<Image> PackageName Assets.Default.WaterNormalName
         let [<Uniform>] ColorGradeLut = asset<Image> PackageName Assets.Default.ColorGradeLutName
         let [<Uniform>] Sound = asset<Sound> PackageName Assets.Default.SoundName
         let [<Uniform>] Song = asset<Song> PackageName Assets.Default.SongName

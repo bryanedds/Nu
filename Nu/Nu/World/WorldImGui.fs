@@ -1381,6 +1381,8 @@ module WorldImGui =
                 let mutable snow = weatherState.Snow
                 let mutable snowCover = weatherState.SnowCover
                 let mutable ssvfIntensity = weatherState.SsvfIntensity
+                let mutable waveChoppiness = weatherState.WaveChoppiness
+                let mutable waveHeight = weatherState.WaveHeight
                 let mutable wetness = weatherState.Wetness
                 let mutable windStrength = weatherState.WindStrength
                 let mutable windVelocity = weatherState.WindVelocity
@@ -1408,6 +1410,8 @@ module WorldImGui =
                     weatherEdited <- ImGui.SliderFloat ("Snow", &snow, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat ("Snow Cover", &snowCover, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat ("Ssvf Intensity", &ssvfIntensity, 0.0f, 5.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat ("Wave Choppiness", &waveChoppiness, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat ("Wave Height", &waveHeight, 0.0f, 8.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat ("Wetness", &wetness, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat ("Wind Strength", &windStrength, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat2 ("Wind Velocity", &windVelocity, -32.0f, 32.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1434,6 +1438,8 @@ module WorldImGui =
                           Snow = snow
                           SnowCover = snowCover
                           SsvfIntensity = ssvfIntensity
+                          WaveChoppiness = waveChoppiness
+                          WaveHeight = max waveHeight 0.0f
                           Wetness = wetness
                           WindStrength = windStrength
                           WindVelocity = windVelocity }

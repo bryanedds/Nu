@@ -19,6 +19,7 @@ const float SSS_TRAVEL_MAX = 2.0; // the most travel any one shadow sample contr
 const float SSS_TRAVEL_RADIUS = 0.3; // world radius over which travel is averaged so scattering fades in and out across an occluder's silhouette like a soft shadow
 const float CLOUD_SHADOW_LIGHT_HEIGHT_MIN = 0.05; // must match AtmosphereCloudShadow.frag
 const float CLOUD_SHADOW_FADE_BEGIN = 0.8; // portion of the cloud shadow map's half span where it begins fading out
+const float SSS_SHADOW_FADE = 0.25; // portion of the shadow distance, at its far end, foliage scattering fades over
 const int SSS_TRAVEL_TAPS = 2; // taps to each side of center, so (2 * SSS_TRAVEL_TAPS + 1)^2 samples
 const float SSS_TRAVEL_SPOT_SPREAD = 4.0; // texels between spot light samples, which lack an orthographic world scale
 
@@ -513,6 +514,31 @@ float geometryTravelCascaded(vec4 position, Light3dStruct light, int shadowIndex
     return 0.0;
 }
 
+float computeShadowCoverage(vec4 position, Light3dStruct light)
+{
+    // find how fully a light's shadow covers a position, fading out toward where the shadow ends, so that what relies
+    // on the shadow to know what's occluded can fade out with it rather than treating everything beyond as unoccluded
+    switch (light.lightType)
+    {
+    case 2: // directional light, fading out toward its shadow map's edges as its shadow does
+    {
+        vec4 positionShadowClip = shadowMatrices[light.shadowIndex] * position;
+        vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
+        float edgeX = abs(shadowTexCoordsProj.x);
+        float edgeY = abs(shadowTexCoordsProj.y);
+        float edgeZ = abs(shadowTexCoordsProj.z * 2.0 - 1.0);
+        float edge = max(edgeX, max(edgeY, edgeZ));
+        return 1.0 - smoothstep(SHADOW_DIRECTIONAL_CUTOFF, 1.0 - SHADOW_DIRECTIONAL_SEAM_INSET, edge);
+    }
+    case 3: // cascaded light, fading out over the far end of its shadow distance
+    {
+        float depthView = -(eye.view * position).z;
+        return 1.0 - smoothstep(light.cutoff * (1.0 - SSS_SHADOW_FADE), light.cutoff, depthView);
+    }
+    default: return 1.0; // point and spot lights, whose shadows reach as far as they light
+    }
+}
+
 vec3 computeSubsurfaceScatter(vec4 position, vec3 albedo, vec4 subdermalPlus, vec4 scatterPlus, float nDotL, vec2 texCoords, Light3dStruct light)
 {
     // compute geometry travel distance through material, defaulting to 1.0 when no shadow present for this light index
@@ -557,12 +583,14 @@ vec3 computeSubsurfaceScatter(vec4 position, vec3 albedo, vec4 subdermalPlus, ve
     }
     if (scatterType > 0.19 && scatterType < 0.21) // foliage formula
     {
+        // fading out where the shadow does, past which foliage can't be known to be lit through rather than occluded
         const float density = 5.0;
         vec3 radii = finenessSquared * scatter.rgb * clamp(exp(-travel * density), 0.0, 1.0);
         vec3 scalar =
             0.2 *
             exp(-3.0 * abs(nDotL) / (radii + 0.001));
-        return subdermal * radii * scalar;
+        float coverage = shadowIndex >= 0 ? computeShadowCoverage(position, light) : 1.0;
+        return subdermal * radii * scalar * coverage;
     }
     if (scatterType > 0.29 && scatterType < 0.31) // wax formula
     {

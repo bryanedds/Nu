@@ -1060,6 +1060,7 @@ type PhysicallyBasedPipelines =
       DeferredAtmospherePipeline : PhysicallyBasedDeferredAtmospherePipeline
       ForwardStaticPipeline : PhysicallyBasedPipeline
       ForwardAnimatedPipeline : PhysicallyBasedPipeline
+      ForwardWaterPipeline : PhysicallyBasedPipeline
       UserDefinedDeferredStaticPipelines : Dictionary<string, PhysicallyBasedPipeline>
       UserDefinedDeferredStaticClippedPipelines : Dictionary<string, PhysicallyBasedPipeline>
       UserDefinedDeferredAnimatedPipelines : Dictionary<string, PhysicallyBasedPipeline>
@@ -1067,7 +1068,8 @@ type PhysicallyBasedPipelines =
       UserDefinedFoliageClippedPipelines : Dictionary<string, PhysicallyBasedPipeline>
       UserDefinedForwardStaticPipelines : Dictionary<string, PhysicallyBasedPipeline>
       UserDefinedForwardAnimatedPipelines : Dictionary<string, PhysicallyBasedPipeline>
-      UserDefinedTerrainPipelines : Dictionary<string, PhysicallyBasedDeferredTerrainPipeline> }
+      UserDefinedTerrainPipelines : Dictionary<string, PhysicallyBasedDeferredTerrainPipeline>
+      UserDefinedWaterPipelines : Dictionary<string, PhysicallyBasedPipeline> }
 
 /// Physically-based rendering operations.
 [<RequireQualifiedAccess>]
@@ -2181,6 +2183,50 @@ module PhysicallyBased =
     /// Create physically-based billboard geometry.
     let createPhysicallyBasedBillboardGeometry contextOpt =
         let (vertexData, indexData, bounds) = createPhysicallyBasedBillboardMesh ()
+        createPhysicallyBasedStaticGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
+
+    /// Create a mesh for physically-based water, a square patch of uniform cells one unit across, which the water's
+    /// grid tiles at doubling scales out from the eye.
+    let createPhysicallyBasedWaterMesh () =
+
+        // make vertex data, facing up, at whole cell coordinates so that the water shader can tell which vertices to
+        // morph onto the next coarser level's
+        let cellsAcross = Constants.Water.GridPatchCells
+        let verticesAcross = inc cellsAcross
+        let vertexData = Array.zeroCreate<single> (verticesAcross * verticesAcross * StaticVertexFieldCount)
+        for j in 0 .. dec verticesAcross do
+            for i in 0 .. dec verticesAcross do
+                let offset = (j * verticesAcross + i) * StaticVertexFieldCount
+                vertexData[offset] <- single i // position
+                vertexData[offset + 2] <- single j
+                vertexData[offset + 10] <- 1.0f // normal
+                vertexData[offset + 12] <- 1.0f // tangent
+
+        // make index data, wound to face up
+        let indexData = Array.zeroCreate<int> (cellsAcross * cellsAcross * 6)
+        for j in 0 .. dec cellsAcross do
+            for i in 0 .. dec cellsAcross do
+                let offset = (j * cellsAcross + i) * 6
+                let v00 = j * verticesAcross + i
+                let v10 = v00 + 1
+                let v01 = v00 + verticesAcross
+                let v11 = v01 + 1
+                indexData[offset] <- v00
+                indexData[offset + 1] <- v01
+                indexData[offset + 2] <- v10
+                indexData[offset + 3] <- v10
+                indexData[offset + 4] <- v01
+                indexData[offset + 5] <- v11
+
+        // make bounds
+        let bounds = box3 v3Zero (v3 (single cellsAcross) 0.0f (single cellsAcross))
+
+        // fin
+        (vertexData, indexData, bounds)
+
+    /// Create physically-based water geometry.
+    let createPhysicallyBasedWaterGeometry contextOpt =
+        let (vertexData, indexData, bounds) = createPhysicallyBasedWaterMesh ()
         createPhysicallyBasedStaticGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
 
     /// Create physically-based static geometry from an assimp mesh.
@@ -7179,6 +7225,9 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 3 0 material.AmbientOcclusionTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 4 0 material.EmissionTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 5 0 material.NormalTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 9 0 material.SharedImage0Texture vkSet
+                Pipeline.writeDescriptorSampledTexture 10 0 material.SharedImage1Texture vkSet
+                Pipeline.writeDescriptorSampledTexture 11 0 material.SharedImage2Texture vkSet
                 Pipeline.writeDescriptorSampledTexture 12 0 material.UserDefinedImage0Texture vkSet
                 Pipeline.writeDescriptorSampledTexture 13 0 material.UserDefinedImage1Texture vkSet
                 Pipeline.writeDescriptorSampledTexture 14 0 material.UserDefinedImage2Texture vkSet
@@ -7560,6 +7609,19 @@ module PhysicallyBased =
                 [|depth.ImageFormat; composition.ImageFormat|]
                 depthBuffer.ImageFormat
                 context
+
+        // create forward water pipeline
+        let forwardWaterPipeline =
+            createPhysicallyBasedPipeline
+                Constants.Render.LightMapsMaxForward
+                Constants.Render.LightsMaxForward
+                Constants.Paths.PhysicallyBasedForwardWaterShaderFilePath
+                [|VulkanUnblended; VulkanTransparent; VulkanAdditive; VulkanSummation; VulkanOverwrite|]
+                [|CullNone; CullBack; CullFront|]
+                StaticVertices
+                [|depth.ImageFormat; composition.ImageFormat|]
+                depthBuffer.ImageFormat
+                context
         
         // create PhysicallyBasedPipelines
         let physicallyBasedPipelines =
@@ -7611,6 +7673,7 @@ module PhysicallyBased =
               DeferredAtmospherePipeline = deferredAtmospherePipeline
               ForwardStaticPipeline = forwardStaticPipeline
               ForwardAnimatedPipeline = forwardAnimatedPipeline
+              ForwardWaterPipeline = forwardWaterPipeline
               UserDefinedDeferredStaticPipelines = dictPlus StringComparer.Ordinal []
               UserDefinedDeferredStaticClippedPipelines = dictPlus StringComparer.Ordinal []
               UserDefinedDeferredAnimatedPipelines = dictPlus StringComparer.Ordinal []
@@ -7618,7 +7681,8 @@ module PhysicallyBased =
               UserDefinedFoliageClippedPipelines = dictPlus StringComparer.Ordinal []
               UserDefinedForwardStaticPipelines = dictPlus StringComparer.Ordinal []
               UserDefinedForwardAnimatedPipelines = dictPlus StringComparer.Ordinal []
-              UserDefinedTerrainPipelines = dictPlus StringComparer.Ordinal [] }
+              UserDefinedTerrainPipelines = dictPlus StringComparer.Ordinal []
+              UserDefinedWaterPipelines = dictPlus StringComparer.Ordinal [] }
 
         // fin
         physicallyBasedPipelines
@@ -7672,6 +7736,7 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardStaticPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.ForwardWaterPipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
@@ -7680,6 +7745,7 @@ module PhysicallyBased =
         for pipeline in physicallyBasedPipelines.UserDefinedForwardStaticPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedForwardAnimatedPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
         for pipeline in physicallyBasedPipelines.UserDefinedTerrainPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
+        for pipeline in physicallyBasedPipelines.UserDefinedWaterPipelines.Values do Pipeline.beginFrame pipeline.Pipeline
 
     let destroyPhysicallyBasedPipelines physicallyBasedPipelines context =
         destroyFilterBoxPipeline physicallyBasedPipelines.FilterBox1dPipeline context
@@ -7730,6 +7796,7 @@ module PhysicallyBased =
         destroyPhysicallyBasedDeferredAtmospherePipeline physicallyBasedPipelines.DeferredAtmospherePipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardStaticPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardAnimatedPipeline context
+        destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardWaterPipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
@@ -7738,6 +7805,7 @@ module PhysicallyBased =
         for pipeline in physicallyBasedPipelines.UserDefinedForwardStaticPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedForwardAnimatedPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedTerrainPipelines.Values do destroyPhysicallyBasedDeferredTerrainPipeline pipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedWaterPipelines.Values do destroyPhysicallyBasedPipeline pipeline context
 
     let reloadPhysicallyBasedShaders physicallyBasedPipelines context =
         Pipeline.reloadShaders physicallyBasedPipelines.FilterBox1dPipeline.Pipeline context
@@ -7788,6 +7856,7 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardStaticPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.ForwardWaterPipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredStaticClippedPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedDeferredAnimatedPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
@@ -7796,6 +7865,7 @@ module PhysicallyBased =
         for pipeline in physicallyBasedPipelines.UserDefinedForwardStaticPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedForwardAnimatedPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
         for pipeline in physicallyBasedPipelines.UserDefinedTerrainPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
+        for pipeline in physicallyBasedPipelines.UserDefinedWaterPipelines.Values do Pipeline.reloadShaders pipeline.Pipeline context
 
 /// Memoizes physically-based scene loads.
 type PhysicallyBasedSceneClient () =

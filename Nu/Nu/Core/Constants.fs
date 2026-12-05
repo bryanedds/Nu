@@ -580,6 +580,18 @@ module Foliage =
     let [<Literal>] VariationResolution = 128
     let [<Literal>] VariationPeriod = 8 // noise lattice cells across the variation texture
     let [<Literal>] VariationOctaveRatio = 2.37f // non-integer so that the two octaves don't repeat together
+    let [<Literal>] LodsMax = 10 // levels of detail a foliage model can have, named by a trailing digit from 0 to 9
+
+[<RequireQualifiedAccess>]
+module Water =
+
+    let [<Literal>] WaveCycle = 256.0f // seconds over which waves repeat, keeping their phase precise (see WAVE_CYCLE)
+    let [<Literal>] GridCellSize = 0.5f // edge length of the cells of the water grid's finest level
+    let [<Literal>] GridPatchCells = 16 // cells across each side of the patches that tile the water grid's levels
+    let [<Literal>] GridLevelRange = 96.0f // distance each water grid level reaches in its cells (see GRID_LEVEL_RANGE)
+    let [<Literal>] GridExtent = 16384.0f // least distance from the eye that the water grid reaches
+    let [<Literal>] ShoreMapResolution = 1024 // texels across each side of a shore map
+    let [<Literal>] ShoreDistanceMax = 256.0f // distance out from shore beyond which shore maps stop measuring it
 
 [<RequireQualifiedAccess>]
 module Effects =
@@ -633,6 +645,7 @@ module Paths =
     let [<Literal>] PhysicallyBasedDeferredAtmosphereShaderFilePath = "Assets/Default/PhysicallyBasedDeferredAtmosphere"
     let [<Literal>] PhysicallyBasedForwardStaticShaderFilePath = "Assets/Default/PhysicallyBasedForwardStatic"
     let [<Literal>] PhysicallyBasedForwardAnimatedShaderFilePath = "Assets/Default/PhysicallyBasedForwardAnimated"
+    let [<Literal>] PhysicallyBasedForwardWaterShaderFilePath = "Assets/Default/PhysicallyBasedForwardWater"
     let [<Literal>] FilterBox1dShaderFilePath = "Assets/Default/FilterBox1d"
     let [<Literal>] FilterGaussianEsmShaderFilePath = "Assets/Default/FilterGaussianEsm"
     let [<Literal>] FilterGaussianDofShaderFilePath = "Assets/Default/FilterGaussianDof"
