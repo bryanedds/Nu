@@ -4707,17 +4707,21 @@ type FoliageFacet () =
             | ValueSome model ->
                 let resolution = heightMapMetadata.Resolution
                 let positions = Array.map fst' heightMapMetadata.PositionsAndTexCoordses
+                let normals = computeTerrainNormals resolution positions normalImageOpt
+                let variation = generateVariation seed
+                let controlOpt = Option.bind tryReadImage controlImageOpt
+                let lods =
+                    findLods staticModel
+                    |> Array.map (fun lod -> struct (lod, (Metadata.getStaticModelMetadata lod).Surfaces.Length))
                 let field =
                     { Bounds = terrainBounds
                       Resolution = resolution
                       Positions = positions
-                      Normals = computeTerrainNormals resolution positions normalImageOpt
-                      Variation = generateVariation seed
-                      ControlOpt = Option.bind tryReadImage controlImageOpt
+                      Normals = normals
+                      Variation = variation
+                      ControlOpt = controlOpt
                       ModelBounds = model.Bounds
-                      Lods =
-                        findLods staticModel
-                        |> Array.map (fun lod -> struct (lod, (Metadata.getStaticModelMetadata lod).Surfaces.Length))
+                      Lods = lods
                       Cells = [||] }
 
                 // generate the instances of a cell
