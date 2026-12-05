@@ -2786,6 +2786,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         ImGui.SetNextWindowSize io.DisplaySize
         if ImGui.IsKeyReleased ImGuiKey.Escape && not (modal ()) then ImGui.SetNextWindowFocus ()
         if ImGui.Begin ("Viewport", ImGuiWindowFlags.NoBackground ||| ImGuiWindowFlags.NoTitleBar ||| ImGuiWindowFlags.NoInputs) then
+
+            // store focus, including focus that has left every window as clicking into the viewport does, so that
+            // restoring focus after a dialog such as reloading returns to the viewport rather than the last window used
+            let focused = ImGui.IsWindowFocused () || not (ImGui.IsWindowFocused ImGuiFocusedFlags.AnyWindow)
+            if focused && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some "Viewport"
+
             if not ViewMode.IsCaptureMode then
 
                 // physics debug rendering
