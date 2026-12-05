@@ -4768,7 +4768,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     // finer level where it comes within that level's range.
     // NOTE: a level's range must exceed 2 * sqrt 2 patches of its cells so that each level borders only the next one,
     // whose vertices it morphs onto by the end of its range.
-    static member private selectWaterPatches (eyeCenter : Vector3) (seaLevel : single) =
+    // Patches outside the frustum are culled along with the finer patches they'd subdivide into, their bounds reaching
+    // as far beyond sea level as waves and washes may displace the water.
+    static member private selectWaterPatches (eyeCenter : Vector3) (seaLevel : single) (waveHeight : single) (frustum : Frustum) =
 
         // find whether a square at sea level comes within a distance of the eye
         let eyeHeight = eyeCenter.Y - seaLevel
@@ -4777,7 +4779,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let dz = max (max (min.Y - eyeCenter.Z) (eyeCenter.Z - min.Y - size)) 0.0f
             dx * dx + dz * dz + eyeHeight * eyeHeight <= distance * distance
 
-        // select the patches of a node, subdividing those within the next finer level's range
+        // find whether a patch's bounds, reaching as far as waves and washes may displace its water, meet the frustum
+        let margin = Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max waveHeight 0.0f
+        let visible (min : Vector2) (size : single) =
+            let boundsMin = v3 (min.X - margin) (seaLevel - margin) (min.Y - margin)
+            let boundsSize = v3 (size + margin * 2.0f) (margin * 2.0f) (size + margin * 2.0f)
+            frustum.Intersects (box3 boundsMin boundsSize)
+
+        // select the visible patches of a node, subdividing those within the next finer level's range
         let patchCells = single Constants.Water.GridPatchCells
         let cellSize level = Constants.Water.GridCellSize * single (1 <<< level)
         let range level = Constants.Water.GridLevelRange * cellSize level
@@ -4787,9 +4796,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             for j in 0 .. 1 do
                 for i in 0 .. 1 do
                     let patchMin = min + v2 (single i) (single j) * patchSize
-                    if level > 0 && within patchMin patchSize (range (dec level))
-                    then selectNode (dec level) patchMin
-                    else patches.Add struct (patchMin, cellSize level)
+                    if visible patchMin patchSize then
+                        if level > 0 && within patchMin patchSize (range (dec level))
+                        then selectNode (dec level) patchMin
+                        else patches.Add struct (patchMin, cellSize level)
 
         // select the nodes of the coarsest level, which reaches the grid's extent, around the eye
         let mutable levelMax = 0
@@ -4803,7 +4813,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         patches
 
     static member private renderPhysicallyBasedWater
-        (eyeCenter : Vector3) (water : RenderWater)
+        (eyeCenter : Vector3) (frustum : Frustum) (water : RenderWater)
         irradianceMaps environmentFilterMaps shadowTextureArray shadowMaps shadowCascades lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
         lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
         uniformsDescriptorSet samplersDescriptorSet pipeline renderer =
@@ -4815,8 +4825,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | Some shoreMap -> ({ material with SharedImage0Texture = VulkanRenderer3d.getWaterShoreTexture shoreMap renderer }, shoreMap.Bounds)
             | None -> (material, box2Zero)
 
-        // select the patches of the water's grid around the eye
-        let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.SeaLevel
+        // select the visible patches of the water's grid around the eye
+        let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.SeaLevel water.WaveHeight frustum
 
         // ensure we have a large enough instance fields array
         let mutable length = renderer.InstanceFields.Length
@@ -6484,7 +6494,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 SortableLight.sortLightShadowIndices renderer.LightShadowIndices lightIds
             let (uniformsDescriptorSet, samplersDescriptorSet) = beginForwardSurfaces pipeline
             VulkanRenderer3d.renderPhysicallyBasedWater
-                eyeCenter water
+                eyeCenter geometryFrustum water
                 lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMaps shadowCascades lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 uniformsDescriptorSet samplersDescriptorSet pipeline renderer
