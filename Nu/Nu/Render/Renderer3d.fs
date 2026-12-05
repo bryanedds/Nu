@@ -2350,9 +2350,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         let (lightMapsMax, lightsMax, vertexBindings) =
             match descriptor.Pipeline3dType with
-            | DeferredStaticPipeline | DeferredStaticClippedPipeline | FoliagePipeline | FoliageClippedPipeline | ForwardStaticPipeline ->
+            | DeferredStaticPipeline | DeferredStaticClippedPipeline | FoliagePipeline | FoliageClippedPipeline ->
                 (Constants.Render.LightMapsMaxDeferred, Constants.Render.LightsMaxDeferred, PhysicallyBased.StaticVertices)
-            | DeferredAnimatedPipeline | ForwardAnimatedPipeline ->
+            | DeferredAnimatedPipeline ->
+                (Constants.Render.LightMapsMaxDeferred, Constants.Render.LightsMaxDeferred, PhysicallyBased.AnimatedVertices)
+            | ForwardStaticPipeline ->
+                (Constants.Render.LightMapsMaxForward, Constants.Render.LightsMaxForward, PhysicallyBased.StaticVertices)
+            | ForwardAnimatedPipeline ->
                 (Constants.Render.LightMapsMaxForward, Constants.Render.LightsMaxForward, PhysicallyBased.AnimatedVertices)
             | TerrainPipeline ->
                 (Constants.Render.LightMapsMaxDeferred, Constants.Render.LightsMaxDeferred, PhysicallyBased.TerrainVertices)
