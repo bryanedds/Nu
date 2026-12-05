@@ -198,6 +198,8 @@ module Render =
     let [<Literal>] RefractiveIndexName = "RefractiveIndex"
     let [<Literal>] ClearCoatName = "ClearCoat"
     let [<Literal>] ClearCoatRoughnessName = "ClearCoatRoughness"
+    let [<Literal>] ClearCoatNormalName = "ClearCoatNormal"
+    let [<Literal>] WindName = "Wind"
     let [<Uniform>] FacetSharedSettingNames =
         Map.ofList
             [("StaticBillboardFacet", [|ClearCoatName; ClearCoatRoughnessName|])
@@ -206,6 +208,15 @@ module Render =
              ("StaticModelFacet", [|ClearCoatName; ClearCoatRoughnessName|])
              ("StaticModelSurfaceFacet", [|ClearCoatName; ClearCoatRoughnessName|])
              ("AnimatedModelFacet", [|ClearCoatName; ClearCoatRoughnessName|])]
+    let [<Uniform>] FacetSharedImageNames =
+        Map.ofList
+            [("StaticBillboardFacet", [|ClearCoatName; ClearCoatRoughnessName; ClearCoatNormalName|])
+             ("AnimatedBillboardFacet", [|ClearCoatName; ClearCoatRoughnessName; ClearCoatNormalName|])
+             ("BasicStaticBillboardEmitterFacet", [|ClearCoatName; ClearCoatRoughnessName; ClearCoatNormalName|])
+             ("StaticModelFacet", [|ClearCoatName; ClearCoatRoughnessName; ClearCoatNormalName|])
+             ("StaticModelSurfaceFacet", [|ClearCoatName; ClearCoatRoughnessName; ClearCoatNormalName|])
+             ("AnimatedModelFacet", [|ClearCoatName; ClearCoatRoughnessName; ClearCoatNormalName|])
+             ("FoliageFacet", [|WindName|])]
     let [<Literal>] UserDefinedSettingName = "UserDefinedSetting"
     let [<Literal>] TwoSidedName = "TwoSided"
     let [<Literal>] ClippedName = "Clipped"
