@@ -171,9 +171,9 @@ module Weather =
         (pipeline : PrecipitationPipeline)
         (context : VulkanContext) =
 
-        // compute vulkan-appropriate matrices
+        // compute vulkan-appropriate matrices, reversing depth as the geometry passes do
         let viewInverse = view.Inverted
-        let projection = projectionUnflipped.Flipped
+        let projection = projectionUnflipped.FlippedReversed
         let projectionInverse = projection.Inverted
         let viewProjection = view * projection
 
@@ -254,7 +254,7 @@ module Weather =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, false)
-            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.LessOrEqual)
+            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.GreaterOrEqual)
 
             // bind the quad's vertices alone since each particle is derived from its instance index
             let mutable vertexBuffer = geometry.VertexBuffer.VkBuffer
@@ -329,9 +329,9 @@ module Weather =
         (pipeline : LightningPipeline)
         (context : VulkanContext) =
 
-        // compute vulkan-appropriate matrices
+        // compute vulkan-appropriate matrices, reversing depth as the geometry passes do
         let viewInverse = view.Inverted
-        let projection = projectionUnflipped.Flipped
+        let projection = projectionUnflipped.FlippedReversed
         let projectionInverse = projection.Inverted
         let viewProjection = view * projection
 
@@ -359,7 +359,7 @@ module Weather =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, false)
-            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.LessOrEqual)
+            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.GreaterOrEqual)
 
             // bind the quad's vertices alone since each segment is derived from its instance index
             let mutable vertexBuffer = geometry.VertexBuffer.VkBuffer

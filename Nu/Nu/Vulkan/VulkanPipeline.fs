@@ -625,6 +625,17 @@ type Pipeline =
         | NeverPassTest -> VkCompareOp.Never
         | AlwaysPassTest -> VkCompareOp.Always
 
+    /// Convert DepthTest to VkCompareOp for reversed depth, where nearer is greater.
+    static member depthTestToVkCompareOpReversed depthTest =
+        match depthTest with
+        | LessThanTest -> VkCompareOp.Greater
+        | LessThanOrEqualTest -> VkCompareOp.GreaterOrEqual
+        | EqualTest -> VkCompareOp.Equal
+        | GreaterThanOrEqualTest -> VkCompareOp.LessOrEqual
+        | GreaterThanTest -> VkCompareOp.Less
+        | NeverPassTest -> VkCompareOp.Never
+        | AlwaysPassTest -> VkCompareOp.Always
+
     /// Specify a descriptor set.
     static member specifyDescriptorSet<'k when 'k : equality> set (key : 'k) pipeline specify =
         let descriptorSet = Pipeline.getDescriptorSet set pipeline

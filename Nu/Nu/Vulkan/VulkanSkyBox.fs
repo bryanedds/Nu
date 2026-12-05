@@ -88,9 +88,9 @@ module SkyBox =
         (pipeline : SkyBoxPipeline)
         (context : VulkanContext) =
 
-        // compute vulkan-appropriate matrices
+        // compute vulkan-appropriate matrices, reversing depth as the geometry passes do
         let viewInverse = view.Inverted
-        let projection = projectionUnflipped.Flipped
+        let projection = projectionUnflipped.FlippedReversed
         let projectionInverse = projection.Inverted
         let viewProjection = view * projection
 
@@ -133,7 +133,7 @@ module SkyBox =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, false)
-            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.LessOrEqual)
+            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.GreaterOrEqual)
                 
             // bind vertex and index buffers
             let mutable vertexBuffer = geometry.VertexBuffer.VkBuffer

@@ -1260,6 +1260,16 @@ module Matrix4x4 =
             result.M22 <- -result.M22 // vulkan clip space has an inverted Y axis compared to the projection matrix produced by CreatePerspectiveFieldOfView
             result
 
+        /// The vulkan-flipped value of a projection matrix with its depth reversed, mapping its near plane to a depth
+        /// of 1 and its far plane to 0 so that a floating-point depth buffer keeps its precision out to the far plane.
+        member inline this.FlippedReversed =
+            let mutable result = this.Flipped
+            result.M13 <- this.M14 - this.M13 // clip z becomes clip w minus clip z
+            result.M23 <- this.M24 - this.M23
+            result.M33 <- this.M34 - this.M33
+            result.M43 <- this.M44 - this.M43
+            result
+
         /// The transposed value of a matrix.
         member inline this.Transposed =
             Matrix4x4.Transpose this

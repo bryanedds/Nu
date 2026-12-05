@@ -4943,7 +4943,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             for struct (descriptor, patchDescriptor, geometry) in item do
                 if lightFrustum.Intersects patchDescriptor.PatchBounds then
                     VulkanRenderer3d.renderPhysicallyBasedTerrain
-                        lightType.ShadowsUseCubeMap lightOrigin lightView lightProjection
+                        lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection
                         renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponent renderer.LightingConfig.LightShadowDensity
                         descriptor renderer.MaterialSamplers geometry [|colorAttachment|] depthAttachment resolution renderer.RenderPassIndex shadowTerrainPipeline renderer
 
@@ -5368,7 +5368,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     // TODO: apply intention blocks to this function.
     static member private renderPhysicallyBasedTerrain
-        shadowCubeMapFace eyeCenter view projection
+        shadowCubeMapFace depthReversed eyeCenter view projection
         lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowDensity
         terrainDescriptor materialSamplers geometry colorAttachments depthAttachment resolution renderPassIndex pipeline renderer =
         let (texelWidth, texelHeight, materials, userDefinedImage0Texture, userDefinedImage1Texture) =
@@ -5559,7 +5559,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         instanceFields[50] <- materialProperties.UserDefinedSetting6
         instanceFields[51] <- materialProperties.UserDefinedSetting7
         PhysicallyBased.drawPhysicallyBasedTerrain
-            shadowCubeMapFace eyeCenter view projection
+            shadowCubeMapFace depthReversed eyeCenter view projection
             instanceFields lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowDensity
             materials userDefinedImage0Texture userDefinedImage1Texture materialSamplers geometry colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
@@ -5706,10 +5706,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite userDefinedBufferTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
 
-        // clear geometry textures
+        // clear geometry textures, the depth buffer to the far plane of the reversed depth that geometry renders with
         let geometryResolution = renderer.GeometryViewport.Bounds.Size
         let mutable renderArea = VkRect2D (0, 0, uint geometryResolution.X, uint geometryResolution.Y)
-        Hl.withRenderingInfo geometryTextureViews (Some depthBufferTexture.ImageView) renderArea (ClearAttachments Constants.Render.ViewportClearColor) $ fun renderingInfo ->
+        Hl.withRenderingInfo geometryTextureViews (Some depthBufferTexture.ImageView) renderArea (ClearAttachmentsReversed Constants.Render.ViewportClearColor) $ fun renderingInfo ->
             let mutable renderingInfo = renderingInfo
             DeviceApi.vkCmdBeginRendering (renderer.VulkanContext.RenderCommandBuffer, &&renderingInfo)
         DeviceApi.vkCmdEndRendering renderer.VulkanContext.RenderCommandBuffer
@@ -5727,7 +5727,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // render terrains deferred
             for struct (descriptor, _, geometry) in renderTasks.DeferredTerrains[pipelineName] do
                 VulkanRenderer3d.renderPhysicallyBasedTerrain
-                    false eyeCenter view geometryProjection
+                    false true eyeCenter view geometryProjection
                     renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponent renderer.LightingConfig.LightShadowDensity
                     descriptor renderer.MaterialSamplers geometry geometryTextureViews depthBufferTexture
                     geometryResolution renderer.RenderPassIndex pipeline renderer

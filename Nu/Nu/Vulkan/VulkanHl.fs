@@ -28,7 +28,8 @@ open Nu
 type LoadOperation =
     | LoadAttachments
     | DontCareAttachments
-    | ClearAttachments of Color
+    | ClearAttachments of Color // clearing depth to the far plane of unreversed depth
+    | ClearAttachmentsReversed of Color // clearing depth to the far plane of reversed depth
 
 /// The format of an image.
 type ImageFormat =
@@ -692,7 +693,7 @@ module Hl =
                 colorInfo.loadOp <- VkAttachmentLoadOp.Load
             | DontCareAttachments ->
                 colorInfo.loadOp <- VkAttachmentLoadOp.DontCare
-            | ClearAttachments color ->
+            | ClearAttachments color | ClearAttachmentsReversed color ->
                 colorInfo.loadOp <- VkAttachmentLoadOp.Clear
                 colorInfo.clearValue <- VkClearValue (color.R, color.G, color.B, color.A)
             colorInfos[i] <- colorInfo
@@ -713,6 +714,9 @@ module Hl =
             | ClearAttachments _ ->
                 depthInfo.loadOp <- VkAttachmentLoadOp.Clear
                 depthInfo.clearValue <- VkClearValue (1.0f, 0u)
+            | ClearAttachmentsReversed _ ->
+                depthInfo.loadOp <- VkAttachmentLoadOp.Clear
+                depthInfo.clearValue <- VkClearValue (0.0f, 0u)
         | None -> ()
 
         // rendering info
