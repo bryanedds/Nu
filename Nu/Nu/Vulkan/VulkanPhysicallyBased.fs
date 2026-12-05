@@ -4741,9 +4741,9 @@ module PhysicallyBased =
         (pipeline : PhysicallyBasedPipeline)
         (context : VulkanContext) =
 
-        // compute vulkan-appropriate matrices
+        // compute vulkan-appropriate matrices, reversing depth as the geometry passes do
         let viewInverse = view.Inverted
-        let projection = projectionUnflipped.Flipped
+        let projection = projectionUnflipped.FlippedReversed
         let projectionInverse = projection.Inverted
         let viewProjection = view * projection
 
@@ -4829,7 +4829,7 @@ module PhysicallyBased =
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, not material.DepthTest.IsAlwaysPassTest)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, material.DepthWrite)
-                DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOp material.DepthTest)
+                DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
 
                 // bind vertex and index buffers
                 let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
@@ -4920,6 +4920,7 @@ module PhysicallyBased =
 
     let drawPhysicallyBasedTerrain
         (shadowCubeMapFace : bool)
+        (depthReversed : bool)
         (eyeCenter : Vector3)
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
@@ -4941,10 +4942,13 @@ module PhysicallyBased =
         (pipeline : PhysicallyBasedDeferredTerrainPipeline)
         (context : VulkanContext) =
 
-        // compute vulkan-appropriate matrices
+        // compute vulkan-appropriate matrices, reversing depth when the pass does
         // NOTE: we do NOT flip when rendering to a shadow cube map face!
         let viewInverse = view.Inverted
-        let projection = if shadowCubeMapFace then projectionUnflipped else projectionUnflipped.Flipped
+        let projection =
+            if shadowCubeMapFace then projectionUnflipped
+            elif depthReversed then projectionUnflipped.FlippedReversed
+            else projectionUnflipped.Flipped
         let projectionInverse = projection.Inverted
         let viewProjection = view * projection
 
@@ -5013,7 +5017,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
-            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
+            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, if depthReversed then VkCompareOp.Greater else VkCompareOp.Less)
 
             // bind vertex and index buffers
             let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
@@ -7086,9 +7090,9 @@ module PhysicallyBased =
         (pipeline : PhysicallyBasedPipeline)
         (context : VulkanContext) =
 
-        // compute vulkan-appropriate matrices
+        // compute vulkan-appropriate matrices, reversing depth as the geometry passes do
         let viewInverse = view.Inverted
-        let projection = projectionUnflipped.Flipped
+        let projection = projectionUnflipped.FlippedReversed
         let projectionInverse = projection.Inverted
         let viewProjection = view * projection
 
@@ -7308,7 +7312,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, not material.DepthTest.IsAlwaysPassTest)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, material.DepthWrite)
-            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOp material.DepthTest)
+            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
 
             // bind vertex and index buffers
             let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
