@@ -265,7 +265,7 @@ module internal Octnode =
         | ElementChildren elements ->
             for element in elements do
                 let presence = element.Presence
-                if not element.StaticInPlay && not presence.IsImposter && not presence.IsOmnipresent then
+                if not element.StaticInPlay && not presence.IsOmnipresent then
                     let bounds = element.Bounds
                     if bounds.Intersects box then
                         set.Add element |> ignore<bool>
@@ -391,7 +391,7 @@ module internal Octnode =
         | ElementChildren elements ->
             for element in elements do
                 let presence = element.Presence
-                if not element.StaticInPlay && not presence.IsImposter && not presence.IsOmnipresent then
+                if not element.StaticInPlay && not presence.IsOmnipresent then
                     let bounds = element.Bounds
                     if frustum.Intersects bounds then
                         set.Add element |> ignore<bool>
@@ -508,7 +508,6 @@ module Octree =
         private
             { LeafSize : Vector3 // TODO: consider keeping the inverse of this to avoid divides.
               Leaves : Dictionary<Vector3, 'e Octnode>
-              Imposter : 'e Octelement HashSet
               Omnipresent : 'e Octelement HashSet
               OmnipresentInPlayOnly : 'e Octelement HashSet
               UbiquitousFallback : 'e Octelement HashSet
@@ -534,11 +533,6 @@ module Octree =
     /// Add an element with the given presence and bounds to the tree.
     let addElement (presence : Presence) (presenceInPlay : Presence) bounds (element : 'e Octelement) tree =
 
-        // add to imposter when such
-        if presence.IsImposter then
-            tree.Imposter.Remove element |> ignore<bool>
-            tree.Imposter.Add element |> ignore<bool>
-
         // add to omnipresent when such
         if presence.IsOmnipresent then
             tree.Omnipresent.Remove element |> ignore<bool>
@@ -563,10 +557,6 @@ module Octree =
     /// Remove an element with the given presence and bounds from the tree.
     let removeElement (presence : Presence) (presenceInPlay : Presence) bounds (element : 'e Octelement) tree =
 
-        // remove from imposter when appropriate
-        if presence.IsImposter then
-            tree.Imposter.Remove element |> ignore<bool>
-
         // remove from omnipresent when appropriate
         if presence.IsOmnipresent then
             tree.Omnipresent.Remove element |> ignore<bool>
@@ -587,10 +577,6 @@ module Octree =
 
     /// Update an existing element in the tree.
     let updateElement (presenceOld : Presence) (presenceInPlayOld : Presence) boundsOld (presenceNew : Presence) (presenceInPlayNew : Presence) boundsNew element tree =
-
-        // update imposter where appropriate
-        if presenceOld.IsImposter then tree.Imposter.Remove element |> ignore<bool>
-        if presenceNew.IsImposter then tree.Imposter.Add element |> ignore<bool>
 
         // update omnipresent where appropriate
         if presenceOld.IsOmnipresent then tree.Omnipresent.Remove element |> ignore<bool>
@@ -636,7 +622,6 @@ module Octree =
 
     /// Clear the contents of the tree.
     let clear tree =
-        tree.Imposter.Clear ()
         tree.Omnipresent.Clear ()
         tree.OmnipresentInPlayOnly.Clear ()
         tree.UbiquitousFallback.Clear ()
@@ -644,10 +629,6 @@ module Octree =
 
     /// Get all of the elements in a tree that are in a node intersected by the given point.
     let getElementsAtPoint (point : Vector3) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            let bounds = imposter.Bounds
-            if bounds.Intersects point then
-                set.Add imposter |> ignore<bool>
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for ubiquitous in tree.UbiquitousFallback do
@@ -658,9 +639,6 @@ module Octree =
 
     /// Get all of the elements in a tree that are in a node intersected by the given bounds.
     let getElementsInBounds (bounds : Box3) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if bounds.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for ubiquitous in tree.UbiquitousFallback do
@@ -671,9 +649,6 @@ module Octree =
 
     /// Get all of the elements in a tree that are in a node intersected by the given frustum.
     let getElementsInFrustum (frustum : Frustum) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if frustum.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for ubiquitous in tree.UbiquitousFallback do
@@ -684,8 +659,6 @@ module Octree =
 
     /// Get all of the elements in a tree.
     let getElements (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            set.Add imposter |> ignore<bool>
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for ubiquitous in tree.UbiquitousFallback do
@@ -694,9 +667,6 @@ module Octree =
 
     /// Get all of the viewable elements in a tree that satisfy the given query parameters.
     let getElementsInViewFrustum interior exterior (frustum : Frustum) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if frustum.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for ubiquitous in tree.UbiquitousFallback do
@@ -705,9 +675,6 @@ module Octree =
 
     /// Get all of the viewable elements in a tree that satisfy the given query parameters.
     let getElementsInViewBox (box : Box3) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if box.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for ubiquitous in tree.UbiquitousFallback do
@@ -715,10 +682,7 @@ module Octree =
         Octnode.getElementsInViewBox box set tree.Node
 
     /// Get all of the viewable elements in a tree that are in a node intersected by a relevant frustum.
-    let getElementsInView frustumInterior frustumExterior (frustumImposter : Frustum) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if frustumImposter.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
+    let getElementsInView frustumInterior frustumExterior (set : _ HashSet) tree =
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for ubiquitous in tree.UbiquitousFallback do
@@ -798,8 +762,6 @@ module Octree =
     /// Get all of the playing elements in a tree that are in a node intersected by one of the given box or frustum
     /// depending on its attributes.
     let getElementsInPlay playBox playFrustum (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            set.Add imposter |> ignore<bool>
         for omnipresent in tree.Omnipresent do
             set.Add omnipresent |> ignore<bool>
         for omnipresent in tree.OmnipresentInPlayOnly do
@@ -843,7 +805,6 @@ module Octree =
         let bounds = box3 min size
         { Leaves = leaves
           LeafSize = leafSize
-          Imposter = HashSet elementComparer
           Omnipresent = HashSet elementComparer
           OmnipresentInPlayOnly = HashSet elementComparer
           UbiquitousFallback = HashSet elementComparer

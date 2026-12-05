@@ -131,7 +131,6 @@ module Engine =
               (* Game Properties *)
               "Eye3dFrustumInterior"
               "Eye3dFrustumExterior"
-              "Eye3dFrustumImposter"
               (* Screen Properties *)
               "TransitionState"
               "Nav3d"
@@ -210,11 +209,9 @@ module Render =
     let [<Uniform>] mutable NearPlaneDistanceInterior = match ConfigurationManager.AppSettings["NearPlaneDistanceInterior"] with null -> 0.125f | value -> scvalue value
     let [<Uniform>] mutable FarPlaneDistanceInterior = match ConfigurationManager.AppSettings["FarPlaneDistanceInterior"] with null -> 20.0f | value -> scvalue value
     let [<Uniform>] mutable NearPlaneDistanceExterior = match ConfigurationManager.AppSettings["NearPlaneDistanceExterior"] with null -> 20.0f | value -> scvalue value
-    let [<Uniform>] mutable FarPlaneDistanceExterior = match ConfigurationManager.AppSettings["FarPlaneDistanceExterior"] with null -> 640.0f | value -> scvalue value
-    let [<Uniform>] mutable NearPlaneDistanceImposter = match ConfigurationManager.AppSettings["NearPlaneDistanceImposter"] with null -> 640.0f | value -> scvalue value
-    let [<Uniform>] mutable FarPlaneDistanceImposter = match ConfigurationManager.AppSettings["FarPlaneDistanceImposter"] with null -> 4096.0f | value -> scvalue value
+    let [<Uniform>] mutable FarPlaneDistanceExterior = match ConfigurationManager.AppSettings["FarPlaneDistanceExterior"] with null -> 4096.0f | value -> scvalue value
     let [<Uniform>] mutable NearPlaneDistanceOmnipresent = NearPlaneDistanceInterior
-    let [<Uniform>] mutable FarPlaneDistanceOmnipresent = FarPlaneDistanceImposter
+    let [<Uniform>] mutable FarPlaneDistanceOmnipresent = FarPlaneDistanceExterior
     let [<Uniform>] mutable DisplayVirtualResolution = match ConfigurationManager.AppSettings["DisplayVirtualResolution"] with null -> v2i 640 360 | value -> scvalue value
     let [<Uniform>] mutable SsaoResolutionDivisor = match ConfigurationManager.AppSettings["SsaoResolutionDivisor"] with null -> 2 | value -> scvalue value
     let [<Uniform>] mutable AtmosphereCloudResolutionDivisor = match ConfigurationManager.AppSettings["AtmosphereCloudResolutionDivisor"] with null -> 2 | value -> scvalue value

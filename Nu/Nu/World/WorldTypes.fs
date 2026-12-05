@@ -1022,7 +1022,6 @@ and [<ReferenceEquality; CLIMutable>] GameState =
       Eye3dFieldOfView : single
       Eye3dFrustumInterior : Frustum // OPTIMIZATION: cached value.
       Eye3dFrustumExterior : Frustum // OPTIMIZATION: cached value.
-      Eye3dFrustumImposter : Frustum // OPTIMIZATION: cached value.
       Order : int64
       Id : uint64
       Name : string }
@@ -1061,7 +1060,6 @@ and [<ReferenceEquality; CLIMutable>] GameState =
         let eye3dFieldOfView = Constants.Engine.Eye3dFieldOfViewDefault
         let viewportInterior = Viewport.makeInterior ()
         let viewportExterior = Viewport.makeExterior ()
-        let viewportImposter = Viewport.makeImposter ()
         { Dispatcher = dispatcher
           Xtension = Xtension.makeFunctional ()
           Model = { DesignerType = typeof<unit>; DesignerValue = () }
@@ -1075,7 +1073,6 @@ and [<ReferenceEquality; CLIMutable>] GameState =
           Eye3dFieldOfView = eye3dFieldOfView
           Eye3dFrustumInterior = Viewport.getFrustum eye3dCenter eye3dRotation eye3dFieldOfView viewportInterior
           Eye3dFrustumExterior = Viewport.getFrustum eye3dCenter eye3dRotation eye3dFieldOfView viewportExterior
-          Eye3dFrustumImposter = Viewport.getFrustum eye3dCenter eye3dRotation eye3dFieldOfView viewportImposter
           Order = Core.getTimeStampUnique ()
           Id = Gen.id64
           Name = Constants.Engine.GameName }
@@ -2260,10 +2257,6 @@ and [<NoEquality; NoComparison>] World =
     /// Get the exterior frustum of the 3D eye.
     member this.Eye3dFrustumExterior =
         this.GameState.Eye3dFrustumExterior
-
-    /// Get the exterior frustum of the 3D eye.
-    member this.Eye3dFrustumImposter =
-        this.GameState.Eye3dFrustumImposter
 
     /// Get the view frustum of the 3D eye.
     member this.Eye3dFrustumView =

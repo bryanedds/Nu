@@ -4976,8 +4976,7 @@ type FoliageFacet () =
                     let presenceConferred = entity.GetPresenceConferred world
                     let interiorOpt = ValueSome (World.getEye3dFrustumInterior world)
                     let exterior = World.getEye3dFrustumExterior world
-                    let imposter = World.getEye3dFrustumImposter world
-                    let intersects (cell : FoliageCell) = Presence.intersects3d interiorOpt exterior imposter false presenceConferred cell.Bounds
+                    let intersects (cell : FoliageCell) = Presence.intersects3d interiorOpt exterior false presenceConferred cell.Bounds
                     Some (eyeCenter, fun (cell : FoliageCell) -> withinDrawDistance cell && intersects cell)
                 | ShadowPass (_, _, _, _, _, shadowFrustum) ->
                     if entity.GetCastShadow world

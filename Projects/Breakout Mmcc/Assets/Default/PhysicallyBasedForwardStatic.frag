@@ -986,12 +986,6 @@ void computeSsrr(float depth, vec4 position, vec3 normal, float refractiveIndex,
 
 void main()
 {
-    // discard when depth out of range
-    float depthCutoff = material2.y;
-    float depth = gl_FragCoord.z;
-    if (depthCutoff >= 0.0) { if (depth > depthCutoff) discard; }
-    else if (depth <= -depthCutoff) discard;
-
     // compute basic fragment data
     vec3 normal = normalize(normal);
     vec3 tangent = normalize(tangent);
@@ -1004,6 +998,7 @@ void main()
         binormal = -binormal;
     }
     mat3 toWorld = mat3(tangent, binormal, normal);
+    float depth = gl_FragCoord.z;
     float distance = length(position.xyz - eye.center);
 
     // compute albedo with alpha sample

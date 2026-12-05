@@ -1021,12 +1021,6 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
 
 void main()
 {
-    // discard when depth out of range
-    float depthCutoff = material2.y;
-    float depth = gl_FragCoord.z;
-    if (depthCutoff >= 0.0) { if (depth > depthCutoff) discard; }
-    else if (depth <= -depthCutoff) discard;
-
     // extract wave settings
     float waveAngle = waterSettings[0].x;
     float waveHeight = waterSettings[0].y;

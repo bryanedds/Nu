@@ -18,25 +18,14 @@ type [<StructuralEquality; StructuralComparison; Struct>] Presence =
     /// An exterior element so you can see them from a distance.
     | Exterior
 
-    /// Always visible except when as close as Exterior or Interior.
-    | Imposter
-
     /// Always visible.
     | Omnipresent
-
-    /// The depth cutoff for the presence, which is used to determine the far plane distance for rendering.
-    member this.DepthCutoff =
-        match this with
-        | Omnipresent -> Constants.Render.FarPlaneDistanceOmnipresent
-        | Imposter -> -Constants.Render.NearPlaneDistanceImposter // NOTE: special case where negative value inverts to near cutoff.
-        | Exterior | Interior -> Constants.Render.FarPlaneDistanceExterior
 
     /// Determine the equality of presence values.
     static member equals (left : Presence) (right : Presence) =
         match left with
         | Interior -> right.IsInterior
         | Exterior -> right.IsExterior
-        | Imposter -> right.IsImposter
         | Omnipresent -> right.IsOmnipresent
 
     /// Determines the highest override in the context of the given presence configuration.
@@ -51,11 +40,10 @@ type [<StructuralEquality; StructuralComparison; Struct>] Presence =
         Presence.highestOverride2 ValueNone overrides
 
     /// Determines if a bounds intersection is taking place in the context of the given presence configuration.
-    static member intersects3d (frustumInteriorOpt : Frustum voption) (frustumExterior : Frustum) (frustumImposter : Frustum) (lightProbe : bool) presence (bounds : Box3) =
+    static member intersects3d (frustumInteriorOpt : Frustum voption) (frustumExterior : Frustum) (lightProbe : bool) presence (bounds : Box3) =
         if not lightProbe then
             match presence with
             | Interior -> match frustumInteriorOpt with ValueSome frustumInterior -> frustumInterior.Intersects bounds | ValueNone -> false
             | Exterior -> frustumExterior.Intersects bounds || (match frustumInteriorOpt with ValueSome frustumInterior -> frustumInterior.Intersects bounds | ValueNone -> false)
-            | Imposter -> frustumImposter.Intersects bounds
             | Omnipresent -> true
         else true

@@ -10,7 +10,7 @@
     [Color [1 0.91295904 0.7888592 1]]
     [DesireFog True]
     [LightCutoff 256]
-    [LightType [DirectionalLight 0]]
+    [LightType CascadedLight]
     [MountOpt None]
     [Name Sun]
     [Position [0.279019 0.60746557 0.08991122]]
@@ -37,8 +37,7 @@
     [Static True]]
    []]
   [AtmosphereDispatcher
-   [[AmbientBrightness 0.25]
-    [AmbientColor [0.78431374 0.78431374 0.49803922 1]]
+   [[AmbientColor [0.78431374 0.78431374 0.49803922 1]]
     [AtmosphereProperties
      [[PlanetRadius 6360000]
       [AtmosphereHeight 100000]
@@ -67,7 +66,7 @@
       [CloudGroundBounceScalar 0.25]
       [CloudShadowScalar 0.5]]]
     [CloudCoverage 0.15]
-    [CloudOffset [180143.38 9832.713 87078.01]]
+    [CloudOffset [180143.38 9931.81 87078.01]]
     [CloudVelocity [0 0.3 0]]
     [MountOpt [Some ^]]
     [Name Atmosphere]
@@ -135,7 +134,6 @@
       [MountOpt [Some ^]]
       [Name Trees]
       [Presence Omnipresent]
-      [PresenceConferred Omnipresent]
       [RoughenEnd 0.5]
       [ShadowObstructs False]
       [Static True]
@@ -147,7 +145,6 @@
     [FoliageDispatcher
      [[BrightnessVariation 0.4]
       [CastShadow True]
-      [CellSize 64]
       [ControlImageOpt
        [Some [Gameplay IslandPalmControlUncompressed]]]
       [Density 0.025]
@@ -181,7 +178,6 @@
       [MountOpt [Some ^]]
       [Name Palms]
       [Presence Omnipresent]
-      [PresenceConferred Omnipresent]
       [RoughenEnd 0.5]
       [Seed 1]
       [ShadowObstructs False]
@@ -194,7 +190,6 @@
     [FoliageDispatcher
      [[BrightnessVariation 0.4]
       [CastShadow True]
-      [CellSize 64]
       [ControlImageOpt
        [Some [Gameplay IslandBushControlUncompressed]]]
       [Density 0.025]
@@ -228,7 +223,6 @@
       [MountOpt [Some ^]]
       [Name Bushes]
       [Presence Omnipresent]
-      [PresenceConferred Omnipresent]
       [RoughenEnd 0.5]
       [Seed 2]
       [ShadowObstructs False]
@@ -242,11 +236,9 @@
      []]
     [FoliageDispatcher
      [[BrightnessVariation 0.4]
-      [CellSize 64]
       [ControlImageOpt
        [Some [Gameplay IslandFoliageControlUncompressed]]]
       [Density 0.5]
-      [DrawDistance 32]
       [FlutterStrength 0.03]
       [HeightRange [0.8 2]]
       [Material
@@ -267,7 +259,7 @@
         [UserDefinedImage1Opt None]
         [UserDefinedImage2Opt None]
         [CullModeOpt [Some CullBack]]
-        [ClippedOpt [Some True]]
+        [ClippedOpt [Some False]]
         [DepthTestOpt None]
         [DepthWriteOpt None]
         [BlendOpt None]
@@ -276,15 +268,13 @@
       [Name GrassNear]
       [Position [0 64 0]]
       [Presence Omnipresent]
-      [PresenceConferred Omnipresent]
       [PropagatedDescriptorOpt
        [Some
         [FoliageDispatcher
          [[BrightnessVariation 0.4]
-          [CellSize 64]
           [ControlImageOpt
            [Some [Gameplay IslandFoliageControlUncompressed]]]
-          [DrawDistance 32]
+          [Density 0.5]
           [FlutterStrength 0.03]
           [HeightRange [0.8 2]]
           [Material
@@ -305,17 +295,16 @@
             [UserDefinedImage1Opt None]
             [UserDefinedImage2Opt None]
             [CullModeOpt [Some CullBack]]
-            [ClippedOpt [Some True]]
+            [ClippedOpt [Some False]]
             [DepthTestOpt None]
             [DepthWriteOpt None]
             [BlendOpt None]
             [PipelineNameOpt None]]]
           [MountOpt [Some ^]]
           [Name GrassNear]
-          [Order 401041786132]
+          [Order 449199375712]
           [Position [0 64 0]]
           [Presence Omnipresent]
-          [PresenceConferred Omnipresent]
           [RoughenEnd 0.5]
           [Seed 3]
           [ShadowObstructs False]
@@ -338,10 +327,10 @@
      []]
     [FoliageDispatcher
      [[BrightnessVariation 0.4]
-      [CellSize 64]
       [ControlImageOpt
        [Some [Gameplay IslandFoliageControlUncompressed]]]
-      [Density 0.5]
+      [Density 0.25]
+      [DrawDistance 256]
       [FlutterStrength 0.03]
       [HeightRange [0.8 2]]
       [Material
@@ -362,7 +351,7 @@
         [UserDefinedImage1Opt None]
         [UserDefinedImage2Opt None]
         [CullModeOpt [Some CullBack]]
-        [ClippedOpt [Some True]]
+        [ClippedOpt [Some False]]
         [DepthTestOpt None]
         [DepthWriteOpt None]
         [BlendOpt None]
@@ -371,7 +360,6 @@
       [Name GrassFar]
       [Position [0 64 0]]
       [Presence Omnipresent]
-      [PresenceConferred Omnipresent]
       [PropagationSourceOpt [Some Game/Gameplay/Scene/Terrain/GrassNear]]
       [RoughenEnd 0.5]
       [Seed 4]
@@ -423,7 +411,7 @@
       [FogColor [0.8467054 0.7993139 0.73611796 0]]
       [FogVariance 0.2]
       [FogVarianceScale 48]
-      [FogVarianceOffset [0 18.32528 0]]
+      [FogVarianceOffset [0 16.174915 0]]
       [FogBaseHeight 0]
       [FogThickness 200]
       [FogObstructing False]
@@ -484,8 +472,7 @@
     [Position [83.93171 -21.225767 39.732246]]]
    []]
   [EnvironmentDispatcher
-   [[AtmosphereAmbientBrightness 0.25]
-    [AtmosphereAmbientColor [0.78431374 0.78431374 0.49803922 1]]
+   [[AtmosphereAmbientColor [0.78431374 0.78431374 0.49803922 1]]
     [Foliages [^/Terrain/Foliage-0001]]
     [MountOpt [Some ^]]
     [Name Environment]

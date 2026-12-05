@@ -270,9 +270,3 @@ type [<StructuralEquality; NoComparison>] Viewport =
         let outerResolution = Constants.Render.DisplayVirtualResolution * Globals.Render.DisplayScalar
         let bounds = box2i v2iZero outerResolution
         Viewport.make Constants.Render.NearPlaneDistanceExterior Constants.Render.FarPlaneDistanceExterior bounds bounds bounds
-
-    /// Make a viewport based on the imposter view distances.
-    static member makeImposter () =
-        let outerResolution = Constants.Render.DisplayVirtualResolution * Globals.Render.DisplayScalar
-        let bounds = box2i v2iZero outerResolution
-        Viewport.make Constants.Render.NearPlaneDistanceImposter Constants.Render.FarPlaneDistanceImposter bounds bounds bounds

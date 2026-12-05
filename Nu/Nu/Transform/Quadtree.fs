@@ -247,7 +247,7 @@ module internal Quadnode =
         | ElementChildren elements ->
             for element in elements do
                 let presence = element.Presence
-                let ubiquitous = presence.IsImposter || presence.IsOmnipresent
+                let ubiquitous = presence.IsOmnipresent
                 if not element.StaticInPlay && not ubiquitous && bounds.Intersects element.Bounds then
                     set.Add element |> ignore<bool>
 
@@ -325,15 +325,15 @@ module Quadtree =
     let addElement (presence : Presence) (presenceInPlay : Presence) bounds element tree =
 
         // add to ubiquitous when appropriate
-        let ubiquitous = presence.IsImposter || presence.IsOmnipresent
+        let ubiquitous = presence.IsOmnipresent
         if ubiquitous then
             tree.Ubiquitous.Remove element |> ignore<bool>
             tree.Ubiquitous.Add element |> ignore<bool>
 
         // add to ubiquitous-in-play-only when appropriate
         let ubiquitousInPlayOnly =
-            not (presence.IsImposter || presence.IsOmnipresent) &&
-            presenceInPlay.IsImposter || presenceInPlay.IsOmnipresent
+            not presence.IsOmnipresent &&
+            presenceInPlay.IsOmnipresent
         if ubiquitousInPlayOnly then
             tree.UbiquitousInPlayOnly.Remove element |> ignore<bool>
             tree.UbiquitousInPlayOnly.Add element |> ignore<bool>
@@ -352,14 +352,14 @@ module Quadtree =
     let removeElement (presence : Presence) (presenceInPlay : Presence) bounds element tree =
 
         // remove from ubiquitous when appropriate
-        let ubiquitous = presence.IsImposter || presence.IsOmnipresent
+        let ubiquitous = presence.IsOmnipresent
         if ubiquitous then
             tree.Ubiquitous.Remove element |> ignore<bool>
 
         // remove from ubiquitous-in-play-only when appropriate
         let ubiquitousInPlayOnly =
-            not (presence.IsImposter || presence.IsOmnipresent) &&
-            presenceInPlay.IsImposter || presenceInPlay.IsOmnipresent
+            not presence.IsOmnipresent &&
+            presenceInPlay.IsOmnipresent
         if ubiquitousInPlayOnly then
             tree.UbiquitousInPlayOnly.Remove element |> ignore<bool>
 
@@ -376,18 +376,18 @@ module Quadtree =
     let updateElement (presenceOld : Presence) (presenceInPlayOld : Presence) boundsOld (presenceNew : Presence) (presenceInPlayNew : Presence) boundsNew element tree =
 
         // update ubiquitous in play where appropriate
-        let ubiquitousOld = presenceOld.IsImposter || presenceOld.IsOmnipresent
-        let ubiquitousNew = presenceNew.IsImposter || presenceNew.IsOmnipresent
+        let ubiquitousOld = presenceOld.IsOmnipresent
+        let ubiquitousNew = presenceNew.IsOmnipresent
         if ubiquitousOld then tree.Ubiquitous.Remove element |> ignore<bool>
         if ubiquitousNew then tree.Ubiquitous.Add element |> ignore<bool>
 
         // update ubiquitous-in-play-only where appropriate
         let ubiquitousInPlayOnlyOld =
-            not (presenceOld.IsImposter || presenceOld.IsOmnipresent) &&
-            presenceInPlayOld.IsImposter || presenceInPlayOld.IsOmnipresent
+            not presenceOld.IsOmnipresent &&
+            presenceInPlayOld.IsOmnipresent
         let ubiquitousInPlayOnlyNew =
-            not (presenceNew.IsImposter || presenceNew.IsOmnipresent) &&
-            presenceInPlayNew.IsImposter || presenceInPlayNew.IsOmnipresent
+            not presenceNew.IsOmnipresent &&
+            presenceInPlayNew.IsOmnipresent
         if ubiquitousInPlayOnlyOld then tree.UbiquitousInPlayOnly.Remove element |> ignore<bool>
         if ubiquitousInPlayOnlyNew then tree.UbiquitousInPlayOnly.Add element |> ignore<bool>
 

@@ -1744,11 +1744,9 @@ module WorldModule2 =
                             let shadowInView =
                                 let frustumInterior = world.Eye3dFrustumInterior
                                 let frustumExterior = world.Eye3dFrustumExterior
-                                let frustumImposter = world.Eye3dFrustumImposter
                                 match light.GetPresence world with
                                 | Interior -> frustumInterior.Intersects shadowFrustum
                                 | Exterior -> frustumExterior.Intersects shadowFrustum || frustumInterior.Intersects shadowFrustum
-                                | Imposter -> frustumImposter.Intersects shadowFrustum
                                 | Omnipresent -> true
                             if shadowInView then
                                 let distanceSquared = eyeCenter.DistanceSquared (light.ComputeLightOrigin world)
@@ -2195,7 +2193,6 @@ module WorldModule2 =
                                                                         world.DateTime
                                                                         world.Eye3dFrustumInterior
                                                                         world.Eye3dFrustumExterior
-                                                                        world.Eye3dFrustumImposter
                                                                         world.Eye3dCenter
                                                                         world.Eye3dRotation
                                                                         world.Eye3dFieldOfView

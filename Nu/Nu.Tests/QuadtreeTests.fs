@@ -89,18 +89,16 @@ module QuadtreeTests =
         let element1 = makeTestQuadelement 1 "exterior" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
         let element2 = makeTestQuadelement 2 "interior" true false Presence.Interior Presence.Interior (box2 (v2 5.0f 5.0f) (v2 2.0f 2.0f))
         let element3 = makeTestQuadelement 3 "omnipresent" true false Presence.Omnipresent Presence.Omnipresent (box2 (v2 10.0f 10.0f) (v2 1.0f 1.0f))
-        let element4 = makeTestQuadelement 4 "imposter" true false Presence.Imposter Presence.Imposter (box2 (v2 15.0f 15.0f) (v2 1.0f 1.0f))
         
         // add elements with different presence types
         Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
         Quadtree.addElement Presence.Interior Presence.Interior (box2 (v2 5.0f 5.0f) (v2 2.0f 2.0f)) element2 tree
         Quadtree.addElement Presence.Omnipresent Presence.Omnipresent (box2 (v2 10.0f 10.0f) (v2 1.0f 1.0f)) element3 tree
-        Quadtree.addElement Presence.Imposter Presence.Imposter (box2 (v2 15.0f 15.0f) (v2 1.0f 1.0f)) element4 tree
         
         // verify all elements were added
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
         Quadtree.getElements results tree
-        Assert.Equal (4, results.Count)
+        Assert.Equal (3, results.Count)
 
     [<Test>]
     let ``Removing element from tree decreases element count`` () =

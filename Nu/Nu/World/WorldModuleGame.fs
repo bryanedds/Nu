@@ -290,13 +290,11 @@ module WorldModuleGame =
             if previous <> value then
                 let viewportInterior = Viewport.makeInterior ()
                 let viewportExterior = Viewport.makeExterior ()
-                let viewportImposter = Viewport.makeImposter ()
                 let gameState =
                     { gameState with
                         Eye3dCenter = value
                         Eye3dFrustumInterior = Viewport.getFrustum value gameState.Eye3dRotation gameState.Eye3dFieldOfView viewportInterior
-                        Eye3dFrustumExterior = Viewport.getFrustum value gameState.Eye3dRotation gameState.Eye3dFieldOfView viewportExterior
-                        Eye3dFrustumImposter = Viewport.getFrustum value gameState.Eye3dRotation gameState.Eye3dFieldOfView viewportImposter }
+                        Eye3dFrustumExterior = Viewport.getFrustum value gameState.Eye3dRotation gameState.Eye3dFieldOfView viewportExterior }
                 World.setGameState gameState game world
                 World.publishGameChange (nameof gameState.Eye3dCenter) previous value game world
                 true
@@ -319,13 +317,11 @@ module WorldModuleGame =
             if previous <> value then
                 let viewportInterior = Viewport.makeInterior ()
                 let viewportExterior = Viewport.makeExterior ()
-                let viewportImposter = Viewport.makeImposter ()
                 let gameState =
                     { gameState with
                         Eye3dRotation = value
                         Eye3dFrustumInterior = Viewport.getFrustum gameState.Eye3dCenter value gameState.Eye3dFieldOfView viewportInterior
-                        Eye3dFrustumExterior = Viewport.getFrustum gameState.Eye3dCenter value gameState.Eye3dFieldOfView viewportExterior
-                        Eye3dFrustumImposter = Viewport.getFrustum gameState.Eye3dCenter value gameState.Eye3dFieldOfView viewportImposter }
+                        Eye3dFrustumExterior = Viewport.getFrustum gameState.Eye3dCenter value gameState.Eye3dFieldOfView viewportExterior }
                 World.setGameState gameState game world
                 World.publishGameChange (nameof gameState.Eye3dRotation) previous value game world
                 true
@@ -349,13 +345,11 @@ module WorldModuleGame =
             if previous <> value then
                 let viewportInterior = Viewport.makeInterior ()
                 let viewportExterior = Viewport.makeExterior ()
-                let viewportImposter = Viewport.makeImposter ()
                 let gameState =
                     { gameState with
                         Eye3dFieldOfView = value
                         Eye3dFrustumInterior = Viewport.getFrustum gameState.Eye3dCenter gameState.Eye3dRotation value viewportInterior
-                        Eye3dFrustumExterior = Viewport.getFrustum gameState.Eye3dCenter gameState.Eye3dRotation value viewportExterior
-                        Eye3dFrustumImposter = Viewport.getFrustum gameState.Eye3dCenter gameState.Eye3dRotation value viewportImposter }
+                        Eye3dFrustumExterior = Viewport.getFrustum gameState.Eye3dCenter gameState.Eye3dRotation value viewportExterior }
                 World.setGameState gameState game world
                 World.publishGameChange (nameof gameState.Eye3dFieldOfView) previous value game world
                 true
@@ -385,9 +379,6 @@ module WorldModuleGame =
         static member internal getGameEye3dFrustumExterior game world =
             (World.getGameState game world).Eye3dFrustumExterior
 
-        static member internal getGameEye3dFrustumImposter game world =
-            (World.getGameState game world).Eye3dFrustumImposter
-
         static member internal getGameEye3dFrustumView game (world : World) =
             let eyeCenter = World.getGameEye3dCenter game world
             let eyeRotation = World.getGameEye3dRotation game world
@@ -401,10 +392,6 @@ module WorldModuleGame =
         /// Get the current exterior 3d eye frustum.
         static member getEye3dFrustumExterior world =
             World.getGameEye3dFrustumExterior Game.Handle world
-
-        /// Get the current imposter 3d eye frustum.
-        static member getEye3dFrustumImposter world =
-            World.getGameEye3dFrustumImposter Game.Handle world
 
         /// Get the current view 3d eye frustum.
         static member getEye3dFrustumView world =
@@ -440,7 +427,6 @@ module WorldModuleGame =
             Presence.intersects3d
                 (ValueSome (World.getGameEye3dFrustumInterior Game.Handle world))
                 (World.getGameEye3dFrustumExterior Game.Handle world)
-                (World.getGameEye3dFrustumImposter Game.Handle world)
                 lightProbe presence bounds
 
         /// Check that the given bounds is within the 3d eye's play bounds.
@@ -501,7 +487,7 @@ module WorldModuleGame =
             Octree.getElementsInViewBox box set world.Octree
 
         static member internal getElements3dInView set (world : World) =
-            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior world.Eye3dFrustumImposter set world.Octree
+            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior set world.Octree
 
         static member internal getElements3dInPlay set (world : World) =
             let struct (playBox, playFrustum) = World.getPlayBounds3d world
@@ -524,7 +510,7 @@ module WorldModuleGame =
 
         /// Get all viewable 3d entities in the current 3d view, including all uncullable entities.
         static member getEntities3dInView set (world : World) =
-            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior world.Eye3dFrustumImposter set world.Octree
+            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all viewable light probe entities in the given view frustum, including all uncullable light probes.

@@ -91,15 +91,13 @@ module OctreeTests =
         let element1 = makeTestOctelement 1 "exterior" false true false false false Presence.Exterior Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f))
         let element2 = makeTestOctelement 2 "interior" false true false false false Presence.Interior Presence.Interior (box3 (v3 5.0f 5.0f 5.0f) (v3 2.0f 2.0f 2.0f))
         let element3 = makeTestOctelement 3 "omnipresent" false true false false false Presence.Omnipresent Presence.Omnipresent (box3 (v3 10.0f 10.0f 10.0f) (v3 1.0f 1.0f 1.0f))
-        let element4 = makeTestOctelement 4 "imposter" false true false false false Presence.Imposter Presence.Imposter (box3 (v3 15.0f 15.0f 15.0f) (v3 1.0f 1.0f 1.0f))
         Octree.addElement Presence.Exterior Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f)) element1 tree
         Octree.addElement Presence.Interior Presence.Interior (box3 (v3 5.0f 5.0f 5.0f) (v3 2.0f 2.0f 2.0f)) element2 tree
         Octree.addElement Presence.Omnipresent Presence.Omnipresent (box3 (v3 10.0f 10.0f 10.0f) (v3 1.0f 1.0f 1.0f)) element3 tree
-        Octree.addElement Presence.Imposter Presence.Imposter (box3 (v3 15.0f 15.0f 15.0f) (v3 1.0f 1.0f 1.0f)) element4 tree
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
         Octree.getElements results tree
-        Assert.Equal (4, results.Count)
+        Assert.Equal (3, results.Count)
 
     [<Test>]
     let ``Adding light probe elements`` () =
@@ -235,7 +233,7 @@ module OctreeTests =
         let frustumExterior = makeTestFrustum()
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInView frustumInterior frustumExterior frustumInterior results tree
+        Octree.getElementsInView frustumInterior frustumExterior results tree
         Assert.True (results.Count >= 1) // should find elements in view
 
     [<Test>]
@@ -268,18 +266,6 @@ module OctreeTests =
             let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
             Octree.getElementsAtPoint location results tree
             Assert.Equal (1, results.Count)
-
-    [<Test>]
-    let ``Imposter elements handled correctly`` () =
-
-        let tree = makeTestTree 4 32.0f
-        let imposter = makeTestOctelement 1 "imposter" false true false false false Presence.Imposter Presence.Imposter (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f))
-        Octree.addElement Presence.Imposter Presence.Imposter (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)) imposter tree
-        
-        // imposter should appear in general queries
-        let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
-        Assert.Equal (1, results.Count)
 
     [<Test>]
     let ``Large elements go to ubiquitous fallback`` () =
