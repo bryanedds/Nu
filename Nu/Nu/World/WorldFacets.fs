@@ -4555,9 +4555,12 @@ module FoliageFacetExtensions =
 /// NOTE: a static model whose name ends in 0 is the finest of its levels of detail, with coarser levels named by the
 /// digits after it (Tree0, Tree1, Tree2...), each cell using the first coarser level once its instances look shorter
 /// than the lod screen size, a fraction of the viewport's height, and the next one each time they look half as tall
-/// again. The levels should share the finest level's bounds, since instances are sized by it. A static model whose
-/// name ends otherwise is used at every distance. The lod unclipped level override, when given, overrides the material
-/// so that levels from it on render without clipping, so their leaves should look right without clipping.
+/// again. A cell's level is picked by the distance from the eye to the nearest point of its footprint, its grid square
+/// over the terrain's heights, so that turning the eye in place never changes levels, layers of the same terrain and
+/// cell size change levels together, and levels coarser than the one reached at the draw distance go unused. The levels
+/// should share the finest level's bounds, since instances are sized by it. A static model whose name ends otherwise is
+/// used at every distance. The lod unclipped level override, when given, overrides the material so that levels from it
+/// on render without clipping, so their leaves should look right without clipping.
 /// NOTE: the optional control image is sampled across the terrain with its first row at the terrain's minimum z and
 /// its first column at the terrain's minimum x. Its RG channels are a lean in x and z encoded like a normal map, B is
 /// density, and A is height. It should be uncompressed, such as by giving its name a _u suffix.
@@ -4881,15 +4884,31 @@ type FoliageFacet () =
                                           MaterialProperties = properties
                                           Bounds = instanceBounds }
 
-                    // compute cell bounds and pre-batch ids
+                    // compute cell footprint, bounds, and pre-batch ids
                     let items = items.ToArray ()
+                    let cellFootprint =
+                        let resolution = field.Resolution
+                        let gridIndex (value : single) (start : single) (size : single) (count : int) =
+                            int ((value - start) / size * single (dec count)) |> max 0 |> min (dec count)
+                        let ix0 = gridIndex cellMin.X bounds.Min.X bounds.Size.X resolution.X
+                        let ix1 = gridIndex (cellMin.X + cellSize) bounds.Min.X bounds.Size.X resolution.X
+                        let iz0 = gridIndex cellMin.Y bounds.Min.Z bounds.Size.Z resolution.Y
+                        let iz1 = gridIndex (cellMin.Y + cellSize) bounds.Min.Z bounds.Size.Z resolution.Y
+                        let mutable heightMin = Single.MaxValue
+                        let mutable heightMax = Single.MinValue
+                        for iz in iz0 .. min (inc iz1) (dec resolution.Y) do
+                            for ix in ix0 .. min (inc ix1) (dec resolution.X) do
+                                let height = field.Positions[resolution.X * iz + ix].Y
+                                heightMin <- min heightMin height
+                                heightMax <- max heightMax height
+                        box3 (v3 cellMin.X heightMin cellMin.Y) (v3 cellSize (heightMax - heightMin) cellSize)
                     let cellBounds =
                         if items.Length > 0
                         then items |> Array.fold (fun (bounds : Box3) item -> bounds.Combine item.Bounds) items[0].Bounds
                         else box3 (v3 cellMin.X bounds.Min.Y cellMin.Y) (v3 cellSize bounds.Size.Y cellSize)
                     let preBatchIds =
                         field.Lods |> Array.map (fun struct (_, surfaceCount) -> Array.init surfaceCount (fun _ -> Gen.id))
-                    { Bounds = cellBounds; Items = items; PreBatchIds = preBatchIds }
+                    { Bounds = cellBounds; Footprint = cellFootprint; Items = items; PreBatchIds = preBatchIds }
 
                 // generate every cell of the terrain, in parallel since each cell is seeded independently
                 let cellsX = terrainBounds.Size.X / cellSize |> ceil |> int |> max 1
@@ -5018,18 +5037,21 @@ type FoliageFacet () =
 
             // determine which cells to render in the render pass, if any, and the point to render them nearest first
             // from. Shadows are rendered with the engine's static shadow pipeline, so they're not animated by wind,
-            // collapsed, or alpha clipped. A vista shadow covers its whole terrain however far it is from the eye, so
-            // its cells are found by its frustum alone. Light maps are rendered from their light probe's origin, which
-            // isn't known here, so their cells are found by the light map's bounds alone, leaving the shader to
-            // collapse the instances beyond the draw distance from that origin.
+            // collapsed, or alpha clipped. Draw distances are to the nearest point of a cell's bounds in 3d, matching
+            // the shader's collapse by each instance's root distance, so no instance is culled before it collapses. A
+            // vista shadow covers its whole terrain however far it is from the eye, so its cells are found by its
+            // frustum alone. Light maps are rendered from their light probe's origin, which isn't known here, so their
+            // cells are found by the light map's bounds alone, leaving the shader to collapse the instances beyond the
+            // draw distance from that origin.
             let drawDistance = max (entity.GetDrawDistance world) 0.0f
             let eyeCenter = World.getEye3dCenter world
-            let cellDistanceSquared (center : Vector3) (cell : FoliageCell) = // horizontally to the nearest point
-                let dx = max (max (cell.Bounds.Min.X - center.X) (center.X - cell.Bounds.Max.X)) 0.0f
-                let dz = max (max (cell.Bounds.Min.Z - center.Z) (center.Z - cell.Bounds.Max.Z)) 0.0f
-                dx * dx + dz * dz
+            let distanceSquared (center : Vector3) (bounds : Box3) = // to the nearest point
+                let dx = max (max (bounds.Min.X - center.X) (center.X - bounds.Max.X)) 0.0f
+                let dy = max (max (bounds.Min.Y - center.Y) (center.Y - bounds.Max.Y)) 0.0f
+                let dz = max (max (bounds.Min.Z - center.Z) (center.Z - bounds.Max.Z)) 0.0f
+                dx * dx + dy * dy + dz * dz
             let withinDrawDistance (cell : FoliageCell) =
-                cellDistanceSquared eyeCenter cell <= drawDistance * drawDistance
+                distanceSquared eyeCenter cell.Bounds <= drawDistance * drawDistance
             let cullingOpt =
                 match renderPass with
                 | NormalPass ->
@@ -5102,7 +5124,9 @@ type FoliageFacet () =
                     |> Array.sortBy (fun cell -> Vector3.DistanceSquared (cell.Bounds.Center, sortCenter))
 
                 // build pre-batches of the visible cells from their cached items, each cell at the level of detail for
-                // its distance from where they render nearest first from
+                // its footprint's distance from where they render nearest first from, but no coarser than the level
+                // reached at the draw distance, so cells found regardless of the draw distance don't use levels it
+                // never reaches
                 let material = entity.GetMaterial world
                 let materialUnclipped = { material with ClippedOpt = ValueSome false }
                 let lodUnclippedLevelOverride = entity.GetLodUnclippedLevelOverride world
@@ -5112,15 +5136,14 @@ type FoliageFacet () =
                     let screenSpan = 2.0f * tan (World.getEye3dFieldOfView world * 0.5f) * entity.GetLodScreenSize world
                     if height > 0.0f && screenSpan > 0.0f then height / screenSpan else 0.0f
                 let lodLast = dec field.Lods.Length
+                let computeLod distance = // a level coarser each time the distance doubles past the lod distance
+                    if lodDistance > 0.0f && distance >= lodDistance
+                    then min (int (MathF.Log2 (distance / lodDistance)) + 1) lodLast
+                    else 0
+                let lodLastReached = computeLod drawDistance
                 let preBatches = List<FoliagePreBatch> ()
                 for cell in cellsVisible do
-                    let lod =
-                        if lodDistance > 0.0f then
-                            let distance = sqrt (cellDistanceSquared sortCenter cell)
-                            if distance >= lodDistance
-                            then min (int (MathF.Log2 (distance / lodDistance)) + 1) lodLast
-                            else 0
-                        else 0
+                    let lod = min (computeLod (sqrt (distanceSquared sortCenter cell.Footprint))) lodLastReached
                     let struct (staticModel, surfaceCount) = field.Lods[lod]
                     for surfaceIndex in 0 .. dec surfaceCount do
                         preBatches.Add

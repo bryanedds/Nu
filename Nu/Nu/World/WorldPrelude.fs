@@ -225,6 +225,7 @@ type [<SymbolicExpansion>] NavBuilderResultData =
 /// A cell of generated foliage instances.
 type [<ReferenceEquality>] FoliageCell =
     { Bounds : Box3
+      Footprint : Box3 // grid square over its terrain's heights, the same for every layer of the terrain and cell size
       Items : StaticModelSurfacePreBatchItem array
       PreBatchIds : Guid array array } // by level of detail, then surface index
 
