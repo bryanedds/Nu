@@ -148,6 +148,7 @@
         [LightShadowSamples 3]
         [LightShadowBias 0.025]
         [LightShadowSampleScalar 0.02]
+        [LightShadowExponents [30 30 30 85]]
         [LightShadowVistaEnabled True]
         [LightShadowRadius 1.25]
         [LightShadowDensity 12]
