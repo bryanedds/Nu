@@ -4484,6 +4484,9 @@ module FoliageFacetExtensions =
         member this.GetLodScreenSize world : single = this.Get (nameof this.LodScreenSize) world
         member this.SetLodScreenSize (value : single) world = this.Set (nameof this.LodScreenSize) value world
         member this.LodScreenSize = lens (nameof this.LodScreenSize) this this.GetLodScreenSize this.SetLodScreenSize
+        member this.GetLodUnclippedLevelOverride world : int option = this.Get (nameof this.LodUnclippedLevelOverride) world
+        member this.SetLodUnclippedLevelOverride (value : int option) world = this.Set (nameof this.LodUnclippedLevelOverride) value world
+        member this.LodUnclippedLevelOverride = lens (nameof this.LodUnclippedLevelOverride) this this.GetLodUnclippedLevelOverride this.SetLodUnclippedLevelOverride
         member this.GetCollapseBegin world : single = this.Get (nameof this.CollapseBegin) world
         member this.SetCollapseBegin (value : single) world = this.Set (nameof this.CollapseBegin) value world
         member this.CollapseBegin = lens (nameof this.CollapseBegin) this this.GetCollapseBegin this.SetCollapseBegin
@@ -4553,7 +4556,8 @@ module FoliageFacetExtensions =
 /// digits after it (Tree0, Tree1, Tree2...), each cell using the first coarser level once its instances look shorter
 /// than the lod screen size, a fraction of the viewport's height, and the next one each time they look half as tall
 /// again. The levels should share the finest level's bounds, since instances are sized by it. A static model whose
-/// name ends otherwise is used at every distance.
+/// name ends otherwise is used at every distance. The lod unclipped level override, when given, overrides the material
+/// so that levels from it on render without clipping, so their leaves should look right without clipping.
 /// NOTE: the optional control image is sampled across the terrain with its first row at the terrain's minimum z and
 /// its first column at the terrain's minimum x. Its RG channels are a lean in x and z encoded like a normal map, B is
 /// density, and A is height. It should be uncompressed, such as by giving its name a _u suffix.
@@ -4944,6 +4948,7 @@ type FoliageFacet () =
          define Entity.CellSize 32.0f // edge length of the square cells that instances generate in
          define Entity.DrawDistance 64.0f // distance at which instances are fully collapsed into their roots
          define Entity.LodScreenSize 0.2f // fraction of the viewport height below which instances use coarser detail
+         define Entity.LodUnclippedLevelOverride None // level of detail from which the material is overridden to render without clipping
          define Entity.CollapseBegin 0.75f // fraction of the draw distance at which instances begin collapsing
          define Entity.RoughenEnd 1.0f // fraction of the draw distance at which instances become fully rough
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
@@ -5099,6 +5104,8 @@ type FoliageFacet () =
                 // build pre-batches of the visible cells from their cached items, each cell at the level of detail for
                 // its distance from where they render nearest first from
                 let material = entity.GetMaterial world
+                let materialUnclipped = { material with ClippedOpt = ValueSome false }
+                let lodUnclippedLevelOverride = entity.GetLodUnclippedLevelOverride world
                 let lodDistance = // distance at which instances of middling height look as tall as the lod screen size
                     let heightRange = entity.GetHeightRange world
                     let height = (heightRange.X + heightRange.Y) * 0.5f
@@ -5119,7 +5126,10 @@ type FoliageFacet () =
                         preBatches.Add
                             { PreBatchId = cell.PreBatchIds[lod][surfaceIndex]
                               PreBatchItems = cell.Items
-                              Material = material
+                              Material =
+                                match lodUnclippedLevelOverride with
+                                | Some lodUnclippedLevel when lod >= lodUnclippedLevel -> materialUnclipped
+                                | Some _ | None -> material
                               MaterialPropertiesOverride = ValueSome windProperties
                               StaticModel = staticModel
                               SurfaceIndex = surfaceIndex }
