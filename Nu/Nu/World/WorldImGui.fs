@@ -1597,7 +1597,8 @@ module WorldImGui =
                 let mutable lightShadowSamples = lighting3dConfig.LightShadowSamples
                 let mutable lightShadowBias = lighting3dConfig.LightShadowBias
                 let mutable lightShadowSampleScalar = lighting3dConfig.LightShadowSampleScalar
-                let mutable lightShadowExponent = lighting3dConfig.LightShadowExponent
+                let mutable lightShadowExponents = lighting3dConfig.LightShadowExponents
+                let mutable lightShadowVistaEnabled = lighting3dConfig.LightShadowVistaEnabled
                 let mutable lightShadowRadius = lighting3dConfig.LightShadowRadius
                 let mutable lightShadowDensity = lighting3dConfig.LightShadowDensity
                 let mutable lightMapSingletonBlendMargin = lighting3dConfig.LightMapSingletonBlendMargin
@@ -1690,7 +1691,8 @@ module WorldImGui =
                 lighting3dEdited <- ImGui.SliderInt ("Light Shadow Samples", &lightShadowSamples, 0, 5) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Bias", &lightShadowBias, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Sample Scalar", &lightShadowSampleScalar, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Exponent", &lightShadowExponent, 0.0f, 90.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.SliderFloat4 ("Light Shadow Exponents", &lightShadowExponents, 0.0f, 88.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                lighting3dEdited <- ImGui.Checkbox ("Light Shadow Vista Enabled", &lightShadowVistaEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Radius", &lightShadowRadius, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Density", &lightShadowDensity, 0.0f, 32.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 lighting3dEdited <- ImGui.SliderFloat ("Light Map Singleton Blend Margin", &lightMapSingletonBlendMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1820,7 +1822,8 @@ module WorldImGui =
                           LightShadowSamples = lightShadowSamples
                           LightShadowBias = lightShadowBias
                           LightShadowSampleScalar = lightShadowSampleScalar
-                          LightShadowExponent = lightShadowExponent
+                          LightShadowExponents = lightShadowExponents
+                          LightShadowVistaEnabled = lightShadowVistaEnabled
                           LightShadowRadius = lightShadowRadius
                           LightShadowDensity = lightShadowDensity
                           LightMapSingletonBlendMargin = lightMapSingletonBlendMargin

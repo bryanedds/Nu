@@ -46,6 +46,7 @@ module Configure =
                 | nameof Constants.Render.ShadowVirtualResolution -> Constants.Render.ShadowVirtualResolution <- scvalue value
                 | nameof Constants.Render.ShadowDisplayScalarMax -> Constants.Render.ShadowDisplayScalarMax <- scvalue value
                 | nameof Constants.Render.ShadowCascadeSplitLambda -> Constants.Render.ShadowCascadeSplitLambda <- scvalue value
+                | nameof Constants.Render.ShadowVistaDivisor -> Constants.Render.ShadowVistaDivisor <- scvalue value
                 | nameof Constants.Render.SsaoResolutionDivisor -> Constants.Render.SsaoResolutionDivisor <- scvalue value
                 | nameof Constants.Render.AtmosphereCloudResolutionDivisor -> Constants.Render.AtmosphereCloudResolutionDivisor <- scvalue value
                 | nameof Constants.Render.AtmosphereCloudShadowResolution -> Constants.Render.AtmosphereCloudShadowResolution <- scvalue value

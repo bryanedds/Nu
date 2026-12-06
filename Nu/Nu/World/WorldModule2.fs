@@ -837,6 +837,8 @@ module WorldModule2 =
                     Octree.addElement entityState.Presence entityState.PresenceInPlay entityState.Bounds element world.Octree
             if SList.exists (fun (entity : Entity) -> entity.Has<LightProbeFacet> world && entity.GetProbeStale world) entities3d then
                 World.requestLightMapRender world
+            if SList.exists (fun (entity : Entity) -> entity.Has<Light3dFacet> world && entity.GetVistaShadowsStale world) entities3d then
+                World.requestVistaShadowRender world
                 
         static member internal evictScreenElements screen world =
             let entities = World.getGroups screen world |> Seq.map (flip World.getEntities world) |> Seq.concat |> SArray.ofSeq
@@ -1712,7 +1714,7 @@ module WorldModule2 =
                 WorldModuleInternal2.HashSet3dNormalCached.Clear ()
                 WorldModuleInternal2.HashSet2dNormalCached.Clear ()
 
-        static member private renderSimulants lightMapRenderRequested obstructionRenderRequestOpt world =
+        static member private renderSimulants lightMapRenderRequested vistaShadowRenderRequested obstructionRenderRequestOpt world =
 
             // use a finally block to free cached values
             try
@@ -1944,6 +1946,25 @@ module WorldModule2 =
                             // fin
                             shadowCascadesCount <- inc shadowCascadesCount
 
+                // render the vista shadows of cascaded lights as requested, each covering its terrain as seen along the
+                // light from static casters alone, so that a static scene stays shadowed past the light's cascades
+                if vistaShadowRenderRequested then
+                    for light in lights do
+                        if light.GetVistaShadowsStale world then
+                            if (light.GetLightType world).IsCascadedLight then
+                                match tryResolve (light.GetTerrain world) light with
+                                | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world ->
+                                    let terrainBounds = terrain.GetBounds world
+                                    if terrainBounds.Size.X > 0.0f && terrainBounds.Size.Z > 0.0f then
+                                        let lightId = light.GetId world
+                                        let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow terrainBounds world
+                                        let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
+                                        let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
+                                        World.renderSimulantsInternal false renderPass world
+                                        World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
+                                | Some _ | None -> ()
+                            light.SetVistaShadowsStale false world
+
                 // render the obstruction pass around the eye looking straight down when requested while rendering the
                 // last frame, snapping its center to its texels in its own plane so that what it shelters doesn't
                 // shimmer as the eye moves
@@ -2106,10 +2127,14 @@ module WorldModule2 =
                                                                 // render simulants, skipping culling upon request (like when a light probe needs to be rendered)
                                                                 world.Timers.RenderMessagesTimer.Restart ()
                                                                 let lightMapRenderRequested = World.getLightMapRenderRequested world
+                                                                let vistaShadowRenderRequested = // left pending while disabled so it's fulfilled once enabled
+                                                                    World.getVistaShadowRenderRequested world &&
+                                                                    (World.getRenderer3dConfig world).LightShadowVistaEnabled
                                                                 let obstructionRenderRequestOpt = World.getObstructionRenderRequestOpt world
                                                                 World.acknowledgeLightMapRenderRequest world
+                                                                if vistaShadowRenderRequested then World.acknowledgeVistaShadowRenderRequest world
                                                                 World.acknowledgeObstructionRenderRequest world
-                                                                World.renderSimulants lightMapRenderRequested obstructionRenderRequestOpt world
+                                                                World.renderSimulants lightMapRenderRequested vistaShadowRenderRequested obstructionRenderRequestOpt world
                                                                 world.Timers.RenderMessagesTimer.Stop ()
                                                                 if world.Alive then
 

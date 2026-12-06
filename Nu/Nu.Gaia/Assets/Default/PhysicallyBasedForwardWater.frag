@@ -13,11 +13,12 @@ const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's h
 const int LIGHT_MAPS_MAX = 2;
 const int LIGHTS_MAX = 9;
 const int SHADOW_TEXTURES_MAX = 12;
-const int SHADOW_MAPS_MAX = 12;
+const int SHADOW_MAPS_MAX = 11;
 const float SHADOW_DIRECTIONAL_SEAM_INSET = 0.05; // TODO: see if this should be proportionate to shadow texel size.
 const float SHADOW_DIRECTIONAL_CUTOFF = 0.75;
 const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;
+const int SHADOW_MATRICES_MAX = SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS + SHADOW_CASCADES_MAX; // the vista matrix of each cascaded shadow follows the cascade matrices
 const float SHADOW_CASCADE_SEAM_TEXELS = 6.0; // cascade edge inset in shadow texels, covering the shadow blur's reach
 const float SHADOW_CASCADE_BLEND = 0.15; // fraction of a cascade's depth range over which it cross-fades into the next
 const float SHADOW_FOV_MAX = 2.1;
@@ -147,6 +148,7 @@ struct Lighting3dStruct
     float ssrlEdgeVerticalMargin;
     float shadowNear;
     float shadowCascadeSplitLambda;
+    vec4 lightShadowExponents; // the exponents of each shadow cascade and then the vista
 };
 
 struct LightMapStruct
@@ -205,12 +207,13 @@ layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
 layout(set = 2, binding = 1) uniform LightMapsUniform { LightMapStruct lightMaps[LIGHT_MAPS_MAX]; };
 layout(set = 2, binding = 2) uniform Lighting3d3Uniform { Lighting3d3Struct lighting3; };
 layout(set = 2, binding = 3) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
-layout(set = 2, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS]; };
+layout(set = 2, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
 layout(set = 2, binding = 5) uniform texture2D irradianceMaps[LIGHT_MAPS_MAX];
 layout(set = 2, binding = 6) uniform textureCube environmentFilterMaps[LIGHT_MAPS_MAX];
 layout(set = 2, binding = 7) uniform texture2DArray shadowTextures;
 layout(set = 2, binding = 8) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
 layout(set = 2, binding = 9) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
+layout(set = 2, binding = 10) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
 
 layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 3, binding = 1) uniform sampler filteredSampler;
@@ -471,8 +474,26 @@ float sampleShadowCascade(vec4 position, int shadowIndex, int cascade, float ins
     vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
     if (max(abs(shadowTexCoordsProj.x), abs(shadowTexCoordsProj.y)) >= 1.0 - inset || shadowTexCoordsProj.z < 0.0 || shadowTexCoordsProj.z >= 1.0) return -1.0;
     vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
-    float shadowZExp = exp(-lighting.lightShadowExponent * shadowTexCoordsProj.z);
+    float shadowZExp = exp(-lighting.lightShadowExponents[cascade] * shadowTexCoordsProj.z);
     float shadowDepthExp = texture(sampler2DArray(shadowCascades[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), vec3(shadowTexCoords, float(cascade))).y;
+    float shadowScalar = clamp(shadowZExp * shadowDepthExp, 0.0, 1.0);
+    return pow(shadowScalar, lighting.lightShadowDensity);
+}
+
+float sampleShadowVista(vec4 position, int shadowIndex)
+{
+    // returns -1.0 when the light has no vista shadow, as a zero matrix tells, or when the position falls outside its
+    // usable area (inset by the shadow blur's reach)
+    mat4 shadowMatrix = shadowMatrices[SHADOW_MATRICES_MAX - SHADOW_CASCADES_MAX + shadowIndex - SHADOW_TEXTURES_MAX];
+    if (shadowMatrix[3][3] == 0.0) return -1.0;
+    vec2 shadowTextureSize = textureSize(sampler2D(shadowVistas[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), 0);
+    float inset = 2.0 * SHADOW_CASCADE_SEAM_TEXELS / shadowTextureSize.x;
+    vec4 positionShadowClip = shadowMatrix * position;
+    vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
+    if (max(abs(shadowTexCoordsProj.x), abs(shadowTexCoordsProj.y)) >= 1.0 - inset || shadowTexCoordsProj.z < 0.0 || shadowTexCoordsProj.z >= 1.0) return -1.0;
+    vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
+    float shadowZExp = exp(-lighting.lightShadowExponents.w * shadowTexCoordsProj.z);
+    float shadowDepthExp = texture(sampler2D(shadowVistas[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), shadowTexCoords).y;
     float shadowScalar = clamp(shadowZExp * shadowDepthExp, 0.0, 1.0);
     return pow(shadowScalar, lighting.lightShadowDensity);
 }
@@ -506,16 +527,21 @@ float computeShadowScalarCascaded(vec4 position, float shadowCutoff, int shadowI
                 float blend = (splitFar - depthView) / ((splitFar - splitNear) * SHADOW_CASCADE_BLEND); // 0 at the split, 1 at the band's start
                 if (blend < 1.0)
                 {
-                    // cross-fade into the next cascade over the end of this one's depth range, or fade out past the last
-                    float shadowScalarNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleShadowCascade(position, shadowIndex, i + 1, inset) : 1.0;
-                    if (shadowScalarNext < 0.0) shadowScalarNext = shadowScalar;
+                    // cross-fade into the next cascade over the end of this one's depth range, or into the vista shadow past
+                    // the last, fading out where there's none
+                    bool last = i == SHADOW_CASCADE_LEVELS - 1;
+                    float shadowScalarNext = last ? sampleShadowVista(position, shadowIndex) : sampleShadowCascade(position, shadowIndex, i + 1, inset);
+                    if (shadowScalarNext < 0.0) shadowScalarNext = last ? 1.0 : shadowScalar;
                     shadowScalar = mix(shadowScalarNext, shadowScalar, smoothstep(0.0, 1.0, blend));
                 }
                 return shadowScalar;
             }
         }
     }
-    return 1.0;
+
+    // beyond the cascades, the vista shadow where there is one
+    float shadowScalarVista = sampleShadowVista(position, shadowIndex);
+    return shadowScalarVista >= 0.0 ? shadowScalarVista : 1.0;
 }
 
 float computeFogHeightDensityAt(float height)

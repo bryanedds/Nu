@@ -711,6 +711,7 @@ module internal AmbientState =
               Overlayer : Overlayer
               Timers : Timers
               LightMapRenderRequested : bool
+              VistaShadowRenderRequested : bool
               ObstructionRenderRequestOpt : (single * single) option }
 
         member this.Imperative = this.Flags &&& ImperativeMask <> 0u
@@ -1027,6 +1028,15 @@ module internal AmbientState =
     let internal requestLightMapRender state =
         { state with LightMapRenderRequested = true }
 
+    let internal acknowledgeVistaShadowRenderRequest state =
+        { state with VistaShadowRenderRequested = false }
+
+    let internal getVistaShadowRenderRequested state =
+        state.VistaShadowRenderRequested
+
+    let internal requestVistaShadowRender state =
+        { state with VistaShadowRenderRequested = true }
+
     let internal acknowledgeObstructionRenderRequest state =
         { state with ObstructionRenderRequestOpt = None }
 
@@ -1072,6 +1082,7 @@ module internal AmbientState =
           Overlayer = overlayer
           Timers = timers
           LightMapRenderRequested = false
+          VistaShadowRenderRequested = false
           ObstructionRenderRequestOpt = None }
 
 type internal 'w AmbientState = 'w AmbientState.AmbientState

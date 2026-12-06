@@ -4,9 +4,10 @@ const float PI = 3.141592654;
 const float ATTENUATION_CONSTANT = 1.0;
 const int LIGHTS_MAX = 64;
 const int SHADOW_TEXTURES_MAX = 12;
-const int SHADOW_MAPS_MAX = 12;
+const int SHADOW_MAPS_MAX = 11;
 const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;
+const int SHADOW_MATRICES_MAX = SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS + SHADOW_CASCADES_MAX; // the vista matrix of each cascaded shadow follows the cascade matrices
 const float SHADOW_CASCADE_BLEND = 0.15; // fraction of a cascade's depth range over which it cross-fades into the next (must match the lighting shaders)
 const float SSVF_DIRECTIONAL_SCALAR = 0.01;
 const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
@@ -114,12 +115,13 @@ layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 layout(set = 0, binding = 1) uniform Lighting3dUniform { Lighting3dStruct lighting; };
 layout(set = 0, binding = 2) uniform Lighting3d3Uniform { Lighting3d3Struct lighting3; };
 layout(set = 0, binding = 3) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
-layout(set = 0, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS]; };
+layout(set = 0, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
 layout(set = 0, binding = 5) uniform texture2D depthTexture;
 layout(set = 0, binding = 6) uniform texture2DArray shadowTextures;
 layout(set = 0, binding = 7) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
 layout(set = 0, binding = 8) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
 layout(set = 0, binding = 9) uniform texture3D fogNoiseTexture;
+layout(set = 0, binding = 10) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 1, binding = 1) uniform sampler filteredSampler;
@@ -507,6 +509,21 @@ float sampleFogVisibilityCascade(vec3 position, int shadowIndex, int cascade)
     return shadowTexCoordsProj.z <= shadowDepth ? 1.0 : 0.0;
 }
 
+float sampleFogVisibilityVista(vec3 position, int shadowIndex)
+{
+    // returns -1.0 when the light has no vista shadow, as a zero matrix tells, or when the position falls outside its
+    // map, otherwise whether light reaches it
+    mat4 shadowMatrix = shadowMatrices[SHADOW_MATRICES_MAX - SHADOW_CASCADES_MAX + shadowIndex - SHADOW_TEXTURES_MAX];
+    if (shadowMatrix[3][3] == 0.0) return -1.0;
+    vec4 positionShadowClip = shadowMatrix * vec4(position, 1.0);
+    vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
+    if (max(abs(shadowTexCoordsProj.x), abs(shadowTexCoordsProj.y)) >= 1.0 || shadowTexCoordsProj.z < 0.0) return -1.0;
+    if (shadowTexCoordsProj.z >= 1.0) return 1.0;
+    vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
+    float shadowDepth = texture(sampler2D(shadowVistas[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), shadowTexCoords).x;
+    return shadowTexCoordsProj.z <= shadowDepth ? 1.0 : 0.0;
+}
+
 float computeFogVisibilityCascaded(vec3 position, float shadowCutoff, int shadowIndex)
 {
     // cascades are selected by view depth against the same splits the shadows use, and cross-faded over the same bands,
@@ -524,16 +541,21 @@ float computeFogVisibilityCascaded(vec3 position, float shadowCutoff, int shadow
                 float blend = (splitFar - depthView) / ((splitFar - splitNear) * SHADOW_CASCADE_BLEND); // 0 at the split, 1 at the band's start
                 if (blend < 1.0)
                 {
-                    // cross-fade into the next cascade over the end of this one's depth range, or toward unshadowed past the last
-                    float visibilityNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleFogVisibilityCascade(position, shadowIndex, i + 1) : 1.0;
-                    if (visibilityNext < 0.0) visibilityNext = visibility;
+                    // cross-fade into the next cascade over the end of this one's depth range, or into the vista shadow past
+                    // the last, toward unshadowed where there's none
+                    bool last = i == SHADOW_CASCADE_LEVELS - 1;
+                    float visibilityNext = last ? sampleFogVisibilityVista(position, shadowIndex) : sampleFogVisibilityCascade(position, shadowIndex, i + 1);
+                    if (visibilityNext < 0.0) visibilityNext = last ? 1.0 : visibility;
                     visibility = mix(visibilityNext, visibility, smoothstep(0.0, 1.0, blend));
                 }
                 return visibility;
             }
         }
     }
-    return 1.0; // beyond the cascades, nothing is shadowed
+
+    // beyond the cascades, the vista shadow where there is one
+    float visibilityVista = sampleFogVisibilityVista(position, shadowIndex);
+    return visibilityVista >= 0.0 ? visibilityVista : 1.0;
 }
 
 vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light, float fogLodBias)

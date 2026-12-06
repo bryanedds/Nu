@@ -3248,6 +3248,12 @@ module Light3dFacetExtensions =
         member this.GetDesireFog world : bool = this.Get (nameof this.DesireFog) world
         member this.SetDesireFog (value : bool) world = this.Set (nameof this.DesireFog) value world
         member this.DesireFog = lens (nameof this.DesireFog) this this.GetDesireFog this.SetDesireFog
+        member this.GetTerrain world : Entity Address = this.Get (nameof this.Terrain) world
+        member this.SetTerrain (value : Entity Address) world = this.Set (nameof this.Terrain) value world
+        member this.Terrain = lens (nameof this.Terrain) this this.GetTerrain this.SetTerrain
+        member this.GetVistaShadowsStale world : bool = this.Get (nameof this.VistaShadowsStale) world
+        member this.SetVistaShadowsStale (value : bool) world = this.Set (nameof this.VistaShadowsStale) value world
+        member this.VistaShadowsStale = lens (nameof this.VistaShadowsStale) this this.GetVistaShadowsStale this.SetVistaShadowsStale
 
         /// Compute the origin from which the light shines and casts its shadow. Directional and cascaded lights are
         /// centered about the eye rather than their entity's position.
@@ -3298,8 +3304,34 @@ module Light3dFacetExtensions =
             let coneCutoff = max (this.GetLightCutoff world) (Constants.Render.NearPlaneDistanceInterior * 2.0f)
             let coneProjection = Matrix4x4.CreatePerspectiveFieldOfView (coneFov, 1.0f, Constants.Render.NearPlaneDistanceInterior, coneCutoff)
             Frustum (coneView * coneProjection)
+        /// Compute the view, projection, and cull frustum of a cascaded light's vista shadow, which covers the given bounds
+        /// of its terrain as seen along the light. The cull frustum reaches toward the light as far as the exterior can be
+        /// seen so that casters between the light and the terrain are gathered, then pancaked onto the near plane.
+        member this.ComputeVistaShadow (terrainBounds : Box3) world =
+            let vistaForward = (this.GetRotation world).Down
+            let vistaUp = vistaForward.OrthonormalUp
+            let vistaCenter = terrainBounds.Center
+            let vistaView = Matrix4x4.CreateLookAt (vistaCenter, vistaCenter + vistaForward, vistaUp)
+            let mutable vistaMin = v3Dup Single.MaxValue
+            let mutable vistaMax = v3Dup Single.MinValue
+            for corner in terrainBounds.Corners do
+                let cornerView = corner.Transform vistaView
+                vistaMin <- Vector3.Min (vistaMin, cornerView)
+                vistaMax <- Vector3.Max (vistaMax, cornerView)
+            let vistaDepthNear = -vistaMax.Z // the view looks down negative z
+            let vistaDepthFar = // keeping some depth for a flat terrain seen straight along the light
+                max (-vistaMin.Z) (vistaDepthNear + Constants.Render.NearPlaneDistanceInterior)
+            let vistaProjection = Matrix4x4.CreateOrthographicOffCenter (vistaMin.X, vistaMax.X, vistaMin.Y, vistaMax.Y, vistaDepthNear, vistaDepthFar)
+            let vistaCullProjection =
+                Matrix4x4.CreateOrthographicOffCenter
+                    (vistaMin.X, vistaMax.X, vistaMin.Y, vistaMax.Y, vistaDepthNear - Constants.Render.FarPlaneDistanceExterior, vistaDepthFar)
+            struct (vistaView, vistaProjection, Frustum (vistaView * vistaCullProjection))
 
 /// Augments an entity with a 3d light.
+/// NOTE: a cascaded light renders a vista shadow of its terrain's whole extent from static casters when it's created
+/// and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing the lighting config's vista
+/// shadow exponent also calls for), shadowing a static scene past its cascades so that its light cutoff can be small. A
+/// vista shadow is rendered and used only while the renderer config and lighting config both enable it.
 type Light3dFacet () =
     inherit Facet (false, false, true)
 
@@ -3320,10 +3352,23 @@ type Light3dFacet () =
     static let handleLightTypeChange (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
         match entity.GetLightType world with
-        | DirectionalLight _ | CascadedLight ->
+        | DirectionalLight _ ->
             entity.SetPresence Omnipresent world
             entity.SetStatic true world
+        | CascadedLight ->
+            entity.SetPresence Omnipresent world
+            entity.SetStatic true world
+            entity.SetVistaShadowsStale true world
         | PointLight _ | SpotLight (_, _, _) -> ()
+        Cascade
+
+    static let handleVisibleChange (evt : Event<ChangeData, Entity>) world =
+        let entity = evt.Subscriber
+        if evt.Data.Value :?> bool && (entity.GetLightType world).IsCascadedLight then entity.SetVistaShadowsStale true world
+        Cascade
+
+    static let handleVistaShadowsStaleChange (evt : Event<ChangeData, Entity>) world =
+        if evt.Data.Value :?> bool then World.requestVistaShadowRender world
         Cascade
 
     static member Properties =
@@ -3339,12 +3384,17 @@ type Light3dFacet () =
          define Entity.LightCutoff Constants.Render.LightCutoffDefault
          define Entity.LightType (PointLight (0.0f, None))
          define Entity.ShadowingType NoShadowing
-         define Entity.DesireFog false]
+         define Entity.DesireFog false
+         define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
+         nonPersistent Entity.VistaShadowsStale false]
 
     override this.Register (entity, world) =
         World.sense (nameof handleLightingChange) entity.Brightness.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightingChange) entity.LightCutoff.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightTypeChange) entity.LightType.ChangeEvent entity (nameof Light3dFacet) world
+        World.sense (nameof handleVisibleChange) entity.Visible.ChangeEvent entity (nameof Light3dFacet) world
+        World.sense (nameof handleVistaShadowsStaleChange) entity.VistaShadowsStale.ChangeEvent entity (nameof Light3dFacet) world
+        if (entity.GetLightType world).IsCascadedLight then entity.SetVistaShadowsStale true world
 
     override this.Render (renderPass, entity, world) =
         let lightId = entity.GetId world
@@ -3398,6 +3448,8 @@ type Light3dFacet () =
                 let lightCutoff = entity.GetLightCutoff world
                 entity.SetAttenuationLinear (1.0f / (brightness * lightCutoff)) world
                 entity.SetAttenuationQuadratic (1.0f / (brightness * lightCutoff * lightCutoff)) world
+            if (entity.GetLightType world).IsCascadedLight && ImGuiNET.ImGui.Button "Rerender Vista Shadows" then
+                entity.SetVistaShadowsStale true world // this isn't undoable
         | ViewportOverlay _ ->
             let frustum =
                 match entity.GetLightType world with
@@ -4486,9 +4538,6 @@ module FoliageFacetExtensions =
         member this.GetFlutterStrength world : single = this.Get (nameof this.FlutterStrength) world
         member this.SetFlutterStrength (value : single) world = this.Set (nameof this.FlutterStrength) value world
         member this.FlutterStrength = lens (nameof this.FlutterStrength) this this.GetFlutterStrength this.SetFlutterStrength
-        member this.GetTerrain world : Entity Address = this.Get (nameof this.Terrain) world
-        member this.SetTerrain (value : Entity Address) world = this.Set (nameof this.Terrain) value world
-        member this.Terrain = lens (nameof this.Terrain) this this.GetTerrain this.SetTerrain
         member this.GetFoliageFieldOpt world : FoliageField option = this.Get (nameof this.FoliageFieldOpt) world
         member this.SetFoliageFieldOpt (value : FoliageField option) world = this.Set (nameof this.FoliageFieldOpt) value world
         member this.FoliageFieldOpt = lens (nameof this.FoliageFieldOpt) this this.GetFoliageFieldOpt this.SetFoliageFieldOpt
@@ -4964,9 +5013,10 @@ type FoliageFacet () =
 
             // determine which cells to render in the render pass, if any, and the point to render them nearest first
             // from. Shadows are rendered with the engine's static shadow pipeline, so they're not animated by wind,
-            // collapsed, or alpha clipped. Light maps are rendered from their light probe's origin, which isn't known
-            // here, so their cells are found by the light map's bounds alone, leaving the shader to collapse the
-            // instances beyond the draw distance from that origin.
+            // collapsed, or alpha clipped. A vista shadow covers its whole terrain however far it is from the eye, so
+            // its cells are found by its frustum alone. Light maps are rendered from their light probe's origin, which
+            // isn't known here, so their cells are found by the light map's bounds alone, leaving the shader to
+            // collapse the instances beyond the draw distance from that origin.
             let drawDistance = max (entity.GetDrawDistance world) 0.0f
             let eyeCenter = World.getEye3dCenter world
             let cellDistanceSquared (center : Vector3) (cell : FoliageCell) = // horizontally to the nearest point
@@ -4983,9 +5033,12 @@ type FoliageFacet () =
                     let exterior = World.getEye3dFrustumExterior world
                     let intersects (cell : FoliageCell) = Presence.intersects3d interiorOpt exterior false presenceConferred cell.Bounds
                     Some (eyeCenter, fun (cell : FoliageCell) -> withinDrawDistance cell && intersects cell)
-                | ShadowPass (_, _, _, _, _, shadowFrustum) ->
-                    if entity.GetCastShadow world
-                    then Some (eyeCenter, fun (cell : FoliageCell) -> withinDrawDistance cell && shadowFrustum.Intersects cell.Bounds)
+                | ShadowPass (_, shadowFaceInfoOpt, shadowLightType, _, _, shadowFrustum) ->
+                    if entity.GetCastShadow world then
+                        match (shadowLightType, shadowFaceInfoOpt) with
+                        | (CascadedLight, Some (shadowLevel, _, _)) when shadowLevel = Constants.Render.ShadowVistaLevel ->
+                            Some (eyeCenter, fun (cell : FoliageCell) -> shadowFrustum.Intersects cell.Bounds)
+                        | (_, _) -> Some (eyeCenter, fun (cell : FoliageCell) -> withinDrawDistance cell && shadowFrustum.Intersects cell.Bounds)
                     else None
                 | ObstructionPass (_, _, obstructionFrustum) ->
                     if entity.GetCastShadow world && entity.GetShadowObstructs world

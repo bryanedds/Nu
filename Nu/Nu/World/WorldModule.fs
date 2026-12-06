@@ -653,6 +653,18 @@ module WorldModule =
         static member requestLightMapRender world =
             World.mapAmbientState AmbientState.requestLightMapRender world
 
+        static member internal acknowledgeVistaShadowRenderRequest world =
+            World.mapAmbientState AmbientState.acknowledgeVistaShadowRenderRequest world
+
+        /// Get whether a vista shadow render was requested.
+        static member getVistaShadowRenderRequested (world : World) =
+            AmbientState.getVistaShadowRenderRequested world.AmbientState
+
+        /// Request a vista shadow render for the current frame, such as when a cascaded light's vista shadows need to
+        /// be rendered.
+        static member requestVistaShadowRender world =
+            World.mapAmbientState AmbientState.requestVistaShadowRender world
+
         static member internal acknowledgeObstructionRenderRequest world =
             World.mapAmbientState AmbientState.acknowledgeObstructionRenderRequest world
 

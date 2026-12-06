@@ -544,10 +544,23 @@ module Lighting3dConfigDispatcherExtensions =
 /// Gives an entity the base behavior of a 3d lighting configuration.
 type Lighting3dConfigDispatcher () =
     inherit Entity3dDispatcher (false, false, false)
+
+    // rerender vista shadows when their exponent changes since it's baked into them when they render
+    static let handleLighting3dConfigChange (evt : Event<ChangeData, Entity>) world =
+        let config = evt.Data.Value :?> Lighting3dConfig
+        let configPrevious = evt.Data.Previous :?> Lighting3dConfig
+        if config.LightShadowExponents.W <> configPrevious.LightShadowExponents.W then
+            for light in World.getLights3dInView (hashSetPlus HashIdentity.Structural []) world do
+                if (light.GetLightType world).IsCascadedLight then
+                    light.SetVistaShadowsStale true world
+        Cascade
     
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.Lighting3dConfig Lighting3dConfig.defaultConfig]
+
+    override this.Register (entity, world) =
+        World.monitor (nameof handleLighting3dConfigChange) entity.Lighting3dConfig.ChangeEvent entity world
 
     override this.Render (_, entity, world) =
         let config = entity.GetLighting3dConfig world

@@ -176,6 +176,7 @@ type Lighting3dStruct =
     [<FieldOffset(236)>] val mutable ssrlEdgeVerticalMargin : single
     [<FieldOffset(240)>] val mutable shadowNear : single
     [<FieldOffset(244)>] val mutable shadowCascadeSplitLambda : single
+    [<FieldOffset(256)>] val mutable lightShadowExponents : Vector4
 
 /// The fog obstruction's uniform values, laid out as the deferred composition shader's FogObstructionStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
@@ -201,6 +202,7 @@ type Lighting3d2Struct =
     [<FieldOffset(48)>] val mutable cloudShadowSpan : single
     [<FieldOffset(52)>] val mutable cloudShadowEnabled : int
     [<FieldOffset(56)>] val mutable cloudShadowGroundHeight : single
+    [<FieldOffset(64)>] val mutable lightShadowExponents : Vector4
 
 [<Struct; StructLayout (LayoutKind.Explicit, Size = 64)>]
 type LightMapStruct =
@@ -4637,12 +4639,11 @@ module PhysicallyBased =
         let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
 
         // create set 2 uniform buffers
-        let shadowMatrixMax = Constants.Render.ShadowTexturesMax + Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels
         let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
         let lightMapsUniform = VulkanBuffer.create Uniform (lightMapsMax * sizeof<LightMapStruct>) context
         let lighting3Uniform = VulkanBuffer.create Uniform sizeof<Lighting3d3Struct> context
         let lightsUniform = VulkanBuffer.create Uniform (lightsMax * sizeof<Light3dStruct>) context
-        let shadowMatrixUniform = VulkanBuffer.create Uniform (shadowMatrixMax * sizeof<Matrix4x4>) context
+        let shadowMatrixUniform = VulkanBuffer.create Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -4689,7 +4690,8 @@ module PhysicallyBased =
                       Pipeline.descriptor 6 SampledImage FragmentStage lightMapsMax // environmentFilterMaps
                       Pipeline.descriptor 7 SampledImage FragmentStage 1 // shadowTextures
                       Pipeline.descriptor 8 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
-                      Pipeline.descriptor 9 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowCascades
+                      Pipeline.descriptor 9 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
+                      Pipeline.descriptor 10 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
 
                   // descriptor set 3: samplers
                   Pipeline.descriptorSet<Unit>
@@ -5060,11 +5062,10 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredLighting3dPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let shadowMatrixMax = Constants.Render.ShadowTexturesMax + Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels
         let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
         let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3d2Struct> context
         let lightUniform = VulkanBuffer.create Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
-        let shadowMatrixUniform = VulkanBuffer.create Uniform (shadowMatrixMax * sizeof<Matrix4x4>) context
+        let shadowMatrixUniform = VulkanBuffer.create Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -5087,7 +5088,8 @@ module PhysicallyBased =
                       Pipeline.descriptor 12 SampledImage FragmentStage 1 // shadowTextures
                       Pipeline.descriptor 13 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
                       Pipeline.descriptor 14 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
-                      Pipeline.descriptor 15 SampledImage FragmentStage 1|] // cloudShadow
+                      Pipeline.descriptor 15 SampledImage FragmentStage 1 // cloudShadow
+                      Pipeline.descriptor 16 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1
                       Pipeline.descriptor 1 Sampler FragmentStage 1|]|]
@@ -5119,6 +5121,7 @@ module PhysicallyBased =
         (lightShadowBias : single)
         (lightShadowSampleScalar : single)
         (lightShadowExponent : single)
+        (lightShadowExponents : Vector4)
         (lightShadowDensity : single)
         (sssEnabled : int)
         (depthTexture : Texture)
@@ -5132,6 +5135,7 @@ module PhysicallyBased =
         (shadowTextureArray : Texture)
         (shadowMaps : Texture array)
         (shadowCascades : Texture array)
+        (shadowVistas : Texture array)
         (cloudShadowTexture : Texture)
         (lightOrigins : Vector3 array)
         (lightDirections : Vector3 array)
@@ -5198,6 +5202,7 @@ module PhysicallyBased =
                     lighting2.cloudShadowEnabled <- 1
                     lighting2.cloudShadowGroundHeight <- cloudShadowGroundHeight
                 | ValueNone -> lighting2.cloudShadowEnabled <- 0
+                lighting2.lightShadowExponents <- lightShadowExponents
                 VulkanBuffer.uploadValue lighting2 pipeline.Lighting2Uniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting2Uniform vkSet
 
@@ -5227,7 +5232,7 @@ module PhysicallyBased =
 
                 // specify shadow matrices
                 use shadowMatricesPin = new ArrayPin<_> (shadowMatrices)
-                let shadowMatricesCount = min shadowMatrices.Length (Constants.Render.ShadowTexturesMax + Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels)
+                let shadowMatricesCount = min shadowMatrices.Length Constants.Render.ShadowMatricesMax
                 VulkanBuffer.uploadData sizeof<Matrix4x4> shadowMatricesCount shadowMatricesPin.NativeInt pipeline.ShadowMatrixUniform context
                 Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.ShadowMatrixUniform vkSet
 
@@ -5244,6 +5249,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTextures 13 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
                 Pipeline.writeDescriptorSampledTextures 14 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
                 Pipeline.writeDescriptorSampledTexture 15 0 cloudShadowTexture vkSet
+                Pipeline.writeDescriptorSampledTextures 16 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
@@ -5297,12 +5303,11 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredFogging3dPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let shadowMatrixMax = Constants.Render.ShadowTexturesMax + Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels
         let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
         let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
         let lighting3Uniform = VulkanBuffer.create Uniform sizeof<Lighting3d3Struct> context
         let lightsUniform = VulkanBuffer.create Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
-        let shadowMatricesUniform = VulkanBuffer.create Uniform (shadowMatrixMax * sizeof<Matrix4x4>) context
+        let shadowMatricesUniform = VulkanBuffer.create Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -5319,7 +5324,8 @@ module PhysicallyBased =
                       Pipeline.descriptor 6 SampledImage FragmentStage 1 // shadowTextures
                       Pipeline.descriptor 7 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
                       Pipeline.descriptor 8 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
-                      Pipeline.descriptor 9 SampledImage FragmentStage 1|] // fogNoiseTexture
+                      Pipeline.descriptor 9 SampledImage FragmentStage 1 // fogNoiseTexture
+                      Pipeline.descriptor 10 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1
                       Pipeline.descriptor 1 Sampler FragmentStage 1
@@ -5362,6 +5368,7 @@ module PhysicallyBased =
         (shadowTextureArray : Texture)
         (shadowMaps : Texture array)
         (shadowCascades : Texture array)
+        (shadowVistas : Texture array)
         (fogNoiseTexture : Texture)
         (lightMapsCount : int)
         (lightMapSingletonBlendMargin : single)
@@ -5459,7 +5466,7 @@ module PhysicallyBased =
 
                 // specify shadow matrices
                 use shadowMatricesPin = new ArrayPin<_> (shadowMatrices)
-                let shadowMatricesCount = min shadowMatrices.Length (Constants.Render.ShadowTexturesMax + Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels)
+                let shadowMatricesCount = min shadowMatrices.Length Constants.Render.ShadowMatricesMax
                 VulkanBuffer.uploadData sizeof<Matrix4x4> shadowMatricesCount shadowMatricesPin.NativeInt pipeline.ShadowMatricesUniform context
                 Pipeline.writeDescriptorUniformBuffer 4 0 pipeline.ShadowMatricesUniform vkSet
 
@@ -5469,6 +5476,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
                 Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
                 Pipeline.writeDescriptorSampledTexture 9 0 fogNoiseTexture vkSet
+                Pipeline.writeDescriptorSampledTextures 10 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
@@ -7054,6 +7062,7 @@ module PhysicallyBased =
         (lightShadowBias : single)
         (lightShadowSampleScalar : single)
         (lightShadowExponent : single)
+        (lightShadowExponents : Vector4)
         (lightShadowDensity : single)
         (fogEnabled : int)
         (fogType : int)
@@ -7139,6 +7148,7 @@ module PhysicallyBased =
             lighting.ssrrEdgeVerticalMargin <- ssrrEdgeVerticalMargin
             lighting.shadowNear <- shadowNear
             lighting.shadowCascadeSplitLambda <- Constants.Render.ShadowCascadeSplitLambda
+            lighting.lightShadowExponents <- lightShadowExponents
             VulkanBuffer.uploadValue lighting pipeline.Lighting3dUniform context
             Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting3dUniform vkSet
 
@@ -7182,6 +7192,7 @@ module PhysicallyBased =
         (shadowTextureArray : Texture)
         (shadowMaps : Texture array)
         (shadowCascades : Texture array)
+        (shadowVistas : Texture array)
         (lightMapOrigins : Vector3 array)
         (lightMapMins : Vector3 array)
         (lightMapSizes : Vector3 array)
@@ -7297,7 +7308,7 @@ module PhysicallyBased =
 
                 // specify shadow matrices
                 use shadowMatricesPin = new ArrayPin<_> (shadowMatrices)
-                let shadowMatricesCount = min shadowMatrices.Length (Constants.Render.ShadowTexturesMax + Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels)
+                let shadowMatricesCount = min shadowMatrices.Length Constants.Render.ShadowMatricesMax
                 VulkanBuffer.uploadData sizeof<Matrix4x4> shadowMatricesCount shadowMatricesPin.NativeInt pipeline.ShadowMatrixUniform context
                 Pipeline.writeDescriptorUniformBuffer 4 0 pipeline.ShadowMatrixUniform vkSet
 
@@ -7307,6 +7318,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 7 0 shadowTextureArray vkSet
                 Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
                 Pipeline.writeDescriptorSampledTextures 9 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
+                Pipeline.writeDescriptorSampledTextures 10 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
 
             // set up pipeline
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
