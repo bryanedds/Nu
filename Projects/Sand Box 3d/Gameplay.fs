@@ -33,9 +33,9 @@ type GameplayDispatcher () =
         if screen.GetSelected world then
 
             //// initialize eye transform
-            //if FQueue.contains Select results then
-            //    World.setEye3dCenter (v3 715.0f 8.25f 202.0f) world
-            //    World.setEye3dRotation (Math.DegreesToRadians3d (v3 -3.5f 76.5f -0.0f)).RollPitchYaw world
+            if FQueue.contains Select results then
+                World.setEye3dCenter (v3 435.0f 27.5f 460.0f) world
+                World.setEye3dRotation (Math.DegreesToRadians3d (v3 -12.0f 80.0f 0.0f)).RollPitchYaw world
 
             // begin scene declaration
             // NOTE: unlike MMCC, ImSim works more smoothly by placing gui entities in the default Scene group instead
@@ -45,11 +45,6 @@ type GameplayDispatcher () =
             // files. Lastly, note that you can save multiple entities to a single .nuentity file by parenting them
             // under a single root entity.
             World.beginGroupFromFile "Scene" "Assets/Gameplay/Scene.nugroup" [] world
-
-            // declare static model
-            let degrees = world.ScaledTime.Seconds * 60.0 % 360.0 // 60 degrees a second
-            let rotation = Quaternion.CreateFromAxisAngle ((v3 1.0f 0.75f 0.5f).Normalized, degrees |> single |> degToRadF)
-            World.doStaticModel "StaticModel" [Entity.Scale .= v3Dup 0.5f; Entity.Rotation @= rotation] world
 
             // declare quit button
             if World.doButton "Quit" [Entity.Position .= v3 232.0f -144.0f 0.0f; Entity.Text .= "Quit"] world then
