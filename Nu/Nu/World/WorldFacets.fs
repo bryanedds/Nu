@@ -4481,6 +4481,12 @@ module FoliageFacetExtensions =
         member this.GetDrawDistance world : single = this.Get (nameof this.DrawDistance) world
         member this.SetDrawDistance (value : single) world = this.Set (nameof this.DrawDistance) value world
         member this.DrawDistance = lens (nameof this.DrawDistance) this this.GetDrawDistance this.SetDrawDistance
+        member this.GetLayers world : int = this.Get (nameof this.Layers) world
+        member this.SetLayers (value : int) world = this.Set (nameof this.Layers) value world
+        member this.Layers = lens (nameof this.Layers) this this.GetLayers this.SetLayers
+        member this.GetLayerDrawDistanceScalar world : single = this.Get (nameof this.LayerDrawDistanceScalar) world
+        member this.SetLayerDrawDistanceScalar (value : single) world = this.Set (nameof this.LayerDrawDistanceScalar) value world
+        member this.LayerDrawDistanceScalar = lens (nameof this.LayerDrawDistanceScalar) this this.GetLayerDrawDistanceScalar this.SetLayerDrawDistanceScalar
         member this.GetLodScreenSize world : single = this.Get (nameof this.LodScreenSize) world
         member this.SetLodScreenSize (value : single) world = this.Set (nameof this.LodScreenSize) value world
         member this.LodScreenSize = lens (nameof this.LodScreenSize) this this.GetLodScreenSize this.SetLodScreenSize
@@ -4553,11 +4559,14 @@ module FoliageFacetExtensions =
 /// digits after it (Tree0, Tree1, Tree2...), each cell using the first coarser level once its instances look shorter
 /// than the lod screen size, a fraction of the viewport's height, and the next one each time they look half as tall
 /// again. A cell's level is picked by the distance from the eye to the nearest point of its footprint, its grid square
-/// over the terrain's heights, so that turning the eye in place never changes levels, layers of the same terrain and
-/// cell size change levels together, and levels coarser than the one reached at the draw distance go unused. The levels
-/// should share the finest level's bounds, since instances are sized by it. A static model whose name ends otherwise is
-/// used at every distance. The lod unclipped level override, when given, overrides the material so that levels from it
-/// on render without clipping, so their leaves should look right without clipping.
+/// over the terrain's heights, so that turning the eye in place never changes levels, foliage of the same terrain and
+/// cell size changes levels together, and levels coarser than the one reached at the draw distance go unused. The
+/// levels should share the finest level's bounds, since instances are sized by it. A static model whose name ends
+/// otherwise is used at every distance. The lod unclipped level override, when given, overrides the material so that
+/// levels from it on render without clipping, so their leaves should look right without clipping.
+/// NOTE: the instances are shared at random among layers in proportion, the first layer drawing to the draw distance
+/// and each next one to the layer draw distance scalar times the previous one's, so that density steps down with
+/// distance as each layer collapses away in turn.
 /// NOTE: the optional control image is sampled across the terrain with its first row at the terrain's minimum z and
 /// its first column at the terrain's minimum x. Its RG channels are a lean in x and z encoded like a normal map, B is
 /// density, and A is height. It should be uncompressed, such as by giving its name a _u suffix.
@@ -4753,6 +4762,7 @@ type FoliageFacet () =
         let tint = entity.GetTint world
         let tintVariation = entity.GetTintVariation world
         let seed = entity.GetSeed world
+        let layers = max (entity.GetLayers world) 1
 
         // attempt to create field
         match HeightMap.tryGetMetadata Metadata.tryGetFilePath terrainBounds v2One heightMap with
@@ -4797,8 +4807,10 @@ type FoliageFacet () =
                     let modelHeight = max modelBounds.Max.Y 0.01f
                     let albedo = materialProperties.Albedo
 
-                    // generate instances
-                    let items = List<StaticModelSurfacePreBatchItem> ()
+                    // generate instances, assigning each to a random layer from a stream apart from placement's so
+                    // that the layers share the instances in proportion without changing where they're placed
+                    let layerRandom = System.Random ((seed * 48611 + cellX) * 75307 + cellZ)
+                    let itemsByLayer = Array.init layers (fun _ -> List<StaticModelSurfacePreBatchItem> ())
                     for j in 0 .. dec candidatesPerAxis do
                         for i in 0 .. dec candidatesPerAxis do
 
@@ -4870,8 +4882,9 @@ type FoliageFacet () =
                                             1.0f
                                     let properties = { materialProperties with AlbedoOpt = ValueSome (albedo * albedoVariation) }
 
-                                    // add instance
-                                    items.Add
+                                    // add instance to a random layer
+                                    let layer = min (int (layerRandom.NextSingle () * single layers)) (dec layers)
+                                    itemsByLayer[layer].Add
                                         { ModelMatrix = modelMatrix
                                           CastShadow = castShadow
                                           Static = static_
@@ -4880,9 +4893,10 @@ type FoliageFacet () =
                                           Inset = box2Zero
                                           MaterialProperties = properties
                                           Bounds = instanceBounds }
+                    let itemsByLayer = itemsByLayer |> Array.map (fun items -> items.ToArray ())
 
-                    // compute cell footprint, bounds, and pre-batch ids
-                    let items = items.ToArray ()
+                    // compute cell footprint, bounds covering every layer, and pre-batch ids
+                    let items = Array.concat itemsByLayer
                     let cellFootprint =
                         let resolution = field.Resolution
                         let gridIndex (value : single) (start : single) (size : single) (count : int) =
@@ -4904,8 +4918,9 @@ type FoliageFacet () =
                         then items |> Array.fold (fun (bounds : Box3) item -> bounds.Combine item.Bounds) items[0].Bounds
                         else box3 (v3 cellMin.X bounds.Min.Y cellMin.Y) (v3 cellSize bounds.Size.Y cellSize)
                     let preBatchIds =
-                        field.Lods |> Array.map (fun struct (_, surfaceCount) -> Array.init surfaceCount (fun _ -> Gen.id))
-                    { Bounds = cellBounds; Footprint = cellFootprint; Items = items; PreBatchIds = preBatchIds }
+                        itemsByLayer |> Array.map (fun _ ->
+                            field.Lods |> Array.map (fun struct (_, surfaceCount) -> Array.init surfaceCount (fun _ -> Gen.id)))
+                    { Bounds = cellBounds; Footprint = cellFootprint; Items = itemsByLayer; PreBatchIds = preBatchIds }
 
                 // generate every cell of the terrain, in parallel since each cell is seeded independently
                 let cellsX = terrainBounds.Size.X / cellSize |> ceil |> int |> max 1
@@ -4963,6 +4978,8 @@ type FoliageFacet () =
          define Entity.Density 1.0f // instances per square meter at full density
          define Entity.CellSize 32.0f // edge length of the square cells that instances generate in
          define Entity.DrawDistance 64.0f // distance at which instances are fully collapsed into their roots
+         define Entity.Layers 1 // layers sharing the instances at random, each drawing less far than the last
+         define Entity.LayerDrawDistanceScalar 0.5f // multiple of the previous layer's draw distance that each layer draws to
          define Entity.LodScreenSize 0.2f // fraction of the viewport height below which instances use coarser detail
          define Entity.LodUnclippedLevelOverride None // level of detail from which the material is overridden to render without clipping
          define Entity.CollapseBegin 0.75f // fraction of the draw distance at which instances begin collapsing
@@ -4996,6 +5013,7 @@ type FoliageFacet () =
         World.sense (nameof handleGenerationChange) entity.MaterialProperties.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.ControlImageOpt.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.Density.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.Layers.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.CellSize.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.HeightRange.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.WidthScalar.ChangeEvent entity (nameof FoliageFacet) world
@@ -5038,8 +5056,11 @@ type FoliageFacet () =
             // vista shadow covers its whole terrain however far it is from the eye, so its cells are found by its
             // frustum alone. Light maps are rendered from their light probe's origin, which isn't known here, so their
             // cells are found by the light map's bounds alone, leaving the shader to collapse the instances beyond the
-            // draw distance from that origin.
+            // draw distance from that origin. Each layer draws to its own draw distance, the first to the entity's.
             let drawDistance = max (entity.GetDrawDistance world) 0.0f
+            let layerDrawDistanceScalar = Math.Clamp (entity.GetLayerDrawDistanceScalar world, 0.0f, 1.0f)
+            let layerDrawDistances =
+                Array.init field.Cells[0].Items.Length (fun layer -> drawDistance * pown layerDrawDistanceScalar layer)
             let eyeCenter = World.getEye3dCenter world
             let distanceSquared (center : Vector3) (bounds : Box3) = // to the nearest point
                 let dx = max (max (bounds.Min.X - center.X) (center.X - bounds.Max.X)) 0.0f
@@ -5055,23 +5076,23 @@ type FoliageFacet () =
                     let interiorOpt = ValueSome (World.getEye3dFrustumInterior world)
                     let exterior = World.getEye3dFrustumExterior world
                     let intersects (cell : FoliageCell) = Presence.intersects3d interiorOpt exterior false presenceConferred cell.Bounds
-                    Some (eyeCenter, fun (cell : FoliageCell) -> withinDrawDistance cell && intersects cell)
+                    Some (eyeCenter, true, fun (cell : FoliageCell) -> withinDrawDistance cell && intersects cell)
                 | ShadowPass (_, shadowFaceInfoOpt, shadowLightType, _, _, shadowFrustum) ->
                     if entity.GetCastShadow world then
                         match (shadowLightType, shadowFaceInfoOpt) with
                         | (CascadedLight, Some (shadowLevel, _, _)) when shadowLevel = Constants.Render.ShadowVistaLevel ->
-                            Some (eyeCenter, fun (cell : FoliageCell) -> shadowFrustum.Intersects cell.Bounds)
-                        | (_, _) -> Some (eyeCenter, fun (cell : FoliageCell) -> withinDrawDistance cell && shadowFrustum.Intersects cell.Bounds)
+                            Some (eyeCenter, false, fun (cell : FoliageCell) -> shadowFrustum.Intersects cell.Bounds)
+                        | (_, _) -> Some (eyeCenter, true, fun (cell : FoliageCell) -> withinDrawDistance cell && shadowFrustum.Intersects cell.Bounds)
                     else None
                 | ObstructionPass (_, _, obstructionFrustum) ->
                     if entity.GetCastShadow world && entity.GetShadowObstructs world
-                    then Some (eyeCenter, fun (cell : FoliageCell) -> withinDrawDistance cell && obstructionFrustum.Intersects cell.Bounds)
+                    then Some (eyeCenter, true, fun (cell : FoliageCell) -> withinDrawDistance cell && obstructionFrustum.Intersects cell.Bounds)
                     else None
                 | LightMapPass (_, lightMapBounds) ->
-                    Some (lightMapBounds.Center, fun (cell : FoliageCell) -> lightMapBounds.Intersects cell.Bounds)
+                    Some (lightMapBounds.Center, false, fun (cell : FoliageCell) -> lightMapBounds.Intersects cell.Bounds)
                 | ReflectionPass (_, _) -> None
             match cullingOpt with
-            | Some (sortCenter, cellVisible) ->
+            | Some (sortCenter, layersCulled, cellVisible) -> // layers culled by their draw distances when true
 
                 // advance the gust offset by how far the wind carried gusts since it last advanced, tracking it
                 // rather than computing it from time so that gusts move smoothly while the wind changes. It advances
@@ -5093,19 +5114,20 @@ type FoliageFacet () =
                         gustOffset
                     else gustOffset
 
-                // compute wind and collapse settings as an override of the items' shared settings
+                // compute wind and collapse settings of each layer as an override of the items' shared settings
                 let cycle = Constants.Foliage.WindCycle
                 let phase = single ((time.Seconds / float cycle) % 1.0)
-                let windProperties =
-                    { MaterialProperties.empty with
-                        SharedSetting0Opt = ValueSome phase
-                        SharedSetting1Opt = ValueSome (entity.GetWindStrength world)
-                        SharedSetting2Opt = ValueSome gustOffset.X
-                        SharedSetting3Opt = ValueSome gustOffset.Y
-                        SharedSetting4Opt = ValueSome (atan2 direction.Y direction.X)
-                        SharedSetting5Opt = ValueSome drawDistance
-                        SharedSetting6Opt = ValueSome (entity.GetCollapseBegin world)
-                        SharedSetting7Opt = ValueSome (entity.GetFlutterStrength world) }
+                let windPropertiesByLayer =
+                    layerDrawDistances |> Array.map (fun layerDrawDistance ->
+                        { MaterialProperties.empty with
+                            SharedSetting0Opt = ValueSome phase
+                            SharedSetting1Opt = ValueSome (entity.GetWindStrength world)
+                            SharedSetting2Opt = ValueSome gustOffset.X
+                            SharedSetting3Opt = ValueSome gustOffset.Y
+                            SharedSetting4Opt = ValueSome (atan2 direction.Y direction.X)
+                            SharedSetting5Opt = ValueSome layerDrawDistance
+                            SharedSetting6Opt = ValueSome (entity.GetCollapseBegin world)
+                            SharedSetting7Opt = ValueSome (entity.GetFlutterStrength world) })
 
                 // collect the visible cells, nearest first so that they render first and occlude what's behind them
                 let cellsVisible =
@@ -5115,8 +5137,8 @@ type FoliageFacet () =
 
                 // build pre-batches of the visible cells from their cached items, each cell at the level of detail for
                 // its footprint's distance from where they render nearest first from, but no coarser than the level
-                // reached at the draw distance, so cells found regardless of the draw distance don't use levels it
-                // never reaches
+                // reached at its layer's draw distance, so cells found regardless of the draw distance don't use levels
+                // it never reaches. A layer's cells beyond its draw distance are skipped where layers are culled.
                 let material = entity.GetMaterial world
                 let materialUnclipped = { material with ClippedOpt = ValueSome false }
                 let lodUnclippedLevelOverride = entity.GetLodUnclippedLevelOverride world
@@ -5130,22 +5152,29 @@ type FoliageFacet () =
                     if lodDistance > 0.0f && distance >= lodDistance
                     then min (int (MathF.Log2 (distance / lodDistance)) + 1) lodLast
                     else 0
-                let lodLastReached = computeLod drawDistance
+                let lodLastReachedByLayer = Array.map computeLod layerDrawDistances
                 let preBatches = List<FoliagePreBatch> ()
                 for cell in cellsVisible do
-                    let lod = min (computeLod (sqrt (distanceSquared sortCenter cell.Footprint))) lodLastReached
-                    let struct (staticModel, surfaceCount) = field.Lods[lod]
-                    for surfaceIndex in 0 .. dec surfaceCount do
-                        preBatches.Add
-                            { PreBatchId = cell.PreBatchIds[lod][surfaceIndex]
-                              PreBatchItems = cell.Items
-                              Material =
-                                match lodUnclippedLevelOverride with
-                                | Some lodUnclippedLevel when lod >= lodUnclippedLevel -> materialUnclipped
-                                | Some _ | None -> material
-                              MaterialPropertiesOverride = ValueSome windProperties
-                              StaticModel = staticModel
-                              SurfaceIndex = surfaceIndex }
+                    let cellLod = computeLod (sqrt (distanceSquared sortCenter cell.Footprint))
+                    let cellDistanceSquared = distanceSquared eyeCenter cell.Bounds
+                    for layer in 0 .. dec cell.Items.Length do
+                        let layerDrawDistance = layerDrawDistances[layer]
+                        let items = cell.Items[layer]
+                        if  items.Length > 0 &&
+                            (not layersCulled || cellDistanceSquared <= layerDrawDistance * layerDrawDistance) then
+                            let lod = min cellLod lodLastReachedByLayer[layer]
+                            let struct (staticModel, surfaceCount) = field.Lods[lod]
+                            for surfaceIndex in 0 .. dec surfaceCount do
+                                preBatches.Add
+                                    { PreBatchId = cell.PreBatchIds[layer][lod][surfaceIndex]
+                                      PreBatchItems = items
+                                      Material =
+                                        match lodUnclippedLevelOverride with
+                                        | Some lodUnclippedLevel when lod >= lodUnclippedLevel -> materialUnclipped
+                                        | Some _ | None -> material
+                                      MaterialPropertiesOverride = ValueSome windPropertiesByLayer[layer]
+                                      StaticModel = staticModel
+                                      SurfaceIndex = surfaceIndex }
 
                 // render pre-batches with the foliage pipelines
                 if preBatches.Count > 0 then
