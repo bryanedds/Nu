@@ -1,8 +1,8 @@
 #version 450 core
 
 // Writes foliage to the geometry buffers as PhysicallyBasedDeferredStatic.frag writes static models, except that albedo
-// is tinted by the instance's vertex colors, roughness rises toward fully rough as the vertex shader roughens the
-// instance with distance, and no clear coat is written since the shared images and settings carry the wind instead.
+// is tinted by the instance's vertex colors and no clear coat is written since the shared images and settings carry the
+// wind instead.
 // Fragments whose albedo alpha falls below ALBEDO_ALPHA_MIN are discarded so that foliage can be cut out of cards.
 
 const float GAMMA = 2.2;
@@ -56,7 +56,6 @@ layout(location = 7) flat in vec4 subsurfacePlus;
 layout(location = 8) flat in vec4 sharedSettings[2];
 layout(location = 10) flat in vec4 userDefinedSettings[2];
 layout(location = 12) in vec3 tint;
-layout(location = 13) in float roughen;
 
 layout(location = 0) out float depthOut;
 layout(location = 1) out vec4 albedoPlusOut;
@@ -141,7 +140,6 @@ void main()
     float roughnessPerceptual = roughness * roughness;
     float roughnessPerceptualSquared = clamp(roughnessPerceptual * roughnessPerceptual + roughnessKernal, 0.0, 1.0);
     roughness = sqrt(sqrt(roughnessPerceptualSquared));
-    roughness = mix(roughness, 1.0, roughen);
 
     // compute remaining material properties
     float ambientOcclusion = texture(sampler2D(ambientOcclusionTexture, materialRepeatSampler), texCoords).b * material.b;

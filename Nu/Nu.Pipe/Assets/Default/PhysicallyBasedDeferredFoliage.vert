@@ -4,15 +4,14 @@
 // gusts sampled at its root from the red channel of the wind texture, scrolled by how far the wind has carried them,
 // so that the whole instance sways together as gusts travel, and flutters across the wind by its green channel sampled
 // per vertex so that its parts fall out of step. Bending grows toward the tip and lowers it to roughly preserve the
-// instance's length. Instances collapse into their roots as they near the draw distance from the eye and roughen on
-// the way there. The wind and distance settings arrive in the shared settings that FoliageFacet overrides per frame.
+// instance's length. Instances collapse into their roots as they near the draw distance from the eye. The wind and
+// distance settings arrive in the shared settings that FoliageFacet overrides per frame.
 
 const float TAU = 6.28318530718;
 const float GUST_BACKSWING = 0.3; // gust noise below this bends instances slightly against the wind
 const float GUST_SCALE = 1.0 / 24.0; // gust noise tiles per meter (must match Constants.Foliage.GustTileSize)
 const float FLUTTER_SCALE = 0.25; // flutter noise tiles per meter
 const float FLUTTER_OSCILLATIONS = 90.0; // flutter oscillations per wind cycle (a whole number for a seamless wrap)
-const float SETTING_PACK_SCALE = 1024.0; // packing scale of paired settings (must match the Constants.Foliage one)
 
 const int TEX_COORDS_OFFSET_VERTS = 6;
 
@@ -87,7 +86,6 @@ layout(location = 7) flat out vec4 subsurfacePlusOut;
 layout(location = 8) flat out vec4 sharedSettingsOut[2];
 layout(location = 10) flat out vec4 userDefinedSettingsOut[2];
 layout(location = 12) out vec3 tintOut;
-layout(location = 13) out float roughenOut;
 
 void main()
 {
@@ -102,10 +100,9 @@ void main()
     vec2 gustOffset = sharedSettings[0].zw;
     float windAngle = sharedSettings[1].x;
     float drawDistance = sharedSettings[1].y;
-    float distanceFractions = sharedSettings[1].z; // roughening end and collapse beginning, packed
+    float collapseFraction = sharedSettings[1].z; // fraction of the draw distance at which instances begin collapsing
     float flutterStrength = sharedSettings[1].w;
-    float roughenEnd = floor(distanceFractions / SETTING_PACK_SCALE) / (SETTING_PACK_SCALE - 1.0) * drawDistance;
-    float collapseBegin = mod(distanceFractions, SETTING_PACK_SCALE) / (SETTING_PACK_SCALE - 1.0) * drawDistance;
+    float collapseBegin = collapseFraction * drawDistance;
     vec2 windDirection = vec2(cos(windAngle), sin(windAngle));
     vec2 windSide = vec2(-windDirection.y, windDirection.x);
 
@@ -155,6 +152,5 @@ void main()
     sharedSettingsOut = sharedSettings;
     userDefinedSettingsOut = userDefinedSettings;
     tintOut = color.a > 0.0 ? color.rgb : vec3(1.0); // alpha is zero only when the model has no vertex colors
-    roughenOut = smoothstep(0.0, max(roughenEnd, 0.001), rootDistance);
     gl_Position = eye.viewProjection * positionOut;
 }

@@ -4490,9 +4490,6 @@ module FoliageFacetExtensions =
         member this.GetCollapseBegin world : single = this.Get (nameof this.CollapseBegin) world
         member this.SetCollapseBegin (value : single) world = this.Set (nameof this.CollapseBegin) value world
         member this.CollapseBegin = lens (nameof this.CollapseBegin) this this.GetCollapseBegin this.SetCollapseBegin
-        member this.GetRoughenEnd world : single = this.Get (nameof this.RoughenEnd) world
-        member this.SetRoughenEnd (value : single) world = this.Set (nameof this.RoughenEnd) value world
-        member this.RoughenEnd = lens (nameof this.RoughenEnd) this this.GetRoughenEnd this.SetRoughenEnd
         member this.GetHeightRange world : Vector2 = this.Get (nameof this.HeightRange) world
         member this.SetHeightRange (value : Vector2) world = this.Set (nameof this.HeightRange) value world
         member this.HeightRange = lens (nameof this.HeightRange) this this.GetHeightRange this.SetHeightRange
@@ -4969,7 +4966,6 @@ type FoliageFacet () =
          define Entity.LodScreenSize 0.2f // fraction of the viewport height below which instances use coarser detail
          define Entity.LodUnclippedLevelOverride None // level of detail from which the material is overridden to render without clipping
          define Entity.CollapseBegin 0.75f // fraction of the draw distance at which instances begin collapsing
-         define Entity.RoughenEnd 1.0f // fraction of the draw distance at which instances become fully rough
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
          define Entity.WidthScalar 1.0f // horizontal scale of instances as a multiple of their height
          define Entity.LeanMax 0.34906585f // maximum generated lean
@@ -5097,15 +5093,9 @@ type FoliageFacet () =
                         gustOffset
                     else gustOffset
 
-                // compute wind, collapse, and roughening settings as an override of the items' shared settings,
-                // packing the roughening end and collapse beginning fractions of the draw distance into one setting
+                // compute wind and collapse settings as an override of the items' shared settings
                 let cycle = Constants.Foliage.WindCycle
                 let phase = single ((time.Seconds / float cycle) % 1.0)
-                let packScale = Constants.Foliage.SettingPackScale
-                let packFraction fraction = round (Math.Clamp (fraction, 0.0f, 1.0f) * (packScale - 1.0f))
-                let distanceFractions =
-                    packFraction (entity.GetRoughenEnd world) * packScale +
-                    packFraction (entity.GetCollapseBegin world)
                 let windProperties =
                     { MaterialProperties.empty with
                         SharedSetting0Opt = ValueSome phase
@@ -5114,7 +5104,7 @@ type FoliageFacet () =
                         SharedSetting3Opt = ValueSome gustOffset.Y
                         SharedSetting4Opt = ValueSome (atan2 direction.Y direction.X)
                         SharedSetting5Opt = ValueSome drawDistance
-                        SharedSetting6Opt = ValueSome distanceFractions
+                        SharedSetting6Opt = ValueSome (entity.GetCollapseBegin world)
                         SharedSetting7Opt = ValueSome (entity.GetFlutterStrength world) }
 
                 // collect the visible cells, nearest first so that they render first and occlude what's behind them
