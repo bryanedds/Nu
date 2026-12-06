@@ -4501,9 +4501,9 @@ module FoliageFacetExtensions =
 
 /// Augments an entity with wind-blown foliage covering a terrain.
 /// NOTE: a static model whose name ends in 0 is the finest of its levels of detail, with coarser levels named by the
-/// digits after it (Tree0, Tree1, Tree2...), each cell using a coarser level for each lod distance it is from the eye.
-/// The levels should share the finest level's bounds, since instances are sized by it. A static model whose name ends
-/// otherwise is used at every distance.
+/// digits after it (Tree0, Tree1, Tree2...), each cell using the first coarser level beyond the lod distance from the
+/// eye and the next one each time that distance doubles. The levels should share the finest level's bounds, since
+/// instances are sized by it. A static model whose name ends otherwise is used at every distance.
 /// NOTE: the optional control image is sampled across the terrain with its first row at the terrain's minimum z and
 /// its first column at the terrain's minimum x. Its RG channels are a lean in x and z encoded like a normal map, B is
 /// density, and A is height. It should be uncompressed, such as by giving its name a _u suffix.
@@ -4893,7 +4893,7 @@ type FoliageFacet () =
          define Entity.Density 1.0f // instances per square meter at full density
          define Entity.CellSize 32.0f // edge length of the square cells that instances generate in
          define Entity.DrawDistance 64.0f // distance at which instances are fully collapsed into their roots
-         define Entity.LodDistance 32.0f // distance over which each level of detail is used before the next coarser one
+         define Entity.LodDistance 32.0f // distance at which coarser levels of detail begin, the next at each doubling
          define Entity.CollapseBegin 0.75f // fraction of the draw distance at which instances begin collapsing
          define Entity.RoughenEnd 1.0f // fraction of the draw distance at which instances become fully rough
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
@@ -5050,8 +5050,11 @@ type FoliageFacet () =
                 let preBatches = List<FoliagePreBatch> ()
                 for cell in cellsVisible do
                     let lod =
-                        if lodDistance > 0.0f
-                        then min (int (sqrt (cellDistanceSquared sortCenter cell) / lodDistance)) lodLast
+                        if lodDistance > 0.0f then
+                            let distance = sqrt (cellDistanceSquared sortCenter cell)
+                            if distance >= lodDistance
+                            then min (int (MathF.Log2 (distance / lodDistance)) + 1) lodLast
+                            else 0
                         else 0
                     let struct (staticModel, surfaceCount) = field.Lods[lod]
                     for surfaceIndex in 0 .. dec surfaceCount do
