@@ -2212,8 +2212,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let assetName = assetEntry.Key
                 let (lastWriteTime, asset, renderAsset) = assetEntry.Value
                 let lastWriteTime' =
-                    try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
-                    with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
+                    if String.IsNullOrEmpty asset.FilePath then lastWriteTime // created at runtime, so no file can be newer
+                    else
+                        try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
+                        with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
                 if lastWriteTime < lastWriteTime'
                 then assetsToFree.Add (asset.FilePath, renderAsset)
                 else assetsToKeep.Add (assetName, (lastWriteTime, asset, renderAsset))
