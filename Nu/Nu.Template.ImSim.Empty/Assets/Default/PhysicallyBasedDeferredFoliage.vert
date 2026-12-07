@@ -4,14 +4,17 @@
 // gusts sampled at its root from the red channel of the wind texture, scrolled by how far the wind has carried them,
 // so that the whole instance sways together as gusts travel, and flutters across the wind by its green channel sampled
 // per vertex so that its parts fall out of step. Bending grows toward the tip and lowers it to roughly preserve the
-// instance's length. Instances collapse into their roots as they near the draw distance from the eye. The wind and
-// distance settings arrive in the shared settings that FoliageFacet overrides per frame.
+// instance's length. Levels of detail cross-fade over the band before each level, each instance fading in across the
+// band before its level and out across the band that ends it, which ends at the draw distance for the last level
+// drawn, its fades passing to the fragment shader to dither by. An instance not shown at all collapses into its root.
+// The wind and fade settings arrive in the shared settings that FoliageFacet overrides per pre-batch.
 
 const float TAU = 6.28318530718;
 const float GUST_BACKSWING = 0.3; // gust noise below this bends instances slightly against the wind
 const float GUST_SCALE = 1.0 / 24.0; // gust noise tiles per meter (must match Constants.Foliage.GustTileSize)
 const float FLUTTER_SCALE = 0.25; // flutter noise tiles per meter
 const float FLUTTER_OSCILLATIONS = 90.0; // flutter oscillations per wind cycle (a whole number for a seamless wrap)
+const float LOD_BAND = 0.25; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
 
 const int TEX_COORDS_OFFSET_VERTS = 6;
 
@@ -86,6 +89,7 @@ layout(location = 7) flat out vec4 subsurfacePlusOut;
 layout(location = 8) flat out vec4 sharedSettingsOut[2];
 layout(location = 10) flat out vec4 userDefinedSettingsOut[2];
 layout(location = 12) out vec3 tintOut;
+layout(location = 13) flat out vec2 fadesOut;
 
 void main()
 {
@@ -99,10 +103,9 @@ void main()
     float strength = sharedSettings[0].y;
     vec2 gustOffset = sharedSettings[0].zw;
     float windAngle = sharedSettings[1].x;
-    float drawDistance = sharedSettings[1].y;
-    float collapseFraction = sharedSettings[1].z; // fraction of the draw distance at which instances begin collapsing
+    float fadeInStart = sharedSettings[1].y; // log2 of the distance at which instances begin growing in
+    float fadeOutEnd = sharedSettings[1].z; // log2 of the distance at which instances finish shrinking out
     float flutterStrength = sharedSettings[1].w;
-    float collapseBegin = collapseFraction * drawDistance;
     vec2 windDirection = vec2(cos(windAngle), sin(windAngle));
     vec2 windSide = vec2(-windDirection.y, windDirection.x);
 
@@ -110,6 +113,11 @@ void main()
     vec2 gustCoords = (root.xz - gustOffset) * GUST_SCALE;
     float gust = textureLod(sampler2D(sharedImage0Texture, materialRepeatSampler), gustCoords, 0.0).r;
     float gustBend = (gust - GUST_BACKSWING) * strength;
+
+    // compute how far the instance has faded in and how far it has yet to fade out to cross-fade its level of detail
+    float rootDistanceLog = log2(max(distance(root.xyz, eye.center), 0.0001));
+    float fadeIn = clamp((rootDistanceLog - fadeInStart) / LOD_BAND, 0.0, 1.0);
+    float fadeOut = clamp((fadeOutEnd - rootDistanceLog) / LOD_BAND, 0.0, 1.0);
 
     // compute flutter, sampled per vertex so that the parts of an instance fall out of step
     positionOut = model * vec4(position, 1.0);
@@ -126,10 +134,8 @@ void main()
     positionOut.xz += bend;
     positionOut.y -= dot(bend, bend) / max(2.0 * instanceHeight, 0.001);
 
-    // collapse the instance toward its root as it nears the draw distance
-    float rootDistance = distance(root.xyz, eye.center);
-    float collapse = 1.0 - smoothstep(collapseBegin, max(drawDistance, collapseBegin + 0.001), rootDistance);
-    positionOut.xyz = root.xyz + (positionOut.xyz - root.xyz) * collapse;
+    // collapse an instance that isn't shown at all into its root
+    if (fadeIn <= 0.0 || fadeOut <= 0.0) positionOut.xyz = root.xyz;
 
     // compute remaining outputs
     int texCoordsOffsetIndex = gl_VertexIndex % TEX_COORDS_OFFSET_VERTS;
@@ -152,5 +158,6 @@ void main()
     sharedSettingsOut = sharedSettings;
     userDefinedSettingsOut = userDefinedSettings;
     tintOut = color.a > 0.0 ? color.rgb : vec3(1.0); // alpha is zero only when the model has no vertex colors
+    fadesOut = vec2(fadeIn, fadeOut);
     gl_Position = eye.viewProjection * positionOut;
 }

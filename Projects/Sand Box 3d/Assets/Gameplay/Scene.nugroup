@@ -329,7 +329,6 @@
         [HeightRange [7 14]]
         [LayerDrawDistanceScalar 0.25]
         [Layers 2]
-        [LodUnclippedLevelOverride [Some 3]]
         [Material
          [[AlbedoImageOpt None]
           [RoughnessImageOpt None]
@@ -377,7 +376,6 @@
         [HeightRange [7 13]]
         [LayerDrawDistanceScalar 0.25]
         [Layers 2]
-        [LodUnclippedLevelOverride [Some 3]]
         [Material
          [[AlbedoImageOpt None]
           [RoughnessImageOpt None]
@@ -426,7 +424,6 @@
         [HeightRange [0.8 2]]
         [LayerDrawDistanceScalar 0.25]
         [Layers 2]
-        [LodUnclippedLevelOverride [Some 3]]
         [Material
          [[AlbedoImageOpt None]
           [RoughnessImageOpt None]
@@ -476,7 +473,6 @@
         [HeightRange [0.8 2]]
         [LayerDrawDistanceScalar 0.25]
         [Layers 2]
-        [LodUnclippedLevelOverride [Some 3]]
         [Material
          [[AlbedoImageOpt None]
           [RoughnessImageOpt None]

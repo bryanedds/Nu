@@ -1950,7 +1950,6 @@ type Pipeline3dType =
     | ForwardStaticPipeline
     | ForwardAnimatedPipeline
     | FoliagePipeline
-    | FoliageClippedPipeline
     | TerrainPipeline
     | WaterPipeline
 
