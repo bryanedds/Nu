@@ -2,9 +2,10 @@
 
 // Writes foliage depths to a directional or cascaded light's shadow map as PhysicallyBasedShadowStaticDirectional.frag
 // writes static surface depths, except that fragments outside the instance's level of detail fades are discarded by an
-// ordered dither so that the levels on either side of a band cast complementary texels as they cross-fade, and
-// fragments whose albedo alpha falls below ALBEDO_ALPHA_MIN are discarded so that foliage casts the shadows of its
-// leaves rather than of its cards.
+// ordered dither so that the levels on either side of a band cast complementary texels as they cross-fade, its pattern
+// anchored to the world so that it stays put on the foliage as cascades follow the eye, and fragments whose albedo
+// alpha falls below ALBEDO_ALPHA_MIN are discarded so that foliage casts the shadows of its leaves rather than of its
+// cards.
 
 const float ALBEDO_ALPHA_MIN = 0.3; // must match PhysicallyBasedDeferredFoliage.frag
 const float DITHER[16] = float[16]( // 4x4 ordered dither thresholds, centered in their intervals
@@ -20,6 +21,7 @@ struct ShadowFragStruct
 {
     vec3 eyeCenter;
     float lightShadowExponent;
+    vec2 ditherOrigin; // shadow map pixel of the world origin, by which the dither stays put in the world
 };
 
 layout(set = 0, binding = 1) uniform ShadowFragUniform { ShadowFragStruct shadowFrag; };
@@ -33,7 +35,7 @@ void main()
 {
 	// discard by the level of detail fades, keeping the dither thresholds the instance has faded in past and not yet
 	// faded out past, which the levels on either side of a band split between them
-	ivec2 ditherCoords = ivec2(gl_FragCoord.xy) & 3;
+	ivec2 ditherCoords = ivec2(floor(gl_FragCoord.xy - shadowFrag.ditherOrigin)) & 3;
 	float dither = DITHER[ditherCoords.y * 4 + ditherCoords.x];
 	if (dither >= fades.x || dither < 1.0 - fades.y) discard;
 

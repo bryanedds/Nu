@@ -109,10 +109,11 @@ type ShadowVertStruct =
     [<FieldOffset(0)>] val mutable viewProjection : Matrix4x4
     [<FieldOffset(64)>] val mutable eye3dCenter : Vector3 // the eye's rather than the light's, by which foliage fades
 
-[<Struct; StructLayout (LayoutKind.Explicit)>]
+[<Struct; StructLayout (LayoutKind.Explicit, Size = 32)>]
 type ShadowFragStruct =
     [<FieldOffset(0)>] val mutable eyeCenter : Vector3
     [<FieldOffset(12)>] val mutable lightShadowExponent : single
+    [<FieldOffset(16)>] val mutable ditherOrigin : Vector2 // shadow map pixel of the world origin, anchoring dither
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type TerrainStruct =
@@ -4548,6 +4549,7 @@ module PhysicallyBased =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (lightShadowExponent : single)
+        (ditherOrigin : Vector2)
         (loadOperation : LoadOperation)
         (colorAttachment : VkImageView)
         (depthAttachment : Texture)
@@ -4579,7 +4581,8 @@ module PhysicallyBased =
             Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.ShadowVertUniform vkSet
 
             // specify shadow frag
-            let shadowFrag = ShadowFragStruct (eyeCenter = eyeCenter, lightShadowExponent = lightShadowExponent)
+            let shadowFrag =
+                ShadowFragStruct (eyeCenter = eyeCenter, lightShadowExponent = lightShadowExponent, ditherOrigin = ditherOrigin)
             VulkanBuffer.uploadValue shadowFrag pipeline.ShadowFragUniform context
             Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.ShadowFragUniform vkSet
 

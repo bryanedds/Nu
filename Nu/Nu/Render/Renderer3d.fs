@@ -4282,9 +4282,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 renderer.ReloadAssetsRequested <- true
 
     static member private beginPhysicallyBasedShadowSurfaces
-        cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent colorClearValue colorAttachment depthAttachment resolution renderPassIndex pipeline renderer =
+        cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent ditherOrigin colorClearValue colorAttachment depthAttachment resolution renderPassIndex pipeline renderer =
         PhysicallyBased.beginPhysicallyBasedShadowSurfaces
-            cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent colorClearValue colorAttachment depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
+            cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent ditherOrigin colorClearValue colorAttachment depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedShadowSurfaces
         cubeMapFace bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
@@ -5162,6 +5162,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                  renderer.PhysicallyBasedPipelines.ShadowTerrainDirectionalPipeline,
                  renderer.PhysicallyBasedPipelines.ShadowFoliageDirectionalPipeline)
 
+        // compute the shadow map pixel of the world origin so foliage's cross-fade dither stays put in the world as a
+        // cascade follows the eye, which moves it only by whole texels; other shadows don't follow the eye
+        let ditherOrigin =
+            match lightType with
+            | CascadedLight ->
+                let origin = Vector4.Transform (v4 0.0f 0.0f 0.0f 1.0f, lightView * lightProjection.Flipped)
+                (origin.V2 / origin.W * 0.5f + v2Dup 0.5f) * resolution.V2
+            | PointLight _ | SpotLight _ | DirectionalLight _ -> v2Zero
+
         // clear shadow attachments
         let shadowClearColor =
             match lightType with
@@ -5189,7 +5198,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let beginBatch = fun () ->
             uniformsDescriptorSet <-
                 VulkanRenderer3d.beginPhysicallyBasedShadowSurfaces
-                    lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent
+                    lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent ditherOrigin
                     LoadAttachments colorAttachment depthAttachment resolution renderer.RenderPassIndex shadowStaticPipeline renderer
         let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedShadowSurfaces shadowStaticPipeline renderer.VulkanContext
         let advanceBatch = fun instances ->
@@ -5233,7 +5242,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // TODO: consider animating foliage shadows by wind.
         let beginFoliageBatch = fun () ->
             VulkanRenderer3d.beginPhysicallyBasedShadowSurfaces
-                lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent
+                lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent ditherOrigin
                 LoadAttachments colorAttachment depthAttachment resolution renderer.RenderPassIndex shadowFoliagePipeline renderer
         let endFoliageBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedShadowSurfaces shadowFoliagePipeline renderer.VulkanContext
         let mutable foliageCounted = 0
@@ -5255,7 +5264,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // begin shadow animated rendering
         let uniformsDescriptorSet =
             VulkanRenderer3d.beginPhysicallyBasedShadowSurfaces
-                lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent
+                lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent ditherOrigin
                 LoadAttachments colorAttachment depthAttachment resolution renderer.RenderPassIndex shadowAnimatedPipeline renderer
 
         // deferred render animated surface shadows
@@ -5277,7 +5286,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let beginBatch = fun () ->
             uniformsDescriptorSet <-
                 VulkanRenderer3d.beginPhysicallyBasedShadowSurfaces
-                    lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent
+                    lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent ditherOrigin
                     LoadAttachments colorAttachment depthAttachment resolution renderer.RenderPassIndex forwardPipeline renderer
         let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedShadowSurfaces forwardPipeline renderer.VulkanContext
         let checkBatch = fun forwardPipeline' ->
