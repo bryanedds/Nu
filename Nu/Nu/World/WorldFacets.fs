@@ -4541,6 +4541,9 @@ module FoliageFacetExtensions =
         member this.GetFlutterStrength world : single = this.Get (nameof this.FlutterStrength) world
         member this.SetFlutterStrength (value : single) world = this.Set (nameof this.FlutterStrength) value world
         member this.FlutterStrength = lens (nameof this.FlutterStrength) this this.GetFlutterStrength this.SetFlutterStrength
+        member this.GetFoliageBodySurfaceIndices world : int Set = this.Get (nameof this.FoliageBodySurfaceIndices) world
+        member this.SetFoliageBodySurfaceIndices (value : int Set) world = this.Set (nameof this.FoliageBodySurfaceIndices) value world
+        member this.FoliageBodySurfaceIndices = lens (nameof this.FoliageBodySurfaceIndices) this this.GetFoliageBodySurfaceIndices this.SetFoliageBodySurfaceIndices
         member this.GetFoliageFieldOpt world : FoliageField option = this.Get (nameof this.FoliageFieldOpt) world
         member this.SetFoliageFieldOpt (value : FoliageField option) world = this.Set (nameof this.FoliageFieldOpt) value world
         member this.FoliageFieldOpt = lens (nameof this.FoliageFieldOpt) this this.GetFoliageFieldOpt this.SetFoliageFieldOpt
@@ -4576,8 +4579,12 @@ module FoliageFacetExtensions =
 /// NOTE: the optional control image is sampled across the terrain with its first row at the terrain's minimum z and
 /// its first column at the terrain's minimum x. Its RG channels are a lean in x and z encoded like a normal map, B is
 /// density, and A is height. It should be uncompressed, such as by giving its name a _u suffix.
+/// NOTE: when the foliage body surface indices name any surfaces of the finest level of detail, each cell's instances
+/// are given a static body, indexed by the cell, made of a convex hull of each named surface for every instance, so
+/// that the broad phase culls them by cell. With bodies, the field generates when physics registers rather than when
+/// the foliage first renders, and the bodies are rebuilt whenever a property they depend on changes.
 type FoliageFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (true, false, false)
 
     // attempt to get the terrain that this foliage covers
     static let tryGetTerrain (entity : Entity) world =
@@ -5260,11 +5267,38 @@ type FoliageFacet () =
             | ValueNone -> Log.infoOnce ("Could not find foliage model '" + scstring staticModel + "'."); None
         | ValueNone -> None
 
-    // discard the generated field, destroying its impostor's static model and images, so that the next render
-    // regenerates it
+    // compute the shapes of each cell's body, a convex hull of each named surface of the finest level of detail for
+    // every instance in the cell, each surface placed as the renderer places it
+    static let computeCellBodyShapes (field : FoliageField) (surfaceIndices : int Set) =
+        let struct (staticModel, _) = field.Lods[0]
+        match Metadata.tryGetStaticModelMetadata staticModel with
+        | ValueSome model ->
+            let surfaceIndices = surfaceIndices |> Seq.filter (fun i -> i >= 0 && i < model.Surfaces.Length) |> Array.ofSeq
+            field.Cells |> Array.map (fun cell ->
+                [for items in cell.Items do
+                    for item in items do
+                        for surfaceIndex in surfaceIndices do
+                            let surface = model.Surfaces[surfaceIndex]
+                            let surfaceMatrix = if surface.SurfaceMatrixIsIdentity then item.ModelMatrix else surface.SurfaceMatrix * item.ModelMatrix
+                            StaticModelSurfaceShape
+                                { StaticModel = staticModel
+                                  SurfaceIndex = surfaceIndex
+                                  Profile = Convex
+                                  TransformOpt = Some (Affine.makeFromMatrix surfaceMatrix)
+                                  PropertiesOpt = None }])
+        | ValueNone -> Array.create field.Cells.Length []
+
+    // destroy the bodies of a field's cells, which is harmless for cells that have no body
+    static let destroyCellBodies (entity : Entity) (field : FoliageField) world =
+        let bodyIds = [for cellIndex in 0 .. dec field.Cells.Length -> { BodySource = entity; BodyIndex = cellIndex }]
+        World.destroyBodies3d bodyIds world
+
+    // discard the generated field, destroying its cells' bodies and its impostor's static model and images, so that the
+    // next render regenerates them
     static let discardField (entity : Entity) world =
         match entity.GetFoliageFieldOpt world with
         | Some field ->
+            destroyCellBodies entity field world
             match field.ImpostorOpt with
             | Some impostor ->
                 World.destroyUserDefinedStaticModel impostor.StaticModel world
@@ -5273,9 +5307,44 @@ type FoliageFacet () =
             entity.SetFoliageFieldOpt None world
         | None -> ()
 
-    // discard the generated field so that the next render regenerates it from its changed inputs
+    // recreate the bodies from their changed properties
+    static let handlePropagatePhysics (evt : Event<ChangeData, Entity>) (world : World) =
+        evt.Subscriber.PropagatePhysics world
+        Cascade
+
+    // generate the field if it was discarded, creating its impostor's images and static model
+    static let tryEnsureField (entity : Entity) world =
+        match entity.GetFoliageFieldOpt world with
+        | Some _ as fieldOpt -> fieldOpt
+        | None ->
+            match tryGetTerrain entity world with
+            | Some terrain ->
+                match tryCreateField entity terrain world with
+                | Some (field, impostorCreationOpt) ->
+                    match (field.ImpostorOpt, impostorCreationOpt) with
+                    | (Some impostor, Some struct (atlasResolution, atlases, surfaceDescriptor)) ->
+                        for (image, atlas) in Array.zip impostor.Images atlases do
+                            World.createUserDefinedImage3d atlasResolution atlas image world
+                        World.createUserDefinedStaticModel [|surfaceDescriptor|] surfaceDescriptor.Bounds impostor.StaticModel world
+                    | (_, _) -> ()
+                    entity.SetFoliageFieldOpt (Some field) world
+                    Some field
+                | None -> None
+            | None -> None
+
+    // discard the generated field so that it regenerates from its current inputs, rebuilding the bodies made of it
+    static let regenerateField (entity : Entity) world =
+        discardField entity world
+        entity.PropagatePhysics world
+
+    // regenerate the field from its changed inputs
     static let handleGenerationChange (evt : Event<ChangeData, Entity>) (world : World) =
-        discardField evt.Subscriber world
+        regenerateField evt.Subscriber world
+        Cascade
+
+    // regenerate the field from the reloaded assets, rebaking its impostor from its reloaded model and images
+    static let handleAssetsReload (evt : Event<unit, Entity>) (world : World) =
+        regenerateField evt.Subscriber world
         Cascade
 
     // watch the terrain's inputs to generation
@@ -5304,7 +5373,7 @@ type FoliageFacet () =
         let entity = evt.Subscriber
         unsubscribeTerrain (evt.Data.Previous :?> Entity Address) entity world
         subscribeTerrain entity world
-        discardField entity world
+        regenerateField entity world
         Cascade
 
     static member Properties =
@@ -5340,10 +5409,19 @@ type FoliageFacet () =
          define Entity.WindStrength 0.25f // how far gusts bend instances
          define Entity.WindSpeed 6.0f // how fast gusts travel
          define Entity.FlutterStrength 0.05f // how far flutter shakes instances
+         define Entity.BodyEnabled true
+         define Entity.Friction Constants.Physics.FrictionDefault
+         define Entity.Restitution 0.0f
+         define Entity.CollisionDetection Discrete
+         define Entity.CollisionCategories "1"
+         define Entity.CollisionMask Constants.Physics.CollisionWildcard
+         define Entity.FoliageBodySurfaceIndices Set.empty // finest level surfaces each instance has a body shape of
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
          nonPersistent Entity.FoliageFieldOpt None
          nonPersistent Entity.GustOffset v2Zero // how far the wind has carried gusts
-         nonPersistent Entity.GustTime GameTime.zero]
+         nonPersistent Entity.GustTime GameTime.zero
+         nonPersistent Entity.AwakeTimeStamp 0L
+         computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None]
 
     override this.Register (entity, world) =
         World.sense (nameof handleGenerationChange) entity.PresenceConferred.ChangeEvent entity (nameof FoliageFacet) world
@@ -5371,33 +5449,67 @@ type FoliageFacet () =
         World.sense (nameof handleGenerationChange) entity.TintVariation.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.Seed.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleTerrainChange) entity.Terrain.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handlePropagatePhysics) entity.BodyEnabled.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handlePropagatePhysics) entity.Friction.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handlePropagatePhysics) entity.Restitution.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handlePropagatePhysics) entity.CollisionDetection.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handlePropagatePhysics) entity.CollisionCategories.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handlePropagatePhysics) entity.CollisionMask.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handlePropagatePhysics) entity.FoliageBodySurfaceIndices.ChangeEvent entity (nameof FoliageFacet) world
         subscribeTerrain entity world
+        entity.SetAwakeTimeStamp world.UpdateTime world
 
     override this.Unregister (entity, world) =
         unsubscribeTerrain (entity.GetTerrain world) entity world
         discardField entity world
 
+    override this.RegisterPhysics (entity, world) =
+        let surfaceIndices = entity.GetFoliageBodySurfaceIndices world
+        match (if surfaceIndices.IsEmpty then None else tryEnsureField entity world) with
+        | Some field ->
+            let cellBodyShapes = computeCellBodyShapes field surfaceIndices
+            let bodiesProperties =
+                [for (cellIndex, bodyShapes) in Array.indexed cellBodyShapes do
+                    if not bodyShapes.IsEmpty then
+                        { Enabled = entity.GetBodyEnabled world
+                          Center = v3Zero
+                          Rotation = quatIdentity
+                          Scale = v3One
+                          BodyShape = BodyShapes bodyShapes
+                          BodyType = Static
+                          SleepingAllowed = true
+                          Friction = entity.GetFriction world
+                          Restitution = entity.GetRestitution world
+                          LinearVelocity = v3Zero
+                          LinearDamping = 0.0f
+                          AngularVelocity = v3Zero
+                          AngularDamping = 0.0f
+                          AngularFactor = v3Zero
+                          KinematicPushLimitOpt = None
+                          Substance = Mass 0.0f
+                          Gravity = GravityWorld
+                          CharacterProperties = StairSteppingCharacterProperties StairSteppingCharacterProperties.defaultProperties
+                          VehicleProperties = VehiclePropertiesAbsent
+                          CollisionDetection = entity.GetCollisionDetection world
+                          CollisionGroup = 0
+                          CollisionCategories = Physics.categorizeCollisionMask (entity.GetCollisionCategories world)
+                          CollisionMask = Physics.categorizeCollisionMask (entity.GetCollisionMask world)
+                          Sensor = false
+                          BodyIndex = cellIndex }]
+            if not bodiesProperties.IsEmpty then World.createBodies3d entity bodiesProperties world
+        | None -> ()
+
+    override this.UnregisterPhysics (entity, world) =
+        match entity.GetFoliageFieldOpt world with
+        | Some field -> destroyCellBodies entity field world
+        | None -> ()
+
     override this.Render (renderPass, entity, world) =
 
         // generate the field if it was discarded, doing so when rendering rather than updating so that foliage can be
-        // static, and so that it's generated only when it's rendered
-        if (entity.GetFoliageFieldOpt world).IsNone then
-            match tryGetTerrain entity world with
-            | Some terrain ->
-                match tryCreateField entity terrain world with
-                | Some (field, impostorCreationOpt) ->
-                    match (field.ImpostorOpt, impostorCreationOpt) with
-                    | (Some impostor, Some struct (atlasResolution, atlases, surfaceDescriptor)) ->
-                        for (image, atlas) in Array.zip impostor.Images atlases do
-                            World.createUserDefinedImage3d atlasResolution atlas image world
-                        World.createUserDefinedStaticModel [|surfaceDescriptor|] surfaceDescriptor.Bounds impostor.StaticModel world
-                    | (_, _) -> ()
-                    entity.SetFoliageFieldOpt (Some field) world
-                | None -> ()
-            | None -> ()
-
-        // render the field
-        match entity.GetFoliageFieldOpt world with
+        // static, and so that, without bodies, it's generated only when it's rendered, then render it
+        match tryEnsureField entity world with
         | Some field when field.Cells.Length > 0 ->
 
             // determine how the render pass renders the field - the point to render cells nearest first from, which
