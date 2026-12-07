@@ -98,7 +98,6 @@
       [RotationLocal [-0.14639442 0 0.5169715 0.8433914]]
       [Scale [0.99999994 0.99999994 1]]
       [ScaleLocal [0.99999994 0.99999994 1]]
-      [ShadowingType DynamicShadowing]
       [Size [64 64 64]]
       [Static True]]
      []]
@@ -327,8 +326,7 @@
         [DrawDistance 2048]
         [FlutterStrength 0.01]
         [HeightRange [7 14]]
-        [LayerDrawDistanceScalar 0.25]
-        [Layers 2]
+        [Impostor True]
         [Material
          [[AlbedoImageOpt None]
           [RoughnessImageOpt None]
@@ -374,6 +372,7 @@
         [DrawDistance 2048]
         [FlutterStrength 0.02]
         [HeightRange [7 13]]
+        [Impostor True]
         [LayerDrawDistanceScalar 0.25]
         [Layers 2]
         [Material
@@ -422,6 +421,7 @@
         [DrawDistance 2048]
         [FlutterStrength 0.03]
         [HeightRange [0.8 2]]
+        [Impostor True]
         [LayerDrawDistanceScalar 0.25]
         [Layers 2]
         [Material

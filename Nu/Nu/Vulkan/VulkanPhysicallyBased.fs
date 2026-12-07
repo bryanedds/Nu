@@ -1047,10 +1047,14 @@ type PhysicallyBasedPipelines =
       ShadowFoliagePointPipeline : PhysicallyBasedShadowPipeline
       ShadowFoliageSpotPipeline : PhysicallyBasedShadowPipeline
       ShadowFoliageDirectionalPipeline : PhysicallyBasedShadowPipeline
+      ShadowFoliageImpostorPointPipeline : PhysicallyBasedShadowPipeline
+      ShadowFoliageImpostorSpotPipeline : PhysicallyBasedShadowPipeline
+      ShadowFoliageImpostorDirectionalPipeline : PhysicallyBasedShadowPipeline
       DeferredStaticPipeline : PhysicallyBasedPipeline
       DeferredStaticClippedPipeline : PhysicallyBasedPipeline
       DeferredAnimatedPipeline : PhysicallyBasedPipeline
       DeferredFoliagePipeline : PhysicallyBasedPipeline
+      DeferredFoliageImpostorPipeline : PhysicallyBasedPipeline
       DeferredTerrainPipeline : PhysicallyBasedDeferredTerrainPipeline
       DeferredLighting3dPipeline : PhysicallyBasedDeferredLighting3dPipeline
       DeferredFogging3dPipeline : PhysicallyBasedDeferredFogging3dPipeline
@@ -4525,7 +4529,8 @@ module PhysicallyBased =
                   Pipeline.descriptorSet<int>
                     [|Pipeline.descriptor 0 UniformBuffer VertexStage 1|]
                   Pipeline.descriptorSet<PhysicallyBasedMaterial>
-                    [|Pipeline.descriptor 0 SampledImage FragmentStage 1|] // albedoTexture
+                    [|Pipeline.descriptor 0 SampledImage FragmentStage 1 // albedoTexture
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1|] // normalTexture, holding impostor depths
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // materialRepeatSampler
                 [||] colorAttachmentFormats (Some depthAttachmentFormat)
@@ -4683,10 +4688,11 @@ module PhysicallyBased =
                 use instanceFieldsPin = new ArrayPin<_> (instanceFields)
                 VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) surfacesCount instanceFieldsPin.NativeInt geometry.InstanceBuffer context
 
-                // specify the unused dynamic set, the material's albedo, and the sampler
+                // specify the unused dynamic set, the material's albedo and normal, and the sampler
                 let mutable dynamicDescriptorSet = Pipeline.specifyDescriptorSet 1 0 pipeline.Pipeline ignore
                 let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 2 material pipeline.Pipeline $ fun vkSet ->
                     Pipeline.writeDescriptorSampledTexture 0 0 material.AlbedoTexture vkSet
+                    Pipeline.writeDescriptorSampledTexture 1 0 material.NormalTexture vkSet
                 let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 3 Unit pipeline.Pipeline $ fun vkSet ->
                     Pipeline.writeDescriptorSampler 0 0 materialRepeatSampler vkSet
 
@@ -7642,6 +7648,33 @@ module PhysicallyBased =
                 shadowTextureArrayZAttachment.ImageFormat
                 context
 
+        // create shadow foliage impostor point pipeline
+        let shadowFoliageImpostorPointPipeline =
+            createPhysicallyBasedShadowFoliagePipeline
+                Constants.Paths.PhysicallyBasedShadowFoliageImpostorPointShaderFilePath
+                StaticVertices
+                [|shadowMapColorAttachment.ImageFormat|]
+                shadowMapZAttachment.ImageFormat
+                context
+
+        // create shadow foliage impostor spot pipeline
+        let shadowFoliageImpostorSpotPipeline =
+            createPhysicallyBasedShadowFoliagePipeline
+                Constants.Paths.PhysicallyBasedShadowFoliageImpostorSpotShaderFilePath
+                StaticVertices
+                [|shadowTextureArrayColorAttachment.ImageFormat|]
+                shadowTextureArrayZAttachment.ImageFormat
+                context
+
+        // create shadow foliage impostor directional pipeline
+        let shadowFoliageImpostorDirectionalPipeline =
+            createPhysicallyBasedShadowFoliagePipeline
+                Constants.Paths.PhysicallyBasedShadowFoliageImpostorDirectionalShaderFilePath
+                StaticVertices
+                [|shadowTextureArrayColorAttachment.ImageFormat|]
+                shadowTextureArrayZAttachment.ImageFormat
+                context
+
         // create deferred static pipeline
         let (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) =
             attachments.GeometryAttachments
@@ -7691,6 +7724,19 @@ module PhysicallyBased =
                 lightMapsMax
                 lightsMax
                 Constants.Paths.PhysicallyBasedDeferredFoliageShaderFilePath
+                [|VulkanUnblended|]
+                [|CullNone; CullBack; CullFront|]
+                StaticVertices
+                deferredColorAttachmentFormats
+                depthBuffer.ImageFormat
+                context
+
+        // create deferred foliage impostor pipeline
+        let deferredFoliageImpostorPipeline =
+            createPhysicallyBasedPipeline
+                lightMapsMax
+                lightsMax
+                Constants.Paths.PhysicallyBasedDeferredFoliageImpostorShaderFilePath
                 [|VulkanUnblended|]
                 [|CullNone; CullBack; CullFront|]
                 StaticVertices
@@ -7793,10 +7839,14 @@ module PhysicallyBased =
               ShadowFoliagePointPipeline = shadowFoliagePointPipeline
               ShadowFoliageSpotPipeline = shadowFoliageSpotPipeline
               ShadowFoliageDirectionalPipeline = shadowFoliageDirectionalPipeline
+              ShadowFoliageImpostorPointPipeline = shadowFoliageImpostorPointPipeline
+              ShadowFoliageImpostorSpotPipeline = shadowFoliageImpostorSpotPipeline
+              ShadowFoliageImpostorDirectionalPipeline = shadowFoliageImpostorDirectionalPipeline
               DeferredStaticPipeline = deferredStaticPipeline
               DeferredStaticClippedPipeline = deferredStaticClippedPipeline
               DeferredAnimatedPipeline = deferredAnimatedPipeline
               DeferredFoliagePipeline = deferredFoliagePipeline
+              DeferredFoliageImpostorPipeline = deferredFoliageImpostorPipeline
               DeferredTerrainPipeline = deferredTerrainPipeline
               DeferredLighting3dPipeline = deferredLightingPipeline
               DeferredFogging3dPipeline = deferredFoggingPipeline
@@ -7857,10 +7907,14 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.ShadowFoliagePointPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ShadowFoliageSpotPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ShadowFoliageDirectionalPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.ShadowFoliageImpostorPointPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.ShadowFoliageImpostorSpotPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.ShadowFoliageImpostorDirectionalPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredStaticPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredStaticClippedPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredAnimatedPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredFoliagePipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.DeferredFoliageImpostorPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredTerrainPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredLighting3dPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredFogging3dPipeline.Pipeline
@@ -7918,10 +7972,14 @@ module PhysicallyBased =
         destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowFoliagePointPipeline context
         destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowFoliageSpotPipeline context
         destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowFoliageDirectionalPipeline context
+        destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowFoliageImpostorPointPipeline context
+        destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowFoliageImpostorSpotPipeline context
+        destroyPhysicallyBasedShadowPipeline physicallyBasedPipelines.ShadowFoliageImpostorDirectionalPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredStaticPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredStaticClippedPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredAnimatedPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredFoliagePipeline context
+        destroyPhysicallyBasedPipeline physicallyBasedPipelines.DeferredFoliageImpostorPipeline context
         destroyPhysicallyBasedDeferredTerrainPipeline physicallyBasedPipelines.DeferredTerrainPipeline context
         destroyPhysicallyBasedDeferredLighting3dPipeline physicallyBasedPipelines.DeferredLighting3dPipeline context
         destroyPhysicallyBasedDeferredFogging3dPipeline physicallyBasedPipelines.DeferredFogging3dPipeline context
@@ -7979,10 +8037,14 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowFoliagePointPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowFoliageSpotPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ShadowFoliageDirectionalPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.ShadowFoliageImpostorPointPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.ShadowFoliageImpostorSpotPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.ShadowFoliageImpostorDirectionalPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredStaticPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredStaticClippedPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredAnimatedPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredFoliagePipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.DeferredFoliageImpostorPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredTerrainPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredLighting3dPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredFogging3dPipeline.Pipeline context

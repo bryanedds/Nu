@@ -229,6 +229,13 @@ type [<ReferenceEquality>] FoliageCell =
       Items : StaticModelSurfacePreBatchItem array array // by layer
       PreBatchIds : Guid array array array } // by layer, then level of detail, then surface index
 
+/// An octahedral impostor baked from the coarsest level of detail of a foliage model.
+type [<ReferenceEquality>] FoliageImpostor =
+    { StaticModel : StaticModel AssetTag // user-defined card whose material holds the atlases
+      Images : Image AssetTag array // user-defined atlases - albedo, normal with depth as alpha, roughness, scatter
+      Center : Vector3 // in object space, of the sphere bounding the coarsest level that the frames look at
+      Radius : single }
+
 /// The generated state of a foliage layer, covering its entire terrain.
 type [<ReferenceEquality>] FoliageField =
     { Bounds : Box3
@@ -239,6 +246,7 @@ type [<ReferenceEquality>] FoliageField =
       ControlOpt : (Vector2i * Vector4 array) option // control map - RG = lean, B = density, A = height
       ModelBounds : Box3
       Lods : struct (StaticModel AssetTag * int) array // model and surface count by level of detail, finest first
+      ImpostorOpt : FoliageImpostor option // drawn as the last level of detail when present
       Cells : FoliageCell array }
 
 /// Describes a state of weather as it looks across an environment, from its clouds, wind, waves, and precipitation to

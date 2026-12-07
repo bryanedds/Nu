@@ -4490,6 +4490,9 @@ module FoliageFacetExtensions =
         member this.GetLodScreenSize world : single = this.Get (nameof this.LodScreenSize) world
         member this.SetLodScreenSize (value : single) world = this.Set (nameof this.LodScreenSize) value world
         member this.LodScreenSize = lens (nameof this.LodScreenSize) this this.GetLodScreenSize this.SetLodScreenSize
+        member this.GetImpostor world : bool = this.Get (nameof this.Impostor) world
+        member this.SetImpostor (value : bool) world = this.Set (nameof this.Impostor) value world
+        member this.Impostor = lens (nameof this.Impostor) this this.GetImpostor this.SetImpostor
         member this.GetHeightRange world : Vector2 = this.Get (nameof this.HeightRange) world
         member this.SetHeightRange (value : Vector2) world = this.Set (nameof this.HeightRange) value world
         member this.HeightRange = lens (nameof this.HeightRange) this this.GetHeightRange this.SetHeightRange
@@ -4564,6 +4567,12 @@ module FoliageFacetExtensions =
 /// NOTE: the instances are shared at random among layers in proportion, the first layer drawing to the draw distance
 /// and each next one to the layer draw distance scalar times the previous one's, so that density steps down with
 /// distance as each layer fades away in turn.
+/// NOTE: with an impostor, an octahedral impostor is baked from the coarsest level of detail when the field generates,
+/// looking at the level from directions spread over the whole sphere into atlases of its albedo, normals, depths,
+/// roughness, and scatter, and drawn as one more level after it, its card facing the eye or light and blending the
+/// frames nearest to the direction it's seen from, each of its pixels moved to the depth of the leaf it shows so that
+/// it shadows and is shadowed where its leaves were. A vista shadow uses the coarsest level instead. Impostors don't
+/// sway in the wind.
 /// NOTE: the optional control image is sampled across the terrain with its first row at the terrain's minimum z and
 /// its first column at the terrain's minimum x. Its RG channels are a lean in x and z encoded like a normal map, B is
 /// density, and A is height. It should be uncompressed, such as by giving its name a _u suffix.
@@ -4588,8 +4597,229 @@ type FoliageFacet () =
             Array.ofSeq (Seq.append [staticModel] coarser)
         else [|staticModel|]
 
-    // attempt to read the pixels of an uncompressed image as colors in [0, 1]
+    // decode octahedral coordinates in [0, 1] as a direction on the whole sphere, up being +y (must match the impostor
+    // shaders)
+    static let decodeOctahedron (coords : Vector2) =
+        let signNotZero (value : single) = if value >= 0.0f then 1.0f else -1.0f
+        let p = coords * 2.0f - v2One
+        let y = 1.0f - abs p.X - abs p.Y
+        if y >= 0.0f
+        then (v3 p.X y p.Y).Normalized
+        else (v3 ((1.0f - abs p.Y) * signNotZero p.X) y ((1.0f - abs p.X) * signNotZero p.Y)).Normalized
+
+    // compute the right and up axes of an impostor frame looking back along the given direction (must match the
+    // impostor shaders)
+    static let computeImpostorFrameAxes (direction : Vector3) =
+        let reference = if abs direction.Y < 0.999f then v3Up else v3 0.0f 0.0f 1.0f
+        let right = (Vector3.Cross (reference, direction)).Normalized
+        struct (right, Vector3.Cross (direction, right))
+
+    // bake the atlases of an octahedral impostor of the given surfaces, each its vertex data, its index data, and its
+    // albedo, normal, roughness, and scatter images' pixels, by looking at them orthographically from the direction of
+    // each frame at the given bounding sphere. Each frame is drawn with supersampling, the albedo clipped by its alpha
+    // and tinted by the vertex colors, the normals turned into object space as the foliage fragment shader turns them
+    // into world space, and the depths taken toward the frame's direction from the sphere's center as a fraction of its
+    // radius, held in the normal atlas's alpha. Each atlas texel takes the coverage of its samples as its alpha and the
+    // average of its covered samples as its values, which then spread into uncovered texels so that mipmaps don't
+    // darken edges. The atlases are bgra bytes, row by row from the top.
+    static let bakeImpostor
+        (surfaces : struct (single array * int array * (Vector2i * Vector4 array) * (Vector2i * Vector4 array) option * (Vector2i * Vector4 array) option * (Vector2i * Vector4 array) option) array)
+        (center : Vector3)
+        (radius : single) =
+
+        // allocate atlases
+        let frames = Constants.Foliage.ImpostorFrames
+        let frameResolution = Constants.Foliage.ImpostorFrameResolution
+        let supersampling = Constants.Foliage.ImpostorSupersampling
+        let atlasResolution = frames * frameResolution
+        let albedos = Array.zeroCreate<byte> (atlasResolution * atlasResolution * 4)
+        let normals = Array.zeroCreate<byte> (atlasResolution * atlasResolution * 4)
+        let roughnesses = Array.zeroCreate<byte> (atlasResolution * atlasResolution * 4)
+        let scatters = Array.zeroCreate<byte> (atlasResolution * atlasResolution * 4)
+
+        // sample an image at texture coordinates, nearest and wrapped
+        let sample (resolution : Vector2i, pixels : Vector4 array) (texCoords : Vector2) =
+            let wrap (coord : single) count =
+                let texel = int (floor (coord * single count)) % count
+                if texel < 0 then texel + count else texel
+            pixels[wrap texCoords.Y resolution.Y * resolution.X + wrap texCoords.X resolution.X]
+
+        // bake each frame
+        Array.Parallel.iter (fun frameIndex ->
+
+            // compute how to project object space positions to samples across and depth toward the frame's direction
+            let frameX = frameIndex % frames
+            let frameY = frameIndex / frames
+            let direction = decodeOctahedron (v2 ((single frameX + 0.5f) / single frames) ((single frameY + 0.5f) / single frames))
+            let struct (right, up) = computeImpostorFrameAxes direction
+            let sampleResolution = frameResolution * supersampling
+            let scale = single sampleResolution / (radius * 2.0f)
+            let project (position : Vector3) =
+                let offset = position - center
+                v3 ((Vector3.Dot (offset, right) + radius) * scale) ((radius - Vector3.Dot (offset, up)) * scale) (Vector3.Dot (offset, direction))
+
+            // draw each triangle, keeping the values of its nearest unclipped fragment in each sample
+            let sampleCount = sampleResolution * sampleResolution
+            let depths = Array.create sampleCount Single.NegativeInfinity
+            let sampleAlbedos = Array.zeroCreate<Vector3> sampleCount
+            let sampleNormals = Array.zeroCreate<Vector3> sampleCount
+            let sampleRoughnesses = Array.zeroCreate<single> sampleCount
+            let sampleScatters = Array.zeroCreate<Vector4> sampleCount
+            let edge (a : Vector3) (b : Vector3) (x : single) (y : single) = (b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X)
+            let fieldCount = Vulkan.PhysicallyBased.StaticVertexFieldCount
+            for struct (vertexData, indexData, albedoImage, normalImageOpt, roughnessImageOpt, scatterImageOpt) in surfaces do
+                let vertex (index : int) =
+                    let v = index * fieldCount
+                    struct
+                        (v3 vertexData[v] vertexData[v+1] vertexData[v+2],
+                         v2 vertexData[v+3] vertexData[v+4],
+                         v3 vertexData[v+9] vertexData[v+10] vertexData[v+11],
+                         v3 vertexData[v+12] vertexData[v+13] vertexData[v+14],
+                         v4 vertexData[v+15] vertexData[v+16] vertexData[v+17] vertexData[v+18])
+                for triangle in 0 .. dec (indexData.Length / 3) do
+                    let struct (positionA, texCoordsA, normalA, tangentA, colorA) = vertex indexData[triangle * 3]
+                    let struct (positionB, texCoordsB, normalB, tangentB, colorB) = vertex indexData[triangle * 3 + 1]
+                    let struct (positionC, texCoordsC, normalC, tangentC, colorC) = vertex indexData[triangle * 3 + 2]
+                    let a = project positionA
+                    let b = project positionB
+                    let c = project positionC
+                    let area = edge a b c.X c.Y
+                    if abs area > 0.000001f then
+                        let backFacing = Vector3.Dot (normalA + normalB + normalC, direction) < 0.0f // gl_FrontFacing
+                        let xMin = max 0 (int (floor (min a.X (min b.X c.X))))
+                        let xMax = min (dec sampleResolution) (int (floor (max a.X (max b.X c.X))))
+                        let yMin = max 0 (int (floor (min a.Y (min b.Y c.Y))))
+                        let yMax = min (dec sampleResolution) (int (floor (max a.Y (max b.Y c.Y))))
+                        for y in yMin .. yMax do
+                            for x in xMin .. xMax do
+                                let sampleX = single x + 0.5f
+                                let sampleY = single y + 0.5f
+                                let weightA = edge b c sampleX sampleY / area
+                                let weightB = edge c a sampleX sampleY / area
+                                let weightC = 1.0f - weightA - weightB
+                                if weightA >= 0.0f && weightB >= 0.0f && weightC >= 0.0f then
+                                    let s = y * sampleResolution + x
+                                    let depth = a.Z * weightA + b.Z * weightB + c.Z * weightC
+                                    if depth > depths[s] then
+                                        let texCoords = texCoordsA * weightA + texCoordsB * weightB + texCoordsC * weightC
+                                        let albedo = sample albedoImage texCoords
+                                        if albedo.W >= Constants.Foliage.AlbedoAlphaMin then
+
+                                            // compute albedo tinted by vertex colors, whose alpha is zero only when
+                                            // the model has none
+                                            let color = colorA * weightA + colorB * weightB + colorC * weightC
+                                            let albedo =
+                                                if color.W > 0.0f then
+                                                    let linear = Vector3.Multiply (Vector3.Pow (albedo.V3, v3Dup 2.2f), color.V3)
+                                                    Vector3.Pow (linear, v3Dup (1.0f / 2.2f))
+                                                else albedo.V3
+
+                                            // compute normal in object space, a back face facing the opposite way
+                                            let normal = (normalA * weightA + normalB * weightB + normalC * weightC).Normalized
+                                            let tangent = (tangentA * weightA + tangentB * weightB + tangentC * weightC).Normalized
+                                            let binormal = -(Vector3.Cross (normal, tangent)).Normalized
+                                            let sign = if backFacing then -1.0f else 1.0f
+                                            let normal =
+                                                match normalImageOpt with
+                                                | Some normalImage ->
+                                                    let encoded = sample normalImage texCoords
+                                                    let xy = v2 (encoded.X * 2.0f - 1.0f) (encoded.Y * 2.0f - 1.0f)
+                                                    let z = sqrt (max 0.0f (1.0f - Vector2.Dot (xy, xy)))
+                                                    ((tangent * xy.X + binormal * xy.Y + normal * z) * sign).Normalized
+                                                | None -> normal * sign
+
+                                            // write sample
+                                            depths[s] <- depth
+                                            sampleAlbedos[s] <- albedo
+                                            sampleNormals[s] <- normal
+                                            sampleRoughnesses[s] <- match roughnessImageOpt with Some image -> (sample image texCoords).X | None -> 1.0f
+                                            sampleScatters[s] <- match scatterImageOpt with Some image -> sample image texCoords | None -> v4Zero
+
+            // resolve the samples of each texel
+            let texelCount = frameResolution * frameResolution
+            let coverages = Array.zeroCreate<single> texelCount
+            let texelAlbedos = Array.zeroCreate<Vector3> texelCount
+            let texelNormals = Array.zeroCreate<Vector3> texelCount
+            let texelRoughnesses = Array.zeroCreate<single> texelCount
+            let texelScatters = Array.zeroCreate<Vector4> texelCount
+            let texelDepths = Array.zeroCreate<single> texelCount
+            for texelY in 0 .. dec frameResolution do
+                for texelX in 0 .. dec frameResolution do
+                    let mutable covered = 0
+                    let mutable albedo = v3Zero
+                    let mutable normal = v3Zero
+                    let mutable roughness = 0.0f
+                    let mutable scatter = v4Zero
+                    let mutable depth = 0.0f
+                    for j in 0 .. dec supersampling do
+                        for i in 0 .. dec supersampling do
+                            let s = (texelY * supersampling + j) * sampleResolution + texelX * supersampling + i
+                            if depths[s] > Single.NegativeInfinity then
+                                covered <- inc covered
+                                albedo <- albedo + sampleAlbedos[s]
+                                normal <- normal + sampleNormals[s]
+                                roughness <- roughness + sampleRoughnesses[s]
+                                scatter <- scatter + sampleScatters[s]
+                                depth <- depth + depths[s]
+                    let t = texelY * frameResolution + texelX
+                    if covered > 0 then
+                        let scalar = 1.0f / single covered
+                        coverages[t] <- single covered / single (supersampling * supersampling)
+                        texelAlbedos[t] <- albedo * scalar
+                        texelNormals[t] <- if normal.MagnitudeSquared > 0.0f then normal.Normalized else direction
+                        texelRoughnesses[t] <- roughness * scalar
+                        texelScatters[t] <- scatter * scalar
+                        texelDepths[t] <- depth * scalar / radius
+
+            // spread the values of covered texels into uncovered ones a ring at a time, as many rings as mipmaps blend
+            let filled = Array.map (fun coverage -> coverage > 0.0f) coverages
+            for _ in 1 .. Constants.Foliage.ImpostorSpreadRings do
+                let filledPrevious = Array.copy filled
+                for texelY in 0 .. dec frameResolution do
+                    for texelX in 0 .. dec frameResolution do
+                        let t = texelY * frameResolution + texelX
+                        if not filledPrevious[t] then
+                            let n =
+                                if texelX > 0 && filledPrevious[t - 1] then t - 1
+                                elif texelX < dec frameResolution && filledPrevious[t + 1] then t + 1
+                                elif texelY > 0 && filledPrevious[t - frameResolution] then t - frameResolution
+                                elif texelY < dec frameResolution && filledPrevious[t + frameResolution] then t + frameResolution
+                                else -1
+                            if n >= 0 then
+                                texelAlbedos[t] <- texelAlbedos[n]
+                                texelNormals[t] <- texelNormals[n]
+                                texelRoughnesses[t] <- texelRoughnesses[n]
+                                texelScatters[t] <- texelScatters[n]
+                                texelDepths[t] <- texelDepths[n]
+                                filled[t] <- true
+
+            // write the frame's texels into the atlases as bgra bytes
+            let toByte (value : single) = byte (Math.Clamp (value, 0.0f, 1.0f) * 255.0f + 0.5f)
+            for texelY in 0 .. dec frameResolution do
+                for texelX in 0 .. dec frameResolution do
+                    let t = texelY * frameResolution + texelX
+                    let a = ((frameY * frameResolution + texelY) * atlasResolution + frameX * frameResolution + texelX) * 4
+                    let albedo = texelAlbedos[t]
+                    let normal = texelNormals[t] * 0.5f + v3Dup 0.5f
+                    let roughness = toByte texelRoughnesses[t]
+                    let scatter = texelScatters[t]
+                    albedos[a] <- toByte albedo.Z; albedos[a+1] <- toByte albedo.Y; albedos[a+2] <- toByte albedo.X; albedos[a+3] <- toByte coverages[t]
+                    normals[a] <- toByte normal.Z; normals[a+1] <- toByte normal.Y; normals[a+2] <- toByte normal.X
+                    normals[a+3] <- toByte (texelDepths[t] * 0.5f + 0.5f)
+                    roughnesses[a] <- roughness; roughnesses[a+1] <- roughness; roughnesses[a+2] <- roughness; roughnesses[a+3] <- 255uy
+                    scatters[a] <- toByte scatter.Z; scatters[a+1] <- toByte scatter.Y; scatters[a+2] <- toByte scatter.X; scatters[a+3] <- toByte scatter.W)
+            [|0 .. dec (frames * frames)|]
+
+        // fin
+        struct (v2i atlasResolution atlasResolution, [|albedos; normals; roughnesses; scatters|])
+
+    // attempt to read the pixels of an image as colors in [0, 1], decompressing it when it's a compressed dds
     static let tryReadImage (image : Image AssetTag) =
+        let toPixels (resolution : Vector2i) (bytes : byte array) = // from bgra bytes
+            let scalar = 1.0f / single Byte.MaxValue
+            let pixels = Array.init (resolution.X * resolution.Y) (fun i ->
+                v4 (single bytes[i * 4 + 2] * scalar) (single bytes[i * 4 + 1] * scalar) (single bytes[i * 4] * scalar) (single bytes[i * 4 + 3] * scalar))
+            (resolution, pixels)
         match Metadata.tryGetFilePath image with
         | Some filePath ->
             match Vulkan.TextureData.tryCreate false filePath with
@@ -4597,12 +4827,14 @@ type FoliageFacet () =
                 let metadata = textureData.Metadata
                 let (compressed, bytes) = textureData.Bytes
                 Vulkan.TextureData.destroy textureData
-                if not compressed then
-                    let scalar = 1.0f / single Byte.MaxValue
-                    let pixels = Array.init (metadata.TextureWidth * metadata.TextureHeight) (fun i ->
-                        v4 (single bytes[i * 4 + 2] * scalar) (single bytes[i * 4 + 1] * scalar) (single bytes[i * 4] * scalar) (single bytes[i * 4 + 3] * scalar))
-                    Some (v2i metadata.TextureWidth metadata.TextureHeight, pixels)
-                else Log.infoOnce ("Foliage image '" + scstring image + "' must be uncompressed."); None
+                if not compressed then Some (toPixels (v2i metadata.TextureWidth metadata.TextureHeight) bytes)
+                elif PathF.GetExtensionLower filePath = ".dds" then
+                    try use fileStream = IO.File.OpenRead filePath
+                        use dds = Pfim.Dds.Create (fileStream, Pfim.PfimConfig (decompress = true))
+                        Vulkan.Hl.tryFormatUncompressedPfimageTexture dds.Format dds.Height dds.Stride dds.Data
+                        |> Option.map (toPixels (v2i dds.Width dds.Height))
+                    with exn -> Log.infoOnce ("Could not decompress foliage image '" + scstring image + "' due to: " + scstring exn); None
+                else Log.infoOnce ("Foliage image '" + scstring image + "' must be uncompressed or dds."); None
             | None -> None
         | None -> None
 
@@ -4743,6 +4975,7 @@ type FoliageFacet () =
         let castShadow = entity.GetCastShadow world
         let shadowObstructs = entity.GetShadowObstructs world
         let staticModel = entity.GetStaticModel world
+        let material = entity.GetMaterial world
         let materialProperties = entity.GetMaterialProperties world
         let controlImageOpt = entity.GetControlImageOpt world
         let density = entity.GetDensity world
@@ -4760,6 +4993,7 @@ type FoliageFacet () =
         let tintVariation = entity.GetTintVariation world
         let seed = entity.GetSeed world
         let layers = max (entity.GetLayers world) 1
+        let impostor = entity.GetImpostor world
 
         // attempt to create field
         match HeightMap.tryGetMetadata Metadata.tryGetFilePath terrainBounds v2One heightMap with
@@ -4774,6 +5008,102 @@ type FoliageFacet () =
                 let lods =
                     findLods staticModel
                     |> Array.map (fun lod -> struct (lod, (Metadata.getStaticModelMetadata lod).Surfaces.Length))
+
+                // bake the impostor of the coarsest level of detail when desired, gathering each of its surfaces'
+                // vertex data, index data, and images, a surface's mesh found by the order that its node's meshes
+                // become surfaces in, then bounding its vertices by a sphere around their box's center. It doesn't
+                // bake when an albedo can't be read, since its alpha shapes the leaves.
+                let impostorBakeOpt =
+                    let struct (lodLast, _) = Array.last lods
+                    let model = Metadata.getStaticModelMetadata lodLast
+                    match model.SceneOpt with
+                    | Some scene when impostor ->
+                        let meshOrdinals = Dictionary<Assimp.Node, int> HashIdentity.Reference
+                        let materialDefault = Material.defaultMaterial
+                        let image tryGetImage materialIndex (imageDefault : Image AssetTag) (imageOverrideOpt : Image AssetTag voption) =
+                            match imageOverrideOpt with
+                            | ValueSome image -> image
+                            | ValueNone ->
+                                match tryGetImage materialIndex lodLast with
+                                | ValueSome image -> image
+                                | ValueNone -> imageDefault
+                        let surfaceOpts =
+                            model.Surfaces |> Array.map (fun surface ->
+                                let meshOrdinal = match meshOrdinals.TryGetValue surface.SurfaceNode with (true, ordinal) -> ordinal | (false, _) -> 0
+                                meshOrdinals[surface.SurfaceNode] <- inc meshOrdinal
+                                let meshIndex = surface.SurfaceNode.MeshIndices[meshOrdinal]
+                                let indexDataEntry = scene.Metadata["IndexData" + string meshIndex]
+                                let indexData = indexDataEntry.Data :?> int array
+                                let (vertexData, indexData, _) = Vulkan.PhysicallyBased.createPhysicallyBasedStaticMesh indexData scene.Meshes[meshIndex]
+                                let materialIndex = surface.SurfaceMaterialIndex
+                                let albedoOpt = tryReadImage (image Metadata.tryGetStaticModelAlbedoImage materialIndex materialDefault.AlbedoImage material.AlbedoImageOpt)
+                                let normalOpt = tryReadImage (image Metadata.tryGetStaticModelNormalImage materialIndex materialDefault.NormalImage material.NormalImageOpt)
+                                let roughnessOpt = tryReadImage (image Metadata.tryGetStaticModelRoughnessImage materialIndex materialDefault.RoughnessImage material.RoughnessImageOpt)
+                                let scatterOpt = tryReadImage (image Metadata.tryGetStaticModelScatterImage materialIndex materialDefault.ScatterImage material.ScatterImageOpt)
+                                match albedoOpt with
+                                | Some albedo -> Some struct (vertexData, indexData, albedo, normalOpt, roughnessOpt, scatterOpt)
+                                | None -> None)
+                        if surfaceOpts.Length > 0 && Array.forall Option.isSome surfaceOpts then
+                            let surfaces = Array.map Option.get surfaceOpts
+                            let fieldCount = Vulkan.PhysicallyBased.StaticVertexFieldCount
+                            let positions =
+                                [|for struct (vertexData, _, _, _, _, _) in surfaces do
+                                    for v in 0 .. dec (vertexData.Length / fieldCount) do
+                                        v3 vertexData[v * fieldCount] vertexData[v * fieldCount + 1] vertexData[v * fieldCount + 2]|]
+                            let positionMin = Array.fold (fun (min : Vector3) position -> Vector3.Min (min, position)) positions[0] positions
+                            let positionMax = Array.fold (fun (max : Vector3) position -> Vector3.Max (max, position)) positions[0] positions
+                            let center = (positionMin + positionMax) * 0.5f
+                            let radius = positions |> Array.fold (fun radius position -> max radius (position - center).Magnitude) 0.001f
+                            let struct (atlasResolution, atlases) = bakeImpostor surfaces center radius
+                            let impostor =
+                                { StaticModel = asset Assets.Default.PackageName ("FoliageImpostor" + string Gen.id)
+                                  Images = Array.init atlases.Length (fun _ -> asset Assets.Default.PackageName ("FoliageImpostorAtlas" + string Gen.id))
+                                  Center = center
+                                  Radius = radius }
+                            let surfaceDescriptor =
+                                { Positions = [|v3 -1.0f -1.0f 0.0f; v3 1.0f -1.0f 0.0f; v3 1.0f 1.0f 0.0f; v3 -1.0f 1.0f 0.0f|]
+                                  TexCoordses = [|v2 0.0f 1.0f; v2 1.0f 1.0f; v2 1.0f 0.0f; v2 0.0f 0.0f|]
+                                  TexCoordses2 = Array.create 4 v2Zero
+                                  TexCoordses3 = Array.create 4 v2Zero
+                                  Normals = Array.create 4 (v3 0.0f 0.0f 1.0f)
+                                  Tangents = Array.create 4 v3Right
+                                  Colors = Array.create 4 colorZero
+                                  Indices = [|0; 1; 2; 0; 2; 3|]
+                                  ModelMatrix = m4Identity
+                                  Bounds = box3 (center - v3Dup radius) (v3Dup (radius * 2.0f))
+                                  MaterialProperties = model.Surfaces[0].SurfaceMaterialProperties
+                                  IgnoreLightMaps = model.Surfaces[0].SurfaceMaterialProperties.IgnoreLightMaps
+                                  AlbedoImage = impostor.Images[0]
+                                  RoughnessImage = impostor.Images[2]
+                                  MetallicImage = materialDefault.MetallicImage
+                                  AmbientOcclusionImage = materialDefault.AmbientOcclusionImage
+                                  EmissionImage = materialDefault.EmissionImage
+                                  NormalImage = impostor.Images[1]
+                                  HeightImage = asset Assets.Default.PackageName Assets.Default.BlackName // unused
+                                  SubdermalImage = materialDefault.SubdermalImage
+                                  FinenessImage = materialDefault.FinenessImage
+                                  ScatterImage = impostor.Images[3]
+                                  SharedImage0 = materialDefault.SharedImage0
+                                  SharedImage1 = materialDefault.SharedImage1
+                                  SharedImage2 = materialDefault.SharedImage2
+                                  UserDefinedImage0 = materialDefault.UserDefinedImage0
+                                  UserDefinedImage1 = materialDefault.UserDefinedImage1
+                                  UserDefinedImage2 = materialDefault.UserDefinedImage2
+                                  CullMode = CullNone
+                                  Clipped = true
+                                  DepthTest = LessThanTest
+                                  DepthWrite = true
+                                  Blend = Transparent
+                                  PipelineName = Constants.Render.PipelineNameFoliageImpostor }
+                            Some struct (impostor, atlasResolution, atlases, surfaceDescriptor)
+                        else
+                            Log.infoOnce ("Cannot bake an impostor of foliage '" + scstring staticModel + "' with an unreadable albedo.")
+                            None
+                    | Some _ | None -> None
+                let lods =
+                    match impostorBakeOpt with
+                    | Some struct (impostor, _, _, _) -> Array.append lods [|struct (impostor.StaticModel, 1)|]
+                    | None -> lods
                 let field =
                     { Bounds = terrainBounds
                       Resolution = resolution
@@ -4783,6 +5113,7 @@ type FoliageFacet () =
                       ControlOpt = controlOpt
                       ModelBounds = model.Bounds
                       Lods = lods
+                      ImpostorOpt = Option.map (fun struct (impostor, _, _, _) -> impostor) impostorBakeOpt
                       Cells = [||] }
 
                 // generate the instances of a cell
@@ -4923,14 +5254,28 @@ type FoliageFacet () =
                 let cellsX = terrainBounds.Size.X / cellSize |> ceil |> int |> max 1
                 let cellsZ = terrainBounds.Size.Z / cellSize |> ceil |> int |> max 1
                 let cells = Array.Parallel.init (cellsX * cellsZ) (fun cellIndex -> generateCell (cellIndex % cellsX) (cellIndex / cellsX))
-                Some { field with Cells = cells }
+                let impostorCreationOpt = Option.map (fun struct (_, atlasResolution, atlases, surfaceDescriptor) -> struct (atlasResolution, atlases, surfaceDescriptor)) impostorBakeOpt
+                Some ({ field with Cells = cells }, impostorCreationOpt)
 
             | ValueNone -> Log.infoOnce ("Could not find foliage model '" + scstring staticModel + "'."); None
         | ValueNone -> None
 
+    // discard the generated field, destroying its impostor's static model and images, so that the next render
+    // regenerates it
+    static let discardField (entity : Entity) world =
+        match entity.GetFoliageFieldOpt world with
+        | Some field ->
+            match field.ImpostorOpt with
+            | Some impostor ->
+                World.destroyUserDefinedStaticModel impostor.StaticModel world
+                for image in impostor.Images do World.destroyUserDefinedImage3d image world
+            | None -> ()
+            entity.SetFoliageFieldOpt None world
+        | None -> ()
+
     // discard the generated field so that the next render regenerates it from its changed inputs
     static let handleGenerationChange (evt : Event<ChangeData, Entity>) (world : World) =
-        evt.Subscriber.SetFoliageFieldOpt None world
+        discardField evt.Subscriber world
         Cascade
 
     // watch the terrain's inputs to generation
@@ -4959,7 +5304,7 @@ type FoliageFacet () =
         let entity = evt.Subscriber
         unsubscribeTerrain (evt.Data.Previous :?> Entity Address) entity world
         subscribeTerrain entity world
-        entity.SetFoliageFieldOpt None world
+        discardField entity world
         Cascade
 
     static member Properties =
@@ -4978,6 +5323,7 @@ type FoliageFacet () =
          define Entity.Layers 1 // layers sharing the instances at random, each drawing less far than the last
          define Entity.LayerDrawDistanceScalar 0.5f // multiple of the previous layer's draw distance a layer draws to
          define Entity.LodScreenSize 0.2f // fraction of the viewport height below which instances use coarser detail
+         define Entity.Impostor false // whether an impostor baked from the coarsest level of detail draws after it
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
          define Entity.WidthScalar 1.0f // horizontal scale of instances as a multiple of their height
          define Entity.LeanMax 0.34906585f // maximum generated lean
@@ -5005,10 +5351,12 @@ type FoliageFacet () =
         World.sense (nameof handleGenerationChange) entity.CastShadow.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.ShadowObstructs.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.StaticModel.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.Material.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.MaterialProperties.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.ControlImageOpt.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.Density.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.Layers.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.Impostor.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.CellSize.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.HeightRange.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.WidthScalar.ChangeEvent entity (nameof FoliageFacet) world
@@ -5027,6 +5375,7 @@ type FoliageFacet () =
 
     override this.Unregister (entity, world) =
         unsubscribeTerrain (entity.GetTerrain world) entity world
+        discardField entity world
 
     override this.Render (renderPass, entity, world) =
 
@@ -5036,7 +5385,14 @@ type FoliageFacet () =
             match tryGetTerrain entity world with
             | Some terrain ->
                 match tryCreateField entity terrain world with
-                | Some field -> entity.SetFoliageFieldOpt (Some field) world
+                | Some (field, impostorCreationOpt) ->
+                    match (field.ImpostorOpt, impostorCreationOpt) with
+                    | (Some impostor, Some struct (atlasResolution, atlases, surfaceDescriptor)) ->
+                        for (image, atlas) in Array.zip impostor.Images atlases do
+                            World.createUserDefinedImage3d atlasResolution atlas image world
+                        World.createUserDefinedStaticModel [|surfaceDescriptor|] surfaceDescriptor.Bounds impostor.StaticModel world
+                    | (_, _) -> ()
+                    entity.SetFoliageFieldOpt (Some field) world
                 | None -> ()
             | None -> ()
 
@@ -5045,8 +5401,9 @@ type FoliageFacet () =
         | Some field when field.Cells.Length > 0 ->
 
             // determine how the render pass renders the field - the point to render cells nearest first from, which
-            // cells to render, the draw distance that fades them away, whether that draw distance also culls them, and
-            // whether levels cross-fade. Draw distances are to the nearest point of a cell's bounds in 3d, matching the
+            // cells to render, the draw distance that fades them away, whether that draw distance also culls them,
+            // whether levels cross-fade, and whether the impostor is used, which a vista shadow uses the coarsest
+            // level in place of. Draw distances are to the nearest point of a cell's bounds in 3d, matching the
             // shader's fading by each instance's root distance, so no instance is culled before it fades away. A vista
             // shadow covers its whole terrain however far it is from the eye, so its draw distance is infinite. Light
             // maps are rendered from their light probe's origin, which isn't known here, so their cells are found by
@@ -5061,26 +5418,26 @@ type FoliageFacet () =
                     let interiorOpt = ValueSome (World.getEye3dFrustumInterior world)
                     let exterior = World.getEye3dFrustumExterior world
                     let intersects (cell : FoliageCell) = Presence.intersects3d interiorOpt exterior false presenceConferred cell.Bounds
-                    Some struct (eyeCenter, intersects, drawDistance, true, true)
+                    Some struct (eyeCenter, intersects, drawDistance, true, true, true)
                 | ShadowPass (_, shadowFaceInfoOpt, shadowLightType, _, _, shadowFrustum) ->
                     if entity.GetCastShadow world then
                         let intersects (cell : FoliageCell) = shadowFrustum.Intersects cell.Bounds
                         match (shadowLightType, shadowFaceInfoOpt) with
                         | (CascadedLight, Some (shadowLevel, _, _)) when shadowLevel = Constants.Render.ShadowVistaLevel ->
-                            Some struct (eyeCenter, intersects, Single.PositiveInfinity, false, false)
-                        | (_, _) -> Some struct (eyeCenter, intersects, drawDistance, true, true)
+                            Some struct (eyeCenter, intersects, Single.PositiveInfinity, false, false, false)
+                        | (_, _) -> Some struct (eyeCenter, intersects, drawDistance, true, true, true)
                     else None
                 | ObstructionPass (_, _, obstructionFrustum) ->
                     if entity.GetCastShadow world && entity.GetShadowObstructs world then
                         let intersects (cell : FoliageCell) = obstructionFrustum.Intersects cell.Bounds
-                        Some struct (eyeCenter, intersects, drawDistance, true, false)
+                        Some struct (eyeCenter, intersects, drawDistance, true, false, true)
                     else None
                 | LightMapPass (_, lightMapBounds) ->
                     let intersects (cell : FoliageCell) = lightMapBounds.Intersects cell.Bounds
-                    Some struct (lightMapBounds.Center, intersects, drawDistance, false, false)
+                    Some struct (lightMapBounds.Center, intersects, drawDistance, false, false, true)
                 | ReflectionPass (_, _) -> None
             match passOpt with
-            | Some struct (sortCenter, intersects, drawDistance, drawDistanceCulls, lodsCrossFade) ->
+            | Some struct (sortCenter, intersects, drawDistance, drawDistanceCulls, lodsCrossFade, impostorUsed) ->
 
                 // advance the gust offset by how far the wind carried gusts since it last advanced, tracking it
                 // rather than computing it from time so that gusts move smoothly while the wind changes. It advances
@@ -5142,7 +5499,11 @@ type FoliageFacet () =
                     let screenSpan = 2.0f * tan (World.getEye3dFieldOfView world * 0.5f) * entity.GetLodScreenSize world
                     if height > 0.0f && screenSpan > 0.0f then height / screenSpan else 0.0f
                 let lodDistanceLog = if lodDistance > 0.0f then MathF.Log2 lodDistance else 0.0f
-                let lodLast = dec field.Lods.Length
+                let lodLast = // the impostor's level when used, otherwise the coarsest model level
+                    match field.ImpostorOpt with
+                    | Some _ when not impostorUsed -> field.Lods.Length - 2
+                    | Some _ | None -> dec field.Lods.Length
+                let lodImpostorOpt = Option.map (fun _ -> dec field.Lods.Length) field.ImpostorOpt
                 let lodBand = Constants.Foliage.LodBand
                 let lodsCrossFade = lodsCrossFade && lodDistance > 0.0f
                 let computeLodFractional distance = // a continuous level, coarser by one each time the distance doubles
@@ -5174,10 +5535,25 @@ type FoliageFacet () =
                                     if lodsCrossFade && lod < lodLastReached
                                     then lodDistanceLog + single lod
                                     else MathF.Log2 layerDrawDistance
-                                let properties =
-                                    { windProperties with
-                                        SharedSetting5Opt = ValueSome fadeInStart
-                                        SharedSetting6Opt = ValueSome fadeOutEnd }
+                                let (material, properties) =
+                                    match field.ImpostorOpt with
+                                    | Some impostor when Some lod = lodImpostorOpt ->
+                                        let properties = // the impostor's settings in place of the wind's
+                                            { MaterialProperties.empty with
+                                                SharedSetting0Opt = ValueSome (single Constants.Foliage.ImpostorFrames)
+                                                SharedSetting1Opt = ValueSome impostor.Radius
+                                                SharedSetting2Opt = ValueSome impostor.Center.X
+                                                SharedSetting3Opt = ValueSome impostor.Center.Y
+                                                SharedSetting4Opt = ValueSome impostor.Center.Z
+                                                SharedSetting5Opt = ValueSome fadeInStart
+                                                SharedSetting6Opt = ValueSome fadeOutEnd }
+                                        (Material.empty, properties) // so the entity's material can't replace atlases
+                                    | Some _ | None ->
+                                        let properties =
+                                            { windProperties with
+                                                SharedSetting5Opt = ValueSome fadeInStart
+                                                SharedSetting6Opt = ValueSome fadeOutEnd }
+                                        (material, properties)
                                 let struct (staticModel, surfaceCount) = field.Lods[lod]
                                 for surfaceIndex in 0 .. dec surfaceCount do
                                     preBatches.Add

@@ -71,6 +71,16 @@ module WorldRender =
             let reloadRenderAssetsMessage = ReloadRenderAssets3d
             World.enqueueRenderMessage3d reloadRenderAssetsMessage world
 
+        /// Send a message to the render to create the given user-defined 3d image from bgra pixels, rows from the top.
+        static member createUserDefinedImage3d resolution pixels image world =
+            let message = CreateUserDefinedImage3d { Resolution = resolution; Pixels = pixels; Image = image }
+            World.enqueueRenderMessage3d message world
+
+        /// Send a message to the render to destroy the given user-defined 3d image.
+        static member destroyUserDefinedImage3d image world =
+            let message = DestroyUserDefinedImage3d { Image = image }
+            World.enqueueRenderMessage3d message world
+
         /// Send a message to the render to create the given user-defined static model.
         static member createUserDefinedStaticModel surfaceDescriptors bounds staticModel world =
             let message = CreateUserDefinedStaticModel { StaticModelSurfaceDescriptors = surfaceDescriptors; Bounds = bounds; StaticModel = staticModel }
