@@ -37,6 +37,10 @@ layout(location = 8) flat in vec4 depthOffsetClip;
 
 layout(location = 0) out vec2 depths;
 
+// written depths only ever move away from the light from the card the vertex shader pushes to the near side of the
+// bounding sphere, so the depth test can still reject hidden pixels early
+layout(depth_greater) out float gl_FragDepth;
+
 // whether frame coordinates fall within their frame, outside of which a frame shows nothing
 bool frameCovers(vec2 coords)
 {
@@ -72,7 +76,7 @@ void main()
 	// move to the depth of the leaf
 	float depthLeaf = depthSum / alpha;
 	vec4 positionLeafClip = positionClip + depthOffsetClip * depthLeaf;
-	gl_FragDepth = max(positionLeafClip.z / positionLeafClip.w, 0.0); // pancaked as in the vertex shader
+	gl_FragDepth = max(positionLeafClip.z / positionLeafClip.w, gl_FragCoord.z); // never nearer than the pancaked card
 
 	// write depths
 	depths.x = gl_FragDepth; // linear, screen space depth

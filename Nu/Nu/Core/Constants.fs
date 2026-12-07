@@ -22,7 +22,11 @@ module Runtime =
 [<RequireQualifiedAccess>]
 module Assimp =
 
-    let [<Literal>] PostProcessSteps = Assimp.PostProcessSteps.Triangulate ||| Assimp.PostProcessSteps.GlobalScale ||| Assimp.PostProcessSteps.CalculateTangentSpace
+    let [<Literal>] PostProcessSteps =
+        Assimp.PostProcessSteps.Triangulate |||
+        Assimp.PostProcessSteps.GlobalScale |||
+        Assimp.PostProcessSteps.CalculateTangentSpace |||
+        Assimp.PostProcessSteps.JoinIdenticalVertices
     let [<Literal>] RawPropertyPrefix = "$raw."
     let [<Literal>] RenderStylePropertyName = RawPropertyPrefix + "RenderStyle"
     let [<Literal>] PresencePropertyName = RawPropertyPrefix + "Presence"
@@ -263,6 +267,7 @@ module Render =
     let [<Literal>] InstanceFieldCount = 52 // NOTE: up to 35 is reserved for engine use, 36 - 43 are shared, and 44 - 51 are user-defined.
     let [<Literal>] InstanceBatchPrealloc = 256
     let [<Literal>] TerrainLayersMax = 6
+    let [<Literal>] TerrainMorphPixels = 8.0f // fewest pixels a terrain grid cell spans before morphing onto a coarser grid
     let [<Literal>] BrdfResolution = 256 // NOTE: half typical resolution because we use 32-bit floats instead of 16-bit.
     let [<Literal>] BrdfSamples = 1024
     let [<Uniform>] SmaaAreaTextureResolution = v2i 160 560

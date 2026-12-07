@@ -457,12 +457,12 @@ type Pipeline =
         // advance buffer
         VulkanBuffer.advance buffer
 
-    /// Write a storage buffer to the given descriptor set.
-    static member writeDescriptorStorageBuffer (binding : int) (descriptorIndex : int) (buffer : VulkanBuffer) vkDescriptorSet =
+    /// Write a storage VkBuffer to the given descriptor set.
+    static member writeDescriptorStorageVkBuffer (binding : int) (descriptorIndex : int) (vkBuffer : VkBuffer) vkDescriptorSet =
 
         // buffer info
         let mutable info = VkDescriptorBufferInfo ()
-        info.buffer <- buffer.VkBuffer
+        info.buffer <- vkBuffer
         info.range <- Vulkan.VK_WHOLE_SIZE
 
         // write descriptor set
@@ -475,7 +475,9 @@ type Pipeline =
         write.pBufferInfo <- &&info
         DeviceApi.vkUpdateDescriptorSets (1u, &&write, 0u, nullPtr)
 
-        // advance buffer
+    /// Write a storage buffer to the given descriptor set, advancing the buffer.
+    static member writeDescriptorStorageBuffer (binding : int) (descriptorIndex : int) (buffer : VulkanBuffer) vkDescriptorSet =
+        Pipeline.writeDescriptorStorageVkBuffer binding descriptorIndex buffer.VkBuffer vkDescriptorSet
         VulkanBuffer.advance buffer
 
     /// Write a sampled image view to the given descriptor set.

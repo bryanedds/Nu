@@ -17,6 +17,7 @@ type BufferType =
     | Staging
     | Readback
     | Vertex of UploadEnabled : bool
+    | VertexStorage // a vertex buffer that shaders can also read as a storage buffer
     | Index of UploadEnabled : bool
     | Instance
     | Uniform
@@ -91,6 +92,7 @@ type [<Struct>] BufferWrapper =
             | Readback -> struct (false, true, VmaMemoryUsage.AutoPreferHost)
             | Vertex true -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
             | Vertex false -> struct (false, false, VmaMemoryUsage.AutoPreferDevice)
+            | VertexStorage -> struct (false, false, VmaMemoryUsage.AutoPreferDevice)
             | Index true -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
             | Index false -> struct (false, false, VmaMemoryUsage.AutoPreferDevice)
             | Instance -> struct (true, false, VmaMemoryUsage.AutoPreferDevice)
@@ -111,6 +113,9 @@ type [<Struct>] BufferWrapper =
                     if uploadEnabled
                     then VkBufferUsageFlags.VertexBuffer ||| VkBufferUsageFlags.TransferSrc ||| VkBufferUsageFlags.TransferDst
                     else VkBufferUsageFlags.VertexBuffer ||| VkBufferUsageFlags.TransferDst
+                BufferWrapper.makeCreateInfo usage bufferSize
+            | VertexStorage ->
+                let usage = VkBufferUsageFlags.VertexBuffer ||| VkBufferUsageFlags.StorageBuffer ||| VkBufferUsageFlags.TransferDst
                 BufferWrapper.makeCreateInfo usage bufferSize
             | Index uploadEnabled ->
                 let usage =
@@ -337,13 +342,21 @@ type VulkanBuffer =
         VulkanBuffer.uploadData size 1 data buffer context
         buffer
 
-    /// Create a vertex buffer with data uploaded via staging buffer.
-    static member createVertexStaged size data context =
+    /// Create a vertex buffer of the given type with data uploaded via staging buffer.
+    static member private createVertexStagedPlus bufferType size data context =
         let stagingBuffer = VulkanBuffer.stageData size data context
-        let vertexBuffer = VulkanBuffer.create (Vertex false) size context
+        let vertexBuffer = VulkanBuffer.create bufferType size context
         VulkanBuffer.copyData size stagingBuffer.VkBuffer vertexBuffer.VkBuffer context
         VulkanBuffer.destroy stagingBuffer context
         vertexBuffer
+
+    /// Create a vertex buffer with data uploaded via staging buffer.
+    static member createVertexStaged size data context =
+        VulkanBuffer.createVertexStagedPlus (Vertex false) size data context
+
+    /// Create a vertex buffer that shaders can also read as a storage buffer with data uploaded via staging buffer.
+    static member createVertexStorageStaged size data context =
+        VulkanBuffer.createVertexStagedPlus VertexStorage size data context
 
     /// Create an index buffer with data uploaded via staging buffer.
     static member createIndexStaged size data context =
@@ -370,6 +383,13 @@ type VulkanBuffer =
         let size = memory.Length * sizeof<'a>
         use arrayPin = new ArrayPin<_> (memory)
         VulkanBuffer.createVertexStaged size arrayPin.NativeInt context
+
+    /// Create a vertex buffer that shaders can also read as a storage buffer with data uploaded via staging buffer
+    /// from memory.
+    static member createVertexStorageStagedFromMemory (memory : 'a Memory) context =
+        let size = memory.Length * sizeof<'a>
+        use arrayPin = new ArrayPin<_> (memory)
+        VulkanBuffer.createVertexStorageStaged size arrayPin.NativeInt context
 
     /// Create an index buffer with data uploaded via staging buffer from memory.
     static member createIndexStagedFromMemory (memory : 'a Memory) context =

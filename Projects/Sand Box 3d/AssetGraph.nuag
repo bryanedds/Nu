@@ -5,7 +5,7 @@
    [Assets Assets/Default [mp3 ogg wav] [] [Audio]]
    [Assets Assets/Default [cur] [] [Cursor]]
    [Assets Assets/Default [csv nueffect nuscript] [] [Symbol]]
-   [Assets Assets/Default [bin frag nav nbrd nuentity nugroup tmx tsx vert] [] []]]]
+   [Assets Assets/Default [bin frag nav nbrd nuentity nugroup tmx tsx vert comp] [] []]]]
  [Gameplay
   [[Assets Assets/Gameplay [bmp png psd ttf] [PsdToPng] [Render2d]]
    [Assets Assets/Gameplay [dds jpeg jpg ktx tga tif tiff] [BlockCompress] [Render3d]]
@@ -13,7 +13,7 @@
    [Assets Assets/Gameplay [mp3 ogg wav] [] [Audio]]
    [Assets Assets/Gameplay [cur] [] [Cursor]]
    [Assets Assets/Gameplay [csv nueffect nuscript] [] [Symbol]]
-   [Assets Assets/Gameplay [bin frag nav nbrd nuentity nugroup tmx tsx vert] [] []]]]
+   [Assets Assets/Gameplay [bin frag nav nbrd nuentity nugroup tmx tsx vert comp] [] []]]]
  [Gui
   [[Assets Assets/Gui [bmp png psd ttf] [PsdToPng] [Render2d]]
    [Assets Assets/Gui [dds jpeg jpg ktx tga tif tiff] [BlockCompress] [Render3d]]
@@ -21,4 +21,4 @@
    [Assets Assets/Gui [mp3 ogg wav] [] [Audio]]
    [Assets Assets/Gui [cur] [] [Cursor]]
    [Assets Assets/Gui [csv nueffect nuscript] [] [Symbol]]
-   [Assets Assets/Gui [bin frag nav nbrd nuentity nugroup tmx tsx vert] [] []]]]]
+   [Assets Assets/Gui [bin frag nav nbrd nuentity nugroup tmx tsx vert comp] [] []]]]]

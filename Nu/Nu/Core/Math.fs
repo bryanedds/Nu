@@ -893,6 +893,11 @@ module Box3 =
         member this.Translate translation =
             Box3 (this.Min + translation, this.Size)
 
+        /// The squared distance from the given point to the nearest point of the box, zero when it's inside the box.
+        member this.DistanceSquared (point : Vector3) =
+            let nearest = Vector3.Clamp (point, this.Min, this.Max)
+            (point - nearest).MagnitudeSquared
+
         member this.Transform (transformation : Matrix4x4) =
             if not transformation.IsIdentity then
                 let min = this.Min

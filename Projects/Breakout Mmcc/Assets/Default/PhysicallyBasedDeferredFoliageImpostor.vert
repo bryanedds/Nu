@@ -7,6 +7,9 @@
 // arrive in the shared settings that FoliageFacet overrides per pre-batch - 0 is the frames along each side of the
 // atlas, 1 is the radius of the bounding sphere, 2 to 4 are its object space center, and 5 and 6 are the fades. The
 // direction toward the eye scaled by the radius passes to the fragment shader to move each pixel to its baked depth.
+// The card rasterizes pulled toward the eye along the rays through its vertices to the near side of the bounding
+// sphere, covering the same pixels with the same interpolants while lying in front of every leaf it shows, so that
+// the fragment shader can promise to only ever push depth away and keep hidden pixels from being shaded.
 
 const float LOD_BAND = 0.2; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
 
@@ -156,5 +159,11 @@ void main()
     fadesOut = vec2(fadeIn, fadeOut);
     framesOut = frames;
     depthOffsetOut = basis * direction * radius;
-    gl_Position = eye.viewProjection * positionOut;
+
+    // rasterize the card pulled toward the eye along the ray through its vertex to the near side of the bounding
+    // sphere, never past the eye
+    float centerDistance = distance(eye.center, centerWorld);
+    float nearScale = max((centerDistance - length(depthOffsetOut)) / max(centerDistance, 0.0001), 0.01);
+    vec3 positionNear = eye.center + (positionOut.xyz - eye.center) * nearScale;
+    gl_Position = eye.viewProjection * vec4(positionNear, 1.0);
 }

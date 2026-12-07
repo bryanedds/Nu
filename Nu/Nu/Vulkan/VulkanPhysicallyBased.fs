@@ -124,6 +124,17 @@ type TerrainStruct =
     [<FieldOffset(16)>] val mutable lightShadowExponent : single
     [<FieldOffset(20)>] val mutable lightShadowDensity : single
 
+/// How a terrain patch's vertices morph onto coarser grids, each choosing its grid by its distance from the origin and
+/// its facing.
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type TerrainMorphStruct =
+    [<FieldOffset(0)>] val mutable origin : Vector3 // where distances are measured from, the top-level eye's center
+    [<FieldOffset(12)>] val mutable pixelsPerMeter : single // pixels a meter spans one meter in front of the origin
+    [<FieldOffset(16)>] val mutable patchOffset : Vector2i // grid offset of the patch in the terrain
+    [<FieldOffset(24)>] val mutable patchResolutionX : int // vertices along each row of the patch
+    [<FieldOffset(28)>] val mutable levelsMax : int // coarsest grid, each level doubling the grid's spacing
+    [<FieldOffset(32)>] val mutable cellPixels : single // fewest pixels a grid cell spans before it coarsens
+
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type Lighting3dStruct =
     [<FieldOffset(0)>] val mutable lightCutoffMargin : single
@@ -2355,8 +2366,8 @@ module PhysicallyBased =
             match contextOpt with
             | Some context ->
 
-                // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory vertexData context
+                // create buffers, the vertex buffer also read by shaders to morph onto coarser grids
+                let vertexBuffer = VulkanBuffer.createVertexStorageStagedFromMemory vertexData context
                 let instanceBuffer = VulkanBuffer.create Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
                 let indexBuffer = VulkanBuffer.createIndexStagedFromMemory indexData context
 
@@ -5016,8 +5027,10 @@ module PhysicallyBased =
                       Pipeline.descriptor 2 Sampler VertexAndFragmentStage 1
                       Pipeline.descriptor 3 Sampler VertexAndFragmentStage 1
                       Pipeline.descriptor 4 Sampler VertexAndFragmentStage 1
-                      Pipeline.descriptor 5 Sampler VertexAndFragmentStage 1|]|]
-                [||] colorAttachmentFormats (Some depthTest)
+                      Pipeline.descriptor 5 Sampler VertexAndFragmentStage 1|]
+                  Pipeline.descriptorSet<VkBuffer>
+                    [|Pipeline.descriptor 0 StorageBuffer VertexAndFragmentStage 1|]|] // vertices
+                [|Pipeline.pushConstant 0 sizeof<TerrainMorphStruct> VertexStage|] colorAttachmentFormats (Some depthTest)
                 [|eyeUniform; terrainUniform|]
 
         // make PhysicallyBasedDeferredLighting3dPipeline
@@ -5039,6 +5052,7 @@ module PhysicallyBased =
         (eyeCenter : Vector3)
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
+        (terrainMorph : TerrainMorphStruct)
         (instanceFields : single array)
         (lightShadowSamples : int)
         (lightShadowBias : single)
@@ -5124,6 +5138,11 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampler 4 0 materialSamplers[4] vkSet
                 Pipeline.writeDescriptorSampler 5 0 materialSamplers[5] vkSet
 
+            // specify vertices, read by the vertex shader to morph onto coarser grids and by the fragment shader to
+            // look up attributes at full resolution
+            let mutable verticesDescriptorSet = Pipeline.specifyDescriptorSet 3 geometry.VertexBuffer.VkBuffer pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorStorageVkBuffer 0 0 geometry.VertexBuffer.VkBuffer vkSet
+
             // specify instancing
             use instanceFieldsPin = new ArrayPin<_> (instanceFields)
             VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) 1 instanceFieldsPin.NativeInt geometry.InstanceBuffer context
@@ -5146,6 +5165,13 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&materialsDescriptorSet, 0u, nullPtr)
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 2u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 3u, 1u, &&verticesDescriptorSet, 0u, nullPtr)
+
+            // specify morph
+            let mutable terrainMorph = terrainMorph
+            DeviceApi.vkCmdPushConstants
+                (context.RenderCommandBuffer, pipeline.Pipeline.PipelineLayout, VertexStage.VkShaderStageFlags,
+                 0u, uint sizeof<TerrainMorphStruct>, NativePtr.toVoidPtr &&terrainMorph)
 
             // draw
             DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)

@@ -5,6 +5,8 @@
 // alpha so that frames showing nothing don't dim the others. The normal atlas holds object space normals, which turn
 // by the instance's rotation, along with depths in its alpha, by which each pixel moves toward or away from the eye to
 // where its leaf was so that it's lit and shadowed there. The albedo atlas already holds the model's vertex colors.
+// Since the card rasterizes at the near side of the bounding sphere, a leaf's depth only ever lies at or beyond the
+// card's, which this promises with depth_less (depth being reversed) so that hidden pixels are rejected unshaded.
 
 const float GAMMA = 2.2;
 const float ALBEDO_ALPHA_MIN = 0.3; // must match Constants.Foliage.AlbedoAlphaMin
@@ -52,6 +54,8 @@ layout(location = 10) flat in mat3 rotation;
 layout(location = 13) flat in vec2 fades;
 layout(location = 14) flat in float frames;
 layout(location = 15) flat in vec3 depthOffset;
+
+layout(depth_less) out float gl_FragDepth;
 
 layout(location = 0) out float depthOut;
 layout(location = 1) out vec4 albedoPlusOut;
@@ -113,10 +117,10 @@ void main()
     if (alpha < ALBEDO_ALPHA_MIN) discard;
     float coverage = 1.0 / alpha;
 
-    // move to the depth of the leaf, writing it
-    vec4 positionLeaf = vec4(position.xyz + depthOffset * depthSum * coverage, 1.0);
+    // move to the depth of the leaf, writing it no nearer than the card to keep the promise of depth_less
+    vec4 positionLeaf = vec4(position.xyz + depthOffset * min(depthSum * coverage, 1.0), 1.0);
     vec4 positionLeafClip = eye.viewProjection * positionLeaf;
-    gl_FragDepth = positionLeafClip.z / positionLeafClip.w;
+    gl_FragDepth = min(positionLeafClip.z / positionLeafClip.w, gl_FragCoord.z);
     depthOut = -(eye.view * positionLeaf).z;
 
     // compute albedo, marking whether the surface accepts snow cover (only static surfaces do)

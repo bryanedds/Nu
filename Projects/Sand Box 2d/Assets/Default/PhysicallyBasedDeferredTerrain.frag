@@ -2,6 +2,8 @@
 
 const float GAMMA = 2.2;
 const int TERRAIN_LAYERS_MAX = 6;
+const int TERRAIN_VERTEX_FIELDS = 19; // must match PhysicallyBased.TerrainVertexFieldCount
+const float TERRAIN_LAYER_BLEND_MIN = 0.001; // least blend at which a layer is sampled
 const float SAA_VARIANCE = 0.1; // TODO: consider exposing as terrainFrag config property.
 const float SAA_THRESHOLD = 0.1; // TODO: consider exposing as terrainFrag config property.
 
@@ -43,15 +45,17 @@ layout(set = 2, binding = 3) uniform sampler materialRepeatMirrorSampler;
 layout(set = 2, binding = 4) uniform sampler materialClampToEdge;
 layout(set = 2, binding = 5) uniform sampler materialClampToBorder;
 
+layout(set = 3, binding = 0, std430) readonly buffer TerrainVerticesBuffer { float terrainVertices[]; };
+
 layout(location = 0) in vec4 position;
 layout(location = 1) in vec2 texCoords;
-layout(location = 2) in vec3 normal;
-layout(location = 3) in vec4 blends[2];
-layout(location = 5) in vec3 tint;
+layout(location = 2) in vec2 coords;
+layout(location = 3) flat in mat3 normalMatrix;
 layout(location = 6) flat in vec4 albedo;
 layout(location = 7) flat in vec4 material;
 layout(location = 8) flat in vec4 material2;
 layout(location = 9) flat in vec4 userDefinedSettings[2];
+layout(location = 11) flat in int patchResolutionX;
 
 layout(location = 0) out float depthOut;
 layout(location = 1) out vec4 albedoPlusOut;
@@ -69,21 +73,67 @@ vec3 decodeNormal(vec2 normalEncoded)
     return normalize(vec3(xy, z));
 }
 
+void sampleTerrainVertices(out vec3 normal, out vec3 tint, out vec4 blends[2])
+{
+    // find the patch's grid cell containing the fragment
+    int resolutionY = terrainVertices.length() / (TERRAIN_VERTEX_FIELDS * patchResolutionX);
+    vec2 cell = clamp(floor(coords), vec2(0.0), vec2(patchResolutionX - 2, resolutionY - 2));
+    vec2 offset = clamp(coords - cell, 0.0, 1.0);
+    int index = int(cell.y) * patchResolutionX + int(cell.x);
+
+    // weigh the vertices of the cell's triangle containing the fragment, the cell splitting along its (x + 1, y) to
+    // (x, y + 1) diagonal, so that the result matches drawing the patch at full resolution
+    ivec3 indices;
+    vec3 weights;
+    if (offset.x + offset.y <= 1.0)
+    {
+        indices = ivec3(index, index + 1, index + patchResolutionX);
+        weights = vec3(1.0 - offset.x - offset.y, offset.x, offset.y);
+    }
+    else
+    {
+        indices = ivec3(index + patchResolutionX + 1, index + patchResolutionX, index + 1);
+        weights = vec3(offset.x + offset.y - 1.0, 1.0 - offset.x, 1.0 - offset.y);
+    }
+
+    // blend the weighed vertices' normals, tints, and blends
+    normal = vec3(0.0);
+    tint = vec3(0.0);
+    blends[0] = vec4(0.0);
+    blends[1] = vec4(0.0);
+    for (int i = 0; i < 3; ++i)
+    {
+        int fields = indices[i] * TERRAIN_VERTEX_FIELDS;
+        float weight = weights[i];
+        normal += vec3(terrainVertices[fields + 5], terrainVertices[fields + 6], terrainVertices[fields + 7]) * weight;
+        tint += vec3(terrainVertices[fields + 8], terrainVertices[fields + 9], terrainVertices[fields + 10]) * weight;
+        blends[0] += vec4(terrainVertices[fields + 11], terrainVertices[fields + 12], terrainVertices[fields + 13], terrainVertices[fields + 14]) * weight;
+        blends[1] += vec4(terrainVertices[fields + 15], terrainVertices[fields + 16], terrainVertices[fields + 17], terrainVertices[fields + 18]) * weight;
+    }
+}
+
 void main()
 {
+    // look up the attributes on the patch's full-resolution grid, keeping their detail however coarsely it's drawn
+    vec3 normalLocal;
+    vec3 tint;
+    vec4 blends[2];
+    sampleTerrainVertices(normalLocal, tint, blends);
+
     // compute spatial converters
     vec3 q1 = dFdx(position.xyz);
     vec3 q2 = dFdy(position.xyz);
     vec2 st1 = dFdx(texCoords);
     vec2 st2 = dFdy(texCoords);
-    vec3 normal = normalize(normal);
+    vec3 normal = normalize(normalMatrix * normalLocal);
     vec3 tangent = normalize(q1 * st2.t - q2 * st1.t);
     vec3 binormal = -normalize(cross(normal, tangent));
     tangent = normalize(tangent - normal * dot(normal, tangent));
     binormal = cross(normal, tangent);
     mat3 toWorld = mat3(tangent, binormal, normal);
 
-    // compute albedo and material blends
+    // compute albedo and material blends, skipping the layers that barely blend in and sampling with explicit
+    // gradients since implicit ones are undefined in the non-uniform control flow this creates
     vec4 albedoBlend = vec4(0.0);
     float roughnessBlend = 0.0;
     float ambientOcclusionBlend = 0.0;
@@ -91,11 +141,14 @@ void main()
     for (int i = 0; i < min(terrainFrag.layersCount, TERRAIN_LAYERS_MAX); ++i)
     {
         float blend = blends[i/4][i%4];
-        albedoBlend += texture(sampler2D(albedoTextures[i], materialRepeatSampler), texCoords) * blend;
-        vec4 roughness = texture(sampler2D(roughnessTextures[i], materialRepeatSampler), texCoords);
-        roughnessBlend += (roughness.a == 1.0f ? roughness.r : roughness.a) * blend;
-        ambientOcclusionBlend += texture(sampler2D(ambientOcclusionTextures[i], materialRepeatSampler), texCoords).b * blend;
-        normalBlend += decodeNormal(texture(sampler2D(normalTextures[i], materialRepeatSampler), texCoords).xy) * blend;
+        if (blend >= TERRAIN_LAYER_BLEND_MIN)
+        {
+            albedoBlend += textureGrad(sampler2D(albedoTextures[i], materialRepeatSampler), texCoords, st1, st2) * blend;
+            vec4 roughness = textureGrad(sampler2D(roughnessTextures[i], materialRepeatSampler), texCoords, st1, st2);
+            roughnessBlend += (roughness.a == 1.0f ? roughness.r : roughness.a) * blend;
+            ambientOcclusionBlend += textureGrad(sampler2D(ambientOcclusionTextures[i], materialRepeatSampler), texCoords, st1, st2).b * blend;
+            normalBlend += decodeNormal(textureGrad(sampler2D(normalTextures[i], materialRepeatSampler), texCoords, st1, st2).xy) * blend;
+        }
     }
 
     // compute normal and ignore local light maps

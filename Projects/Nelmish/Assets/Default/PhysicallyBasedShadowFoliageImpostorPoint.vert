@@ -6,6 +6,9 @@
 // direction at the instance is found by unprojecting the instance's center to the near and far planes, which works for
 // orthographic and perspective shadows alike. The direction toward the light scaled by the radius passes to the
 // fragment shader in clip space to move each pixel to its baked depth.
+// The card is rasterized pulled toward the light along the rays through it to the near side of the bounding
+// sphere so that the fragment shader only ever pushes depths away from the light, letting the depth test reject
+// hidden pixels early.
 
 const float LOD_BAND = 0.2; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
 
@@ -137,11 +140,19 @@ void main()
 			position.xy, direction, frames, radius, center,
 			frameCoords01Out, frameCoords23Out, frameIndices01Out, frameIndices23Out, frameWeightsOut);
 	positionOut = fadeIn > 0.0 && fadeOut > 0.0 ? model * vec4(positionLocal, 1.0) : root;
-	gl_Position = shadowVert.viewProjection * positionOut;
 	fadesOut = vec2(fadeIn, fadeOut);
 	framesOut = frames;
-	positionClipOut = gl_Position;
+	positionClipOut = shadowVert.viewProjection * positionOut;
 	vec3 depthOffset = mat3(model) * direction * radius;
 	depthOffsetClipOut = shadowVert.viewProjection * vec4(depthOffset, 0.0);
 	depthOffsetOut = depthOffset;
+
+	// rasterize the card pulled toward the light along the rays through its vertices to the near side of the bounding
+	// sphere, keeping its footprint, the light being the point its projection sends to infinity
+	vec4 lightOriginHomogeneous = viewProjectionInverse * vec4(0.0, 0.0, 1.0, 0.0);
+	vec3 lightOrigin = lightOriginHomogeneous.xyz / lightOriginHomogeneous.w;
+	float centerDistance = distance(lightOrigin, centerWorld);
+	float nearScale = max((centerDistance - length(depthOffset)) / max(centerDistance, 0.0001), 0.01);
+	vec3 positionNear = lightOrigin + (positionOut.xyz - lightOrigin) * nearScale;
+	gl_Position = shadowVert.viewProjection * vec4(positionNear, 1.0);
 }

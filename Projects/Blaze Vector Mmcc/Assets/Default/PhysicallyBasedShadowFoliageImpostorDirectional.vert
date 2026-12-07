@@ -7,6 +7,8 @@
 // unprojecting the instance's center to the near and far planes, which works for orthographic and perspective shadows
 // alike. The direction toward the light scaled by the radius passes to the fragment shader in clip space to move
 // each pixel to its baked depth.
+// The card is rasterized pushed toward the light to the near side of the bounding sphere so that the fragment
+// shader only ever pushes depths away from the light, letting the depth test reject hidden pixels early.
 
 const float LOD_BAND = 0.2; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
 
@@ -136,12 +138,15 @@ void main()
 			position.xy, direction, frames, radius, center,
 			frameCoords01Out, frameCoords23Out, frameIndices01Out, frameIndices23Out, frameWeightsOut);
 	vec4 positionOut = fadeIn > 0.0 && fadeOut > 0.0 ? model * vec4(positionLocal, 1.0) : root;
-	gl_Position = shadowVert.viewProjection * positionOut;
 	fadesOut = vec2(fadeIn, fadeOut);
 	framesOut = frames;
-	positionClipOut = gl_Position;
+	positionClipOut = shadowVert.viewProjection * positionOut;
 	vec3 depthOffset = mat3(model) * direction * radius;
 	depthOffsetClipOut = shadowVert.viewProjection * vec4(depthOffset, 0.0);
+
+	// rasterize the card pushed toward the light to the near side of the bounding sphere, which keeps its footprint
+	// since the light's projection is orthographic
+	gl_Position = shadowVert.viewProjection * vec4(positionOut.xyz + depthOffset, 1.0);
 
 	// pancake casters nearer the light than the near plane so they still cast (orthographic, so w = 1)
 	gl_Position.z = max(gl_Position.z, 0.0);

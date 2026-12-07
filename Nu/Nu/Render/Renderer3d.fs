@@ -1348,13 +1348,6 @@ type private SortableLightMap =
       SortableLightMapEnvironmentFilterMap : Texture
       mutable SortableLightMapDistanceSquared : single }
 
-    /// TODO: maybe put this somewhere general?
-    static member private distanceFromBounds (point: Vector3) (bounds : Box3) =
-        let x = min bounds.Max.X (max bounds.Min.X point.X)
-        let y = min bounds.Max.Y (max bounds.Min.Y point.Y)
-        let z = min bounds.Max.Z (max bounds.Min.Z point.Z)
-        (point - v3 x y z).MagnitudeSquared
-
     /// Sort light maps into array for uploading to Vulkan.
     /// TODO: consider getting rid of allocation here.
     static member sortLightMaps lightMapsMax position boundsOpt irradianceMapDefault environmentMapDefault lightMaps =
@@ -1370,7 +1363,7 @@ type private SortableLightMap =
             | Some (bounds : Box3) -> lightMaps |> Array.filter (fun lightMap -> lightMap.SortableLightMapBounds.Intersects bounds)
             | None -> lightMaps
         for lightMap in lightMapsFiltered do
-            lightMap.SortableLightMapDistanceSquared <- SortableLightMap.distanceFromBounds position lightMap.SortableLightMapBounds
+            lightMap.SortableLightMapDistanceSquared <- lightMap.SortableLightMapBounds.DistanceSquared position
         let lightMapsSorted =
             lightMapsFiltered
             |> Array.sortWith (fun lightMap lightMap2 -> lightMap.SortableLightMapDistanceSquared.CompareTo lightMap2.SortableLightMapDistanceSquared)
@@ -1974,6 +1967,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable SsrlEyeForwardPrevious : Vector3
           mutable SsrlViewProjectionPrevious : Matrix4x4
           mutable InstanceFields : single array
+          mutable Eye3dPixelsPerMeter : single // pixels a meter spans one meter in front of the top-level eye
           mutable UserDefinedStaticModelFields : single array
           UserDefinedStaticModelsToDestroy : StaticModel AssetTag SList
           ForwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>
@@ -5273,14 +5267,21 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBeginRendering (renderer.VulkanContext.RenderCommandBuffer, &&renderingInfo)
         DeviceApi.vkCmdEndRendering renderer.VulkanContext.RenderCommandBuffer
 
-        // deferred render terrain shadows, ahead of other shadows so that it occludes what's behind it early
-        for item in renderTasks.DeferredTerrains.Values do
-            for struct (descriptor, patchDescriptor, geometry) in item do
-                if lightFrustum.Intersects patchDescriptor.PatchBounds then
-                    VulkanRenderer3d.renderPhysicallyBasedTerrain
-                        lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection
-                        renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar lightShadowExponent renderer.LightingConfig.LightShadowDensity
-                        descriptor renderer.MaterialSamplers geometry [|colorAttachment|] depthAttachment resolution renderer.RenderPassIndex shadowTerrainPipeline renderer
+        // deferred render terrain shadows, ahead of other shadows so that it occludes what's behind it early, and its
+        // patches nearest the light first so that they occlude the farther patches behind them early too
+        // TODO: consider getting rid of frame-based allocation here.
+        let terrainPatches =
+            [|for item in renderTasks.DeferredTerrains.Values do
+                for terrainPatch in item do
+                    let struct (_, patchDescriptor, _) = terrainPatch
+                    if lightFrustum.Intersects patchDescriptor.PatchBounds then
+                        terrainPatch|]
+        Array.sortInPlaceBy (fun struct (_, patchDescriptor, _) -> patchDescriptor.PatchBounds.DistanceSquared lightOrigin) terrainPatches
+        for struct (descriptor, patchDescriptor, geometry) in terrainPatches do
+            VulkanRenderer3d.renderPhysicallyBasedTerrain
+                lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection eye3dCenter renderer.Eye3dPixelsPerMeter
+                renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar lightShadowExponent renderer.LightingConfig.LightShadowDensity
+                descriptor patchDescriptor renderer.MaterialSamplers geometry [|colorAttachment|] depthAttachment resolution renderer.RenderPassIndex shadowTerrainPipeline renderer
 
         // begin deferred static surface shadow rendering
         let mutable counted = 0
@@ -5844,11 +5845,30 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         | PointLight _ | SpotLight (_, _, _) | DirectionalLight _ -> failwithumf ()
                     | _ -> ()
 
+    /// Compute the pixels a meter spans one meter in front of an eye with the given projection and vertical resolution.
+    static member private computePixelsPerMeter (projection : Matrix4x4) (resolutionY : int) =
+        projection.M22 * single resolutionY * 0.5f
+
+    /// Compute the coarsest grid a terrain patch's vertices may morph onto, that whose spacing evenly divides the
+    /// spacing of the patches, so that the vertices neighboring patches share always land on grid points both have.
+    static member private computeTerrainMorphLevelsMax (patchDescriptor : TerrainPatchDescriptor) =
+        let patchId = patchDescriptor.PatchId
+        let patchOffset = patchDescriptor.PatchOffset
+        let patchResolution = patchDescriptor.PatchResolution
+        let patchSpacing =
+            v2i
+                (if patchId.X > 0 then patchOffset.X / patchId.X else dec patchResolution.X)
+                (if patchId.Y > 0 then patchOffset.Y / patchId.Y else dec patchResolution.Y)
+        min
+            (Numerics.BitOperations.TrailingZeroCount (max patchSpacing.X 1))
+            (Numerics.BitOperations.TrailingZeroCount (max patchSpacing.Y 1))
+
     // TODO: apply intention blocks to this function.
     static member private renderPhysicallyBasedTerrain
-        shadowCubeMapFace depthReversed eyeCenter view projection
+        shadowCubeMapFace depthReversed eyeCenter view projection (morphOrigin : Vector3) (morphPixelsPerMeter : single)
         lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowDensity
-        terrainDescriptor materialSamplers geometry colorAttachments depthAttachment resolution renderPassIndex pipeline renderer =
+        terrainDescriptor (patchDescriptor : TerrainPatchDescriptor) materialSamplers geometry colorAttachments depthAttachment
+        resolution renderPassIndex pipeline renderer =
         let (texelWidth, texelHeight, materials, userDefinedImage0Texture, userDefinedImage1Texture) =
 
             // determine terrain material textures
@@ -6036,8 +6056,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         instanceFields[49] <- materialProperties.UserDefinedSetting5
         instanceFields[50] <- materialProperties.UserDefinedSetting6
         instanceFields[51] <- materialProperties.UserDefinedSetting7
+
+        // morph the patch's vertices onto coarser grids
+        let mutable terrainMorph = TerrainMorphStruct ()
+        terrainMorph.origin <- morphOrigin
+        terrainMorph.pixelsPerMeter <- morphPixelsPerMeter
+        terrainMorph.patchOffset <- patchDescriptor.PatchOffset
+        terrainMorph.patchResolutionX <- patchDescriptor.PatchResolution.X
+        terrainMorph.levelsMax <- VulkanRenderer3d.computeTerrainMorphLevelsMax patchDescriptor
+        terrainMorph.cellPixels <- Constants.Render.TerrainMorphPixels
+
+        // draw
         PhysicallyBased.drawPhysicallyBasedTerrain
-            shadowCubeMapFace depthReversed eyeCenter view projection
+            shadowCubeMapFace depthReversed eyeCenter view projection terrainMorph
             instanceFields lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowDensity
             materials userDefinedImage0Texture userDefinedImage1Texture materialSamplers geometry colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
@@ -6201,12 +6232,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (true, pipeline) -> pipeline
                 | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredTerrainPipeline
 
-            // render terrains deferred
-            for struct (descriptor, _, geometry) in renderTasks.DeferredTerrains[pipelineName] do
+            // render terrains deferred, their patches nearest the eye first so that they occlude the farther patches
+            // behind them early
+            // TODO: consider getting rid of frame-based allocation here.
+            let terrainPatches = renderTasks.DeferredTerrains[pipelineName].ToArray ()
+            Array.sortInPlaceBy (fun struct (_, patchDescriptor, _) -> patchDescriptor.PatchBounds.DistanceSquared eyeCenter) terrainPatches
+            for struct (descriptor, patchDescriptor, geometry) in terrainPatches do
                 VulkanRenderer3d.renderPhysicallyBasedTerrain
-                    false true eyeCenter view geometryProjection
+                    false true eyeCenter view geometryProjection eyeCenter (VulkanRenderer3d.computePixelsPerMeter geometryProjection geometryResolution.Y)
                     renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowDensity
-                    descriptor renderer.MaterialSamplers geometry geometryTextureViews depthBufferTexture
+                    descriptor patchDescriptor renderer.MaterialSamplers geometry geometryTextureViews depthBufferTexture
                     geometryResolution renderer.RenderPassIndex pipeline renderer
 
         // deferred static surface rendering
@@ -7139,6 +7174,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.GeometryViewport <- geometryViewport
         renderer.WindowViewport <- windowViewport
 
+        // update the pixels a meter spans one meter in front of the top-level eye, by which terrain chooses how coarse
+        // to draw both in the top-level geometry pass and in the shadows cast on it
+        let geometryProjection = Viewport.getProjection3d eyeFieldOfView geometryViewport
+        renderer.Eye3dPixelsPerMeter <- VulkanRenderer3d.computePixelsPerMeter geometryProjection geometryViewport.Bounds.Size.Y
+
         // update attachment sizes
         PhysicallyBased.updatePhysicallyBasedAttachmentsSize
             geometryViewport renderer.PhysicallyBasedAttachments renderer.VulkanContext
@@ -7215,7 +7255,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let view = Viewport.getView3d eyeCenter eyeRotation
             let viewSkyBox = Matrix4x4.CreateFromQuaternion eyeRotation.Inverted
             let geometryFrustum = Viewport.getFrustum eyeCenter eyeRotation eyeFieldOfView geometryViewport
-            let geometryProjection = Viewport.getProjection3d eyeFieldOfView geometryViewport
             let windowProjection = Viewport.getProjection3d eyeFieldOfView windowViewport
             let targetBounds =
                 VkRect2D
@@ -7649,6 +7688,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               SsrlEyeForwardPrevious = v3Zero
               SsrlViewProjectionPrevious = m4Identity
               InstanceFields = Array.zeroCreate<single> (Constants.Render.InstanceFieldCount * Constants.Render.InstanceBatchPrealloc)
+              Eye3dPixelsPerMeter = 1.0f
               UserDefinedStaticModelFields = [||]
               UserDefinedStaticModelsToDestroy = SList.make ()
               ForwardSurfacesComparer = forwardSurfacesComparer
