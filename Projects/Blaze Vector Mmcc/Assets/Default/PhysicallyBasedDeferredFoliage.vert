@@ -14,7 +14,7 @@ const float GUST_BACKSWING = 0.3; // gust noise below this bends instances sligh
 const float GUST_SCALE = 1.0 / 24.0; // gust noise tiles per meter (must match Constants.Foliage.GustTileSize)
 const float FLUTTER_SCALE = 0.25; // flutter noise tiles per meter
 const float FLUTTER_OSCILLATIONS = 90.0; // flutter oscillations per wind cycle (a whole number for a seamless wrap)
-const float LOD_BAND = 0.25; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
+const float LOD_BAND = 0.2; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
 
 const int TEX_COORDS_OFFSET_VERTS = 6;
 

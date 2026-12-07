@@ -598,7 +598,7 @@ module Foliage =
 
     let [<Literal>] WindCycle = 60.0f // seconds after which wind motion repeats, keeping its phase precise
     let [<Literal>] GustTileSize = 24.0f // meters per gust noise tile (must match GUST_SCALE in foliage shaders)
-    let [<Literal>] LodBand = 0.25f // fraction of a level over which it cross-fades (must match LOD_BAND in foliage shaders)
+    let [<Literal>] LodBand = 0.2f // fraction of a level over which it cross-fades (must match LOD_BAND in foliage shaders)
     let [<Literal>] VariationResolution = 128
     let [<Literal>] VariationPeriod = 8 // noise lattice cells across the variation texture
     let [<Literal>] VariationOctaveRatio = 2.37f // non-integer so that the two octaves don't repeat together

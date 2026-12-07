@@ -6,7 +6,7 @@
 // shown at all and passing its fades and texture coordinates to the fragment shader to dither and alpha clip by. The
 // fade settings arrive in the shared settings that FoliageFacet overrides per pre-batch.
 
-const float LOD_BAND = 0.25; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
+const float LOD_BAND = 0.2; // fraction of a level over which it cross-fades (must match Constants.Foliage.LodBand)
 
 struct ShadowVertStruct
 {
