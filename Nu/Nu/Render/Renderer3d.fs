@@ -4377,8 +4377,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 i <- inc i
 
         // draw shadow surfaces
-        PhysicallyBased.drawPhysicallyBasedShadowSurfaces
-            shadowLightType.ShadowsUseCubeMap [||] i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+        PhysicallyBased.drawPhysicallyBasedShadowFoliageSurfaces
+            shadowLightType.ShadowsUseCubeMap i renderer.InstanceFields surface.SurfaceMaterial renderer.MaterialSamplers[2] surface.PhysicallyBasedGeometry
             uniformsDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -5230,7 +5230,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // deferred render foliage shadows with the foliage shadow pipeline so that they cross-fade their levels of
         // detail as the foliage does
-        // TODO: consider animating foliage shadows by wind and alpha clipping them.
+        // TODO: consider animating foliage shadows by wind.
         let beginFoliageBatch = fun () ->
             VulkanRenderer3d.beginPhysicallyBasedShadowSurfaces
                 lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent

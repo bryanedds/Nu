@@ -8,7 +8,7 @@
 // either side of a band cover complementary pixels as they cross-fade.
 
 const float GAMMA = 2.2;
-const float ALBEDO_ALPHA_MIN = 0.3;
+const float ALBEDO_ALPHA_MIN = 0.3; // must match the foliage shadow shaders
 const float DITHER[16] = float[16]( // 4x4 ordered dither thresholds, centered in their intervals
     0.5 / 16.0, 8.5 / 16.0, 2.5 / 16.0, 10.5 / 16.0,
     12.5 / 16.0, 4.5 / 16.0, 14.5 / 16.0, 6.5 / 16.0,

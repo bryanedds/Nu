@@ -4503,6 +4503,39 @@ module PhysicallyBased =
         // fin
         physicallyBasedDepthPipeline
 
+    /// Create a PhysicallyBasedShadowPipeline for foliage, which also samples its material's albedo to clip by alpha.
+    let createPhysicallyBasedShadowFoliagePipeline shaderPath vertexBindings colorAttachmentFormats depthAttachmentFormat context =
+
+        // create set 0 uniform buffers
+        let shadowVertUniform = VulkanBuffer.create Uniform sizeof<ShadowVertStruct> context
+        let shadowFragUniform = VulkanBuffer.create Uniform sizeof<ShadowFragStruct> context
+
+        // create set 1 uniform buffers
+        let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                shaderPath
+                [|VulkanUnblended|] [|CullNone; CullBack; CullFront|] vertexBindings
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer VertexStage 1
+                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1|]
+                  Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer VertexStage 1|]
+                  Pipeline.descriptorSet<PhysicallyBasedMaterial>
+                    [|Pipeline.descriptor 0 SampledImage FragmentStage 1|] // albedoTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // materialRepeatSampler
+                [||] colorAttachmentFormats (Some depthAttachmentFormat)
+                [|shadowVertUniform; boneUniform; shadowFragUniform|]
+
+        // make PhysicallyBasedShadowPipeline
+        { ShadowVertUniform = shadowVertUniform
+          BoneUniform = boneUniform
+          ShadowFragUniform = shadowFragUniform
+          Pipeline = pipeline }
+
     /// Destroy PhysicallyBasedShadowPipeline.
     let destroyPhysicallyBasedShadowPipeline (physicallyBasedShadowPipeline : PhysicallyBasedShadowPipeline) context =
         Pipeline.destroy physicallyBasedShadowPipeline.Pipeline context
@@ -4606,6 +4639,74 @@ module PhysicallyBased =
                 let mutable uniformDescriptorSet = uniformsDescriptorSet
                 DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformDescriptorSet, 0u, nullPtr)
                 DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&dynamicDescriptorSet, 0u, nullPtr)
+
+                // draw
+                DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint surfacesCount, 0u, 0, 0u)
+
+                // report drawing
+                Hl.reportDrawCall surfacesCount false
+
+                // advance instancing
+                VulkanBuffer.advance geometry.InstanceBuffer
+
+                // advance pipeline
+                Pipeline.advance pipeline.Pipeline
+
+            // abort
+            | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Draw a batch of physically-based foliage shadow surfaces, clipped by their material's albedo alpha.
+    let drawPhysicallyBasedShadowFoliageSurfaces
+        (cubeMapFace : bool)
+        (surfacesCount : int)
+        (instanceFields : single array)
+        (material : PhysicallyBasedMaterial)
+        (materialRepeatSampler : Sampler)
+        (geometry : PhysicallyBasedGeometry)
+        (uniformsDescriptorSet : VkDescriptorSet)
+        (pipeline : PhysicallyBasedShadowPipeline)
+        (context : VulkanContext) =
+
+        // ensure there is a surface to render to avoid potentially utilizing destroyed textures
+        if surfacesCount > 0 then
+
+            // only draw when required vkPipeline exists
+            // NOTE: we invert cull mode when rendering to a cube map face since it lacks a flipped projection!
+            let cullMode = if cubeMapFace then material.CullMode.Inverted else material.CullMode
+            match Pipeline.tryGetVkPipeline VulkanUnblended cullMode pipeline.Pipeline with
+            | Some vkPipeline ->
+
+                // specify instancing
+                use instanceFieldsPin = new ArrayPin<_> (instanceFields)
+                VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) surfacesCount instanceFieldsPin.NativeInt geometry.InstanceBuffer context
+
+                // specify the unused dynamic set, the material's albedo, and the sampler
+                let mutable dynamicDescriptorSet = Pipeline.specifyDescriptorSet 1 0 pipeline.Pipeline ignore
+                let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 2 material pipeline.Pipeline $ fun vkSet ->
+                    Pipeline.writeDescriptorSampledTexture 0 0 material.AlbedoTexture vkSet
+                let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 3 Unit pipeline.Pipeline $ fun vkSet ->
+                    Pipeline.writeDescriptorSampler 0 0 materialRepeatSampler vkSet
+
+                // set up pipeline
+                DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+                DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
+                DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
+                DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
+
+                // bind vertex and index buffers
+                let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+                let vertexOffsets = [|0UL; 0UL|]
+                use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+                use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+                DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+                // bind descriptor sets
+                let mutable uniformDescriptorSet = uniformsDescriptorSet
+                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformDescriptorSet, 0u, nullPtr)
+                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&dynamicDescriptorSet, 0u, nullPtr)
+                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 2u, 1u, &&materialDescriptorSet, 0u, nullPtr)
+                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 3u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
 
                 // draw
                 DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint surfacesCount, 0u, 0, 0u)
@@ -7513,7 +7614,7 @@ module PhysicallyBased =
 
         // create shadow foliage point pipeline
         let shadowFoliagePointPipeline =
-            createPhysicallyBasedShadowPipeline
+            createPhysicallyBasedShadowFoliagePipeline
                 Constants.Paths.PhysicallyBasedShadowFoliagePointShaderFilePath
                 StaticVertices
                 [|shadowMapColorAttachment.ImageFormat|]
@@ -7522,7 +7623,7 @@ module PhysicallyBased =
 
         // create shadow foliage spot pipeline
         let shadowFoliageSpotPipeline =
-            createPhysicallyBasedShadowPipeline
+            createPhysicallyBasedShadowFoliagePipeline
                 Constants.Paths.PhysicallyBasedShadowFoliageSpotShaderFilePath
                 StaticVertices
                 [|shadowTextureArrayColorAttachment.ImageFormat|]
@@ -7531,7 +7632,7 @@ module PhysicallyBased =
 
         // create shadow foliage directional pipeline
         let shadowFoliageDirectionalPipeline =
-            createPhysicallyBasedShadowPipeline
+            createPhysicallyBasedShadowFoliagePipeline
                 Constants.Paths.PhysicallyBasedShadowFoliageDirectionalShaderFilePath
                 StaticVertices
                 [|shadowTextureArrayColorAttachment.ImageFormat|]
