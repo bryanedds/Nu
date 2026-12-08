@@ -6,7 +6,6 @@ const float PI_OVER_2 = PI / 2.0;
 const float ATTENUATION_CONSTANT = 1.0;
 const int LIGHTS_MAX = 64;
 const int SHADOW_TEXTURES_MAX = 12;
-const int SHADOW_MAPS_MAX = 11;
 const float SHADOW_DIRECTIONAL_SEAM_INSET = 0.05; // TODO: see if this should be proportionate to shadow texel size.
 const float SHADOW_DIRECTIONAL_CUTOFF = 0.75;
 const int SHADOW_CASCADES_MAX = 1;
@@ -85,7 +84,7 @@ layout(set = 0, binding = 9) uniform texture2D scatterPlusTexture;
 layout(set = 0, binding = 10) uniform texture2D clearCoatPlusTexture;
 layout(set = 0, binding = 11) uniform texture2D userDefinedBufferTexture;
 layout(set = 0, binding = 12) uniform texture2DArray shadowTextures;
-layout(set = 0, binding = 13) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
+layout(set = 0, binding = 13) uniform textureCubeArray shadowMaps;
 layout(set = 0, binding = 14) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
 layout(set = 0, binding = 15) uniform texture2D cloudShadowTexture;
 layout(set = 0, binding = 16) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
@@ -250,7 +249,7 @@ float computeShadowScalarPoint(vec4 position, vec3 lightOrigin, int shadowIndex)
             for (int k = 0; k < lighting2.lightShadowSamples; ++k)
             {
                 vec3 offset = (vec3(i, j, k) + dither - vec3(lighting2.lightShadowSamples * 0.5)) * (lighting2.lightShadowSampleScalar / lighting2.lightShadowSamples);
-                shadowHits += shadowZ - lighting2.lightShadowBias > texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow + offset).x ? 1.0 : 0.0;
+                shadowHits += shadowZ - lighting2.lightShadowBias > texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow + offset, float(shadowIndex - SHADOW_TEXTURES_MAX))).x ? 1.0 : 0.0;
             }
         }
     }
@@ -393,7 +392,7 @@ float geometryTravelPoint(vec4 position, Light3dStruct light, int shadowIndex)
             for (int k = -1; k <= 1; k += 2)
             {
                 vec3 offset = vec3(i, j, k) * lighting2.lightShadowSampleScalar;
-                float shadowDepth = texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow + offset).x;
+                float shadowDepth = texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow + offset, float(shadowIndex - SHADOW_TEXTURES_MAX))).x;
                 float delta = shadowZ - shadowDepth;
                 travel += clamp(delta, 0.0, SSS_TRAVEL_MAX);
             }

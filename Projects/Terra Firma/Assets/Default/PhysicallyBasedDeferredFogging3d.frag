@@ -4,7 +4,6 @@ const float PI = 3.141592654;
 const float ATTENUATION_CONSTANT = 1.0;
 const int LIGHTS_MAX = 64;
 const int SHADOW_TEXTURES_MAX = 12;
-const int SHADOW_MAPS_MAX = 11;
 const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;
 const int SHADOW_MATRICES_MAX = SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS + SHADOW_CASCADES_MAX; // the vista matrix of each cascaded shadow follows the cascade matrices
@@ -118,7 +117,7 @@ layout(set = 0, binding = 3) uniform Light3dsUniform { Light3dStruct lights[LIGH
 layout(set = 0, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
 layout(set = 0, binding = 5) uniform texture2D depthTexture;
 layout(set = 0, binding = 6) uniform texture2DArray shadowTextures;
-layout(set = 0, binding = 7) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
+layout(set = 0, binding = 7) uniform textureCubeArray shadowMaps;
 layout(set = 0, binding = 8) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
 layout(set = 0, binding = 9) uniform texture3D fogNoiseTexture;
 layout(set = 0, binding = 10) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
@@ -259,7 +258,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)
             // compute depths
             vec3 positionShadow = currentPosition - light.origin;
             float shadowZ = length(positionShadow);
-            float shadowDepth = texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow).x;
+            float shadowDepth = texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow, float(shadowIndex - SHADOW_TEXTURES_MAX))).x;
 
             // compute intensity inside light volume
             vec3 v = normalize(eye.center - currentPosition);

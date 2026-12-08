@@ -13,7 +13,6 @@ const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's h
 const int LIGHT_MAPS_MAX = 2;
 const int LIGHTS_MAX = 9;
 const int SHADOW_TEXTURES_MAX = 12;
-const int SHADOW_MAPS_MAX = 11;
 const float SHADOW_DIRECTIONAL_SEAM_INSET = 0.05; // TODO: see if this should be proportionate to shadow texel size.
 const float SHADOW_DIRECTIONAL_CUTOFF = 0.75;
 const int SHADOW_CASCADES_MAX = 1;
@@ -211,7 +210,7 @@ layout(set = 2, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices
 layout(set = 2, binding = 5) uniform texture2D irradianceMaps[LIGHT_MAPS_MAX];
 layout(set = 2, binding = 6) uniform textureCube environmentFilterMaps[LIGHT_MAPS_MAX];
 layout(set = 2, binding = 7) uniform texture2DArray shadowTextures;
-layout(set = 2, binding = 8) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
+layout(set = 2, binding = 8) uniform textureCubeArray shadowMaps;
 layout(set = 2, binding = 9) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
 layout(set = 2, binding = 10) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
 
@@ -414,7 +413,7 @@ float computeShadowScalarPoint(vec4 position, vec3 lightOrigin, int shadowIndex)
             for (int k = 0; k < lighting.lightShadowSamples; ++k)
             {
                 vec3 offset = (vec3(i, j, k) + dither - vec3(lighting.lightShadowSamples * 0.5)) * (lighting.lightShadowSampleScalar / lighting.lightShadowSamples);
-                shadowHits += shadowZ - lighting.lightShadowBias > texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow + offset).x ? 1.0 : 0.0;
+                shadowHits += shadowZ - lighting.lightShadowBias > texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow + offset, float(shadowIndex - SHADOW_TEXTURES_MAX))).x ? 1.0 : 0.0;
             }
         }
     }
@@ -625,7 +624,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
             // compute depths
             vec3 positionShadow = currentPosition - light.origin;
             float shadowZ = length(positionShadow);
-            float shadowDepth = texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow).x;
+            float shadowDepth = texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow, float(shadowIndex - SHADOW_TEXTURES_MAX))).x;
 
             // compute intensity inside light volume
             vec3 v = normalize(eye.center - currentPosition);

@@ -95,6 +95,7 @@ type TextureType =
     | Texture2dArray of Count : int
     | Texture3d of Depth : int
     | TextureCubeMap
+    | TextureCubeMapArray of Count : int
 
     /// The number of layers.
     member this.Layers =
@@ -103,11 +104,12 @@ type TextureType =
         | Texture2dArray count -> count
         | Texture3d _ -> 1
         | TextureCubeMap -> 6
+        | TextureCubeMapArray count -> 6 * count
 
     /// The depth of the base mip level, which is 1 for all but 3d textures.
     member this.Depth =
         match this with
-        | Texture2d | Texture2dArray _ | TextureCubeMap -> 1
+        | Texture2d | Texture2dArray _ | TextureCubeMap | TextureCubeMapArray _ -> 1
         | Texture3d depth -> depth
     
     /// The VkImageViewType for a given type.
@@ -117,6 +119,7 @@ type TextureType =
         | Texture2dArray _ -> VkImageViewType.Image2DArray
         | Texture3d _ -> VkImageViewType.Image3D
         | TextureCubeMap -> VkImageViewType.ImageCube
+        | TextureCubeMapArray _ -> VkImageViewType.ImageCubeArray
 
 /// A Vulkan texture's metadata.
 type TextureMetadata =
@@ -551,7 +554,7 @@ type TextureWrapper =
 
     static member private createImage vkFormat extent mipLevels (textureType : TextureType) usageFlags (context : VulkanContext) =
         let mutable imageInfo = VkImageCreateInfo ()
-        if textureType.IsTextureCubeMap then imageInfo.flags <- VkImageCreateFlags.CubeCompatible
+        if textureType.IsTextureCubeMap || textureType.IsTextureCubeMapArray then imageInfo.flags <- VkImageCreateFlags.CubeCompatible
         imageInfo.imageType <- if textureType.IsTexture3d then VkImageType.Image3D else VkImageType.Image2D
         imageInfo.format <- vkFormat
         imageInfo.extent <- extent

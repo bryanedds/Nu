@@ -343,7 +343,7 @@ type PhysicallyBasedAttachments3d =
       SmaaBlendingWeightAttachment : Texture
       GammaCorrectionAttachment : Texture
       ShadowTextureArrayAttachments : Texture * Texture
-      ShadowMapAttachmentsArray : (Texture * Texture) array
+      ShadowMapArrayAttachments : Texture * Texture
       ShadowCascadeArrayAttachmentsArray : (Texture * Texture) array
       GeometryAttachments : Texture * Texture * Texture * Texture * Texture * Texture * Texture * Texture * Texture
       LightingAttachment : Texture
@@ -1230,11 +1230,10 @@ module PhysicallyBased =
             let shadowResolution = geometryViewport.ShadowTextureResolution
             Attachment.createShadowTextureArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowTexturesMax context
 
-        // create shadow map attachments array
-        let shadowMapAttachmentsArray =
-            [|for _ in 0 .. dec Constants.Render.ShadowMapsMax do
-                let shadowResolution = geometryViewport.ShadowMapResolution
-                Attachment.createShadowMapAttachments shadowResolution.X shadowResolution.Y context|]
+        // create shadow map array attachments
+        let shadowMapArrayAttachments =
+            let shadowResolution = geometryViewport.ShadowMapResolution
+            Attachment.createShadowMapArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowMapsMax context
 
         // create shadow cascade array attachments array
         let shadowCascadeArrayAttachmentsArray =
@@ -1300,7 +1299,7 @@ module PhysicallyBased =
           SmaaBlendingWeightAttachment = smaaBlendingWeightAttachment
           GammaCorrectionAttachment = gammaCorrectionAttachment
           ShadowTextureArrayAttachments = shadowTextureArrayAttachments
-          ShadowMapAttachmentsArray = shadowMapAttachmentsArray
+          ShadowMapArrayAttachments = shadowMapArrayAttachments
           ShadowCascadeArrayAttachmentsArray = shadowCascadeArrayAttachmentsArray
           GeometryAttachments = geometryAttachments
           LightingAttachment = lightingAttachment
@@ -1336,9 +1335,8 @@ module PhysicallyBased =
         Attachment.updateGammaCorrectionAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.GammaCorrectionAttachment context
         let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
         Attachment.updateShadowTextureArrayAttachmentsSize geometryViewport.ShadowTextureResolution.X geometryViewport.ShadowTextureResolution.Y colorTexture zTexture context
-        for i in 0 .. dec attachments.ShadowMapAttachmentsArray.Length do
-            let (colorTexture, zTexture) = attachments.ShadowMapAttachmentsArray[i]
-            Attachment.updateShadowMapAttachmentsSize geometryViewport.ShadowMapResolution.X geometryViewport.ShadowMapResolution.Y colorTexture zTexture context
+        let (colorTexture, zTexture) = attachments.ShadowMapArrayAttachments
+        Attachment.updateShadowMapArrayAttachmentsSize geometryViewport.ShadowMapResolution.X geometryViewport.ShadowMapResolution.Y colorTexture zTexture context
         for i in 0 .. dec attachments.ShadowCascadeArrayAttachmentsArray.Length do
             let (colorTexture, zTexture) = attachments.ShadowCascadeArrayAttachmentsArray[i]
             Attachment.updateShadowCascadeArrayAttachmentsSize geometryViewport.ShadowCascadeResolution.X geometryViewport.ShadowCascadeResolution.Y colorTexture zTexture context
@@ -1379,9 +1377,8 @@ module PhysicallyBased =
         Attachment.destroyGammaCorrectionAttachment attachments.GammaCorrectionAttachment context
         let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
         Attachment.destroyShadowTextureArrayAttachments colorTexture zTexture context
-        for i in 0 .. dec attachments.ShadowMapAttachmentsArray.Length do
-            let (colorTexture, zTexture) = attachments.ShadowMapAttachmentsArray[i]
-            Attachment.destroyShadowMapAttachments colorTexture zTexture context
+        let (colorTexture, zTexture) = attachments.ShadowMapArrayAttachments
+        Attachment.destroyShadowMapArrayAttachments colorTexture zTexture context
         for i in 0 .. dec attachments.ShadowCascadeArrayAttachmentsArray.Length do
             let (colorTexture, zTexture) = attachments.ShadowCascadeArrayAttachmentsArray[i]
             Attachment.destroyShadowCascadeArrayAttachments colorTexture zTexture context
@@ -4813,7 +4810,7 @@ module PhysicallyBased =
                       Pipeline.descriptor 5 SampledImage FragmentStage lightMapsMax // irradianceMaps
                       Pipeline.descriptor 6 SampledImage FragmentStage lightMapsMax // environmentFilterMaps
                       Pipeline.descriptor 7 SampledImage FragmentStage 1 // shadowTextures
-                      Pipeline.descriptor 8 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
+                      Pipeline.descriptor 8 SampledImage FragmentStage 1 // shadowMaps
                       Pipeline.descriptor 9 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
                       Pipeline.descriptor 10 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
 
@@ -5225,7 +5222,7 @@ module PhysicallyBased =
                       Pipeline.descriptor 10 SampledImage FragmentStage 1 // clearCoatPlus
                       Pipeline.descriptor 11 SampledImage FragmentStage 1 // userDefinedBuffer
                       Pipeline.descriptor 12 SampledImage FragmentStage 1 // shadowTextures
-                      Pipeline.descriptor 13 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
+                      Pipeline.descriptor 13 SampledImage FragmentStage 1 // shadowMaps
                       Pipeline.descriptor 14 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
                       Pipeline.descriptor 15 SampledImage FragmentStage 1 // cloudShadow
                       Pipeline.descriptor 16 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
@@ -5272,7 +5269,7 @@ module PhysicallyBased =
         (clearCoatPlusTexture : Texture)
         (userDefinedBufferTexture : Texture)
         (shadowTextureArray : Texture)
-        (shadowMaps : Texture array)
+        (shadowMapArray : Texture)
         (shadowCascades : Texture array)
         (shadowVistas : Texture array)
         (cloudShadowTexture : Texture)
@@ -5385,7 +5382,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 10 0 clearCoatPlusTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 11 0 userDefinedBufferTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 12 0 shadowTextureArray vkSet
-                Pipeline.writeDescriptorSampledTextures 13 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
+                Pipeline.writeDescriptorSampledTexture 13 0 shadowMapArray vkSet
                 Pipeline.writeDescriptorSampledTextures 14 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
                 Pipeline.writeDescriptorSampledTexture 15 0 cloudShadowTexture vkSet
                 Pipeline.writeDescriptorSampledTextures 16 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
@@ -5461,7 +5458,7 @@ module PhysicallyBased =
                       Pipeline.descriptor 4 UniformBuffer FragmentStage 1 // shadowMatrices
                       Pipeline.descriptor 5 SampledImage FragmentStage 1 // depth
                       Pipeline.descriptor 6 SampledImage FragmentStage 1 // shadowTextures
-                      Pipeline.descriptor 7 SampledImage FragmentStage Constants.Render.ShadowMapsMax // shadowMaps
+                      Pipeline.descriptor 7 SampledImage FragmentStage 1 // shadowMaps
                       Pipeline.descriptor 8 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
                       Pipeline.descriptor 9 SampledImage FragmentStage 1 // fogNoiseTexture
                       Pipeline.descriptor 10 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
@@ -5505,7 +5502,7 @@ module PhysicallyBased =
         (shadowNear : single)
         (depthTexture : Texture)
         (shadowTextureArray : Texture)
-        (shadowMaps : Texture array)
+        (shadowMapArray : Texture)
         (shadowCascades : Texture array)
         (shadowVistas : Texture array)
         (fogNoiseTexture : Texture)
@@ -5612,7 +5609,7 @@ module PhysicallyBased =
                 // specify textures
                 Pipeline.writeDescriptorSampledTexture 5 0 depthTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 6 0 shadowTextureArray vkSet
-                Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
+                Pipeline.writeDescriptorSampledTexture 7 0 shadowMapArray vkSet
                 Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
                 Pipeline.writeDescriptorSampledTexture 9 0 fogNoiseTexture vkSet
                 Pipeline.writeDescriptorSampledTextures 10 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
@@ -7329,7 +7326,7 @@ module PhysicallyBased =
         (irradianceMaps : Texture array)
         (environmentFilterMaps : Texture array)
         (shadowTextureArray : Texture)
-        (shadowMaps : Texture array)
+        (shadowMapArray : Texture)
         (shadowCascades : Texture array)
         (shadowVistas : Texture array)
         (lightMapOrigins : Vector3 array)
@@ -7455,7 +7452,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTextures 5 0 (Array.tryTake Constants.Render.LightMapsMaxForward irradianceMaps) vkSet
                 Pipeline.writeDescriptorSampledTextures 6 0 (Array.tryTake Constants.Render.LightMapsMaxForward environmentFilterMaps) vkSet
                 Pipeline.writeDescriptorSampledTexture 7 0 shadowTextureArray vkSet
-                Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.ShadowMapsMax shadowMaps) vkSet
+                Pipeline.writeDescriptorSampledTexture 8 0 shadowMapArray vkSet
                 Pipeline.writeDescriptorSampledTextures 9 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
                 Pipeline.writeDescriptorSampledTextures 10 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
 
@@ -7568,13 +7565,13 @@ module PhysicallyBased =
         let filterGammaCorrectionPipeline = createFilterGammaCorrectionPipeline attachments.GammaCorrectionAttachment.ImageFormat context
 
         // create shadow static point pipeline
-        let (shadowMapColorAttachment, shadowMapZAttachment) = attachments.ShadowMapAttachmentsArray[0] // assume all like first
+        let (shadowMapArrayColorAttachment, shadowMapArrayZAttachment) = attachments.ShadowMapArrayAttachments
         let shadowStaticPointPipeline =
             createPhysicallyBasedShadowPipeline
                 Constants.Paths.PhysicallyBasedShadowStaticPointShaderFilePath
                 StaticVertices
-                [|shadowMapColorAttachment.ImageFormat|]
-                shadowMapZAttachment.ImageFormat
+                [|shadowMapArrayColorAttachment.ImageFormat|]
+                shadowMapArrayZAttachment.ImageFormat
                 context
 
         // create shadow static spot pipeline
@@ -7601,8 +7598,8 @@ module PhysicallyBased =
             createPhysicallyBasedShadowPipeline
                 Constants.Paths.PhysicallyBasedShadowAnimatedPointShaderFilePath
                 AnimatedVertices
-                [|shadowMapColorAttachment.ImageFormat|]
-                shadowMapZAttachment.ImageFormat
+                [|shadowMapArrayColorAttachment.ImageFormat|]
+                shadowMapArrayZAttachment.ImageFormat
                 context
 
         // create shadow animated spot pipeline
@@ -7627,7 +7624,7 @@ module PhysicallyBased =
         let shadowTerrainPointPipeline =
             createPhysicallyBasedTerrainPipeline
                 Constants.Paths.PhysicallyBasedShadowTerrainPointShaderFilePath
-                [|shadowMapColorAttachment.ImageFormat|]
+                [|shadowMapArrayColorAttachment.ImageFormat|]
                 shadowTextureArrayZAttachment.ImageFormat
                 context
 
@@ -7652,8 +7649,8 @@ module PhysicallyBased =
             createPhysicallyBasedShadowFoliagePipeline
                 Constants.Paths.PhysicallyBasedShadowFoliagePointShaderFilePath
                 StaticVertices
-                [|shadowMapColorAttachment.ImageFormat|]
-                shadowMapZAttachment.ImageFormat
+                [|shadowMapArrayColorAttachment.ImageFormat|]
+                shadowMapArrayZAttachment.ImageFormat
                 context
 
         // create shadow foliage spot pipeline
@@ -7679,8 +7676,8 @@ module PhysicallyBased =
             createPhysicallyBasedShadowFoliagePipeline
                 Constants.Paths.PhysicallyBasedShadowFoliageImpostorPointShaderFilePath
                 StaticVertices
-                [|shadowMapColorAttachment.ImageFormat|]
-                shadowMapZAttachment.ImageFormat
+                [|shadowMapArrayColorAttachment.ImageFormat|]
+                shadowMapArrayZAttachment.ImageFormat
                 context
 
         // create shadow foliage impostor spot pipeline

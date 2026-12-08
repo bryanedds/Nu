@@ -112,20 +112,20 @@ module Attachment =
         Texture.destroy colorTexture context
         Texture.destroy zTexture context
     
-    /// Create shadow map attachments.
-    let createShadowMapAttachments shadowResolutionX shadowResolutionY context =
-        let color = createColorAttachment TextureCubeMap VkImageUsageFlags.Sampled R16f Red shadowResolutionX shadowResolutionY context
+    /// Create shadow map array attachments.
+    let createShadowMapArrayAttachments shadowResolutionX shadowResolutionY shadowMapCount context =
+        let color = createColorAttachment (TextureCubeMapArray shadowMapCount) VkImageUsageFlags.Sampled R16f Red shadowResolutionX shadowResolutionY context
         let z = createDepthAttachment VkImageUsageFlags.None shadowResolutionX shadowResolutionY context
         (color, z)
 
-    /// Update size of shadow map attachments.
-    let updateShadowMapAttachmentsSize resolutionX resolutionY colorTexture zTexture context =
+    /// Update size of shadow map array attachments.
+    let updateShadowMapArrayAttachmentsSize resolutionX resolutionY colorTexture zTexture context =
         let metadata = TextureMetadata.make resolutionX resolutionY
         Texture.updateSize metadata colorTexture context
         Texture.updateSize metadata zTexture context
 
-    /// Destroy shadow map attachments.
-    let destroyShadowMapAttachments colorTexture zTexture context =
+    /// Destroy shadow map array attachments.
+    let destroyShadowMapArrayAttachments colorTexture zTexture context =
         Texture.destroy colorTexture context
         Texture.destroy zTexture context
 
