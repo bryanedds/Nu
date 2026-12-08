@@ -139,28 +139,41 @@ module Assimp =
             i <- if animationTime < keys[inc low].Time then low else dec low
         i
 
-    let internal InterpolatePosition (animationTime : double, positionKeys : Assimp.VectorKey array) =
+    /// Compute the index of the key frame after the given one, wrapping from the last to the first when wrapping, and
+    /// otherwise holding the last.
+    let private ComputeKeyFrameIndexNext (keyIndex : int, keyCount : int, wrap : bool) =
+        if keyIndex < dec keyCount then inc keyIndex
+        elif wrap then 0
+        else keyIndex
+
+    /// Compute how far the given animation time lies from one key frame toward the next, from 0 to 1, where a next key
+    /// frame that's earlier than the current one is reached by wrapping around the animation's duration.
+    let private ComputeKeyFrameProgress (animationTime : double, keyTime : double, keyTimeNext : double, duration : double) =
+        let deltaTime = if keyTimeNext > keyTime then keyTimeNext - keyTime else duration - keyTime + keyTimeNext
+        if deltaTime > 0.0
+        then (animationTime - keyTime) / deltaTime |> max 0.0 |> min 1.0
+        else 0.0
+
+    let internal InterpolatePosition (animationTime : double, duration : double, wrap : bool, positionKeys : Assimp.VectorKey array) =
         if positionKeys.Length <> 1 then
             let positionIndex = ComputePositionKeyFrameIndex (animationTime, positionKeys)
-            let positionIndexNext = inc positionIndex % positionKeys.Length
+            let positionIndexNext = ComputeKeyFrameIndexNext (positionIndex, positionKeys.Length, wrap)
             let positionKey = positionKeys[positionIndex]
             let positionKeyNext = positionKeys[positionIndexNext]
-            let deltaTime = positionKeyNext.Time - positionKey.Time
-            let factor = (animationTime - positionKey.Time) / deltaTime
+            let factor = ComputeKeyFrameProgress (animationTime, positionKey.Time, positionKeyNext.Time, duration)
             let start = positionKey.Value
             let stop = positionKeyNext.Value
             let delta = stop - start
             start + single factor * delta
         else positionKeys[0].Value
 
-    let internal InterpolateRotation (animationTime : double, rotationKeys : Assimp.QuaternionKey array) =
+    let internal InterpolateRotation (animationTime : double, duration : double, wrap : bool, rotationKeys : Assimp.QuaternionKey array) =
         if rotationKeys.Length <> 1 then
             let rotationIndex = ComputeRotationKeyFrameIndex (animationTime, rotationKeys)
-            let rotationIndexNext = inc rotationIndex % rotationKeys.Length
+            let rotationIndexNext = ComputeKeyFrameIndexNext (rotationIndex, rotationKeys.Length, wrap)
             let rotationKey = rotationKeys[rotationIndex]
             let rotationKeyNext = rotationKeys[rotationIndexNext]
-            let deltaTime = rotationKeyNext.Time - rotationKey.Time
-            let factor = (animationTime - rotationKey.Time) / deltaTime
+            let factor = ComputeKeyFrameProgress (animationTime, rotationKey.Time, rotationKeyNext.Time, duration)
             let startRotation = rotationKey.Value
             let stopRotation = rotationKeyNext.Value
             let result = Assimp.Quaternion.Slerp (startRotation, stopRotation, single factor)
@@ -168,14 +181,13 @@ module Assimp =
             result
         else rotationKeys[0].Value
 
-    let internal InterpolateScaling (animationTime : double, scalingKeys : Assimp.VectorKey array) =
+    let internal InterpolateScaling (animationTime : double, duration : double, wrap : bool, scalingKeys : Assimp.VectorKey array) =
         if scalingKeys.Length <> 1 then
             let scalingIndex = ComputeScalingKeyFrameIndex (animationTime, scalingKeys)
-            let scalingIndexNext = inc scalingIndex % scalingKeys.Length
+            let scalingIndexNext = ComputeKeyFrameIndexNext (scalingIndex, scalingKeys.Length, wrap)
             let scalingKey = scalingKeys[scalingIndex]
             let scalingKeyNext = scalingKeys[scalingIndexNext]
-            let deltaTime = scalingKeyNext.Time - scalingKey.Time
-            let factor = (animationTime - scalingKey.Time) / deltaTime
+            let factor = ComputeKeyFrameProgress (animationTime, scalingKey.Time, scalingKeyNext.Time, duration)
             let start = scalingKey.Value
             let stop = scalingKeyNext.Value
             let delta = stop - start
@@ -211,12 +223,16 @@ module AssimpExtensions =
     type [<NoEquality; NoComparison; Struct>] private AnimationChannel =
         { TranslationKeys : Assimp.VectorKey array
           RotationKeys : Assimp.QuaternionKey array
-          ScalingKeys : Assimp.VectorKey array }
+          ScalingKeys : Assimp.VectorKey array
+          TicksPerSecond : double // the rate of its animation's key times
+          Duration : double } // the duration of its animation, in ticks
 
-        static member make translationKeys rotationKeys scalingKeys =
+        static member make translationKeys rotationKeys scalingKeys ticksPerSecond duration =
             { TranslationKeys = translationKeys
               RotationKeys = rotationKeys
-              ScalingKeys = scalingKeys }
+              ScalingKeys = scalingKeys
+              TicksPerSecond = ticksPerSecond
+              Duration = duration }
 
     type [<Struct; CustomEquality; NoComparison>] private AnimationChannelKey =
         { AnimationName : string
@@ -746,30 +762,30 @@ module AssimpExtensions =
             for animation in animations do
                 let animationStartTime = animation.StartTime.Seconds
                 let animationLifeTimeOpt = Option.map (fun (lifeTime : GameTime) -> lifeTime.Seconds) animation.LifeTimeOpt
-                let animationRate = animation.Rate * Constants.Render.AnimatedModelRateScalar
+                let animationRate = double animation.Rate
                 let mutable animationChannel = Unchecked.defaultof<_>
                 if animationChannels.TryGetValue (AnimationChannelKey.make animation.Name node.Name, &animationChannel) then
                     let localTime = max 0.0 (time - animationStartTime)
                     if  (match animationLifeTimeOpt with Some lifeTime -> localTime < lifeTime | None -> true) &&
                         (match animation.BoneFilterOpt with Some boneFilter -> boneFilter.Contains node.Name | None -> true) then
-                        let localTimeScaled =
-                            match animation.Playback with
-                            | Once ->
-                                let length = animationChannel.RotationKeys[dec animationChannel.RotationKeys.Length].Time
-                                min (localTime * double animationRate) length // hold the last pose once played through
-                            | Loop ->
-                                let length = animationChannel.RotationKeys[dec animationChannel.RotationKeys.Length].Time
-                                localTime * double animationRate % length
-                            | Bounce ->
-                                let length = animationChannel.RotationKeys[dec animationChannel.RotationKeys.Length].Time
-                                let localTimeScaled = localTime * double animationRate
-                                let remainingTime = localTimeScaled % length
-                                if int (localTimeScaled / length) % 2 = 1
-                                then length - remainingTime
-                                else remainingTime
-                        let translation = Assimp.InterpolatePosition (localTimeScaled, animationChannel.TranslationKeys)
-                        let rotation = Assimp.InterpolateRotation (localTimeScaled, animationChannel.RotationKeys)
-                        let scaling = Assimp.InterpolateScaling (localTimeScaled, animationChannel.ScalingKeys)
+                        let duration = animationChannel.Duration
+                        let localTicks = localTime * animationRate * animationChannel.TicksPerSecond
+                        let localTicksPlayed =
+                            if duration > 0.0 then
+                                match animation.Playback with
+                                | Once -> min localTicks duration // hold the last pose once played through
+                                | Loop -> localTicks % duration
+                                | Bounce ->
+                                    let remainingTicks = localTicks % duration
+                                    if int (localTicks / duration) % 2 = 1
+                                    then duration - remainingTicks
+                                    else remainingTicks
+                            else 0.0
+                        // only a loop interpolates past its last key back to its first
+                        let wrap = animation.Playback.IsLoop
+                        let translation = Assimp.InterpolatePosition (localTicksPlayed, duration, wrap, animationChannel.TranslationKeys)
+                        let rotation = Assimp.InterpolateRotation (localTicksPlayed, duration, wrap, animationChannel.RotationKeys)
+                        let scaling = Assimp.InterpolateScaling (localTicksPlayed, duration, wrap, animationChannel.ScalingKeys)
                         decompositions.Add (AnimationDecomposition.make translation rotation scaling animation.Weight)
 
             // compute local transform from said decompositions
@@ -820,8 +836,17 @@ module AssimpExtensions =
             if not (AnimationChannelsCached.TryGetValue (this, &animationChannels)) then
                 animationChannels <- dictPlus (AnimationChannelKeyComparer ()) []
                 for animation in this.Animations do
+                    let ticksPerSecond =
+                        if animation.TicksPerSecond > 0.0
+                        then animation.TicksPerSecond
+                        else Constants.Render.AnimatedModelTicksPerSecondDefault
                     for channel in animation.NodeAnimationChannels do
-                        let animationChannel = AnimationChannel.make (Array.ofSeq channel.PositionKeys) (Array.ofSeq channel.RotationKeys) (Array.ofSeq channel.ScalingKeys)
+                        let rotationKeys = Array.ofSeq channel.RotationKeys
+                        let duration =
+                            if animation.DurationInTicks > 0.0 then animation.DurationInTicks
+                            elif rotationKeys.Length > 0 then rotationKeys[dec rotationKeys.Length].Time
+                            else 0.0
+                        let animationChannel = AnimationChannel.make (Array.ofSeq channel.PositionKeys) rotationKeys (Array.ofSeq channel.ScalingKeys) ticksPerSecond duration
                         animationChannels[AnimationChannelKey.make animation.Name channel.NodeName] <- animationChannel
                 AnimationChannelsCached[this] <- animationChannels
 
