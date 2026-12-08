@@ -32,6 +32,7 @@ module internal WorldModuleInternal2 =
     let internal HashSet3dNormalCached = HashSet (OctelementEqualityComparer ())
     let internal HashSet3dShadowCached = HashSet (OctelementEqualityComparer ())
     let internal HashSet3dCascadeCached = HashSet (OctelementEqualityComparer ())
+    let internal HashSet3dShadowFaceCached = HashSet (OctelementEqualityComparer ())
 
     (* Frame Pacing *)
     let mutable internal FramePaceIssues = 0
@@ -1789,14 +1790,56 @@ module WorldModule2 =
                             // construct projection
                             let shadowProjection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, shadowNearDistance, shadowFarDistance)
 
-                            // render faces
-                            for i in 0 .. dec 6 do
-                                let (eyeForward, eyeUp) = eyeRotations[i]
-                                let shadowRotation = Quaternion.CreateLookAt (eyeForward, eyeUp)
-                                let shadowView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + eyeForward, eyeUp)
-                                let shadowViewProjection = shadowView * shadowProjection
-                                let shadowFrustum = Frustum shadowViewProjection
-                                World.renderSimulantsInternal false (ShadowPass (lightId, Some (i, shadowView, shadowProjection), lightType, shadowingType.IsDynamicShadowing, shadowRotation, shadowFrustum)) world
+                            // use a finally block to free cached values
+                            try
+
+                                // gather simulants for rendering
+                                // OPTIMIZATION: gather simulants for all faces once over the cube the faces span, then cull
+                                // them per face below.
+                                world.Timers.RenderGatherTimer.Restart ()
+                                let game = Nu.Game.Handle
+                                let screenOpt = World.getSelectedScreenOpt world
+                                let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
+                                let groupsInvisible =
+                                    if world.Accompanied
+                                    then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
+                                    else hashSetPlus HashIdentity.Structural []
+                                let shadowBox = box3 (shadowOrigin - v3Dup shadowFarDistance) (v3Dup (shadowFarDistance * 2.0f))
+                                World.getElements3dInViewBox shadowBox WorldModuleInternal2.HashSet3dNormalCached world
+                                if not shadowingType.IsDynamicShadowing then
+                                    for element in WorldModuleInternal2.HashSet3dNormalCached do
+                                        if not element.Static then
+                                            WorldModuleInternal2.HashSet3dNormalCached.Remove element |> ignore<bool>
+                                world.Timers.RenderGatherTimer.Stop ()
+
+                                // render faces
+                                for i in 0 .. dec 6 do
+
+                                    // compute face view and frustum
+                                    let (eyeForward, eyeUp) = eyeRotations[i]
+                                    let shadowRotation = Quaternion.CreateLookAt (eyeForward, eyeUp)
+                                    let shadowView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + eyeForward, eyeUp)
+                                    let shadowViewProjection = shadowView * shadowProjection
+                                    let shadowFrustum = Frustum shadowViewProjection
+
+                                    // cull the gathered casters to this face, keeping Omnipresent casters in every face just as
+                                    // the gather above does since their bounds don't describe where they render
+                                    for element in WorldModuleInternal2.HashSet3dNormalCached do
+                                        let presence = element.Presence
+                                        if presence.IsOmnipresent || shadowFrustum.Intersects element.Bounds then
+                                            WorldModuleInternal2.HashSet3dShadowFaceCached.Add element |> ignore<bool>
+
+                                    // render
+                                    World.renderSimulantsInternal8
+                                        game screenOpt groups groupsInvisible
+                                        WorldModuleInternal2.HashSet3dShadowFaceCached WorldModuleInternal2.HashSet2dNormalCached
+                                        (ShadowPass (lightId, Some (i, shadowView, shadowProjection), lightType, shadowingType.IsDynamicShadowing, shadowRotation, shadowFrustum)) world
+                                    WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
+
+                            // free cached values
+                            finally
+                                WorldModuleInternal2.HashSet3dNormalCached.Clear ()
+                                WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
 
                             // fin
                             shadowMapsCount <- inc shadowMapsCount
