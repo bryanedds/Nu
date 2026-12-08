@@ -1031,12 +1031,12 @@ type [<CustomEquality; NoComparison>] Texture =
         member this.Equals that =
             Texture.equals this that
 
-/// A container for textures to be destroyed once their frame has executed.
+/// A container for textures to be destroyed once they're no longer utilized.
 type TextureDumpster =
     private
         { Textures_ : Texture List }
 
-    /// Destroy all textures from latest finished frame.
+    /// Destroy all textures that have been tossed.
     static member dump dumpster context =
         for texture in dumpster.Textures_ do
             Texture.destroy texture context
