@@ -1855,34 +1855,42 @@ type [<ReferenceEquality>] private RenderTasks =
 
         // hash static instances
         for entryOuter in renderTasks.DeferredStatic do
+            let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
-                let mutable hash = combine (combine 1L (entryOuter.Key.GetHashCode ())) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
+                let mutable hash = combine (combine 1L entryOuterKeyHash) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
                 for struct (model, castShadow, _, _, _, _) in entryInner.Value do
                     hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
                 total <- total + scramble hash
 
         // hash clipped static instances
         for entryOuter in renderTasks.DeferredStaticClipped do
+            let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
-                let mutable hash = combine (combine 2L (entryOuter.Key.GetHashCode ())) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
+                let mutable hash = combine (combine 2L entryOuterKeyHash) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
                 for struct (model, castShadow, _, _, _, _) in entryInner.Value do
                     hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
                 total <- total + scramble hash
 
         // hash static pre-batches
         for entryOuter in renderTasks.DeferredStaticPreBatches do
+            let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
-                total <- total + scramble (combine (combine 3L (entryOuter.Key.GetHashCode ())) (entryInner.Key.GetHashCode ()))
+                let entryInnerKeyHash = let entryInnerKey = entryInner.Key in entryInnerKey.GetHashCode ()
+                total <- total + scramble (combine (combine 3L entryOuterKeyHash) entryInnerKeyHash)
 
         // hash clipped static pre-batches
         for entryOuter in renderTasks.DeferredStaticClippedPreBatches do
+            let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
-                total <- total + scramble (combine (combine 4L (entryOuter.Key.GetHashCode ())) (entryInner.Key.GetHashCode ()))
+                let entryInnerKeyHash = let entryInnerKey = entryInner.Key in entryInnerKey.GetHashCode ()
+                total <- total + scramble (combine (combine 4L entryOuterKeyHash) entryInnerKeyHash)
 
         // hash foliage pre-batches
         for entryOuter in renderTasks.DeferredFoliage do
+            let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
-                total <- total + scramble (combine (combine 5L (entryOuter.Key.GetHashCode ())) (entryInner.Key.GetHashCode ()))
+                let entryInnerKeyHash = let entryInnerKey = entryInner.Key in entryInnerKey.GetHashCode ()
+                total <- total + scramble (combine (combine 5L entryOuterKeyHash) entryInnerKeyHash)
 
         // hash animated instances
         for entryOuter in renderTasks.DeferredAnimated do

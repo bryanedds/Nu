@@ -233,8 +233,8 @@ module OctreeTests =
         let frustumExterior = makeTestFrustum()
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInFrustum (Octelement.visibleIn true false) frustumInterior results tree
-        Octree.getElementsInFrustum (Octelement.visibleIn false true) frustumExterior results tree
+        Octree.getElementsInFrustum (Octelement.visibleInView true false) frustumInterior results tree
+        Octree.getElementsInFrustum (Octelement.visibleInView false true) frustumExterior results tree
         Assert.True (results.Count >= 1) // should find elements in view
 
     [<Test>]
@@ -360,7 +360,7 @@ module OctreeTests =
 
         let queryBox = box3 (v3 -1.0f -1.0f -1.0f) (v3 5.0f 5.0f 5.0f)
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInBounds (fun element -> Octelement.shadowCaster element && Octelement.visibleIn true true element) queryBox results tree
+        Octree.getElementsInBounds (fun element -> Octelement.shadowCaster element && Octelement.visibleInView true true element) queryBox results tree
         let elements = collectElements results
         Assert.Equal (1, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
