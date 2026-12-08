@@ -5648,7 +5648,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         VulkanRenderer3d.renderShadow false eye3dCenter lightOrigin shadowView shadowProjection shadowFrustum CascadedLight lightCutoff renderer.LightingConfig.LightShadowExponents[shadowCascadeLevel] shadowResolution colorAttachment depthAttachment renderTasks renderer
 
     static member private renderShadowVista
-        (eye3dCenter : Vector3)
         (lightOrigin : Vector3)
         (lightCutoff : single)
         (shadowView : Matrix4x4)
@@ -5664,8 +5663,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
             renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
 
-        // actually render to vista shadow with its own exponent since it spans a far greater depth than cascades
-        VulkanRenderer3d.renderShadow false eye3dCenter lightOrigin shadowView shadowProjection shadowFrustum CascadedLight lightCutoff renderer.LightingConfig.LightShadowExponents.W shadowResolution colorAttachment depthAttachment renderTasks renderer
+        // actually render to vista shadow with its own exponent since it spans a far greater depth than cascades, taking
+        // its origin at its terrain's center in place of the eye for what's drawn by distance (such as terrain levels of
+        // detail and foliage fading) so that it comes out the same wherever the eye is when it's rendered
+        VulkanRenderer3d.renderShadow false lightOrigin lightOrigin shadowView shadowProjection shadowFrustum CascadedLight lightCutoff renderer.LightingConfig.LightShadowExponents.W shadowResolution colorAttachment depthAttachment renderTasks renderer
 
     static member private renderShadows eye3dCenter renderer =
 
@@ -5878,7 +5879,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let shadowDepth = 1.0f / abs shadowProjection.M33 // the depth the normalized depth spans
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
                 Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
-                VulkanRenderer3d.renderShadowVista eye3dCenter shadowOrigin (shadowDepth * 0.5f) shadowView shadowProjection shadowFrustum shadowResolution shadowColorTexture.ImageView shadowDepthTexture renderTasks renderer
+                VulkanRenderer3d.renderShadowVista shadowOrigin (shadowDepth * 0.5f) shadowView shadowProjection shadowFrustum shadowResolution shadowColorTexture.ImageView shadowDepthTexture renderTasks renderer
                 Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // filter vista shadow on the x

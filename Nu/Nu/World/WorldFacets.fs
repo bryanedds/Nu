@@ -5514,13 +5514,14 @@ type FoliageFacet () =
 
             // determine how the render pass renders the field - the point to render cells nearest first from, which
             // cells to render, the draw distance that fades them away, whether that draw distance also culls them,
-            // whether levels cross-fade, and whether the impostor is used, which a vista shadow uses the coarsest
-            // level in place of. Draw distances are to the nearest point of a cell's bounds in 3d, matching the
-            // shader's fading by each instance's root distance, so no instance is culled before it fades away. A vista
-            // shadow covers its whole terrain however far it is from the eye, so its draw distance is infinite. Light
-            // maps are rendered from their light probe's origin, which isn't known here, so their cells are found by
-            // the light map's bounds alone, leaving the shader to fade away the instances beyond the draw distance from
-            // that origin.
+            // whether levels cross-fade, and whether the impostor is used, which a vista shadow uses the coarsest level
+            // in place of. Draw distances are to the nearest point of a cell's bounds in 3d, matching the shader's
+            // fading by each instance's root distance, so no instance is culled before it fades away. A vista shadow
+            // covers its whole terrain however far it is from the eye, so its draw distance is infinite, and it's
+            // rendered from its own origin at its terrain's center rather than from the eye so that it comes out the
+            // same wherever the eye is when it's rendered. Light maps are rendered from their light probe's origin,
+            // which isn't known here, so their cells are found by the light map's bounds alone, leaving the shader to
+            // fade away the instances beyond the draw distance from that origin.
             let eyeCenter = World.getEye3dCenter world
             let drawDistance = max (entity.GetDrawDistance world) 0.0f
             let passOpt =
@@ -5535,8 +5536,9 @@ type FoliageFacet () =
                     if entity.GetCastShadow world then
                         let intersects (cell : FoliageCell) = shadowFrustum.Intersects cell.Bounds
                         match (shadowLightType, shadowFaceInfoOpt) with
-                        | (CascadedLight, Some (shadowLevel, _, _)) when shadowLevel = Constants.Render.ShadowVistaLevel ->
-                            Some struct (eyeCenter, intersects, Single.PositiveInfinity, false, false, false)
+                        | (CascadedLight, Some (shadowLevel, shadowView, _)) when shadowLevel = Constants.Render.ShadowVistaLevel ->
+                            let vistaOrigin = shadowView.Inverted.Translation
+                            Some struct (vistaOrigin, intersects, Single.PositiveInfinity, false, false, false)
                         | (_, _) -> Some struct (eyeCenter, intersects, drawDistance, true, true, true)
                     else None
                 | ObstructionPass (_, _, obstructionFrustum) ->
