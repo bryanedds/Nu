@@ -769,6 +769,14 @@ type [<ReferenceEquality>] VulkanContext =
         VulkanContext.endRenderCommandBuffer false context
         VulkanContext.beginRenderCommandBuffer context
 
+    /// Submit the current render command buffer, await the execution of every one submitted this frame, then start
+    /// anew from the first, so that the resources of the commands recorded so far can be recycled mid-frame.
+    static member flushRenderCommandBuffer context =
+        VulkanContext.endRenderCommandBuffer false context
+        ConcurrentCommandQueue.waitIdle context.RenderQueue_
+        context.RenderCommandBuffersCursor_ <- 0
+        VulkanContext.beginRenderCommandBuffer context
+
     /// Begin the frame.
     static member beginFrame resolveImage context =
 

@@ -5026,7 +5026,23 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         (renderMessages : _ List)
         (renderer : VulkanRenderer3d) =
 
-        // begin instance buffer frames as requested on previous frame
+        // begin the frames of the instance buffers and pipelines drawn with on the previous frame
+        VulkanRenderer3d.beginPipelineFrames renderer
+
+        // reload render assets when requested on previous frame, doing so before categorizing messages so that this
+        // frame's render passes aren't cleared by the reload
+        if renderer.ReloadAssetsRequested then
+            VulkanRenderer3d.handleReloadRenderAssets renderer
+            renderer.ReloadAssetsRequested <- false
+
+        // categorize messages
+        VulkanRenderer3d.categorize frustumInterior frustumExterior eyeCenter eyeRotation renderMessages renderer
+
+    /// Begin the frames of the instance buffers and pipelines drawn with since they were last begun, recycling the
+    /// per-draw resources of draws that have executed.
+    static member private beginPipelineFrames renderer =
+
+        // begin instance buffer frames
         for geometry in renderer.GeometryInstanced do
             VulkanBuffer.beginFrame geometry.InstanceBuffer
         renderer.GeometryInstanced.Clear ()
@@ -5044,14 +5060,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Pipeline.beginFrame renderer.EnvironmentFilterPipeline.Pipeline
         PhysicallyBased.beginPhysicallyBasedPipelines renderer.PhysicallyBasedPipelines
 
-        // reload render assets when requested on previous frame, doing so before categorizing messages so that this
-        // frame's render passes aren't cleared by the reload
-        if renderer.ReloadAssetsRequested then
-            VulkanRenderer3d.handleReloadRenderAssets renderer
-            renderer.ReloadAssetsRequested <- false
-
-        // categorize messages
-        VulkanRenderer3d.categorize frustumInterior frustumExterior eyeCenter eyeRotation renderMessages renderer
+    /// Submit the commands recorded so far this frame and await their execution, then recycle the per-draw resources
+    /// and tossed textures they used, so that a frame rerendering many light maps needs only as many of those as one
+    /// light map draws.
+    static member private flush renderer =
+        VulkanContext.flushRenderCommandBuffer renderer.VulkanContext
+        VulkanRenderer3d.beginPipelineFrames renderer
+        TextureDumpster.dump renderer.TextureDumpster renderer.VulkanContext
 
     static member private renderLightMaps
         frustumInterior
@@ -5207,6 +5222,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                         // be rid of reflection map
                         TextureDumpster.toss reflectionMap renderer.TextureDumpster
+
+                        // flush so the light map's render resources and reflection map are released before the next
+                        VulkanRenderer3d.flush renderer
 
                     | (false, _) -> ()
                 | _ -> ()
