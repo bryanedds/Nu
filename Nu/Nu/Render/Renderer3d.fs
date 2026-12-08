@@ -1840,6 +1840,141 @@ type [<ReferenceEquality>] private RenderTasks =
 
         else false
 
+    /// Hash the shadow casters in a shadow pass's render tasks, covering what shadowUpToDate compares. The order of
+    /// instances within a list matters to it, but the order of entries across dictionaries doesn't since dictionaries
+    /// don't keep a stable order, so each entry's hash is scrambled and summed with the others.
+    static member shadowHash renderTasks =
+
+        // hashing operations
+        let inline combine (hash : int64) (value : int) = (hash ^^^ int64 value) * 1099511628211L
+        let inline scramble (hash : int64) =
+            let hash = (hash ^^^ (hash >>> 30)) * -4658895280553007687L
+            let hash = (hash ^^^ (hash >>> 27)) * -7723592293110705685L
+            hash ^^^ (hash >>> 31)
+        let mutable total = 0L
+
+        // hash static instances
+        for entryOuter in renderTasks.DeferredStatic do
+            for entryInner in entryOuter.Value do
+                let mutable hash = combine (combine 1L (entryOuter.Key.GetHashCode ())) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
+                for struct (model, castShadow, _, _, _, _) in entryInner.Value do
+                    hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+                total <- total + scramble hash
+
+        // hash clipped static instances
+        for entryOuter in renderTasks.DeferredStaticClipped do
+            for entryInner in entryOuter.Value do
+                let mutable hash = combine (combine 2L (entryOuter.Key.GetHashCode ())) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
+                for struct (model, castShadow, _, _, _, _) in entryInner.Value do
+                    hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+                total <- total + scramble hash
+
+        // hash static pre-batches
+        for entryOuter in renderTasks.DeferredStaticPreBatches do
+            for entryInner in entryOuter.Value do
+                total <- total + scramble (combine (combine 3L (entryOuter.Key.GetHashCode ())) (entryInner.Key.GetHashCode ()))
+
+        // hash clipped static pre-batches
+        for entryOuter in renderTasks.DeferredStaticClippedPreBatches do
+            for entryInner in entryOuter.Value do
+                total <- total + scramble (combine (combine 4L (entryOuter.Key.GetHashCode ())) (entryInner.Key.GetHashCode ()))
+
+        // hash foliage pre-batches
+        for entryOuter in renderTasks.DeferredFoliage do
+            for entryInner in entryOuter.Value do
+                total <- total + scramble (combine (combine 5L (entryOuter.Key.GetHashCode ())) (entryInner.Key.GetHashCode ()))
+
+        // hash animated instances
+        for entryOuter in renderTasks.DeferredAnimated do
+            for entryInner in entryOuter.Value do
+                let mutable hash = combine (combine 6L (entryOuter.Key.GetHashCode ())) (AnimatedModelSurfaceKey.hash entryInner.Key)
+                for struct (model, castShadow, _, _, _, _) in entryInner.Value do
+                    hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+                total <- total + scramble hash
+
+        // hash terrains
+        for entry in renderTasks.DeferredTerrains do
+            let mutable hash = combine 7L (entry.Key.GetHashCode ())
+            for struct (terrainDescriptor : TerrainDescriptor, patchDescriptor : TerrainPatchDescriptor, _) in entry.Value do
+                hash <- combine hash (patchDescriptor.GetHashCode ())
+                hash <- combine hash (terrainDescriptor.Bounds.GetHashCode ())
+                hash <- combine hash (if terrainDescriptor.CastShadow then 1 else 0)
+                hash <- combine hash (terrainDescriptor.HeightMap.GetHashCode ())
+            total <- total + scramble hash
+
+        // hash forward instances
+        let mutable hash = 8L
+        for struct (_, _, model, castShadow, _, _, _, boneTransformsOpt, surface) in renderTasks.Forward do
+            hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+            match boneTransformsOpt with
+            | ValueSome boneTransforms -> for boneTransform in boneTransforms do hash <- combine hash (boneTransform.GetHashCode ())
+            | ValueNone -> ()
+            hash <- combine hash (PhysicallyBasedSurfaceFns.hash surface)
+        total + scramble hash
+
+/// A slot in one of the shadow arrays - a point light's shadow map or a spot or directional light's shadow texture -
+/// remembering the light that holds it and what each of its faces last rendered, so that a light's shadow is reused for
+/// as long as the light holds its slot and its casters don't change, including across frames where it doesn't shadow.
+type [<ReferenceEquality>] private ShadowSlot =
+    { mutable LightIdOpt : uint64 voption
+      mutable TimeUsed : int64
+      RenderPassesRendered : RenderPass voption array // per face, the render pass last rendered
+      CasterHashesRendered : int64 array } // per face, the hash of the shadow casters last rendered
+
+    /// Make a shadow slot with the given number of faces.
+    static member make faces =
+        { LightIdOpt = ValueNone
+          TimeUsed = Int64.MinValue
+          RenderPassesRendered = Array.create faces ValueNone
+          CasterHashesRendered = Array.zeroCreate faces }
+
+    /// Forget what a slot's faces rendered so that they render again.
+    static member invalidate slot =
+        Array.fill slot.RenderPassesRendered 0 slot.RenderPassesRendered.Length ValueNone
+
+    /// Check that a slot's face holds the shadow of the given render pass and shadow casters.
+    static member holds face renderPass casterHash slot =
+        match slot.RenderPassesRendered[face] with
+        | ValueSome renderPassRendered -> slot.CasterHashesRendered[face] = casterHash && RenderPass.equals renderPassRendered renderPass
+        | ValueNone -> false
+
+    /// Remember that a slot's face holds the shadow of the given render pass and shadow casters.
+    static member remember face renderPass casterHash slot =
+        slot.RenderPassesRendered[face] <- ValueSome renderPass
+        slot.CasterHashesRendered[face] <- casterHash
+
+    /// Assign each light a slot, returning each light's slot index. A light keeps the slot it holds, otherwise taking
+    /// the least recently used slot that none of the lights holds and forgetting what it rendered. There must be no
+    /// more lights than slots.
+    static member assign (lightIds : uint64 array) time (slots : ShadowSlot array) =
+
+        // keep the slots the lights hold
+        let slotIndices = Array.create lightIds.Length -1
+        let slotsHeld = Array.zeroCreate<bool> slots.Length
+        for i in 0 .. dec lightIds.Length do
+            for j in 0 .. dec slots.Length do
+                if slots[j].LightIdOpt = ValueSome lightIds[i] then
+                    slotIndices[i] <- j
+                    slotsHeld[j] <- true
+
+        // give the other lights the least recently used slots left
+        for i in 0 .. dec lightIds.Length do
+            if slotIndices[i] < 0 then
+                let mutable leastRecent = -1
+                for j in 0 .. dec slots.Length do
+                    if not slotsHeld[j] && (leastRecent < 0 || slots[j].TimeUsed < slots[leastRecent].TimeUsed) then
+                        leastRecent <- j
+                let slot = slots[leastRecent]
+                slot.LightIdOpt <- ValueSome lightIds[i]
+                ShadowSlot.invalidate slot
+                slotIndices[i] <- leastRecent
+                slotsHeld[leastRecent] <- true
+
+        // mark the assigned slots used
+        for slotIndex in slotIndices do
+            slots[slotIndex].TimeUsed <- time
+        slotIndices
+
 /// The 3d renderer. Represents a 3d rendering subsystem in Nu generally.
 type Renderer3d =
 
@@ -1929,6 +2064,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable ShadowVistaAttachmentsOpt : struct (Texture * Texture) voption // blur and depth attachments, made with the first vista
           ShadowVistaTextures : Texture array // the vista shadow of each cascaded shadow, or the white texture where it has none
           ShadowTextureLayersCleared : VkImage voption array // per shadow texture layer, the image holding just a clear
+          ShadowTextureSlots : ShadowSlot array // per shadow texture layer, the light holding it and what it rendered
+          ShadowMapSlots : ShadowSlot array // per shadow map, the light holding it and what its faces rendered
+          mutable ShadowSlotsTime : int64 // the time by which shadow slots are used, advancing once per frame
           ShadowCascadeLayersCleared : VkImage voption array // per cascade layer, the image holding just a clear there
           CubeMapGeometry : CubeMapGeometry
           BillboardGeometry : PhysicallyBasedGeometry
@@ -2093,6 +2231,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // clear previous render passes
         renderer.RenderPasses2.Clear ()
+
+        // forget what shadow slots rendered since the assets they rendered may have changed
+        VulkanRenderer3d.invalidateShadowSlots renderer
+
+    static member private invalidateShadowSlots renderer =
+        for slot in renderer.ShadowTextureSlots do ShadowSlot.invalidate slot
+        for slot in renderer.ShadowMapSlots do ShadowSlot.invalidate slot
 
     static member private tryLoadTextureAsset (assetClient : AssetClient) (asset : Asset) renderer =
         VulkanRenderer3d.invalidateCaches renderer
@@ -5524,85 +5669,69 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private renderShadows eye3dCenter renderer =
 
-        // collect spot and directional lights in the order World prioritized their shadows
+        // advance the time by which shadow slots are used
+        renderer.ShadowSlotsTime <- inc renderer.ShadowSlotsTime
+
+        // collect shadowing spot and directional lights in the order World prioritized their shadows
         let spotAndDirectionalLightsArray =
             SortableLight.collectShadowingLightsIntoArray
                 Constants.Render.ShadowTexturesMax (fun lightType -> lightType = 1 || lightType = 2)
                 renderer.ShadowLightIdList renderer.LightsDesiringShadows
+            |> Array.filter (fun struct (_, _, _, _, lightDesireShadows) -> renderer.RendererConfig.LightShadowingEnabled && lightDesireShadows = 1)
 
-        // sort spot and directional lights so that shadows that have the possibility of cache reuse come to the front
-        // NOTE: this approach has O(n^2) complexity altho perhaps it could be optimized.
-        let spotAndDirectionalLightsArray =
-            Array.sortBy (fun struct (id, _, _, _, _) ->
-                renderer.RenderPasses2.Pairs
-                |> Seq.choose (fun (renderPass, renderTasks) -> match renderPass with ShadowPass (id2, indexInfoOpt, _, _, _, _) when id2 = id && indexInfoOpt.IsNone -> renderTasks.ShadowBufferIndexOpt | _ -> None)
-                |> Seq.headOrDefault Int32.MaxValue
-                :> IComparable) // OPTIMIZATION: boxing here to avoid it downstream.
-                spotAndDirectionalLightsArray
+        // assign each spot and directional light a shadow texture, keeping the one it holds so its shadow can be reused
+        let shadowTextureIndices =
+            ShadowSlot.assign
+                (Array.map (fun struct (lightId, _, _, _, _) -> lightId) spotAndDirectionalLightsArray)
+                renderer.ShadowSlotsTime renderer.ShadowTextureSlots
 
         // shadow texture pre-passes
-        let mutable shadowTextureIndex = 0
-        for struct (lightId, lightOrigin, lightCutoff, lightConeOuter, lightDesireShadows) in spotAndDirectionalLightsArray do
-            if renderer.RendererConfig.LightShadowingEnabled && lightDesireShadows = 1 then
-                for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
-                    match renderPass with
-                    | ShadowPass (shadowLightId, shadowIndexInfoOpt, shadowLightType, _, shadowRotation, shadowFrustum) when
-                        lightId = shadowLightId && shadowIndexInfoOpt.IsNone && shadowTextureIndex < Constants.Render.ShadowTexturesMax ->
+        for i in 0 .. dec spotAndDirectionalLightsArray.Length do
+            let struct (lightId, lightOrigin, lightCutoff, lightConeOuter, _) = spotAndDirectionalLightsArray[i]
+            let shadowTextureIndex = shadowTextureIndices[i]
+            let shadowTextureSlot = renderer.ShadowTextureSlots[shadowTextureIndex]
+            for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
+                match renderPass with
+                | ShadowPass (shadowLightId, shadowIndexInfoOpt, shadowLightType, _, shadowRotation, shadowFrustum) when
+                    lightId = shadowLightId && shadowIndexInfoOpt.IsNone ->
 
-                        // attempt to set up shadow texture drawing
-                        let (shadowOrigin, shadowView, shadowProjection, shadowCutoff, shadowColorTexture, shadowDepthTexture) =
-                            match shadowLightType with
-                            | SpotLight (_, _, _) ->
-                                let shadowForward = shadowRotation.Down
-                                let shadowUp = shadowForward.OrthonormalUp
-                                let shadowView = Matrix4x4.CreateLookAt (lightOrigin, lightOrigin + shadowForward, shadowUp)
-                                let shadowFov = max (min lightConeOuter Constants.Render.ShadowFovMax) 0.01f
-                                let shadowCutoff = max lightCutoff (Constants.Render.NearPlaneDistanceInterior * 2.0f)
-                                let shadowProjection = Matrix4x4.CreatePerspectiveFieldOfView (shadowFov, 1.0f, Constants.Render.NearPlaneDistanceInterior, shadowCutoff)
-                                let (shadowColorArrayAttachment, shadowDepthArrayAttachment) = renderer.PhysicallyBasedAttachments.ShadowTextureArrayAttachments
-                                (lightOrigin, shadowView, shadowProjection, shadowCutoff, shadowColorArrayAttachment, shadowDepthArrayAttachment)
-                            | DirectionalLight _ ->
-                                let shadowForward = shadowRotation.Down
-                                let shadowUp = shadowForward.OrthonormalUp
-                                let shadowView = Matrix4x4.CreateLookAt (lightOrigin, lightOrigin + shadowForward, shadowUp)
-                                let shadowCutoff = max lightCutoff (Constants.Render.NearPlaneDistanceInterior * 2.0f)
-                                let shadowProjection = Matrix4x4.CreateOrthographic (shadowCutoff * 2.0f, shadowCutoff * 2.0f, -shadowCutoff, shadowCutoff)
-                                let (shadowColorArrayAttachment, shadowDepthArrayAttachment) = renderer.PhysicallyBasedAttachments.ShadowTextureArrayAttachments
-                                (lightOrigin, shadowView, shadowProjection, shadowCutoff, shadowColorArrayAttachment, shadowDepthArrayAttachment)
-                            | PointLight _ | CascadedLight -> failwithumf ()
+                    // attempt to set up shadow texture drawing
+                    let (shadowOrigin, shadowView, shadowProjection, shadowCutoff, shadowColorTexture, shadowDepthTexture) =
+                        match shadowLightType with
+                        | SpotLight (_, _, _) ->
+                            let shadowForward = shadowRotation.Down
+                            let shadowUp = shadowForward.OrthonormalUp
+                            let shadowView = Matrix4x4.CreateLookAt (lightOrigin, lightOrigin + shadowForward, shadowUp)
+                            let shadowFov = max (min lightConeOuter Constants.Render.ShadowFovMax) 0.01f
+                            let shadowCutoff = max lightCutoff (Constants.Render.NearPlaneDistanceInterior * 2.0f)
+                            let shadowProjection = Matrix4x4.CreatePerspectiveFieldOfView (shadowFov, 1.0f, Constants.Render.NearPlaneDistanceInterior, shadowCutoff)
+                            let (shadowColorArrayAttachment, shadowDepthArrayAttachment) = renderer.PhysicallyBasedAttachments.ShadowTextureArrayAttachments
+                            (lightOrigin, shadowView, shadowProjection, shadowCutoff, shadowColorArrayAttachment, shadowDepthArrayAttachment)
+                        | DirectionalLight _ ->
+                            let shadowForward = shadowRotation.Down
+                            let shadowUp = shadowForward.OrthonormalUp
+                            let shadowView = Matrix4x4.CreateLookAt (lightOrigin, lightOrigin + shadowForward, shadowUp)
+                            let shadowCutoff = max lightCutoff (Constants.Render.NearPlaneDistanceInterior * 2.0f)
+                            let shadowProjection = Matrix4x4.CreateOrthographic (shadowCutoff * 2.0f, shadowCutoff * 2.0f, -shadowCutoff, shadowCutoff)
+                            let (shadowColorArrayAttachment, shadowDepthArrayAttachment) = renderer.PhysicallyBasedAttachments.ShadowTextureArrayAttachments
+                            (lightOrigin, shadowView, shadowProjection, shadowCutoff, shadowColorArrayAttachment, shadowDepthArrayAttachment)
+                        | PointLight _ | CascadedLight -> failwithumf ()
 
-                        // draw shadow texture when not cached
-                        let shouldDraw =
-                            renderer.RendererConfig.LightShadowingEnabled &&
-                            match (renderer.RenderPasses2.TryGetValue renderPass : bool * RenderTasks) with
-                            | (true, renderTasksCached) ->
-                                if Option.contains shadowTextureIndex renderTasksCached.ShadowBufferIndexOpt then
-                                    let upToDate = RenderTasks.shadowUpToDate renderer.LightShadowConfigChanged renderer.RendererConfigChanged renderTasks renderTasksCached
-                                    not upToDate
-                                else true
-                            | (_, _) -> true
-                        let shadowResolution = renderer.GeometryViewport.ShadowTextureResolution
-                        if shouldDraw && RenderTasks.shadowEmpty renderTasks then
+                    // draw shadow texture unless its slot holds it already
+                    let casterHash = RenderTasks.shadowHash renderTasks
+                    let shouldDraw =
+                        renderer.LightShadowConfigChanged ||
+                        renderer.RendererConfigChanged ||
+                        not (ShadowSlot.holds 0 renderPass casterHash shadowTextureSlot)
+                    let shadowResolution = renderer.GeometryViewport.ShadowTextureResolution
+                    if shouldDraw && RenderTasks.shadowEmpty renderTasks then
 
-                            // clear shadow texture when it has no casters unless its layer already holds just a clear,
-                            // skipping its filtering since filtering a clear changes nothing, so that a shadow that
-                            // follows the eye past no casters, such as a directional light's, costs nothing
-                            if  renderer.LightShadowConfigChanged ||
-                                renderer.RendererConfigChanged ||
-                                renderer.ShadowTextureLayersCleared[shadowTextureIndex] <> ValueSome shadowColorTexture.Image then
-                                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
-                                Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
-                                VulkanRenderer3d.renderShadowTexture
-                                    renderTasks renderer false eye3dCenter shadowOrigin shadowView shadowProjection shadowFrustum
-                                    shadowLightType shadowCutoff shadowResolution shadowColorTexture.LayerViews[shadowTextureIndex] shadowDepthTexture
-                                Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
-                                Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
-                                renderer.ShadowTextureLayersCleared[shadowTextureIndex] <- ValueSome shadowColorTexture.Image
-
-                        elif shouldDraw then
-
-                            // draw shadow texture
-                            renderer.ShadowTextureLayersCleared[shadowTextureIndex] <- ValueNone
+                        // clear shadow texture when it has no casters unless its layer already holds just a clear,
+                        // skipping its filtering since filtering a clear changes nothing, so that a shadow that
+                        // follows the eye past no casters, such as a directional light's, costs nothing
+                        if  renderer.LightShadowConfigChanged ||
+                            renderer.RendererConfigChanged ||
+                            renderer.ShadowTextureLayersCleared[shadowTextureIndex] <> ValueSome shadowColorTexture.Image then
                             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
                             Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
                             VulkanRenderer3d.renderShadowTexture
@@ -5610,100 +5739,95 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 shadowLightType shadowCutoff shadowResolution shadowColorTexture.LayerViews[shadowTextureIndex] shadowDepthTexture
                             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
                             Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
+                            renderer.ShadowTextureLayersCleared[shadowTextureIndex] <- ValueSome shadowColorTexture.Image
 
-                            // filter shadows on the x
-                            let gaussianEsmTexture = renderer.PhysicallyBasedAttachments.GaussianEsmAttachment
-                            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
-                            PhysicallyBased.drawFilterGaussianEsmSurface
-                                (v2 (1.0f / single shadowResolution.X) 0.0f) renderer.LightingConfig.LightShadowRadius
-                                shadowColorTexture.LayerViews[shadowTextureIndex] renderer.FilteredSampler gaussianEsmTexture.ImageView shadowResolution
-                                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
-                            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
+                    elif shouldDraw then
 
-                            // filter shadows on the y
-                            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
-                            PhysicallyBased.drawFilterGaussianEsmSurface
-                                (v2 0.0f (1.0f / single shadowResolution.Y)) renderer.LightingConfig.LightShadowRadius
-                                gaussianEsmTexture.ImageView renderer.FilteredSampler shadowColorTexture.LayerViews[shadowTextureIndex] shadowResolution
-                                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
-                            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
+                        // draw shadow texture
+                        renderer.ShadowTextureLayersCleared[shadowTextureIndex] <- ValueNone
+                        Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
+                        Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
+                        VulkanRenderer3d.renderShadowTexture
+                            renderTasks renderer false eye3dCenter shadowOrigin shadowView shadowProjection shadowFrustum
+                            shadowLightType shadowCutoff shadowResolution shadowColorTexture.LayerViews[shadowTextureIndex] shadowDepthTexture
+                        Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
+                        Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
 
-                        // remember the utilized index for the next frame
-                        renderTasks.ShadowBufferIndexOpt <- Some shadowTextureIndex
+                        // filter shadows on the x
+                        let gaussianEsmTexture = renderer.PhysicallyBasedAttachments.GaussianEsmAttachment
+                        Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
+                        PhysicallyBased.drawFilterGaussianEsmSurface
+                            (v2 (1.0f / single shadowResolution.X) 0.0f) renderer.LightingConfig.LightShadowRadius
+                            shadowColorTexture.LayerViews[shadowTextureIndex] renderer.FilteredSampler gaussianEsmTexture.ImageView shadowResolution
+                            renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                        Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
 
-                        // update renderer values
-                        renderer.ShadowMatricesFlipped[shadowTextureIndex] <- shadowView * shadowProjection.Flipped
-                        renderer.LightShadowIndices[lightId] <- shadowTextureIndex
+                        // filter shadows on the y
+                        Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
+                        PhysicallyBased.drawFilterGaussianEsmSurface
+                            (v2 0.0f (1.0f / single shadowResolution.Y)) renderer.LightingConfig.LightShadowRadius
+                            gaussianEsmTexture.ImageView renderer.FilteredSampler shadowColorTexture.LayerViews[shadowTextureIndex] shadowResolution
+                            renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                        Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
 
-                        // next shadow
-                        shadowTextureIndex <- inc shadowTextureIndex
+                    // remember what the slot holds
+                    if shouldDraw then ShadowSlot.remember 0 renderPass casterHash shadowTextureSlot
 
-                    | _ -> ()
+                    // update renderer values
+                    renderer.ShadowMatricesFlipped[shadowTextureIndex] <- shadowView * shadowProjection.Flipped
+                    renderer.LightShadowIndices[lightId] <- shadowTextureIndex
 
-        // collect point lights in the order World prioritized their shadows
+                | _ -> ()
+
+        // collect shadowing point lights in the order World prioritized their shadows
         let pointLightsArray =
             SortableLight.collectShadowingLightsIntoArray
                 Constants.Render.ShadowMapsMax (fun lightType -> lightType = 0)
                 renderer.ShadowLightIdList renderer.LightsDesiringShadows
+            |> Array.filter (fun struct (_, _, _, _, lightDesireShadows) -> renderer.RendererConfig.LightShadowingEnabled && lightDesireShadows = 1)
 
-        // sort point lights so that shadows that have the possibility of cache reuse come to the front
-        // NOTE: this approach has O(n^2) complexity altho perhaps it could be optimized.
-        let pointLightsArray =
-            Array.sortBy (fun struct (id, _, _, _, _) ->
-                renderer.RenderPasses2.Pairs
-                |> Seq.choose (fun (renderPass, renderTasks) -> match renderPass with ShadowPass (id2, indexInfoOpt, _, _, _, _) when id2 = id && indexInfoOpt.IsSome -> renderTasks.ShadowBufferIndexOpt | _ -> None)
-                |> Seq.headOrDefault Int32.MaxValue
-                :> IComparable) // OPTIMIZATION: boxing here to avoid it downstream.
-                pointLightsArray
+        // assign each point light a shadow map, keeping the one it holds so its shadow can be reused
+        let shadowMapIndices =
+            ShadowSlot.assign
+                (Array.map (fun struct (lightId, _, _, _, _) -> lightId) pointLightsArray)
+                renderer.ShadowSlotsTime renderer.ShadowMapSlots
 
         // shadow map pre-passes
-        let mutable shadowMapBufferIndex = 0
-        for struct (lightId, lightOrigin, lightCutoff, _, lightDesireShadows) in pointLightsArray do
-            if renderer.RendererConfig.LightShadowingEnabled && lightDesireShadows = 1 then
-                for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
-                    match renderPass with
-                    | ShadowPass (shadowLightId, shadowIndexInfoOpt, shadowLightType, _, _, shadowFrustum) when
-                        lightId = shadowLightId && shadowIndexInfoOpt.IsSome && shadowMapBufferIndex < Constants.Render.ShadowMapsMax ->
-                        match shadowLightType with
-                        | PointLight _ ->
+        for i in 0 .. dec pointLightsArray.Length do
+            let struct (lightId, lightOrigin, lightCutoff, _, _) = pointLightsArray[i]
+            let shadowMapIndex = shadowMapIndices[i]
+            let shadowMapSlot = renderer.ShadowMapSlots[shadowMapIndex]
+            for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
+                match renderPass with
+                | ShadowPass (shadowLightId, Some (shadowFace, shadowView, shadowProjection), shadowLightType, _, _, shadowFrustum) when
+                    lightId = shadowLightId ->
+                    match shadowLightType with
+                    | PointLight _ ->
 
-                            // destructure shadow index info
-                            let (shadowFace, shadowView, shadowProjection) = shadowIndexInfoOpt.Value
+                        // draw shadow map face unless its slot holds it already
+                        // NOTE: it's a tiny bit inefficient that we set up and tear down the same shadow map once
+                        // per face render here, but probably nothing worth caring about.
+                        let casterHash = RenderTasks.shadowHash renderTasks
+                        let shouldDraw =
+                            renderer.LightShadowConfigChanged ||
+                            renderer.RendererConfigChanged ||
+                            not (ShadowSlot.holds shadowFace renderPass casterHash shadowMapSlot)
+                        if shouldDraw then // TODO: P1: see if we really need to potentially transition layout for each face...
+                            let shadowResolution = renderer.GeometryViewport.ShadowMapResolution
+                            let (shadowColorArrayAttachment, shadowDepthArrayAttachment) = renderer.PhysicallyBasedAttachments.ShadowMapArrayAttachments
+                            let shadowLayer = shadowMapIndex * 6 + shadowFace
+                            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorArrayAttachment renderer.VulkanContext.RenderCommandBuffer
+                            Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite shadowDepthArrayAttachment renderer.VulkanContext.RenderCommandBuffer
+                            VulkanRenderer3d.renderShadowMapFace eye3dCenter lightOrigin lightCutoff shadowView shadowProjection shadowFrustum shadowResolution shadowColorArrayAttachment.LayerViews[shadowLayer] shadowDepthArrayAttachment renderTasks renderer
+                            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorArrayAttachment renderer.VulkanContext.RenderCommandBuffer
+                            Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthArrayAttachment renderer.VulkanContext.RenderCommandBuffer
+                            ShadowSlot.remember shadowFace renderPass casterHash shadowMapSlot
 
-                            // draw shadow map when not cached
-                            // NOTE: it's a tiny bit inefficient that we set up and tear down the same shadow map once
-                            // per face render here, but probably nothing worth caring about.
-                            let shouldDraw =
-                                match (renderer.RenderPasses2.TryGetValue renderPass : bool * RenderTasks) with
-                                | (true, renderTasksCached) ->
-                                    if Option.contains (shadowMapBufferIndex + Constants.Render.ShadowTexturesMax) renderTasksCached.ShadowBufferIndexOpt then
-                                        let upToDate = RenderTasks.shadowUpToDate renderer.LightShadowConfigChanged renderer.RendererConfigChanged renderTasks renderTasksCached
-                                        not upToDate
-                                    else true
-                                | (_, _) -> true
-                            if shouldDraw then // TODO: P1: see if we really need to potentially transition layout for each face...
-                                let shadowResolution = renderer.GeometryViewport.ShadowMapResolution
-                                let (shadowColorArrayAttachment, shadowDepthArrayAttachment) = renderer.PhysicallyBasedAttachments.ShadowMapArrayAttachments
-                                let shadowLayer = shadowMapBufferIndex * 6 + shadowFace
-                                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorArrayAttachment renderer.VulkanContext.RenderCommandBuffer
-                                Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite shadowDepthArrayAttachment renderer.VulkanContext.RenderCommandBuffer
-                                VulkanRenderer3d.renderShadowMapFace eye3dCenter lightOrigin lightCutoff shadowView shadowProjection shadowFrustum shadowResolution shadowColorArrayAttachment.LayerViews[shadowLayer] shadowDepthArrayAttachment renderTasks renderer
-                                Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorArrayAttachment renderer.VulkanContext.RenderCommandBuffer
-                                Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthArrayAttachment renderer.VulkanContext.RenderCommandBuffer
+                    | SpotLight (_, _, _) | DirectionalLight _ | CascadedLight -> failwithumf ()
+                | _ -> ()
 
-                            // remember the utilized index for the next frame
-                            renderTasks.ShadowBufferIndexOpt <- Some (shadowMapBufferIndex + Constants.Render.ShadowTexturesMax)
-
-                            // update renderer values or next shadow
-                            // NOTE: this behavior completely DEPENDS on shadow index messages for a shadow map being
-                            // received and processed in numerical order.
-                            if shadowFace = 0 then
-                                renderer.LightShadowIndices[lightId] <- shadowMapBufferIndex + Constants.Render.ShadowTexturesMax
-                            elif shadowFace = dec 6 then
-                                shadowMapBufferIndex <- inc shadowMapBufferIndex
-
-                        | SpotLight (_, _, _) | DirectionalLight _ | CascadedLight -> failwithumf ()
-                    | _ -> ()
+            // update renderer values
+            renderer.LightShadowIndices[lightId] <- shadowMapIndex + Constants.Render.ShadowTexturesMax
 
         // collect cascaded lights in the order World prioritized their shadows
         let cascadedLightsArray =
@@ -7192,6 +7316,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanRenderer3d.invalidateCaches renderer
             renderer.SsrlHistoryValid <- false
             renderer.RenderPasses2.Clear ()
+            VulkanRenderer3d.invalidateShadowSlots renderer // shadow arrays are resized with the viewport
             renderer.GeometryViewport <- geometryViewport
         renderer.WindowViewport <- windowViewport
 
@@ -7671,6 +7796,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               ShadowVistaAttachmentsOpt = ValueNone
               ShadowVistaTextures = Array.create Constants.Render.ShadowCascadesMax whiteTexture
               ShadowTextureLayersCleared = Array.create Constants.Render.ShadowTexturesMax ValueNone
+              ShadowTextureSlots = Array.init Constants.Render.ShadowTexturesMax (fun _ -> ShadowSlot.make 1)
+              ShadowMapSlots = Array.init Constants.Render.ShadowMapsMax (fun _ -> ShadowSlot.make 6)
+              ShadowSlotsTime = 0L
               ShadowCascadeLayersCleared = Array.create (Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels) ValueNone
               CubeMapGeometry = cubeMapGeometry
               BillboardGeometry = billboardGeometry
