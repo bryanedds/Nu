@@ -442,52 +442,48 @@ module WorldModuleGame =
         static member getSpatialBounds3d (world : World) =
             Octree.getBounds world.Octree
 
-        static member internal getElements2dBy (getElementsFromQuadree : Entity Quadtree -> unit) (world : World) =
-            getElementsFromQuadree world.Quadtree
-
-        static member internal getElements2dInView set world =
+        static member internal getElements2dInView set (world : World) =
             let viewBounds = World.getViewBounds2dRelative world
-            World.getElements2dBy (Quadtree.getElementsInView viewBounds set) world
+            Quadtree.getElementsInBounds _.VisibleInView viewBounds set world.Quadtree
 
-        static member internal getElements2dInPlay set world =
+        static member internal getElements2dInPlay set (world : World) =
             let playBounds = World.getPlayBounds2dRelative world
-            World.getElements2dBy (Quadtree.getElementsInPlay playBounds set) world
+            Quadtree.getElementsInPlay playBounds set world.Quadtree
 
         /// Get all 2d entities in the given bounds, including all uncullable entities.
         static member getEntities2dInBounds bounds set (world : World) =
-            Quadtree.getElementsInBounds bounds set world.Quadtree
+            Quadtree.getElementsInBounds tautology bounds set world.Quadtree
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
         /// Get all 2d entities at the given point, including all uncullable entities.
         static member getEntities2dAtPoint point set (world : World) =
-            Quadtree.getElementsAtPoint point set world.Quadtree
+            Quadtree.getElementsAtPoint tautology point set world.Quadtree
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
         /// Get all 2d entities in the current selected screen, including all uncullable entities.
         static member getEntities2d set (world : World) =
-            Quadtree.getElements set world.Quadtree
+            Quadtree.getElements tautology set world.Quadtree
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
         /// Get all viewable 2d entities in the current 2d view, including all uncullable entities.
         static member getEntities2dInView set (world : World) =
-            let viewBounds = World.getViewBounds2dRelative world
-            Quadtree.getElementsInView viewBounds set world.Quadtree
+            World.getElements2dInView set world
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
         /// Get all playing 2d entities needing to update for the current 2d play zone, including all uncullable entities.
         static member getEntities2dInPlay set (world : World) =
-            let playBounds = World.getPlayBounds2dRelative world
-            Quadtree.getElementsInPlay playBounds set world.Quadtree
+            World.getElements2dInPlay set world
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
-        static member internal getElements3dInViewFrustum interior exterior frustum set (world : World) =
-            Octree.getElementsInViewFrustum interior exterior frustum set world.Octree
+        static member internal getElements3dInBounds predicate bounds set (world : World) =
+            Octree.getElementsInBounds predicate bounds set world.Octree
 
-        static member internal getElements3dInViewBox box set (world : World) =
-            Octree.getElementsInViewBox box set world.Octree
+        static member internal getElements3dInFrustum predicate frustum set (world : World) =
+            Octree.getElementsInFrustum predicate frustum set world.Octree
 
         static member internal getElements3dInView set (world : World) =
-            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior set world.Octree
+            Octree.getElementsInFrustum (Octelement.visibleIn true false) world.Eye3dFrustumInterior set world.Octree
+            Octree.getElementsInFrustum (Octelement.visibleIn false true) world.Eye3dFrustumExterior set world.Octree
 
         static member internal getElements3dInPlay set (world : World) =
             let struct (playBox, playFrustum) = World.getPlayBounds3d world
@@ -495,58 +491,59 @@ module WorldModuleGame =
 
         /// Get all 3d entities in the given bounds, including all uncullable entities.
         static member getEntities3dInBounds bounds set (world : World) =
-            Octree.getElementsInBounds bounds set world.Octree
+            Octree.getElementsInBounds tautology bounds set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all 3d entities at the given point, including all uncullable entities.
         static member getEntities3dAtPoint point set (world : World) =
-            Octree.getElementsAtPoint point set world.Octree
+            Octree.getElementsAtPoint tautology point set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all 3d entities in the current selected screen, including all uncullable entities.
         static member getEntities3d set (world : World) =
-            Octree.getElements set world.Octree
+            Octree.getElements tautology set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all viewable 3d entities in the current 3d view, including all uncullable entities.
         static member getEntities3dInView set (world : World) =
-            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior set world.Octree
+            World.getElements3dInView set world
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all viewable light probe entities in the given view frustum, including all uncullable light probes.
         static member getLightProbesInViewFrustum frustum set (world : World) =
-            Octree.getLightProbesInViewFrustum frustum set world.Octree
+            Octree.getElementsInFrustum (fun element -> element.LightProbe && element.VisibleInView) frustum set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all viewable light probe entities in the current 3d view, including all uncullable lights.
         static member getLightProbesInView set (world : World) =
-            Octree.getLightProbesInView set world.Octree
+            Octree.getElements (fun element -> element.LightProbe && element.VisibleInView) set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all light probe entities in the current 3d view, including all uncullable lights.
         static member getLightProbesInFrustum frustum set (world : World) =
-            Octree.getLightProbesInFrustum frustum set world.Octree
+            Octree.getElementsInFrustum _.LightProbe frustum set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all viewable 3d light entities in the given view frustum, including all uncullable lights.
         static member getLights3dInViewFrustum frustum set (world : World) =
-            Octree.getLightsInViewFrustum frustum set world.Octree
+            Octree.getElementsInFrustum (fun element -> element.Light && element.VisibleInView) frustum set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all viewable 3d light entities in the current 3d view, including all uncullable entities.
         static member getLights3dInView set (world : World) =
-            Octree.getLightsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior set world.Octree
+            let predicate = fun (element : Entity Octelement) -> element.Light && element.VisibleInView
+            Octree.getElementsInFrustum predicate world.Eye3dFrustumInterior set world.Octree
+            Octree.getElementsInFrustum predicate world.Eye3dFrustumExterior set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all 3d light entities in the given frustum, including all uncullable lights.
         static member getLights3dInFrustum frustum set (world : World) =
-            Octree.getLightsInFrustum frustum set world.Octree
+            Octree.getElementsInFrustum _.Light frustum set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all playing 3d entities in the current 3d play zone, including all uncullable entities.
         static member getEntities3dInPlay set (world : World) =
-            let struct (playBox, playFrustum) = World.getPlayBounds3d world
-            Octree.getElementsInPlay playBox playFrustum set world.Octree
+            World.getElements3dInPlay set world
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Fetch an asset with the given tag and convert it to a value of type 'a.

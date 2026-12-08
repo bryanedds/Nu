@@ -81,7 +81,7 @@ module OctreeTests =
         Octree.addElement Presence.Exterior Presence.Exterior bounds element tree
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (1, results.Count)
 
     [<Test>]
@@ -96,7 +96,7 @@ module OctreeTests =
         Octree.addElement Presence.Omnipresent Presence.Omnipresent (box3 (v3 10.0f 10.0f 10.0f) (v3 1.0f 1.0f 1.0f)) element3 tree
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (3, results.Count)
 
     [<Test>]
@@ -110,7 +110,7 @@ module OctreeTests =
         
         // query for light probes specifically
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getLightProbesInView results tree
+        Octree.getElements (fun element -> element.LightProbe && element.VisibleInView) results tree
         let elements = collectElements results
         Assert.Equal (1, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
@@ -126,7 +126,7 @@ module OctreeTests =
         Octree.removeElement Presence.Exterior Presence.Exterior bounds element tree
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (0, results.Count)
 
     [<Test>]
@@ -145,12 +145,12 @@ module OctreeTests =
         
         // query at old position should return nothing
         let resultsOld = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsAtPoint (v3 2.0f 2.0f 2.0f) resultsOld tree
+        Octree.getElementsAtPoint tautology (v3 2.0f 2.0f 2.0f) resultsOld tree
         Assert.Equal (0, resultsOld.Count)
         
         // query at new position should return the element
         let resultsNew = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsAtPoint (v3 11.0f 11.0f 11.0f) resultsNew tree
+        Octree.getElementsAtPoint tautology (v3 11.0f 11.0f 11.0f) resultsNew tree
         Assert.Equal (1, resultsNew.Count)
 
     [<Test>]
@@ -164,7 +164,7 @@ module OctreeTests =
         
         // query at origin should return only first element
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsAtPoint (v3 0.0f 0.0f 0.0f) results tree
+        Octree.getElementsAtPoint tautology (v3 0.0f 0.0f 0.0f) results tree
         let elements = collectElements results
         Assert.Equal (1, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
@@ -183,7 +183,7 @@ module OctreeTests =
         // query bounds that should intersect elements 1 and 3
         let queryBounds = box3 (v3 0.0f 0.0f 0.0f) (v3 5.0f 5.0f 5.0f)
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInBounds queryBounds results tree
+        Octree.getElementsInBounds tautology queryBounds results tree
         let elements = collectElements results
         Assert.Equal (2, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
@@ -200,7 +200,7 @@ module OctreeTests =
         
         let frustum = makeTestFrustum()
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInFrustum frustum results tree
+        Octree.getElementsInFrustum tautology frustum results tree
         let elements = collectElements results
         Assert.True (elements.Length >= 1) // should contain at least the element near origin
 
@@ -215,7 +215,7 @@ module OctreeTests =
         
         let queryBox = box3 (v3 0.0f 0.0f 0.0f) (v3 6.0f 6.0f 6.0f)
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInViewBox queryBox results tree
+        Octree.getElementsInBounds _.VisibleInView queryBox results tree
         let elements = collectElements results
         Assert.Equal (1, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
@@ -233,7 +233,8 @@ module OctreeTests =
         let frustumExterior = makeTestFrustum()
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInView frustumInterior frustumExterior results tree
+        Octree.getElementsInFrustum (Octelement.visibleIn true false) frustumInterior results tree
+        Octree.getElementsInFrustum (Octelement.visibleIn false true) frustumExterior results tree
         Assert.True (results.Count >= 1) // should find elements in view
 
     [<Test>]
@@ -264,7 +265,7 @@ module OctreeTests =
         let locations = [v3 0.0f 0.0f 0.0f; v3 15.0f 15.0f 15.0f; v3 -10.0f -10.0f -10.0f]
         for location in locations do
             let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-            Octree.getElementsAtPoint location results tree
+            Octree.getElementsAtPoint tautology location results tree
             Assert.Equal (1, results.Count)
 
     [<Test>]
@@ -278,7 +279,7 @@ module OctreeTests =
         
         // should still be queryable
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsAtPoint (v3 500.0f 500.0f 500.0f) results tree
+        Octree.getElementsAtPoint tautology (v3 500.0f 500.0f 500.0f) results tree
         Assert.Equal (1, results.Count)
 
     [<Test>]
@@ -293,7 +294,7 @@ module OctreeTests =
         
         // should still be queryable
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (1, results.Count)
 
     [<Test>]
@@ -309,7 +310,7 @@ module OctreeTests =
         
         let frustum = makeTestFrustum()
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getLightProbesInViewFrustum frustum results tree
+        Octree.getElementsInFrustum (fun element -> element.LightProbe && element.VisibleInView) frustum results tree
         let elements = collectElements results
         Assert.Equal (1, elements.Length) // only visible light probe
         Assert.Equal (1, elements[0].Entry.Id)
@@ -325,7 +326,7 @@ module OctreeTests =
         
         let queryBox = box3 (v3 0.0f 0.0f 0.0f) (v3 3.0f 3.0f 3.0f)
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getLightProbesInViewBox queryBox results tree
+        Octree.getElementsInBounds (fun element -> element.LightProbe && element.VisibleInView) queryBox results tree
         let elements = collectElements results
         Assert.Equal (1, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
@@ -341,9 +342,27 @@ module OctreeTests =
         
         let frustum = makeTestFrustum()
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getLightsInViewFrustum frustum results tree
+        Octree.getElementsInFrustum (fun element -> element.Light && element.VisibleInView) frustum results tree
         let elements = collectElements results
         Assert.Equal (1, elements.Length) // only visible light
+        Assert.Equal (1, elements[0].Entry.Id)
+
+    [<Test>]
+    let ``Shadow casters exclude lights and light probes`` () =
+
+        let tree = makeTestTree 4 32.0f
+        let caster = makeTestOctelement 1 "caster" false true false false false Presence.Exterior Presence.Exterior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f))
+        let lightProbe = makeTestOctelement 2 "lightprobe" false true false true false Presence.Exterior Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f))
+        let light = makeTestOctelement 3 "light" false true false false true Presence.Exterior Presence.Exterior (box3 (v3 2.0f 2.0f 2.0f) (v3 1.0f 1.0f 1.0f))
+        Octree.addElement Presence.Exterior Presence.Exterior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f)) caster tree
+        Octree.addElement Presence.Exterior Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)) lightProbe tree
+        Octree.addElement Presence.Exterior Presence.Exterior (box3 (v3 2.0f 2.0f 2.0f) (v3 1.0f 1.0f 1.0f)) light tree
+
+        let queryBox = box3 (v3 -1.0f -1.0f -1.0f) (v3 5.0f 5.0f 5.0f)
+        let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
+        Octree.getElementsInBounds (fun element -> Octelement.shadowCaster element && Octelement.visibleIn true true element) queryBox results tree
+        let elements = collectElements results
+        Assert.Equal (1, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
 
     [<Test>]
@@ -364,7 +383,7 @@ module OctreeTests =
         
         // verify elements were added
         let resultsBefore = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements resultsBefore tree
+        Octree.getElements tautology resultsBefore tree
         Assert.Equal (4, resultsBefore.Count)
         
         // clear tree
@@ -372,7 +391,7 @@ module OctreeTests =
         
         // verify all elements removed
         let resultsAfter = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements resultsAfter tree
+        Octree.getElements tautology resultsAfter tree
         Assert.Equal (0, resultsAfter.Count)
 
     [<Test>]
@@ -391,7 +410,7 @@ module OctreeTests =
         
         // tree should still be functional
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (0, results.Count)
 
     [<Test>]
@@ -407,7 +426,7 @@ module OctreeTests =
         
         // should only appear once in results
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (1, results.Count)
 
     [<Test>]
@@ -421,7 +440,7 @@ module OctreeTests =
         
         // tree should still be functional
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (0, results.Count)
 
     [<Test>]
@@ -439,7 +458,7 @@ module OctreeTests =
         
         // should now be queryable everywhere
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsAtPoint (v3 100.0f 100.0f 100.0f) results tree
+        Octree.getElementsAtPoint tautology (v3 100.0f 100.0f 100.0f) results tree
         Assert.Equal (1, results.Count)
 
     [<Test>]
@@ -461,18 +480,18 @@ module OctreeTests =
         
         // verify all elements were added
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElements results tree
+        Octree.getElements tautology results tree
         Assert.Equal (elementCount, results.Count)
         
         // test various spatial queries still work
         let pointResults = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsAtPoint (v3 0.0f 0.0f 0.0f) pointResults tree
+        Octree.getElementsAtPoint tautology (v3 0.0f 0.0f 0.0f) pointResults tree
         Assert.True (pointResults.Count >= 1) // should find omnipresent elements at minimum
         
         let boundsResults = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getElementsInBounds (box3 (v3 -5.0f -5.0f -5.0f) (v3 10.0f 10.0f 10.0f)) boundsResults tree
+        Octree.getElementsInBounds tautology (box3 (v3 -5.0f -5.0f -5.0f) (v3 10.0f 10.0f 10.0f)) boundsResults tree
         Assert.True (boundsResults.Count > 0)
         
         let lightResults = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
-        Octree.getLightProbesInView lightResults tree
+        Octree.getElements (fun element -> element.LightProbe && element.VisibleInView) lightResults tree
         Assert.True (lightResults.Count >= 0) // may or may not have light probes depending on visibility
