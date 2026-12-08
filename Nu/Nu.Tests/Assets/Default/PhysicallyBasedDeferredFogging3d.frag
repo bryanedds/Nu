@@ -2,7 +2,7 @@
 
 const float PI = 3.141592654;
 const float ATTENUATION_CONSTANT = 1.0;
-const int LIGHTS_MAX = 64;
+const int LIGHTS_MAX = 96;
 const int SHADOW_TEXTURES_MAX = 12;
 const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;

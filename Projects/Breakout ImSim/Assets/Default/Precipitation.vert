@@ -22,7 +22,7 @@ const float NEAR_FADE = 0.5; // the distance from the eye within which particles
 const float OBSTRUCTION_BIAS = 0.1; // the depth below an obstructor before a particle counts as sheltered
 const float TWO_PI = 6.28318530718;
 const float ATTENUATION_CONSTANT = 1.0; // must match the deferred lighting shaders
-const int LIGHTS_MAX = 64; // must match Constants.Render.LightsMaxDeferred
+const int LIGHTS_MAX = 96; // must match Constants.Render.LightsMaxDeferred
 const float RAIN_ASYMMETRY = 0.8; // how far rain scatters point and spot light forward, from -1 to 1
 const float SNOW_ASYMMETRY = 0.5; // how far snow scatters point and spot light forward, from -1 to 1
 
