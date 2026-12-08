@@ -61,7 +61,7 @@ module Octelement =
 
     /// Check that an element is visible in a view seeing interior and / or exterior elements, where seeing interior
     /// elements also sees exterior ones (as an interior view sees out), and where omnipresent elements are always seen.
-    let visibleIn interior exterior (element : 'e Octelement) =
+    let visibleInView interior exterior (element : 'e Octelement) =
         let presence = element.Presence
         element.VisibleInView &&
         (presence.IsOmnipresent ||
@@ -443,7 +443,8 @@ module Octree =
     /// latter two of which are found only where the query intersects their bounds.
     let inline private getUbiquitousElements predicate ([<InlineIfLambda>] intersects : Box3 -> bool) (set : _ HashSet) tree =
         for ubiquitous in tree.UbiquitousFallback do
-            if predicate ubiquitous && (ubiquitous.Presence.IsOmnipresent || intersects ubiquitous.Bounds) then
+            let presence = ubiquitous.Presence
+            if predicate ubiquitous && (presence.IsOmnipresent || intersects ubiquitous.Bounds) then
                 set.Add ubiquitous |> ignore<bool>
 
     /// Get all of the elements in a tree at the given point that satisfy the predicate.

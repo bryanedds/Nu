@@ -408,7 +408,8 @@ module Quadtree =
     /// latter two of which are found only where the query intersects their bounds.
     let inline private getUbiquitousElements predicate ([<InlineIfLambda>] intersects : Box2 -> bool) (set : _ HashSet) tree =
         for ubiquitous in tree.UbiquitousFallback do
-            if predicate ubiquitous && (ubiquitous.Presence.IsOmnipresent || intersects ubiquitous.Bounds) then
+            let presence = ubiquitous.Presence
+            if predicate ubiquitous && (presence.IsOmnipresent || intersects ubiquitous.Bounds) then
                 set.Add ubiquitous |> ignore<bool>
 
     /// Get all of the elements in a tree at the given point that satisfy the predicate.

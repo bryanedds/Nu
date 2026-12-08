@@ -482,8 +482,8 @@ module WorldModuleGame =
             Octree.getElementsInFrustum predicate frustum set world.Octree
 
         static member internal getElements3dInView set (world : World) =
-            Octree.getElementsInFrustum (Octelement.visibleIn true false) world.Eye3dFrustumInterior set world.Octree
-            Octree.getElementsInFrustum (Octelement.visibleIn false true) world.Eye3dFrustumExterior set world.Octree
+            Octree.getElementsInFrustum (Octelement.visibleInView true false) world.Eye3dFrustumInterior set world.Octree
+            Octree.getElementsInFrustum (Octelement.visibleInView false true) world.Eye3dFrustumExterior set world.Octree
 
         static member internal getElements3dInPlay set (world : World) =
             let struct (playBox, playFrustum) = World.getPlayBounds3d world

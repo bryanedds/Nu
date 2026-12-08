@@ -1610,9 +1610,9 @@ module WorldModule2 =
 
         /// Check that an element is gathered by a shadow - a visible shadow caster seen by its light, only a static one
         /// when its shadowing is static since then its shadow is kept rather than re-rendered.
-        static member private isShadowCasting shadowInterior dynamicShadowing (element : Entity Octelement) =
+        static member private getShadowCasting shadowInterior dynamicShadowing (element : Entity Octelement) =
             Octelement.shadowCaster element &&
-            Octelement.visibleIn shadowInterior true element &&
+            Octelement.visibleInView shadowInterior true element &&
             (dynamicShadowing || element.Static)
 
         static member private renderSimulantsInternal8
@@ -1685,17 +1685,18 @@ module WorldModule2 =
                     else hashSetPlus HashIdentity.Structural []
                 match renderPass with
                 | LightMapPass (_, lightMapBounds) ->
-                    let lightMapped (element : Entity Octelement) =
-                        element.VisibleInView &&
-                        element.Static &&
-                        not (excludeGlobalLights && element.Light && (element.Entry.GetLightType world).IsGlobalLight)
-                    World.getElements3dInBounds lightMapped lightMapBounds WorldModuleInternal2.HashSet3dNormalCached world
+                    World.getElements3dInBounds
+                        (fun element ->
+                            element.VisibleInView &&
+                            element.Static &&
+                            not (excludeGlobalLights && element.Light && (element.Entry.GetLightType world).IsGlobalLight))
+                        lightMapBounds WorldModuleInternal2.HashSet3dNormalCached world
                 | ShadowPass (_, _, lightType, dynamicShadowing, _, shadowFrustum) ->
                     let shadowInterior = LightType.shouldShadowInterior lightType
-                    let shadowCasting = World.isShadowCasting shadowInterior dynamicShadowing
+                    let shadowCasting = World.getShadowCasting shadowInterior dynamicShadowing
                     World.getElements3dInFrustum shadowCasting shadowFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ObstructionPass (_, _, obstructionFrustum) ->
-                    World.getElements3dInFrustum (Octelement.visibleIn false true) obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                    World.getElements3dInFrustum (Octelement.visibleInView false true) obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ReflectionPass (_, _) ->
                     () // nothing qualifies here yet
                 | NormalPass ->
@@ -1809,8 +1810,9 @@ module WorldModule2 =
                                     else hashSetPlus HashIdentity.Structural []
                                 let shadowBox = box3 (shadowOrigin - v3Dup shadowFarDistance) (v3Dup (shadowFarDistance * 2.0f))
                                 let shadowInterior = LightType.shouldShadowInterior lightType
-                                let shadowCasting = World.isShadowCasting shadowInterior shadowingType.IsDynamicShadowing
-                                World.getElements3dInBounds shadowCasting shadowBox WorldModuleInternal2.HashSet3dNormalCached world
+                                World.getElements3dInBounds
+                                    (World.getShadowCasting shadowInterior shadowingType.IsDynamicShadowing)
+                                    shadowBox WorldModuleInternal2.HashSet3dNormalCached world
                                 world.Timers.RenderGatherTimer.Stop ()
 
                                 // render faces
@@ -1900,10 +1902,11 @@ module WorldModule2 =
                                     then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
                                     else hashSetPlus HashIdentity.Structural []
                                 let shadowInterior = LightType.shouldShadowInterior CascadedLight
-                                let shadowCasting (element : Entity Octelement) =
-                                    Octelement.shadowCaster element &&
-                                    Octelement.visibleIn shadowInterior true element
-                                World.getElements3dInFrustum shadowCasting cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                                World.getElements3dInFrustum
+                                    (fun element ->
+                                        Octelement.shadowCaster element &&
+                                        Octelement.visibleInView shadowInterior true element)
+                                    cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
                                 World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
                                 world.Timers.RenderGatherTimer.Stop ()
 
