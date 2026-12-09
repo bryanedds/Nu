@@ -411,17 +411,23 @@ module WorldPhysics =
             World.handlePhysicsMessage3d setBodyVehicleHandBrakeInputMessage world
             World.handlePhysicsMessage2d setBodyVehicleHandBrakeInputMessage world
 
-        /// 
+        /// Send a physics message to set the motor enabled state of a body joint with the given body joint id.
         static member setBodyJointMotorEnabled enabled bodyJointId world =
             let setBodyJointMotorEnabled = SetBodyJointMotorEnabledMessage { BodyJointId = bodyJointId; MotorEnabled = enabled }
             World.handlePhysicsMessage3d setBodyJointMotorEnabled world
             World.handlePhysicsMessage2d setBodyJointMotorEnabled world
 
-        /// 
+        /// Send a physics message to set the motor speed of a body joint with the given body joint id.
         static member setBodyJointMotorSpeed motorSpeed bodyJointId world =
             let setBodyJointMotorSpeed = SetBodyJointMotorSpeedMessage { BodyJointId = bodyJointId; MotorSpeed = motorSpeed }
             World.handlePhysicsMessage3d setBodyJointMotorSpeed world
             World.handlePhysicsMessage2d setBodyJointMotorSpeed world
+
+        /// Send a physics message to set the target angle of a body joint with the given body joint id.
+        static member setBodyJointTargetAngle targetAngle bodyJointId world =
+            let setBodyJointTargetAngle = SetBodyJointTargetAngleMessage { BodyJointId = bodyJointId; TargetAngle = targetAngle }
+            World.handlePhysicsMessage3d setBodyJointTargetAngle world
+            World.handlePhysicsMessage2d setBodyJointTargetAngle world
 
         /// Send a physics message to apply linear impulse to a body with the given body id.
         static member applyBodyLinearImpulse linearImpulse originWorldOpt bodyId world =
