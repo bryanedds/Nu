@@ -167,6 +167,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
           BodyConstraintEvents : BodyConstraintEvent List
           BodyConstraintBreakingPoints : Dictionary<BodyJointId, single>
           BodyConstraints : Dictionary<BodyJointId, TwoBodyConstraint>
+          BodyConstraintMotorStates : Dictionary<BodyJointId, MotorState>
           BodyConstraintsBroken : BodyJointId HashSet
           IntegrationMessages : IntegrationMessage List }
 
@@ -964,6 +965,23 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                         | (false, _) -> true
                     | (false, _) -> true))
 
+            // validate contact with bodies by group, category, and mask, as bodies validate contact with each other
+            let characterCollisionGroup = bodyProperties.CollisionGroup
+            let characterCollisionCategories = bodyProperties.CollisionCategories
+            let characterCollisionMask = bodyProperties.CollisionMask
+            character.add_OnContactValidate (CharacterVirtual.ContactValidateHandler (fun _ contact ->
+                let body2ID = contact.BodyB
+                lock physicsEngine.BodyContactLock $ fun () ->
+                    match physicsEngine.BodyUserData.TryGetValue body2ID with
+                    | (true, body2UserData) ->
+                        if  characterCollisionGroup <> 0 &&
+                            characterCollisionGroup = body2UserData.BodyCollisionGroup then
+                            characterCollisionGroup > 0
+                        else
+                            characterCollisionCategories &&& body2UserData.BodyCollisionMask <> 0UL &&
+                            characterCollisionMask &&& body2UserData.BodyCollisionCategories <> 0UL
+                    | (false, _) -> true))
+
             // create character contact add events
             character.add_OnCharacterContactAdded (CharacterVirtual.CharacterContactAddedPersistedHandler (fun character contact _ ->
                 let character2ID = contact.CharacterIDB
@@ -1181,6 +1199,23 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             JoltPhysicsEngine.destroyBody { BodyId = bodyId } physicsEngine)
             destroyBodiesMessage.BodyIds
 
+    static member private tryGetConstraintMotorState (constrain : TwoBodyConstraint) =
+        match constrain with
+        | :? HingeConstraint as hinge -> ValueSome hinge.MotorState
+        | :? SliderConstraint as slider -> ValueSome slider.MotorState
+        | _ -> ValueNone
+
+    static member private warnConstraintMotorless (constrain : TwoBodyConstraint) =
+        Log.warnOnce
+            ("Body joint motors are supported for hinge and slider constraints in JoltPhysicsEngine, as returned typed " +
+             "by their constructors (CreateConstraint returns them untyped), not for '" + scstring constrain.SubType + "'.")
+
+    static member private wakeConstraintBodies (constrain : TwoBodyConstraint) physicsEngine =
+        let mutable bodyID = constrain.Body1.ID
+        let mutable body2ID = constrain.Body2.ID
+        physicsEngine.PhysicsContext.BodyInterface.ActivateBody &bodyID
+        physicsEngine.PhysicsContext.BodyInterface.ActivateBody &body2ID
+
     static member private createBodyJointInternal bodyJointProperties bodyJointId physicsEngine =
 
         // track whether the joint is broken, a joint created unbroken being whole until it breaks
@@ -1211,6 +1246,9 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                     match bodyJointProperties.BreakingPointOpt with
                     | Some breakingPoint -> physicsEngine.BodyConstraintBreakingPoints.Add (bodyJointId, breakingPoint)
                     | None -> ()
+                    match JoltPhysicsEngine.tryGetConstraintMotorState constrain with
+                    | ValueSome motorState -> physicsEngine.BodyConstraintMotorStates.Add (bodyJointId, motorState)
+                    | ValueNone -> ()
                 else Log.warn ("Could not add body joint for '" + scstring bodyJointId + "'.")
             | _ -> ()
         | _ -> Log.warn ("Joint type '" + getCaseName bodyJointProperties.BodyJoint + "' not implemented for JoltPhysicsEngine.")
@@ -1231,8 +1269,48 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
         | (true, joint) ->
             physicsEngine.BodyConstraints.Remove bodyJointId |> ignore
+            physicsEngine.BodyConstraintMotorStates.Remove bodyJointId |> ignore
             physicsEngine.BodyConstraintBreakingPoints.Remove bodyJointId |> ignore
             physicsEngine.PhysicsContext.RemoveConstraint joint
+        | (false, _) -> ()
+
+    // Jolt's motors drive either velocity or position, not both as Box2D's motor and spring do together, so a joint's
+    // motor drives its velocity while enabled as Box2D's does, and otherwise drives as it did when made, such as by a
+    // spring toward its target angle, or not at all, as Box2D's spring alone would.
+    static member private setBodyJointMotorEnabled (setBodyJointMotorEnabledMessage : SetBodyJointMotorEnabledMessage) physicsEngine =
+        let bodyJointId = setBodyJointMotorEnabledMessage.BodyJointId
+        match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
+        | (true, constrain) ->
+            let motorState =
+                if setBodyJointMotorEnabledMessage.MotorEnabled then MotorState.Velocity
+                else
+                    match physicsEngine.BodyConstraintMotorStates.TryGetValue bodyJointId with
+                    | (true, motorState) when motorState <> MotorState.Velocity -> motorState
+                    | (_, _) -> MotorState.Off
+            match constrain with
+            | :? HingeConstraint as hinge -> hinge.MotorState <- motorState
+            | :? SliderConstraint as slider -> slider.MotorState <- motorState
+            | _ -> JoltPhysicsEngine.warnConstraintMotorless constrain
+            if setBodyJointMotorEnabledMessage.MotorEnabled then JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
+        | (false, _) -> ()
+
+    static member private setBodyJointMotorSpeed (setBodyJointMotorSpeedMessage : SetBodyJointMotorSpeedMessage) physicsEngine =
+        match physicsEngine.BodyConstraints.TryGetValue setBodyJointMotorSpeedMessage.BodyJointId with
+        | (true, constrain) ->
+            match constrain with
+            | :? HingeConstraint as hinge -> hinge.TargetAngularVelocity <- setBodyJointMotorSpeedMessage.MotorSpeed
+            | :? SliderConstraint as slider -> slider.TargetVelocity <- setBodyJointMotorSpeedMessage.MotorSpeed
+            | _ -> JoltPhysicsEngine.warnConstraintMotorless constrain
+            if setBodyJointMotorSpeedMessage.MotorSpeed <> 0.0f then JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
+        | (false, _) -> ()
+
+    static member private setBodyJointTargetAngle (setBodyJointTargetAngleMessage : SetBodyJointTargetAngleMessage) physicsEngine =
+        match physicsEngine.BodyConstraints.TryGetValue setBodyJointTargetAngleMessage.BodyJointId with
+        | (true, constrain) ->
+            match constrain with
+            | :? HingeConstraint as hinge -> hinge.TargetAngle <- setBodyJointTargetAngleMessage.TargetAngle
+            | _ -> JoltPhysicsEngine.warnConstraintMotorless constrain
+            JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
         | (false, _) -> ()
 
     static member private destroyBodyJoint (destroyBodyJointMessage : DestroyBodyJointMessage) physicsEngine =
@@ -1486,9 +1564,9 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | SetBodyVehicleRightInputMessage setBodyVehicleRightInputMessage -> JoltPhysicsEngine.setBodyVehicleRightInput setBodyVehicleRightInputMessage physicsEngine
         | SetBodyVehicleBrakeInputMessage setBodyVehicleBrakeInputMessage -> JoltPhysicsEngine.setBodyVehicleBrakeInput setBodyVehicleBrakeInputMessage physicsEngine
         | SetBodyVehicleHandBrakeInputMessage setBodyVehicleHandBrakeInputMessage -> JoltPhysicsEngine.setBodyVehicleHandBrakeInput setBodyVehicleHandBrakeInputMessage physicsEngine
-        | SetBodyJointMotorEnabledMessage _ -> () // no body joint motor enabled support
-        | SetBodyJointMotorSpeedMessage _ -> () // no body joint motor speed support
-        | SetBodyJointTargetAngleMessage _ -> () // no body joint target angle support
+        | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> JoltPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
+        | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> JoltPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> JoltPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> JoltPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine
         | ApplyBodyAngularImpulseMessage applyBodyAngularImpulseMessage -> JoltPhysicsEngine.applyBodyAngularImpulse applyBodyAngularImpulseMessage physicsEngine
         | ApplyBodyForceMessage applyBodyForceMessage -> JoltPhysicsEngine.applyBodyForce applyBodyForceMessage physicsEngine
@@ -1726,6 +1804,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
           BodyConstraintEvents = List ()
           BodyConstraintBreakingPoints = dictPlus HashIdentity.Structural []
           BodyConstraints = dictPlus HashIdentity.Structural []
+          BodyConstraintMotorStates = dictPlus HashIdentity.Structural []
           BodyConstraintsBroken = hashSetPlus HashIdentity.Structural []
           IntegrationMessages = List () }
 
@@ -1903,11 +1982,22 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         member physicsEngine.GetBodyJointBroken bodyJointId =
             physicsEngine.BodyConstraintsBroken.Contains bodyJointId
 
-        member physicsEngine.GetBodyJointMotorSpeed _ =
-            0.0f // no body joint motor speed support
+        member physicsEngine.GetBodyJointMotorSpeed bodyJointId =
+            match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
+            | (true, constrain) ->
+                match constrain with
+                | :? HingeConstraint as hinge -> hinge.TargetAngularVelocity
+                | :? SliderConstraint as slider -> slider.TargetVelocity
+                | _ -> 0.0f
+            | (false, _) -> 0.0f
 
-        member physicsEngine.GetBodyJointTargetAngle _ =
-            0.0f // no body joint target angle support
+        member physicsEngine.GetBodyJointTargetAngle bodyJointId =
+            match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
+            | (true, constrain) ->
+                match constrain with
+                | :? HingeConstraint as hinge -> hinge.TargetAngle
+                | _ -> 0.0f
+            | (false, _) -> 0.0f
 
         member physicsEngine.GetFluidEmitterExists _ =
             false // no fluid emitter support
@@ -2158,6 +2248,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             for constrain in physicsEngine.BodyConstraints.Values do
                 physicsEngine.PhysicsContext.RemoveConstraint constrain
             physicsEngine.BodyConstraints.Clear ()
+            physicsEngine.BodyConstraintMotorStates.Clear ()
 
             // destroy bodies
             for bodyID in physicsEngine.Bodies.Values do
@@ -2172,6 +2263,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             physicsEngine.BodyConstraintEvents.Clear ()
             physicsEngine.BodyConstraintBreakingPoints.Clear ()
             physicsEngine.BodyConstraints.Clear ()
+            physicsEngine.BodyConstraintMotorStates.Clear ()
             physicsEngine.BodyConstraintsBroken.Clear ()
 
             // clear vehicle step listeners and constraints
