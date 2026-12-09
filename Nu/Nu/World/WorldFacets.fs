@@ -4455,10 +4455,9 @@ type TerrainFacet () =
                       RenderPass = renderPass })
                 world
 
-    override this.GetAttributesInferred (entity, world) =
-        match entity.TryGetTerrainResolution world with
-        | Some resolution -> AttributesInferred.important (v3 (single (dec resolution.X)) 128.0f (single (dec resolution.Y))) v3Zero
-        | None -> AttributesInferred.important (v3 512.0f 128.0f 512.0f) v3Zero
+    // a terrain's size is only sensibly defined by users since its height map stretches over all of it, height included
+    override this.GetAttributesInferred (_, _) =
+        AttributesInferred.unimportant
 
     override this.RayCast (_, _, _) =
         [|Miss|]
