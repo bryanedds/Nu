@@ -1375,6 +1375,9 @@ type TerrainDispatcher () =
     static member Facets =
         [typeof<TerrainFacet>]
 
+    override this.GetAttributesInferred (_, _) =
+        AttributesInferred.unimportant
+
 /// Gives an entity the base behavior of wind-blown foliage covering a terrain.
 type FoliageDispatcher () =
     inherit Entity3dDispatcher (false, false, false)

@@ -4455,7 +4455,6 @@ type TerrainFacet () =
                       RenderPass = renderPass })
                 world
 
-    // a terrain's size is only sensibly defined by users since its height map stretches over all of it, height included
     override this.GetAttributesInferred (_, _) =
         AttributesInferred.unimportant
 
