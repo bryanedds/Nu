@@ -902,7 +902,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                   BodyCollisionGroup = bodyProperties.CollisionGroup
                   BodyCollisionCategories = bodyProperties.CollisionCategories
                   BodyCollisionMask = bodyProperties.CollisionMask }
-            physicsEngine.CharacterVsCharacterCollision.Add character
+            if bodyProperties.Enabled then physicsEngine.CharacterVsCharacterCollision.Add character
             character.SetCharacterVsCharacterCollision physicsEngine.CharacterVsCharacterCollision
             physicsEngine.BodyUserData.Add (innerBodyID, bodyUserData)
             physicsEngine.Bodies.Add (bodyId, innerBodyID)
@@ -1292,6 +1292,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             let motionType = JoltPhysicsEngine.computeMotionType setBodyEnabledMessage.BodyEnabled bodyType
             physicsEngine.PhysicsContext.BodyInterface.SetObjectLayer (&bodyID, &objectLayer)
             physicsEngine.PhysicsContext.BodyInterface.SetMotionType (&bodyID, motionType, Activation.Activate)
+            match physicsEngine.Characters.TryGetValue setBodyEnabledMessage.BodyId with
+            | (true, character) when physicsEngine.BodyUserData[bodyID].BodyEnabled <> setBodyEnabledMessage.BodyEnabled ->
+                if setBodyEnabledMessage.BodyEnabled
+                then physicsEngine.CharacterVsCharacterCollision.Add character
+                else physicsEngine.CharacterVsCharacterCollision.Remove character
+            | (_, _) -> ()
             physicsEngine.BodyUserData[bodyID] <- { physicsEngine.BodyUserData[bodyID] with BodyEnabled = setBodyEnabledMessage.BodyEnabled }
         | ValueNone -> ()
 
