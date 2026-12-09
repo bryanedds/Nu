@@ -871,6 +871,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             let characterSettings = CharacterVirtualSettings ()
             characterSettings.CharacterPadding <- characterProperties.CollisionPadding
             characterSettings.CollisionTolerance <- characterProperties.CollisionTolerance
+            characterSettings.MaxStrength <- characterProperties.PushForceMax
             characterSettings.EnhancedInternalEdgeRemoval <- true
             characterSettings.InnerBodyLayer <- objectLayer
             characterSettings.MaxSlopeAngle <- characterProperties.SlopeMax
