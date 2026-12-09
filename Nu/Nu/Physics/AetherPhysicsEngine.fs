@@ -197,7 +197,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         let density =
             match bodyProperties.Substance with
             | Density density -> density
-            | Mass mass -> mass / (endRadius * skinnyScalar * height * 0.5f + MathF.PI * endRadius * endRadius)
+            | Mass mass -> mass / (2.0f * endRadius * skinnyScalar * height + MathF.PI * endRadius * endRadius)
         let density = max 0.001f density // NOTE: Aether has collision reponse issue when density is 0 even if it's for a static shape!
         let offset = AetherPhysicsEngine.toPhysicsV2 transform.Translation
         let angle = transform.Rotation.Angle2d
@@ -230,7 +230,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         let density =
             match bodyProperties.Substance with
             | Density density -> density
-            | Mass mass -> mass / (width * height)
+            | Mass mass -> mass / (boxVerticalWidth * height * 0.9f + width * 0.9f * boxHorizontalHeight + MathF.PI * radius * radius)
         let density = max 0.001f density // NOTE: Aether has collision reponse issue when density is 0 even if it's for a static shape!
         let rectangleV = Common.PolygonTools.CreateRectangle (boxVerticalWidth * 0.5f, height * 0.5f * 0.9f, center, 0.0f) // scaled in height to stop corner sticking
         let rectangleH = Common.PolygonTools.CreateRectangle (width * 0.5f * 0.9f, boxHorizontalHeight * 0.5f, center, 0.0f) // scaled in width to stop corner sticking
@@ -289,9 +289,9 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         let density =
             match bodyProperties.Substance with
             | Density density -> density
-            | Mass mass ->
-                let box = points' |> Array.map (fun v -> v2 v.X v.Y) |> Box2.Enclose // TODO: perhaps use a Sphere or Circle instead?
-                mass / (box.Width * box.Height)
+            | Mass mass -> // the polygon's convex hull, as Aether builds it
+                let area = (Common.ConvexHull.GiftWrap.GetConvexHull (Common.Vertices points')).GetArea ()
+                if area > 0.0f then mass / area else mass
         let density = max 0.001f density // NOTE: Aether has collision response issue when density is 0 even if it's for a static shape!
         let bodyShape = body.CreatePolygon (Common.Vertices points', density)
         bodyShape.Tag <-
@@ -309,8 +309,11 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
             match bodyProperties.Substance with
             | Density density -> density
             | Mass mass ->
-                let box = vertices' |> Array.map (fun v -> v2 v.X v.Y) |> Box2.Enclose // TODO: perhaps use a Sphere or Circle instead?
-                mass / (box.Width * box.Height)
+                let mutable area = 0.0f
+                for triangle in Array.chunkBySize 3 vertices' do
+                    if triangle.Length = 3 then
+                        area <- area + (Common.Vertices triangle).GetArea ()
+                if area > 0.0f then mass / area else mass
         let density = max 0.001f density // NOTE: Aether has collision response issue when density is 0 even if it's for a static shape!
         let triangles = vertices' |> Array.chunkBySize 3 |> Array.map Common.Vertices |> List
         let bodyShapes = body.CreateCompoundPolygon (triangles, density)
