@@ -1196,10 +1196,13 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             let body2Id = bodyJointProperties.BodyJointTarget2
             match (physicsEngine.Bodies.TryGetValue bodyId, physicsEngine.Bodies.TryGetValue body2Id) with
             | ((true, bodyID), (true, body2ID)) ->
-                use lockMultiWrite = physicsEngine.PhysicsContext.BodyLockInterface.LockMultiWrite ([|bodyID; body2ID|].AsSpan ()) // NOTE: assuming that jolt needs write capabilities for these.
-                let body = lockMultiWrite.GetBody 0u
-                let body2 = lockMultiWrite.GetBody 1u
-                let constrain = bodyJoint.CreateBodyJoint body body2
+                let constrain =
+                    // NOTE: the lock is released before the bodies are woken and the constraint added below since those
+                    // go through the locking body interface, which would otherwise try to lock the bodies again.
+                    use lockMultiWrite = physicsEngine.PhysicsContext.BodyLockInterface.LockMultiWrite ([|bodyID; body2ID|].AsSpan ()) // NOTE: assuming that jolt needs write capabilities for these.
+                    let body = lockMultiWrite.GetBody 0u
+                    let body2 = lockMultiWrite.GetBody 1u
+                    bodyJoint.CreateBodyJoint body body2
                 constrain.Enabled <- bodyJointProperties.BodyJointEnabled && not bodyJointProperties.Broken
                 physicsEngine.PhysicsContext.BodyInterface.ActivateBody &bodyID // TODO: make sure we manually need to wake bodies acquiring constraints.
                 physicsEngine.PhysicsContext.BodyInterface.ActivateBody &body2ID // TODO: make sure we manually need to wake bodies acquiring constraints.
