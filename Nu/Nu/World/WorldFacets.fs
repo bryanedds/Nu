@@ -1636,11 +1636,9 @@ type RigidBodyFacet () =
             else World.createBody3d bodyId bodyProperties world
 
     override this.UnregisterPhysics (entity, world) =
-        let frozen = entity.GetBodyFrozen world
-        if not frozen then
-            if entity.GetIs2d world
-            then World.destroyBody2d (entity.GetBodyId world) world
-            else World.destroyBody3d (entity.GetBodyId world) world
+        if entity.GetIs2d world
+        then World.destroyBody2d (entity.GetBodyId world) world
+        else World.destroyBody3d (entity.GetBodyId world) world
 
     override this.Edit (op, entity, world) =
         match (op, entity.GetBodyType world) with
