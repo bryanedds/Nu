@@ -293,6 +293,7 @@ type Nu () =
             WorldModuleInternal.tryProcessScreen <- fun screen world -> World.tryProcessScreen screen world
             WorldModuleInternal.tryProcessGroup <- fun group world -> World.tryProcessGroup group world
             WorldModuleInternal.tryProcessEntity <- fun entity world -> World.tryProcessEntity entity world
+            WorldModuleInternal.isEntityDispatcherImSim <- fun dispatcher -> dispatcher :? EntityDispatcherImSim
             WorldModuleInternal.signal <- Nu.worldModuleSignal
             WorldModuleInternal.destroyImmediate <- fun simulant world -> World.destroyImmediate simulant world
             WorldModuleInternal.destroy <- fun simulant world -> World.destroy simulant world
@@ -482,6 +483,7 @@ module WorldModule4 =
                   CursorClient = cursorClient }
             let simulants = UMap.singleton HashIdentity.Structural collectionConfig (Game :> Simulant) None
             let entitiesIndexed = UMap.makeEmpty HashIdentity.Structural collectionConfig
+            let entitiesUpdatingOrProcessing = UMap.makeEmpty HashIdentity.Structural collectionConfig
             let worldExtension =
                 { ContextImSim = Address.empty
                   DeclaredImSim = Address.empty
@@ -510,6 +512,7 @@ module WorldModule4 =
                   Subsystems = subsystems
                   Simulants = simulants
                   EntitiesIndexed = entitiesIndexed
+                  EntitiesUpdatingOrProcessing = entitiesUpdatingOrProcessing
                   WorldExtension = worldExtension }
             let worldState =
                 { worldState with

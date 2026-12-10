@@ -253,14 +253,6 @@ module WorldModuleGame =
             let min = v2 (gameState.Eye2dCenter.X - gameState.Eye2dSize.X * 0.5f) (gameState.Eye2dCenter.Y - gameState.Eye2dSize.Y * 0.5f)
             box2 min gameState.Eye2dSize
 
-        /// Get the bounds of the 2d play zone irrespective of eye center.
-        static member getPlayBounds2dAbsolute world =
-            World.getViewBounds2dAbsolute world
-
-        /// Get the bounds of the 2d play zone relative to eye center.
-        static member getPlayBounds2dRelative world =
-            World.getViewBounds2dRelative world
-
         /// Check that the given bounds is within the 2d eye's sight irrespective of eye center.
         static member boundsInView2dAbsolute (bounds : Box2) world =
             let viewBounds = World.getViewBounds2dAbsolute world
@@ -415,28 +407,12 @@ module WorldModuleGame =
             let eyeFieldOfView = World.getEye3dFieldOfView world
             Viewport.position2dToRay3d eyeCenter eyeRotation eyeFieldOfView position windowViewport
 
-        /// Get the bounds of the 3d play zone.
-        static member getPlayBounds3d world =
-            let eyeCenter = World.getGameEye3dCenter Game.Handle world
-            let eyeBox = box3 (eyeCenter - Constants.Render.Play3dBoxSize * 0.5f) Constants.Render.Play3dBoxSize
-            let eyeFrustum = World.getGameEye3dFrustumInterior Game.Handle world
-            struct (eyeBox, eyeFrustum)
-
         /// Check that the given bounds is within the 3d eye's sight (or a light probe that may be lighting something within it).
         static member boundsInView3d lightProbe presence (bounds : Box3) world =
             Presence.intersects3d
                 (ValueSome (World.getGameEye3dFrustumInterior Game.Handle world))
                 (World.getGameEye3dFrustumExterior Game.Handle world)
                 lightProbe presence bounds
-
-        /// Check that the given bounds is within the 3d eye's play bounds.
-        static member boundsInPlay3d (bounds : Box3) world =
-            let struct (viewBox, viewFrustum) = World.getPlayBounds3d world
-            if bounds.Intersects viewBox then true
-            else
-                let containment = viewFrustum.Contains bounds
-                containment = ContainmentType.Contains ||
-                containment = ContainmentType.Intersects
 
         /// Query the octree's spatial bounds for 3D entities.
         static member getSpatialBounds3d (world : World) =
@@ -445,10 +421,6 @@ module WorldModuleGame =
         static member internal getElements2dInView set (world : World) =
             let viewBounds = World.getViewBounds2dRelative world
             Quadtree.getElementsInBounds _.VisibleInView viewBounds set world.Quadtree
-
-        static member internal getElements2dInPlay set (world : World) =
-            let playBounds = World.getPlayBounds2dRelative world
-            Quadtree.getElementsInPlay playBounds set world.Quadtree
 
         /// Get all 2d entities in the given bounds, including all uncullable entities.
         static member getEntities2dInBounds bounds set (world : World) =
@@ -470,11 +442,6 @@ module WorldModuleGame =
             World.getElements2dInView set world
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
-        /// Get all playing 2d entities needing to update for the current 2d play zone, including all uncullable entities.
-        static member getEntities2dInPlay set (world : World) =
-            World.getElements2dInPlay set world
-            Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
-
         static member internal getElements3dInBounds predicate bounds set (world : World) =
             Octree.getElementsInBounds predicate bounds set world.Octree
 
@@ -484,10 +451,6 @@ module WorldModuleGame =
         static member internal getElements3dInView set (world : World) =
             Octree.getElementsInFrustum (Octelement.visibleInView true false) world.Eye3dFrustumInterior set world.Octree
             Octree.getElementsInFrustum (Octelement.visibleInView false true) world.Eye3dFrustumExterior set world.Octree
-
-        static member internal getElements3dInPlay set (world : World) =
-            let struct (playBox, playFrustum) = World.getPlayBounds3d world
-            Octree.getElementsInPlay playBox playFrustum set world.Octree
 
         /// Get all 3d entities in the given bounds, including all uncullable entities.
         static member getEntities3dInBounds bounds set (world : World) =
@@ -539,11 +502,6 @@ module WorldModuleGame =
         /// Get all 3d light entities in the given frustum, including all uncullable lights.
         static member getLights3dInFrustum frustum set (world : World) =
             Octree.getElementsInFrustum _.Light frustum set world.Octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all playing 3d entities in the current 3d play zone, including all uncullable entities.
-        static member getEntities3dInPlay set (world : World) =
-            World.getElements3dInPlay set world
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Fetch an asset with the given tag and convert it to a value of type 'a.

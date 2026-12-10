@@ -61,7 +61,6 @@ type [<NoEquality; NoComparison>] Transform =
         val mutable private Overflow_ : single
         val mutable private Bounds3d_ : Box3
         val mutable private Presence_ : Presence
-        val mutable private PresenceOverride_ : Presence voption
         end
 
     member this.Active                  with get () = this.Flags_ &&& ActiveMask <> 0u                  and set value = this.Flags_ <- if value then this.Flags_ ||| ActiveMask else this.Flags_ &&& ~~~ActiveMask
@@ -88,7 +87,6 @@ type [<NoEquality; NoComparison>] Transform =
     member this.Bounds3dDirty           with get () = this.Flags_ &&& Bounds3dDirtyMask <> 0u           and set value = this.Flags_ <- if value then this.Flags_ ||| Bounds3dDirtyMask else this.Flags_ &&& ~~~Bounds3dDirtyMask
     member this.Elevation               with get () = this.Elevation_                                   and set value = this.Elevation_ <- value
     member this.Presence                with get () = this.Presence_                                    and set value = this.Presence_ <- value
-    member this.PresenceOverride        with get () = this.PresenceOverride_                            and set value = this.PresenceOverride_ <- value
     
     member this.OverflowAbsolute
         with get () = this.Flags_ &&& OverflowAbsoluteMask <> 0u
@@ -371,13 +369,7 @@ type [<NoEquality; NoComparison>] Transform =
         left.Size_.Equals right.Size_ &&
         left.Elevation_ = right.Elevation_ &&
         left.Overflow_ = right.Overflow_ &&
-        Presence.equals left.Presence_ right.Presence_ &&
-        match left.PresenceOverride_ with
-        | ValueSome leftPresence ->
-            match right.PresenceOverride_ with
-            | ValueSome rightPresence -> Presence.equals leftPresence rightPresence
-            | ValueNone -> false
-        | ValueNone -> match right.PresenceOverride_ with ValueSome _ -> false | ValueNone -> true
+        Presence.equals left.Presence_ right.Presence_
 
     /// Test transforms for equality.
     static member inline equals (left : Transform) (right : Transform) =
@@ -397,7 +389,6 @@ type [<NoEquality; NoComparison>] Transform =
         target.Overflow_ <- source.Overflow_
         if source.Flags_ &&& Bounds3dDirtyMask = 0u then target.Bounds3d_ <- source.Bounds3d_; target.Bounds3dDirty <- false
         target.Presence_ <- source.Presence_
-        target.PresenceOverride_ <- source.PresenceOverride_
 
     /// Assign the value of the left transform to the right.
     static member inline assign (source : Transform byref, target : Transform byref) =
@@ -422,7 +413,6 @@ type [<NoEquality; NoComparison>] Transform =
         transform.Overflow_ <- 1.0f
         transform.Bounds3d_ <- Box3 (Vector3 -0.5f, Vector3.One)
         transform.Presence_ <- Exterior
-        transform.PresenceOverride_ <- ValueNone
         transform
 
     /// Make a transform based on a perimeter.

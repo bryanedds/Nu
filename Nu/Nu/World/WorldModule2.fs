@@ -27,7 +27,8 @@ module internal WorldModuleInternal2 =
     let internal ScreenTransitionMouseX2Id = Gen.id64
     let internal ScreenTransitionKeyboardKeyId = Gen.id64
 
-    (* Cached HashSets *)
+    (* Cached Collections *)
+    let internal EntitiesCached = List<Entity> ()
     let internal HashSet2dNormalCached = HashSet (QuadelementEqualityComparer ())
     let internal HashSet3dNormalCached = HashSet (OctelementEqualityComparer ())
     let internal HashSet3dShadowCached = HashSet (OctelementEqualityComparer ())
@@ -829,13 +830,13 @@ module WorldModule2 =
             let (entities2d, entities3d) = SList.partition (fun (entity : Entity) -> entity.GetIs2d world) entities
             for entity in entities2d do
                 let entityState = World.getEntityState entity world
-                let element = Quadelement.make entityState.VisibleInView entityState.StaticInPlay entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 entity
-                Quadtree.addElement entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 element world.Quadtree
+                let element = Quadelement.make entityState.VisibleInView entityState.Presence entityState.Bounds.Box2 entity
+                Quadtree.addElement entityState.Presence entityState.Bounds.Box2 element world.Quadtree
             if SList.notEmpty entities3d then
                 for entity in entities3d do
                     let entityState = World.getEntityState entity world
-                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.StaticInPlay entityState.LightProbe entityState.Light entityState.Presence entityState.PresenceInPlay entityState.Bounds entity
-                    Octree.addElement entityState.Presence entityState.PresenceInPlay entityState.Bounds element world.Octree
+                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.LightProbe entityState.Light entityState.Presence entityState.Bounds entity
+                    Octree.addElement entityState.Presence entityState.Bounds element world.Octree
             if SList.exists (fun (entity : Entity) -> entity.Has<LightProbeFacet> world && entity.GetProbeStale world) entities3d then
                 World.requestLightMapRender world
             if SList.exists (fun (entity : Entity) -> entity.Has<Light3dFacet> world && entity.GetVistaShadowsStale world) entities3d then
@@ -846,13 +847,13 @@ module WorldModule2 =
             let (entities2d, entities3d) = SArray.partition (fun (entity : Entity) -> entity.GetIs2d world) entities
             for entity in entities2d do
                 let entityState = World.getEntityState entity world
-                let element = Quadelement.make entityState.VisibleInView entityState.StaticInPlay entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 entity
-                Quadtree.removeElement entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 element world.Quadtree
+                let element = Quadelement.make entityState.VisibleInView entityState.Presence entityState.Bounds.Box2 entity
+                Quadtree.removeElement entityState.Presence entityState.Bounds.Box2 element world.Quadtree
             if SArray.notEmpty entities3d then
                 for entity in entities3d do
                     let entityState = World.getEntityState entity world
-                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.StaticInPlay entityState.LightProbe entityState.Light entityState.Presence entityState.PresenceInPlay entityState.Bounds entity
-                    Octree.removeElement entityState.Presence entityState.PresenceInPlay entityState.Bounds element world.Octree
+                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.LightProbe entityState.Light entityState.Presence entityState.Bounds entity
+                    Octree.removeElement entityState.Presence entityState.Bounds element world.Octree
 
         static member internal registerScreenPhysics screen world =
             let entities =
@@ -1372,9 +1373,14 @@ module WorldModule2 =
                 world.Timers.UpdateGatherTimer.Restart ()
                 let game = Nu.Game.Handle
                 let screenOpt = World.getSelectedScreenOpt world
-                let groups = World.getGroups1 world
-                World.getElements3dInPlay WorldModuleInternal2.HashSet3dNormalCached world
-                World.getElements2dInPlay WorldModuleInternal2.HashSet2dNormalCached world
+                let groups = World.getGroups1 world // unselected groups too as their Process may hold top-level logic
+                match screenOpt with
+                | Some screen ->
+                    for group in World.getGroups screen world do
+                        match world.EntitiesUpdatingOrProcessing.TryGetValue group with
+                        | (true, entities) -> WorldModuleInternal2.EntitiesCached.AddRange entities
+                        | (false, _) -> ()
+                | None -> ()
                 world.Timers.UpdateGatherTimer.Stop ()
 
                 // attempt to process game
@@ -1400,18 +1406,14 @@ module WorldModule2 =
 
                 // attempt to process entities
                 world.Timers.UpdateEntitiesTimer.Restart ()
-                for element in WorldModuleInternal2.HashSet3dNormalCached do
-                    if element.Entry.GetExists world then
-                        World.tryProcessEntity zeroDelta element.Entry world
-                for element in WorldModuleInternal2.HashSet2dNormalCached do
-                    if element.Entry.GetExists world then
-                        World.tryProcessEntity zeroDelta element.Entry world
+                for entity in WorldModuleInternal2.EntitiesCached do
+                    if entity.GetExists world then
+                        World.tryProcessEntity zeroDelta entity world
                 world.Timers.UpdateEntitiesTimer.Stop ()
 
             // free cached values
             finally
-                WorldModuleInternal2.HashSet3dNormalCached.Clear ()
-                WorldModuleInternal2.HashSet2dNormalCached.Clear ()
+                WorldModuleInternal2.EntitiesCached.Clear ()
 
         static member internal sweepSimulants (world : World) =
 
@@ -1488,9 +1490,14 @@ module WorldModule2 =
                 let timeAdvancing = world.TimeAdvancing
                 let screens = World.getScreens world
                 let selectedScreenOpt = World.getSelectedScreenOpt world
-                let groups = World.getGroups1 world
-                World.getElements3dInPlay WorldModuleInternal2.HashSet3dNormalCached world
-                World.getElements2dInPlay WorldModuleInternal2.HashSet2dNormalCached world
+                let groups = World.getGroups1 world // unselected groups too as their Process may hold top-level logic
+                match selectedScreenOpt with
+                | Some screen ->
+                    for group in World.getGroups screen world do
+                        match world.EntitiesUpdatingOrProcessing.TryGetValue group with
+                        | (true, entities) -> WorldModuleInternal2.EntitiesCached.AddRange entities
+                        | (false, _) -> ()
+                | None -> ()
                 world.Timers.UpdateGatherTimer.Stop ()
 
                 // update game
@@ -1515,22 +1522,16 @@ module WorldModule2 =
 
                 // update entities
                 world.Timers.UpdateEntitiesTimer.Restart ()
-                for element in WorldModuleInternal2.HashSet3dNormalCached do
-                    if element.Entry.GetExists world && (timeAdvancing && not (element.Entry.GetStatic world) || element.Entry.GetAlwaysUpdate world) then
-                        World.updateEntity element.Entry world
-                    if element.Entry.GetExists world then
-                        World.tryProcessEntity false element.Entry world
-                for element in WorldModuleInternal2.HashSet2dNormalCached do
-                    if element.Entry.GetExists world && (timeAdvancing && not (element.Entry.GetStatic world) || element.Entry.GetAlwaysUpdate world) then
-                        World.updateEntity element.Entry world
-                    if element.Entry.GetExists world then
-                        World.tryProcessEntity false element.Entry world
+                for entity in WorldModuleInternal2.EntitiesCached do
+                    if entity.GetExists world && (timeAdvancing && not (entity.GetStatic world) || entity.GetAlwaysUpdate world) then
+                        World.updateEntity entity world
+                    if entity.GetExists world then
+                        World.tryProcessEntity false entity world
                 world.Timers.UpdateEntitiesTimer.Stop ()
 
             // free cached values
             finally
-                WorldModuleInternal2.HashSet3dNormalCached.Clear ()
-                WorldModuleInternal2.HashSet2dNormalCached.Clear ()
+                WorldModuleInternal2.EntitiesCached.Clear ()
 
         static member private postUpdateSimulants (world : World) =
 
@@ -2318,9 +2319,6 @@ module EntityDispatcherModule =
     /// The ImSim dispatcher for entities.
     type [<AbstractClass>] EntityDispatcherImSim (is2d, physical, lightProbe, light) =
         inherit EntityDispatcher (is2d, physical, lightProbe, light)
-
-        override this.PresenceOverride =
-            ValueSome Omnipresent // by default, we presume Process may produce child entities that may be referred to unconditionally
 
         override this.TryProcess (zeroDelta, entity, world) =
             let context = world.ContextImSim
@@ -3494,11 +3492,9 @@ module WorldModule3 =
                     | Some index ->
                         let staticOld = entityState.Static
                         let visibleInViewOld = entityState.VisibleInView
-                        let staticInPlayOld = entityState.StaticInPlay
                         let lightProbeOld = entityState.LightProbe
                         let lightOld = entityState.Light
                         let presenceOld = entityState.Presence
-                        let presenceInPlayOld = entityState.PresenceInPlay
                         let boundsOld = entityState.Bounds
                         World.unregisterEntityIndex (getType entityState.Facets[index]) entity world
                         if world.Imperative then
@@ -3509,8 +3505,7 @@ module WorldModule3 =
                             let entityState = { entityState with Facets = facets }
                             World.setEntityState entityState entity world
                         World.registerEntityIndex (getType facet) entity world
-                        World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
-                        World.updateEntityPresenceOverride entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld lightProbeOld lightOld presenceOld boundsOld entity world
                         World.attachEntityMissingProperties entity world
                         World.refreshEntityComputedProperties entity world
                     | None -> ()
@@ -3518,11 +3513,9 @@ module WorldModule3 =
                     if getTypeName entityState.Dispatcher = getTypeName dispatcher then
                         let staticOld = entityState.Static
                         let visibleInViewOld = entityState.VisibleInView
-                        let staticInPlayOld = entityState.StaticInPlay
                         let lightProbeOld = entityState.LightProbe
                         let lightOld = entityState.Light
                         let presenceOld = entityState.Presence
-                        let presenceInPlayOld = entityState.PresenceInPlay
                         let boundsOld = entityState.Bounds
                         let intrinsicFacetNamesOld = World.getEntityIntrinsicFacetNames entityState
                         World.unregisterEntityIndex (getType entityState.Dispatcher) entity world
@@ -3532,14 +3525,14 @@ module WorldModule3 =
                             let entityState = { entityState with Dispatcher = dispatcher }
                             World.setEntityState entityState entity world
                         World.registerEntityIndex (getType dispatcher) entity world
-                        World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                        World.updateEntityUpdatingOrProcessing entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld lightProbeOld lightOld presenceOld boundsOld entity world
                         let entityState = World.getEntityState entity world
                         let intrinsicFacetNamesNew = World.getEntityIntrinsicFacetNames entityState
                         let intrinsicFacetNamesAdded = Set.difference intrinsicFacetNamesNew intrinsicFacetNamesOld
                         let entityState = World.tryAddFacets intrinsicFacetNamesAdded entityState (Some entity) world |> Either.getRight
                         let intrinsicFacetNamesRemoved = Set.difference intrinsicFacetNamesOld intrinsicFacetNamesNew
                         let _ = World.tryRemoveFacets intrinsicFacetNamesRemoved entityState (Some entity) world |> Either.getRight
-                        World.updateEntityPresenceOverride entity world
                         World.attachEntityMissingProperties entity world
                         World.refreshEntityComputedProperties entity world
                 | _ -> ()

@@ -511,9 +511,6 @@ type SkyBoxDispatcher () =
     static member Facets =
         [typeof<SkyBoxFacet>]
 
-    override this.PresenceOverride =
-        ValueSome Omnipresent
-
 /// Gives an entity the base behavior of a physically-based atmosphere.
 type AtmosphereDispatcher () =
     inherit Entity3dDispatcher (false, false, false)
@@ -521,18 +518,12 @@ type AtmosphereDispatcher () =
     static member Facets =
         [typeof<AtmosphereFacet>]
 
-    override this.PresenceOverride =
-        ValueSome Omnipresent
-
 /// Gives an entity the base behavior of weather.
 type WeatherDispatcher () =
     inherit Entity3dDispatcher (false, false, false)
 
     static member Facets =
         [typeof<WeatherFacet>]
-
-    override this.PresenceOverride =
-        ValueSome Omnipresent
 
 [<AutoOpen>]
 module Lighting3dConfigDispatcherExtensions =
@@ -900,9 +891,6 @@ type EnvironmentDispatcher () =
          define Entity.SkyBox (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "SkyBox"|])
          define Entity.Foliages ([] : Entity Address list)
          define Entity.Waters ([] : Entity Address list)]
-
-    override this.PresenceOverride =
-        ValueSome Omnipresent
 
     override this.Register (entity, world) =
 
@@ -1397,9 +1385,6 @@ type WaterDispatcher () =
 
     static member Facets =
         [typeof<WaterFacet>]
-
-    override this.PresenceOverride =
-        ValueSome Omnipresent
 
 [<AutoOpen>]
 module Nav3dConfigDispatcherExtensions =
