@@ -679,9 +679,10 @@ type Timers =
           StallFrameCount = 0L }
 
 /// Measures the main thread's stop-the-world stalls - the runtime's execution engine suspensions, for garbage
-/// collection or otherwise, overlapping a frame's busy time (all of it but its frame pacing) - in milliseconds per
-/// frame, into Timers.StallTimes indexed by frame count modulo its length. Suspensions are reported by the
-/// runtime's events on another thread, a few milliseconds or more late, so a recent frame's stall grows as they arrive.
+/// collection or otherwise, overlapping a frame's busy time (all of it but its frame pacing) - as each frame's longest
+/// stall in milliseconds, into Timers.StallTimes indexed by frame count modulo its length. Suspensions are reported by
+/// the runtime's events on another thread, a few milliseconds or more late, so a recent frame's stall can grow as they
+/// arrive.
 /// Their timestamps are of the runtime's event clock, which is offset from Stopwatch by its session's coarse start
 /// time, so that offset is calibrated by timing forced collections.
 [<RequireQualifiedAccess>]
@@ -760,7 +761,7 @@ module StallProfiler =
                     let overlap =
                         getOverlap start end' FrameStarts[slot] FrameIdleStarts[slot] +
                         getOverlap start end' FrameIdleEnds[slot] FrameEnds[slot]
-                    timers.StallTimes[slot] <- timers.StallTimes[slot] + single overlap
+                    timers.StallTimes[slot] <- max timers.StallTimes[slot] (single overlap)
                     frameIndex <- dec frameIndex
                 SuspensionsUnattributed[i] <- SuspensionsUnattributed[dec SuspensionsUnattributed.Count]
                 SuspensionsUnattributed.RemoveAt (dec SuspensionsUnattributed.Count)
