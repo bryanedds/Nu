@@ -222,6 +222,19 @@ type [<SymbolicExpansion>] NavBuilderResultData =
           NavInteriorEdges = interiorEdges
           NavExteriorEdges = exteriorEdges }
 
+/// Light map cache operations.
+[<RequireQualifiedAccess>]
+module LightMapCache =
+
+    /// Get the file path stem of a light probe's cached light maps, which is its group's file path followed by its
+    /// surnames.
+    let getFileStem (groupFilePath : string) (surnames : string array) =
+        groupFilePath + "+" + String.Join (".", surnames)
+
+    /// Get the file path of a light probe's cached light map in raw form for the given variant name.
+    let getFilePath groupFilePath surnames (variantName : string) =
+        getFileStem groupFilePath surnames + (if String.IsNullOrEmpty variantName then "" else "+" + variantName) + ".raw"
+
 /// A cell of generated foliage instances.
 type [<ReferenceEquality>] FoliageCell =
     { Bounds : Box3

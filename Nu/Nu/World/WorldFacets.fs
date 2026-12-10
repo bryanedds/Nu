@@ -3048,6 +3048,19 @@ module LightProbeFacetExtensions =
         member this.GetProbeStale world : bool = this.Get (nameof this.ProbeStale) world
         member this.SetProbeStale (value : bool) world = this.Set (nameof this.ProbeStale) value world
         member this.ProbeStale = lens (nameof this.ProbeStale) this this.GetProbeStale this.SetProbeStale
+        member this.GetVariantName world : string = this.Get (nameof this.VariantName) world
+        member this.SetVariantName (value : string) world = this.Set (nameof this.VariantName) value world
+        member this.VariantName = lens (nameof this.VariantName) this this.GetVariantName this.SetVariantName
+        member this.GetGroupFilePathOpt world : string option = this.Get (nameof this.GroupFilePathOpt) world
+        member this.SetGroupFilePathOpt (value : string option) world = this.Set (nameof this.GroupFilePathOpt) value world
+        member this.GroupFilePathOpt = lens (nameof this.GroupFilePathOpt) this this.GetGroupFilePathOpt this.SetGroupFilePathOpt
+
+        /// Get the file path of the probe's cached light map in raw form for the given variant name, or None when the
+        /// probe has no group file path and so isn't cached.
+        member this.GetLightMapFilePathOpt (variantName : string) world =
+            match this.GetGroupFilePathOpt world with
+            | Some groupFilePath -> Some (LightMapCache.getFilePath groupFilePath this.Surnames variantName)
+            | None -> None
 
         /// Reset probe bounds around current probe position.
         member this.ResetProbeBounds world =
@@ -3068,11 +3081,6 @@ module LightProbeFacetExtensions =
 /// Augments an entity with a light probe.
 type LightProbeFacet () =
     inherit Facet (false, true, false)
-
-    static let handleProbeVisibleChange (evt : Event<ChangeData, Entity>) world =
-        let entity = evt.Subscriber
-        if evt.Data.Value :?> bool && entity.Group.GetEditing world then entity.SetProbeStale true world
-        Cascade
 
     static let handleProbeStaleChange (evt : Event<ChangeData, Entity>) world =
         if evt.Data.Value :?> bool then World.requestLightMapRender world
@@ -3153,16 +3161,17 @@ type LightProbeFacet () =
          define Entity.ExcludeGlobalLights false
          define Entity.ProbeBoundsCoupled false
          define Entity.ProbeBounds (box3 (v3Dup Constants.Render.LightProbeSizeDefault * -0.5f) (v3Dup Constants.Render.LightProbeSizeDefault))
-         nonPersistent Entity.ProbeStale false]
+         define Entity.ProbeStale true
+         define Entity.VariantName ""
+         define Entity.GroupFilePathOpt (None : string option)]
 
     override this.Register (entity, world) =
-        World.sense (nameof handleProbeVisibleChange) entity.Group.Editing.ChangeEvent entity (nameof LightProbeFacet) world
-        World.sense (nameof handleProbeVisibleChange) entity.Visible.ChangeEvent entity (nameof LightProbeFacet) world
         World.sense (nameof handleProbeStaleChange) entity.ProbeStale.ChangeEvent entity (nameof LightProbeFacet) world
         World.sense (nameof handlePositionChange) entity.Position.ChangeEvent entity (nameof LightProbeFacet) world
         World.sense (nameof handleMountOptChange) entity.MountOpt.ChangeEvent entity (nameof LightProbeFacet) world
         subscribeMount entity (entity.GetMountOpt world) world // NOTE: unsubscribed in Unregister.
-        entity.SetProbeStale true world
+        if (entity.GetGroupFilePathOpt world).IsNone then entity.SetProbeStale true world // an uncached light map renders on register
+        if entity.GetProbeStale world then World.requestLightMapRender world
 
     override this.Unregister (entity, world) =
         unsubscribeMount entity (entity.GetMountOpt world) world
@@ -3174,7 +3183,17 @@ type LightProbeFacet () =
         let ambientColor = entity.GetAmbientColor world
         let ambientBrightness = entity.GetAmbientBrightness world
         let bounds = entity.GetProbeBounds world
-        World.enqueueRenderMessage3d (RenderLightProbe { LightProbeId = id; Enabled = enabled; Origin = position; AmbientColor = ambientColor; AmbientBrightness = ambientBrightness; Bounds = bounds; RenderPass = renderPass }) world
+        let lightMapFilePathOpt = entity.GetLightMapFilePathOpt (entity.GetVariantName world) world
+        let renderLightProbe =
+            { LightProbeId = id
+              LightMapFilePathOpt = lightMapFilePathOpt
+              Enabled = enabled
+              Origin = position
+              AmbientColor = ambientColor
+              AmbientBrightness = ambientBrightness
+              Bounds = bounds
+              RenderPass = renderPass }
+        World.enqueueRenderMessage3d (RenderLightProbe renderLightProbe) world
 
     override this.RayCast (ray, entity, world) =
         let intersectionOpt = ray.Intersects (entity.GetBounds world)

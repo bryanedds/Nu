@@ -1042,10 +1042,11 @@ module Hl =
         | Some memoryType -> memoryType
         | None -> Log.fail "Failed to find suitable memory type!"
 
-    /// Record command to copy buffer to image.
-    let recordCopyBufferToImage commandBuffer width height mipLevel layer vkBuffer vkImage =
+    /// Record command to copy buffer from the given byte offset to image.
+    let recordCopyBufferToImage commandBuffer width height mipLevel layer (bufferOffset : uint64) vkBuffer vkImage =
         recordTransitionLayout false mipLevel layer 1 VkImageAspectFlags.Color Undefined TransferDst vkImage commandBuffer
         let mutable region = VkBufferImageCopy ()
+        region.bufferOffset <- bufferOffset
         region.imageSubresource <- makeSubresourceLayers mipLevel layer VkImageAspectFlags.Color
         region.imageExtent <- VkExtent3D (width, height, 1)
         DeviceApi.vkCmdCopyBufferToImage
@@ -1056,10 +1057,11 @@ module Hl =
              1u, &&region)
         recordTransitionLayout false mipLevel layer 1 VkImageAspectFlags.Color TransferDst ColorAttachmentRead vkImage commandBuffer
 
-    /// Record command to copy an image in the transfer source layout to a buffer, making the copy visible to the host
-    /// once the command buffer has finished executing.
-    let recordCopyImageToBuffer commandBuffer width height mipLevel layer vkImage vkBuffer =
+    /// Record command to copy an image in the transfer source layout to a buffer at the given byte offset, making the
+    /// copy visible to the host once the command buffer has finished executing.
+    let recordCopyImageToBuffer commandBuffer width height mipLevel layer vkImage (bufferOffset : uint64) vkBuffer =
         let mutable region = VkBufferImageCopy ()
+        region.bufferOffset <- bufferOffset
         region.imageSubresource <- makeSubresourceLayers mipLevel layer VkImageAspectFlags.Color
         region.imageExtent <- VkExtent3D (width, height, 1)
         DeviceApi.vkCmdCopyImageToBuffer (commandBuffer, vkImage, TransferSrc.VkImageLayout, vkBuffer, 1u, &&region)

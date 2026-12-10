@@ -830,9 +830,10 @@ type RenderWater =
       MaterialProperties : MaterialProperties
       RenderPass : RenderPass }
 
-/// Describes how to render a light probe.
+/// Describes how to render a light probe, whose light map is cached in its file in raw form when it has one.
 type RenderLightProbe =
     { LightProbeId : uint64
+      LightMapFilePathOpt : string option
       Enabled : bool
       Origin : Vector3
       AmbientColor : Color
@@ -1556,6 +1557,7 @@ type [<ReferenceEquality>] private RenderTasks =
       Lightnings : RenderLightning List
       Waters : RenderWater List
       LightProbes : Dictionary<uint64, struct (bool * Vector3 * Color * single * Box3)>
+      LightMapFilePathOpts : Dictionary<uint64, string option>
       LightMaps : SortableLightMap List
       LightMapRenders : uint64 HashSet
       ShadowVistaRenders : uint64 HashSet
@@ -1582,6 +1584,7 @@ type [<ReferenceEquality>] private RenderTasks =
           Lightnings = List ()
           Waters = List ()
           LightProbes = Dictionary HashIdentity.Structural
+          LightMapFilePathOpts = Dictionary HashIdentity.Structural
           LightMapRenders = HashSet HashIdentity.Structural
           ShadowVistaRenders = HashSet HashIdentity.Structural
           LightMaps = List ()
@@ -1608,7 +1611,9 @@ type [<ReferenceEquality>] private RenderTasks =
         renderTasks.SurfaceWeathers.Clear ()
         renderTasks.Lightnings.Clear ()
         renderTasks.Waters.Clear ()
-        if lightProbesIncluded then renderTasks.LightProbes.Clear ()
+        if lightProbesIncluded then
+            renderTasks.LightProbes.Clear ()
+            renderTasks.LightMapFilePathOpts.Clear ()
         renderTasks.LightMapRenders.Clear ()
         renderTasks.ShadowVistaRenders.Clear ()
         renderTasks.LightMaps.Clear ()
@@ -2097,6 +2102,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           PhysicallyBasedMaterial : PhysicallyBasedMaterial
           mutable PhysicallyBasedAttachments : PhysicallyBasedAttachments3d
           LightMaps : Dictionary<uint64, LightMap>
+          LightMapFilePathOpts : Dictionary<uint64, string option>
           mutable AtmosphereLightMapOpt : LightMap option
           mutable AtmosphereLightMapRequested : bool
           mutable LightingConfig : Lighting3dConfig
@@ -4372,6 +4378,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     Log.warnOnce ("Multiple light probe messages coming in with the same id of '" + string rlp.LightProbeId + "'.")
                     renderTasks.LightProbes.Remove rlp.LightProbeId |> ignore<bool>
                 renderTasks.LightProbes.Add (rlp.LightProbeId, struct (rlp.Enabled, rlp.Origin, rlp.AmbientColor, rlp.AmbientBrightness, rlp.Bounds))
+                renderTasks.LightMapFilePathOpts[rlp.LightProbeId] <- rlp.LightMapFilePathOpt
             | RenderLightMap rlm ->
                 match rlm with
                 | RenderSkyBoxLightMap rsblm ->
@@ -5221,6 +5228,88 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         VulkanRenderer3d.beginPipelineFrames renderer
         TextureDumpster.dump renderer.TextureDumpster renderer.VulkanContext
 
+    /// Toss a light probe's light map, if it has one.
+    static member private tossLightMap lightProbeId renderer =
+        match renderer.LightMaps.TryGetValue lightProbeId with
+        | (true, lightMap) ->
+            TextureDumpster.toss lightMap.IrradianceMap renderer.TextureDumpster
+            TextureDumpster.toss lightMap.EnvironmentFilterMap renderer.TextureDumpster
+            renderer.LightMaps.Remove lightProbeId |> ignore<bool>
+        | (false, _) -> ()
+
+    /// Load a light probe's light map from its file in raw form, replacing any existing one, which is tossed even when
+    /// loading fails so that a probe never keeps a light map that wasn't made for it.
+    static member private loadLightMap lightProbeId (filePath : string) renderer =
+
+        // toss any existing light map
+        VulkanRenderer3d.tossLightMap lightProbeId renderer
+
+        // read raw light map file, ensuring it has the size of the current light map formats
+        let irradianceFormat = renderer.IrradianceMap.ImageFormat
+        let environmentFilterFormat = renderer.EnvironmentFilterMap.ImageFormat
+        let rawSize = LightMap.getRawSize irradianceFormat environmentFilterFormat Constants.Render.EnvironmentFilterResolution
+        let bytesOpt =
+            try let bytes = File.ReadAllBytes filePath
+                if bytes.Length = rawSize then Some bytes
+                else Log.warn ("Light map file '" + filePath + "' has an unexpected size and will not be loaded."); None
+            with exn -> Log.warn ("Failed to load light map file '" + filePath + "' due to: " + scstring exn); None
+        match bytesOpt with
+        | Some bytes ->
+
+            // create irradiance and env filter maps from staged raw form
+            let stagingBuffer =
+                use bytesPin = new ArrayPin<_> (bytes)
+                VulkanBuffer.stageData rawSize bytesPin.NativeInt renderer.VulkanContext
+            let (irradianceMap, environmentFilterMap) =
+                LightMap.createMapsFromBuffer
+                    irradianceFormat environmentFilterFormat Constants.Render.EnvironmentFilterResolution
+                    stagingBuffer.VkBuffer renderer.VulkanContext.RenderCommandBuffer renderer.VulkanContext
+
+            // add light map, taking its probe's properties from the normal pass, which is where the renderer keeps
+            // light maps synchronized with their probes
+            let struct (lightProbeEnabled, lightProbeOrigin, lightProbeAmbientColor, lightProbeAmbientBrightness, lightProbeBounds) =
+                match (VulkanRenderer3d.getRenderTasks NormalPass renderer).LightProbes.TryGetValue lightProbeId with
+                | (true, lightProbe) -> lightProbe
+                | (false, _) -> struct (true, v3Zero, Color.White, 1.0f, box3Zero)
+            renderer.LightMaps[lightProbeId] <-
+                LightMap.createLightMap
+                    lightProbeEnabled lightProbeOrigin lightProbeAmbientColor lightProbeAmbientBrightness lightProbeBounds
+                    irradianceMap environmentFilterMap
+
+            // flush so the staging buffer is no longer in use when destroyed
+            VulkanRenderer3d.flush renderer
+            VulkanBuffer.destroy stagingBuffer renderer.VulkanContext
+
+        // nothing to do
+        | None -> ()
+
+    /// Save a light probe's light map to its file in raw form, if it has one.
+    static member private saveLightMap lightProbeId (filePath : string) renderer =
+        match renderer.LightMaps.TryGetValue lightProbeId with
+        | (true, lightMap) ->
+
+            // copy light map to a readback buffer in raw form, flushing so the device finishes copying it
+            let irradianceMap = lightMap.IrradianceMap
+            let environmentFilterMap = lightMap.EnvironmentFilterMap
+            let rawSize = LightMap.getRawSize irradianceMap.ImageFormat environmentFilterMap.ImageFormat Constants.Render.EnvironmentFilterResolution
+            let readbackBuffer = VulkanBuffer.create Readback rawSize renderer.VulkanContext
+            LightMap.recordCopyToBuffer irradianceMap environmentFilterMap readbackBuffer.VkBuffer renderer.VulkanContext.RenderCommandBuffer
+            VulkanRenderer3d.flush renderer
+
+            // write raw form to file
+            let bytes = Array.zeroCreate<byte> rawSize
+            use bytesPin = new ArrayPin<_> (bytes)
+            VulkanBuffer.downloadData rawSize bytesPin.NativeInt readbackBuffer renderer.VulkanContext
+            VulkanBuffer.destroy readbackBuffer renderer.VulkanContext
+            try let directoryPath = PathF.GetDirectoryName filePath
+                if not (String.IsNullOrEmpty directoryPath) then Directory.CreateDirectory directoryPath |> ignore<DirectoryInfo>
+                if File.Exists filePath then File.SetAttributes (filePath, FileAttributes.None)
+                File.WriteAllBytes (filePath, bytes)
+            with exn -> Log.warn ("Failed to save light map file '" + filePath + "' due to: " + scstring exn)
+
+        // nothing to do
+        | (false, _) -> ()
+
     static member private renderLightMaps
         frustumInterior
         frustumExterior
@@ -5277,6 +5366,27 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             TextureDumpster.toss reflectionMap renderer.TextureDumpster
         | Some _ | None -> ()
 
+        // load the cached light maps of probes whose light map file path changed, such as when first seen, unless
+        // rendering them, or cache the light maps of probes that just became cached when their files don't yet exist
+        let normalPassRenderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+        for (lightProbeId, lightMapFilePathOpt) in normalPassRenderTasks.LightMapFilePathOpts.Pairs do
+            let lightMapFilePathOptOldOpt =
+                match renderer.LightMapFilePathOpts.TryGetValue lightProbeId with
+                | (true, lightMapFilePathOptOld) -> Some lightMapFilePathOptOld
+                | (false, _) -> None
+            if lightMapFilePathOptOldOpt <> Some lightMapFilePathOpt then
+                let lightMapRendering =
+                    renderer.RenderPasses.Pairs
+                    |> Seq.exists (fun (_, renderTasks) -> renderTasks.LightMapRenders.Contains lightProbeId)
+                if not lightMapRendering then
+                    renderer.LightMapFilePathOpts[lightProbeId] <- lightMapFilePathOpt
+                    match lightMapFilePathOpt with
+                    | Some filePath ->
+                        if File.Exists filePath then VulkanRenderer3d.loadLightMap lightProbeId filePath renderer
+                        elif lightMapFilePathOptOldOpt = Some None then VulkanRenderer3d.saveLightMap lightProbeId filePath renderer
+                        else VulkanRenderer3d.tossLightMap lightProbeId renderer
+                    | None -> ()
+
         // render light maps as needed
         for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
 
@@ -5319,15 +5429,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // render light map
             match renderPass with
             | LightMapPass (lightProbeId, _) ->
-                if renderTasks.LightMapRenders.Contains lightProbeId then
+                match renderTasks.LightMapFilePathOpts.TryGetValue lightProbeId with
+                | (true, lightMapFilePathOpt) when renderTasks.LightMapRenders.Contains lightProbeId ->
 
                     // destroy any existing light map
-                    match renderer.LightMaps.TryGetValue lightProbeId with
-                    | (true, lightMap) ->
-                        TextureDumpster.toss lightMap.IrradianceMap renderer.TextureDumpster
-                        TextureDumpster.toss lightMap.EnvironmentFilterMap renderer.TextureDumpster
-                        renderer.LightMaps.Remove lightProbeId |> ignore<bool>
-                    | (false, _) -> ()
+                    VulkanRenderer3d.tossLightMap lightProbeId renderer
                             
                     // create new light map
                     match renderTasks.LightProbes.TryGetValue lightProbeId with
@@ -5372,6 +5478,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                         // add light map to cache
                         renderer.LightMaps[lightProbeId] <- lightMap
+                        renderer.LightMapFilePathOpts[lightProbeId] <- lightMapFilePathOpt
 
                         // be rid of reflection map
                         TextureDumpster.toss reflectionMap renderer.TextureDumpster
@@ -5379,8 +5486,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         // flush so the light map's render resources and reflection map are released before the next
                         VulkanRenderer3d.flush renderer
 
+                        // save light map when it's cached
+                        match lightMapFilePathOpt with
+                        | Some filePath -> VulkanRenderer3d.saveLightMap lightProbeId filePath renderer
+                        | None -> ()
+
                     | (false, _) -> ()
-                | _ -> ()
+
+                | (_, _) -> ()
+            | _ -> ()
 
     static member private renderShadow
         obstruction
@@ -6277,6 +6391,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     TextureDumpster.toss lightMapKvp.Value.IrradianceMap renderer.TextureDumpster
                     TextureDumpster.toss lightMapKvp.Value.EnvironmentFilterMap renderer.TextureDumpster
                     renderer.LightMaps.Remove lightMapKvp.Key |> ignore<bool>
+            for lightMapFilePathOptKvp in renderer.LightMapFilePathOpts do
+                if not (renderTasks.LightProbes.ContainsKey lightMapFilePathOptKvp.Key) then
+                    renderer.LightMapFilePathOpts.Remove lightMapFilePathOptKvp.Key |> ignore<bool>
 
         // ensure light maps are synchronized with any light probe changes
         for (lightMapId, lightMap) in renderer.LightMaps.Pairs do
@@ -7162,7 +7279,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // copy auto-exposure adaptation texture to readback buffer for reading back next frame
             Hl.recordCopyImageToBuffer
                 renderer.VulkanContext.RenderCommandBuffer 1 1 0 0
-                autoExposureAdaptationTexture.Image renderer.AutoExposureReadbackBuffer.VkBuffer
+                autoExposureAdaptationTexture.Image 0UL renderer.AutoExposureReadbackBuffer.VkBuffer
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead autoExposureLuminanceTexture renderer.VulkanContext.RenderCommandBuffer
 
@@ -7830,6 +7947,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               PhysicallyBasedMaterial = physicallyBasedMaterial
               PhysicallyBasedAttachments = physicallyBasedAttachments
               LightMaps = dictPlus HashIdentity.Structural []
+              LightMapFilePathOpts = dictPlus HashIdentity.Structural []
               AtmosphereLightMapOpt = None
               AtmosphereLightMapRequested = false
               LightingConfig = Lighting3dConfig.defaultConfig
@@ -7968,6 +8086,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             for lightMap in renderer.LightMaps.Values do
                 LightMap.destroyLightMap lightMap renderer.VulkanContext
             renderer.LightMaps.Clear ()
+            renderer.LightMapFilePathOpts.Clear ()
             match renderer.AtmosphereLightMapOpt with
             | Some atmosphereLightMap ->
                 LightMap.destroyLightMap atmosphereLightMap renderer.VulkanContext

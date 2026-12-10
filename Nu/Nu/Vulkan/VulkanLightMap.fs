@@ -247,7 +247,7 @@ module LightMap =
         let metadata = TextureMetadata.make resolution.X resolution.Y
         let irradianceMapInternal =
             TextureInternal.create
-                MipmapNone (AttachmentColor false) Texture2d VkImageUsageFlags.Sampled
+                MipmapNone (AttachmentColor false) Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
                 colorFormat Rgba metadata context
         let irradianceMap = EagerTexture irradianceMapInternal
 
@@ -399,7 +399,7 @@ module LightMap =
         let metadata = TextureMetadata.make resolution resolution
         let cubeMapInternal =
             TextureInternal.create
-                (MipmapManual Constants.Render.EnvironmentFilterMips) (AttachmentColor false) TextureCubeMap VkImageUsageFlags.Sampled
+                (MipmapManual Constants.Render.EnvironmentFilterMips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
                 colorFormat Rgba metadata context
         let cubeMap = EagerTexture cubeMapInternal
         
@@ -448,6 +448,65 @@ module LightMap =
           Bounds = bounds
           IrradianceMap = irradianceMap
           EnvironmentFilterMap = environmentFilterMap }
+
+    /// Get the size in bytes of a light map's raw form, which is its irradiance map followed by each face of each mip
+    /// of its environment filter map.
+    let getRawSize irradianceFormat environmentFilterFormat environmentFilterResolution =
+        let mutable size = ImageFormat.getImageSize Constants.Render.IrradianceMapCoefficients 1 irradianceFormat
+        for mip in 0 .. dec Constants.Render.EnvironmentFilterMips do
+            let mipResolution = environmentFilterResolution >>> mip
+            size <- size + ImageFormat.getImageSize mipResolution mipResolution environmentFilterFormat * 6
+        size
+
+    /// Record commands to copy a light map's irradiance and environment filter maps to a buffer in raw form.
+    let recordCopyToBuffer (irradianceMap : Texture) (environmentFilterMap : Texture) vkBuffer commandBuffer =
+
+        // copy irradiance map
+        let irradianceWidth = irradianceMap.TextureMetadata.TextureWidth
+        let irradianceHeight = irradianceMap.TextureMetadata.TextureHeight
+        Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentRead TransferSrc irradianceMap.Image commandBuffer
+        Hl.recordCopyImageToBuffer commandBuffer irradianceWidth irradianceHeight 0 0 irradianceMap.Image 0UL vkBuffer
+        Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color TransferSrc ColorAttachmentRead irradianceMap.Image commandBuffer
+
+        // copy each face of each environment filter map mip
+        let mutable offset = uint64 (ImageFormat.getImageSize irradianceWidth irradianceHeight irradianceMap.ImageFormat)
+        let mips = environmentFilterMap.MipLevels
+        Hl.recordTransitionLayout true mips 0 6 VkImageAspectFlags.Color ColorAttachmentRead TransferSrc environmentFilterMap.Image commandBuffer
+        for mip in 0 .. dec mips do
+            let mipResolution = environmentFilterMap.TextureMetadata.TextureWidth >>> mip
+            for face in 0 .. dec 6 do
+                Hl.recordCopyImageToBuffer commandBuffer mipResolution mipResolution mip face environmentFilterMap.Image offset vkBuffer
+                offset <- offset + uint64 (ImageFormat.getImageSize mipResolution mipResolution environmentFilterMap.ImageFormat)
+        Hl.recordTransitionLayout true mips 0 6 VkImageAspectFlags.Color TransferSrc ColorAttachmentRead environmentFilterMap.Image commandBuffer
+
+    /// Create a light map's irradiance and environment filter maps, recording commands to fill them from a buffer in
+    /// raw form.
+    let createMapsFromBuffer irradianceFormat environmentFilterFormat environmentFilterResolution vkBuffer commandBuffer context =
+
+        // create irradiance map from buffer
+        let irradianceWidth = Constants.Render.IrradianceMapCoefficients
+        let irradianceMetadata = TextureMetadata.make irradianceWidth 1
+        let irradianceMapInternal =
+            TextureInternal.create
+                MipmapNone AttachmentNone Texture2d VkImageUsageFlags.TransferSrc
+                irradianceFormat Rgba irradianceMetadata context
+        Hl.recordCopyBufferToImage commandBuffer irradianceWidth 1 0 0 0UL vkBuffer irradianceMapInternal.Image
+
+        // create environment filter map from buffer, filling each face of each mip
+        let mutable offset = uint64 (ImageFormat.getImageSize irradianceWidth 1 irradianceFormat)
+        let environmentFilterMetadata = TextureMetadata.make environmentFilterResolution environmentFilterResolution
+        let environmentFilterMapInternal =
+            TextureInternal.create
+                (MipmapManual Constants.Render.EnvironmentFilterMips) AttachmentNone TextureCubeMap VkImageUsageFlags.TransferSrc
+                environmentFilterFormat Rgba environmentFilterMetadata context
+        for mip in 0 .. dec Constants.Render.EnvironmentFilterMips do
+            let mipResolution = environmentFilterResolution >>> mip
+            for face in 0 .. dec 6 do
+                Hl.recordCopyBufferToImage commandBuffer mipResolution mipResolution mip face offset vkBuffer environmentFilterMapInternal.Image
+                offset <- offset + uint64 (ImageFormat.getImageSize mipResolution mipResolution environmentFilterFormat)
+
+        // fin
+        (EagerTexture irradianceMapInternal, EagerTexture environmentFilterMapInternal)
 
     /// Destroy a light map, including its irradiance environment filter maps.
     let destroyLightMap lightMap context =
