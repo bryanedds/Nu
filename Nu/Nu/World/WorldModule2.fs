@@ -1377,7 +1377,9 @@ module WorldModule2 =
                 match screenOpt with
                 | Some screen ->
                     for group in World.getGroups screen world do
-                        WorldModuleInternal2.EntitiesCached.AddRange (World.getEntities group world)
+                        match world.EntitiesUpdatingOrProcessing.TryGetValue group with
+                        | (true, entities) -> WorldModuleInternal2.EntitiesCached.AddRange entities
+                        | (false, _) -> ()
                 | None -> ()
                 world.Timers.UpdateGatherTimer.Stop ()
 
@@ -1458,7 +1460,9 @@ module WorldModule2 =
                 let screenOpt = World.getSelectedScreenOpt world
                 let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
                 for group in groups do
-                    WorldModuleInternal2.EntitiesCached.AddRange (World.getEntities group world)
+                    match world.EntitiesUpdatingOrProcessing.TryGetValue group with
+                    | (true, entities) -> WorldModuleInternal2.EntitiesCached.AddRange entities
+                    | (false, _) -> ()
                 world.Timers.PreUpdateGatherTimer.Stop ()
 
                 // pre-update game
@@ -1508,7 +1512,9 @@ module WorldModule2 =
                 match selectedScreenOpt with
                 | Some screen ->
                     for group in World.getGroups screen world do
-                        WorldModuleInternal2.EntitiesCached.AddRange (World.getEntities group world)
+                        match world.EntitiesUpdatingOrProcessing.TryGetValue group with
+                        | (true, entities) -> WorldModuleInternal2.EntitiesCached.AddRange entities
+                        | (false, _) -> ()
                 | None -> ()
                 world.Timers.UpdateGatherTimer.Stop ()
 
@@ -1557,7 +1563,9 @@ module WorldModule2 =
                 let screenOpt = World.getSelectedScreenOpt world
                 let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> []
                 for group in groups do
-                    WorldModuleInternal2.EntitiesCached.AddRange (World.getEntities group world)
+                    match world.EntitiesUpdatingOrProcessing.TryGetValue group with
+                    | (true, entities) -> WorldModuleInternal2.EntitiesCached.AddRange entities
+                    | (false, _) -> ()
                 world.Timers.PostUpdateGatherTimer.Stop ()
 
                 // post-update game
@@ -3552,6 +3560,7 @@ module WorldModule3 =
                             let entityState = { entityState with Dispatcher = dispatcher }
                             World.setEntityState entityState entity world
                         World.registerEntityIndex (getType dispatcher) entity world
+                        World.updateEntityUpdatingOrProcessing entity world
                         World.updateEntityInEntityTree staticOld visibleInViewOld lightProbeOld lightOld presenceOld boundsOld entity world
                         let entityState = World.getEntityState entity world
                         let intrinsicFacetNamesNew = World.getEntityIntrinsicFacetNames entityState
