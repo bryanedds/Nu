@@ -681,11 +681,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         | Some filePath -> Some (PathF.GetRelativePath(TargetDir, filePath).Replace("../", ""))
         | None -> None
 
-    /// Get the existing cached light map files of a light probe at the given group file path and surnames, paired with
-    /// their variant names.
-    let private getLightMapFiles groupFilePath surnames =
-        let filePath = LightMapCache.getFilePath groupFilePath surnames ""
-        let filePattern = LightMapCache.getFilePath groupFilePath surnames "*"
+    /// Get the existing cache files of an entity at the given group file path and surnames, paired with their variant
+    /// names.
+    let private getCacheFiles groupFilePath surnames =
+        let filePath = RenderCache.getFilePath groupFilePath surnames ""
+        let filePattern = RenderCache.getFilePath groupFilePath surnames "*"
         let directoryPath = PathF.GetDirectoryName filePattern
         let fileNamePattern = PathF.GetFileName filePattern
         let variantIndex = fileNamePattern.IndexOf '*'
@@ -696,37 +696,44 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 let fileName = PathF.GetFileName filePath
                 (fileName.Substring (variantIndex, fileName.Length - variantIndex - variantSuffixLength), filePath)]
 
-    /// Copy or move the cached light map files of a light probe from one group file path and surnames to another.
-    let private relocateLightMapFiles move groupFilePath surnames groupFilePath' surnames' =
-        for (variantName, filePath) in getLightMapFiles groupFilePath surnames do
-            let filePath' = LightMapCache.getFilePath groupFilePath' surnames' variantName
+    /// Copy or move the cache files of an entity from one group file path and surnames to another.
+    let private relocateCacheFiles move groupFilePath surnames groupFilePath' surnames' =
+        for (variantName, filePath) in getCacheFiles groupFilePath surnames do
+            let filePath' = RenderCache.getFilePath groupFilePath' surnames' variantName
             if filePath' <> filePath then
                 try let directoryPath = PathF.GetDirectoryName filePath'
                     if not (String.IsNullOrEmpty directoryPath) then Directory.CreateDirectory directoryPath |> ignore<DirectoryInfo>
                     if move then File.Move (filePath, filePath', true) else File.Copy (filePath, filePath', true)
-                with exn -> Log.warn ("Failed to relocate light map file '" + filePath + "' due to: " + scstring exn)
+                with exn -> Log.warn ("Failed to relocate cache file '" + filePath + "' due to: " + scstring exn)
 
-    /// Get the light probes among an entity and its descendants.
-    let rec private getLightProbes (entity : Entity) world =
-        [if entity.Has<LightProbeFacet> world then entity
-         for child in entity.GetChildren world do yield! getLightProbes child world]
+    /// Check that an entity caches its render results, as light probes do their light maps and cascaded lights do their
+    /// vista shadows.
+    let private getEntityCaches (entity : Entity) world =
+        entity.Has<LightProbeFacet> world ||
+        entity.Has<Light3dFacet> world && (entity.GetLightType world).IsCascadedLight
 
-    /// Point the light probes among copied entities and their descendants at their group's file path and mark them
-    /// stale, since they have no cached light maps of their own.
-    let private prepareCopiedLightProbes (entities : Entity seq) world =
+    /// Get the entities that cache their render results among an entity and its descendants.
+    let rec private getCachingEntities (entity : Entity) world =
+        [if getEntityCaches entity world then entity
+         for child in entity.GetChildren world do yield! getCachingEntities child world]
+
+    /// Point the caching entities among copied entities and their descendants at their group's file path and mark their
+    /// render results stale, since they have no cache files of their own.
+    let private prepareCopiedCachingEntities (entities : Entity seq) world =
         for entity in entities do
-            for lightProbe in getLightProbes entity world do
-                lightProbe.SetGroupFilePathOpt (tryGetGroupFilePath lightProbe.Group) world
-                lightProbe.SetProbeStale true world
+            for cachingEntity in getCachingEntities entity world do
+                cachingEntity.SetGroupFilePathOpt (tryGetGroupFilePath cachingEntity.Group) world
+                if cachingEntity.Has<LightProbeFacet> world then cachingEntity.SetProbeStale true world
+                if cachingEntity.Has<Light3dFacet> world then cachingEntity.SetVistaShadowsStale true world
 
-    /// Delete the cached light map files of the light probes among an entity and its descendants.
-    let private deleteLightMapFiles (entity : Entity) world =
-        for lightProbe in getLightProbes entity world do
-            match lightProbe.GetGroupFilePathOpt world with
+    /// Delete the cache files of the caching entities among an entity and its descendants.
+    let private deleteCacheFiles (entity : Entity) world =
+        for cachingEntity in getCachingEntities entity world do
+            match cachingEntity.GetGroupFilePathOpt world with
             | Some groupFilePath ->
-                for (_, filePath) in getLightMapFiles groupFilePath lightProbe.Surnames do
+                for (_, filePath) in getCacheFiles groupFilePath cachingEntity.Surnames do
                     try File.Delete filePath
-                    with exn -> Log.warn ("Failed to delete light map file '" + filePath + "' due to: " + scstring exn)
+                    with exn -> Log.warn ("Failed to delete cache file '" + filePath + "' due to: " + scstring exn)
             | None -> ()
 
     let private duplicateEntities propagate (parentOpt : Simulant option) (entities : Entity list) world =
@@ -765,7 +772,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
 
     let private duplicateSelectedEntities propagate world =
         let duplicates = duplicateEntities propagate None (getSelectedEntityRoots false world) world
-        prepareCopiedLightProbes (List.map snd duplicates) world
+        prepareCopiedCachingEntities (List.map snd duplicates) world
         ImGui.SetWindowFocus "Viewport"
         selectEntities true (duplicates |> List.map snd |> Set.ofList) world
         ShowSelectedEntity <- true
@@ -825,19 +832,19 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             | None -> Some "Cannot unparent an entity when there exists another unparented entity with the same name."
         else None
 
-    /// Rename an entity immediately, moving the cached light map files of the light probes among it and its
-    /// descendants to their new paths.
+    /// Rename an entity immediately, moving the cache files of the caching entities among it and its descendants to
+    /// their new paths.
     let private renameEntityImmediate (source : Entity) (destination : Entity) world =
-        let lightMapMoves =
-            [for lightProbe in getLightProbes source world do
-                match lightProbe.GetGroupFilePathOpt world with
+        let cacheMoves =
+            [for cachingEntity in getCachingEntities source world do
+                match cachingEntity.GetGroupFilePathOpt world with
                 | Some groupFilePath ->
-                    let surnames' = Array.append destination.Surnames (Array.skip source.Surnames.Length lightProbe.Surnames)
-                    (groupFilePath, lightProbe.Surnames, surnames')
+                    let surnames' = Array.append destination.Surnames (Array.skip source.Surnames.Length cachingEntity.Surnames)
+                    (groupFilePath, cachingEntity.Surnames, surnames')
                 | None -> ()]
         World.renameEntityImmediate source destination world
-        for (groupFilePath, surnames, surnames') in lightMapMoves do
-            relocateLightMapFiles true groupFilePath surnames groupFilePath surnames'
+        for (groupFilePath, surnames, surnames') in cacheMoves do
+            relocateCacheFiles true groupFilePath surnames groupFilePath surnames'
 
     let private tryDropEntitiesInHierarchy entities (parentOpt : Entity option) (nextOpt : Entity option) world =
         match tryGetHierarchyDropProblem entities parentOpt world with
@@ -1348,7 +1355,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             | None -> NewEntityParentOpt |> Option.map cast<Simulant> |> Option.defaultValue source.Group
         let positionSnapEir = if Snaps2dSelected then Left (a__ Snaps2d) else Right (a__ Snaps3d)
         let entity = World.pasteEntity NewEntityDistance RightClickPosition positionSnapEir pasteType source parent world
-        prepareCopiedLightProbes [entity] world
+        prepareCopiedCachingEntities [entity] world
         selectEntities true (Set.singleton entity) world
         ShowSelectedEntity <- true
         entity
@@ -1444,7 +1451,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         snapshot DeleteEntity world
         for entity in getSelectedEntityRoots false world do
             if wipePropagationTargets then World.clearPropagationTargets entity world
-            deleteLightMapFiles entity world
+            deleteCacheFiles entity world
             World.destroyEntity entity world
         selectEntities true Set.empty world
 
@@ -1514,7 +1521,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         if wipePropagationTargets then
             for entity in entities do World.clearPropagationTargets entity world
         selectEntities true Set.empty world
-        for entity in entities do deleteLightMapFiles entity world
+        for entity in entities do deleteCacheFiles entity world
         World.cutEntitiesToClipboard entities world
 
     let private tryCutSelectedEntity world =
@@ -1556,7 +1563,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let positionSnapEir = if Snaps2dSelected then Left (a__ Snaps2d) else Right (a__ Snaps3d)
             let parent = match parentOpt with Some parent -> parent | None -> SelectedGroup :> Simulant
             let entities = World.pasteEntitiesFromClipboard NewEntityDistance RightClickPosition positionSnapEir atMouse parent world
-            prepareCopiedLightProbes entities world
+            prepareCopiedCachingEntities entities world
             match entities with
             | _ :: _ ->
                 selectEntities true (Set.ofList entities) world
@@ -1579,13 +1586,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
 
     let private trySaveSelectedGroup filePath world =
 
-        // point the group's light probes at the group's file path, copying their cached light maps when it changed
+        // point the group's caching entities at the group's file path, copying their cache files when it changed
         let groupFilePath = PathF.GetRelativePath(TargetDir, filePath).Replace("../", "")
         for entity in List.ofSeq (World.getEntities SelectedGroup world) do
-            if entity.Has<LightProbeFacet> world then
+            if getEntityCaches entity world then
                 match entity.GetGroupFilePathOpt world with
                 | Some groupFilePathOld when groupFilePathOld <> groupFilePath ->
-                    relocateLightMapFiles false groupFilePathOld entity.Surnames groupFilePath entity.Surnames
+                    relocateCacheFiles false groupFilePathOld entity.Surnames groupFilePath entity.Surnames
                     entity.SetGroupFilePathOpt (Some groupFilePath) world
                 | Some _ -> ()
                 | None -> entity.SetGroupFilePathOpt (Some groupFilePath) world
@@ -3723,7 +3730,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                                 snapshot DuplicateEntity world
                                 let positionSnapEir = if Snaps2dSelected then Left (a__ Snaps2d) else Right (a__ Snaps3d)
                                 let duplicate = World.pasteEntity NewEntityDistance RightClickPosition positionSnapEir PasteAtLook entity selectedEntity world
-                                prepareCopiedLightProbes [duplicate] world
+                                prepareCopiedCachingEntities [duplicate] world
                                 selectEntities true (Set.singleton duplicate) world
                             ImGui.PopID ()
                             if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
@@ -3735,7 +3742,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                                 snapshot DuplicateEntity world
                                 let positionSnapEir = if Snaps2dSelected then Left (a__ Snaps2d) else Right (a__ Snaps3d)
                                 let duplicate = World.pasteEntity NewEntityDistance RightClickPosition positionSnapEir PasteAtLook entity selectedEntity world
-                                prepareCopiedLightProbes [duplicate] world
+                                prepareCopiedCachingEntities [duplicate] world
                                 duplicate.SetPositionLocal v3Zero world
                                 selectEntities true (Set.singleton duplicate) world
                             ImGui.PopID ()

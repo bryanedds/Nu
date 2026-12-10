@@ -871,6 +871,7 @@ type RenderLight3d =
       LightType : LightType
       ShadowingType : ShadowingType
       DesireFog : bool
+      VistaShadowFilePathOpt : string option // where a cascaded light's vista shadow is cached in raw form, if anywhere
       RenderPass : RenderPass }
 
 /// Describes how to render a billboard.
@@ -1561,6 +1562,7 @@ type [<ReferenceEquality>] private RenderTasks =
       LightMaps : SortableLightMap List
       LightMapRenders : uint64 HashSet
       ShadowVistaRenders : uint64 HashSet
+      ShadowVistaFilePathOpts : Dictionary<uint64, string option>
       Lights : SortableLight List
       DeferredStatic : Dictionary<string, Dictionary<PhysicallyBasedSurface, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
       DeferredStaticPreBatches : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
@@ -1587,6 +1589,7 @@ type [<ReferenceEquality>] private RenderTasks =
           LightMapFilePathOpts = Dictionary HashIdentity.Structural
           LightMapRenders = HashSet HashIdentity.Structural
           ShadowVistaRenders = HashSet HashIdentity.Structural
+          ShadowVistaFilePathOpts = Dictionary HashIdentity.Structural
           LightMaps = List ()
           Lights = List ()
           DeferredStatic = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus PhysicallyBasedSurfaceFns.comparer [])]
@@ -1616,6 +1619,7 @@ type [<ReferenceEquality>] private RenderTasks =
             renderTasks.LightMapFilePathOpts.Clear ()
         renderTasks.LightMapRenders.Clear ()
         renderTasks.ShadowVistaRenders.Clear ()
+        renderTasks.ShadowVistaFilePathOpts.Clear ()
         renderTasks.LightMaps.Clear ()
         renderTasks.Lights.Clear ()
 
@@ -2074,6 +2078,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           ShadowLightIdSet : uint64 HashSet
           ShadowVistas : Dictionary<uint64, struct (Texture * Matrix4x4)> // each cascaded light's vista shadow and its flipped matrix
           ShadowVistasUtilized : uint64 HashSet
+          ShadowVistaFilePathOpts : Dictionary<uint64, string option> // where each light's vista shadow is cached, if anywhere
           mutable ShadowVistaAttachmentsOpt : struct (Texture * Texture) voption // blur and depth attachments, made with the first vista
           ShadowVistaTextures : Texture array // the vista shadow of each cascaded shadow, or the white texture where it has none
           ShadowTextureLayersCleared : VkImage voption array // per shadow texture layer, the image holding just a clear
@@ -4412,7 +4417,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 if rl.ShadowingType.IsShadowing then
                     renderer.LightsDesiringShadows[rl.LightId] <- light
                 match (rl.RenderPass, rl.LightType) with
-                | (NormalPass, CascadedLight) -> renderer.ShadowVistasUtilized.Add rl.LightId |> ignore<bool>
+                | (NormalPass, CascadedLight) ->
+                    renderer.ShadowVistasUtilized.Add rl.LightId |> ignore<bool>
+                    renderTasks.ShadowVistaFilePathOpts[rl.LightId] <- rl.VistaShadowFilePathOpt
                 | (_, _) -> ()
             | RenderShadowVista rsv ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks rsv.RenderPass renderer
@@ -5769,6 +5776,94 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // actually render to shadow cascade with its own exponent
         VulkanRenderer3d.renderShadow false eye3dCenter lightOrigin shadowView shadowProjection shadowFrustum CascadedLight lightCutoff renderer.LightingConfig.LightShadowExponents[shadowCascadeLevel] shadowResolution colorAttachment depthAttachment renderTasks renderer
 
+    /// Create a texture for a cascaded light's vista shadow, which can be rendered to, sampled, saved, and loaded.
+    static member private createShadowVistaTexture (shadowResolution : Vector2i) renderer =
+        let usage = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
+        Attachment.createColorAttachment Texture2d usage Rg32f Rg shadowResolution.X shadowResolution.Y renderer.VulkanContext
+
+    /// Get the current resolution of vista shadows.
+    static member private getShadowVistaResolution () =
+        v2iDup (max (Constants.Render.ShadowVistaResolutionMax / max Constants.Render.ShadowVistaDivisor 1) 1)
+
+    /// Toss a cascaded light's vista shadow, if it has one.
+    static member private tossShadowVista lightId renderer =
+        match renderer.ShadowVistas.TryGetValue lightId with
+        | (true, struct (shadowVistaTexture, _)) ->
+            TextureDumpster.toss shadowVistaTexture renderer.TextureDumpster
+            renderer.ShadowVistas.Remove lightId |> ignore<bool>
+        | (false, _) -> ()
+
+    /// Load a cascaded light's vista shadow from its file in raw form - its flipped matrix followed by its texels -
+    /// replacing any existing one, which is tossed even when loading fails so that a light never keeps a vista shadow
+    /// that wasn't made for it.
+    static member private loadShadowVista lightId (filePath : string) renderer =
+
+        // toss any existing vista shadow
+        VulkanRenderer3d.tossShadowVista lightId renderer
+
+        // read raw vista shadow file, ensuring it has the size of the current vista shadow resolution
+        let shadowResolution = VulkanRenderer3d.getShadowVistaResolution ()
+        let texelsSize = ImageFormat.getImageSize shadowResolution.X shadowResolution.Y Rg32f
+        let matrixSize = sizeof<Matrix4x4>
+        let bytesOpt =
+            try let bytes = File.ReadAllBytes filePath
+                if bytes.Length = matrixSize + texelsSize then Some bytes
+                else Log.warn ("Vista shadow file '" + filePath + "' has an unexpected size and will not be loaded."); None
+            with exn -> Log.warn ("Failed to load vista shadow file '" + filePath + "' due to: " + scstring exn); None
+        match bytesOpt with
+        | Some bytes ->
+
+            // create vista shadow texture from staged texels
+            let shadowVistaMatrixFlipped = Runtime.InteropServices.MemoryMarshal.Read<Matrix4x4> (ReadOnlySpan (bytes, 0, matrixSize))
+            let shadowVistaTexture = VulkanRenderer3d.createShadowVistaTexture shadowResolution renderer
+            let stagingBuffer =
+                use bytesPin = new ArrayPin<_> (bytes)
+                VulkanBuffer.stageData texelsSize (bytesPin.NativeInt + nativeint matrixSize) renderer.VulkanContext
+            Hl.recordCopyBufferToImage
+                renderer.VulkanContext.RenderCommandBuffer shadowResolution.X shadowResolution.Y 0 0 0UL
+                stagingBuffer.VkBuffer shadowVistaTexture.Image
+            renderer.ShadowVistas[lightId] <- struct (shadowVistaTexture, shadowVistaMatrixFlipped)
+
+            // flush so the staging buffer is no longer in use when destroyed
+            VulkanRenderer3d.flush renderer
+            VulkanBuffer.destroy stagingBuffer renderer.VulkanContext
+
+        // nothing to do
+        | None -> ()
+
+    /// Save a cascaded light's vista shadow to its file in raw form, if it has one.
+    static member private saveShadowVista lightId (filePath : string) renderer =
+        match renderer.ShadowVistas.TryGetValue lightId with
+        | (true, struct (shadowVistaTexture, shadowVistaMatrixFlipped)) ->
+
+            // copy vista shadow to a readback buffer, flushing so the device finishes copying it
+            let shadowResolutionX = shadowVistaTexture.TextureMetadata.TextureWidth
+            let shadowResolutionY = shadowVistaTexture.TextureMetadata.TextureHeight
+            let texelsSize = ImageFormat.getImageSize shadowResolutionX shadowResolutionY Rg32f
+            let matrixSize = sizeof<Matrix4x4>
+            let readbackBuffer = VulkanBuffer.create Readback texelsSize renderer.VulkanContext
+            let commandBuffer = renderer.VulkanContext.RenderCommandBuffer
+            Texture.recordTransitionLayout ColorAttachmentRead TransferSrc shadowVistaTexture commandBuffer
+            Hl.recordCopyImageToBuffer commandBuffer shadowResolutionX shadowResolutionY 0 0 shadowVistaTexture.Image 0UL readbackBuffer.VkBuffer
+            Texture.recordTransitionLayout TransferSrc ColorAttachmentRead shadowVistaTexture commandBuffer
+            VulkanRenderer3d.flush renderer
+
+            // write flipped matrix and texels to file
+            let bytes = Array.zeroCreate<byte> (matrixSize + texelsSize)
+            let mutable matrix = shadowVistaMatrixFlipped
+            Runtime.InteropServices.MemoryMarshal.Write (Span (bytes, 0, matrixSize), &matrix)
+            use bytesPin = new ArrayPin<_> (bytes)
+            VulkanBuffer.downloadData texelsSize (bytesPin.NativeInt + nativeint matrixSize) readbackBuffer renderer.VulkanContext
+            VulkanBuffer.destroy readbackBuffer renderer.VulkanContext
+            try let directoryPath = PathF.GetDirectoryName filePath
+                if not (String.IsNullOrEmpty directoryPath) then Directory.CreateDirectory directoryPath |> ignore<DirectoryInfo>
+                if File.Exists filePath then File.SetAttributes (filePath, FileAttributes.None)
+                File.WriteAllBytes (filePath, bytes)
+            with exn -> Log.warn ("Failed to save vista shadow file '" + filePath + "' due to: " + scstring exn)
+
+        // nothing to do
+        | (false, _) -> ()
+
     static member private renderShadowVista
         (lightOrigin : Vector3)
         (lightCutoff : single)
@@ -5968,6 +6063,27 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 :> IComparable) // OPTIMIZATION: boxing here to avoid it downstream.
                 cascadedLightsArray
 
+        // load the cached vista shadows of lights whose vista shadow file path changed, such as when first seen, unless
+        // rendering them, or cache the vista shadows of lights that just became cached when their files don't yet exist
+        let normalPassRenderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+        for (lightId, shadowVistaFilePathOpt) in normalPassRenderTasks.ShadowVistaFilePathOpts.Pairs do
+            let shadowVistaFilePathOptOldOpt =
+                match renderer.ShadowVistaFilePathOpts.TryGetValue lightId with
+                | (true, shadowVistaFilePathOptOld) -> Some shadowVistaFilePathOptOld
+                | (false, _) -> None
+            if shadowVistaFilePathOptOldOpt <> Some shadowVistaFilePathOpt then
+                let shadowVistaRendering =
+                    renderer.RenderPasses.Pairs
+                    |> Seq.exists (fun (_, renderTasks) -> renderTasks.ShadowVistaRenders.Contains lightId)
+                if not shadowVistaRendering then
+                    renderer.ShadowVistaFilePathOpts[lightId] <- shadowVistaFilePathOpt
+                    match shadowVistaFilePathOpt with
+                    | Some filePath ->
+                        if File.Exists filePath then VulkanRenderer3d.loadShadowVista lightId filePath renderer
+                        elif shadowVistaFilePathOptOldOpt = Some None then VulkanRenderer3d.saveShadowVista lightId filePath renderer
+                        else VulkanRenderer3d.tossShadowVista lightId renderer
+                    | None -> ()
+
         // render vista shadows as requested, each into its light's own texture since it's kept until requested again
         for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
             match renderPass with
@@ -5994,7 +6110,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | (true, struct (shadowColorTexture, _)) ->
                         Attachment.updateColorAttachmentSize shadowResolution.X shadowResolution.Y shadowColorTexture renderer.VulkanContext
                         shadowColorTexture
-                    | (false, _) -> Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rg32f Rg shadowResolution.X shadowResolution.Y renderer.VulkanContext
+                    | (false, _) -> VulkanRenderer3d.createShadowVistaTexture shadowResolution renderer
 
                 // draw vista shadow
                 let shadowOrigin = shadowView.Inverted.Translation
@@ -6023,6 +6139,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // keep vista shadow with its flipped matrix
                 renderer.ShadowVistas[lightId] <- struct (shadowColorTexture, shadowView * shadowProjection.Flipped)
+
+                // save vista shadow when it's cached
+                let shadowVistaFilePathOpt =
+                    match normalPassRenderTasks.ShadowVistaFilePathOpts.TryGetValue lightId with
+                    | (true, shadowVistaFilePathOpt) -> shadowVistaFilePathOpt
+                    | (false, _) -> None
+                renderer.ShadowVistaFilePathOpts[lightId] <- shadowVistaFilePathOpt
+                match shadowVistaFilePathOpt with
+                | Some filePath -> VulkanRenderer3d.saveShadowVista lightId filePath renderer
+                | None -> ()
 
             | _ -> ()
 
@@ -7576,6 +7702,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let struct (shadowVistaTexture, _) = entry.Value
                 TextureDumpster.toss shadowVistaTexture renderer.TextureDumpster
                 renderer.ShadowVistas.Remove entry.Key |> ignore<bool>
+        for entry in renderer.ShadowVistaFilePathOpts do
+            if not (renderer.ShadowVistasUtilized.Contains entry.Key) then
+                renderer.ShadowVistaFilePathOpts.Remove entry.Key |> ignore<bool>
         renderer.ShadowVistasUtilized.Clear ()
 
         // destroy user-defined static models
@@ -7919,6 +8048,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               ShadowLightIdSet = hashSetPlus HashIdentity.Structural []
               ShadowVistas = dictPlus HashIdentity.Structural []
               ShadowVistasUtilized = hashSetPlus HashIdentity.Structural []
+              ShadowVistaFilePathOpts = dictPlus HashIdentity.Structural []
               ShadowVistaAttachmentsOpt = ValueNone
               ShadowVistaTextures = Array.create Constants.Render.ShadowCascadesMax whiteTexture
               ShadowTextureLayersCleared = Array.create Constants.Render.ShadowTexturesMax ValueNone
@@ -8041,6 +8171,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // destroy vista shadows and their attachments
             for struct (shadowVistaTexture, _) in renderer.ShadowVistas.Values do Texture.destroy shadowVistaTexture renderer.VulkanContext
             renderer.ShadowVistas.Clear ()
+            renderer.ShadowVistaFilePathOpts.Clear ()
             match renderer.ShadowVistaAttachmentsOpt with
             | ValueSome struct (gaussianEsmTexture, shadowDepthTexture) ->
                 Texture.destroy gaussianEsmTexture renderer.VulkanContext

@@ -222,16 +222,17 @@ type [<SymbolicExpansion>] NavBuilderResultData =
           NavInteriorEdges = interiorEdges
           NavExteriorEdges = exteriorEdges }
 
-/// Light map cache operations.
+/// Render cache operations, for render results cached in files beside their entities' group files, such as light
+/// probes' light maps and cascaded lights' vista shadows.
 [<RequireQualifiedAccess>]
-module LightMapCache =
+module RenderCache =
 
-    /// Get the file path stem of a light probe's cached light maps, which is its group's file path followed by its
+    /// Get the file path stem of an entity's cached render results, which is its group's file path followed by its
     /// surnames.
     let getFileStem (groupFilePath : string) (surnames : string array) =
         groupFilePath + "+" + String.Join (".", surnames)
 
-    /// Get the file path of a light probe's cached light map in raw form for the given variant name.
+    /// Get the file path of an entity's cached render result in raw form for the given variant name.
     let getFilePath groupFilePath surnames (variantName : string) =
         getFileStem groupFilePath surnames + (if String.IsNullOrEmpty variantName then "" else "+" + variantName) + ".raw"
 

@@ -3033,6 +3033,26 @@ type AtmosphereFacet () =
             world
 
 [<AutoOpen>]
+module RenderCacheExtensions =
+    type Entity with
+
+        // the variant and the group file path of an entity's cached render results, such as a light probe's light map or
+        // a cascaded light's vista shadow, which aren't cached when it has no group file path
+        member this.GetVariantName world : string = this.Get (nameof this.VariantName) world
+        member this.SetVariantName (value : string) world = this.Set (nameof this.VariantName) value world
+        member this.VariantName = lens (nameof this.VariantName) this this.GetVariantName this.SetVariantName
+        member this.GetGroupFilePathOpt world : string option = this.Get (nameof this.GroupFilePathOpt) world
+        member this.SetGroupFilePathOpt (value : string option) world = this.Set (nameof this.GroupFilePathOpt) value world
+        member this.GroupFilePathOpt = lens (nameof this.GroupFilePathOpt) this this.GetGroupFilePathOpt this.SetGroupFilePathOpt
+
+        /// Get the file path of the entity's cached render result in raw form for the given variant name, or None when
+        /// the entity has no group file path and so isn't cached.
+        member this.GetCacheFilePathOpt (variantName : string) world =
+            match this.GetGroupFilePathOpt world with
+            | Some groupFilePath -> Some (RenderCache.getFilePath groupFilePath this.Surnames variantName)
+            | None -> None
+
+[<AutoOpen>]
 module LightProbeFacetExtensions =
     type Entity with
 
@@ -3048,19 +3068,6 @@ module LightProbeFacetExtensions =
         member this.GetProbeStale world : bool = this.Get (nameof this.ProbeStale) world
         member this.SetProbeStale (value : bool) world = this.Set (nameof this.ProbeStale) value world
         member this.ProbeStale = lens (nameof this.ProbeStale) this this.GetProbeStale this.SetProbeStale
-        member this.GetVariantName world : string = this.Get (nameof this.VariantName) world
-        member this.SetVariantName (value : string) world = this.Set (nameof this.VariantName) value world
-        member this.VariantName = lens (nameof this.VariantName) this this.GetVariantName this.SetVariantName
-        member this.GetGroupFilePathOpt world : string option = this.Get (nameof this.GroupFilePathOpt) world
-        member this.SetGroupFilePathOpt (value : string option) world = this.Set (nameof this.GroupFilePathOpt) value world
-        member this.GroupFilePathOpt = lens (nameof this.GroupFilePathOpt) this this.GetGroupFilePathOpt this.SetGroupFilePathOpt
-
-        /// Get the file path of the probe's cached light map in raw form for the given variant name, or None when the
-        /// probe has no group file path and so isn't cached.
-        member this.GetLightMapFilePathOpt (variantName : string) world =
-            match this.GetGroupFilePathOpt world with
-            | Some groupFilePath -> Some (LightMapCache.getFilePath groupFilePath this.Surnames variantName)
-            | None -> None
 
         /// Reset probe bounds around current probe position.
         member this.ResetProbeBounds world =
@@ -3183,7 +3190,7 @@ type LightProbeFacet () =
         let ambientColor = entity.GetAmbientColor world
         let ambientBrightness = entity.GetAmbientBrightness world
         let bounds = entity.GetProbeBounds world
-        let lightMapFilePathOpt = entity.GetLightMapFilePathOpt (entity.GetVariantName world) world
+        let lightMapFilePathOpt = entity.GetCacheFilePathOpt (entity.GetVariantName world) world
         let renderLightProbe =
             { LightProbeId = id
               LightMapFilePathOpt = lightMapFilePathOpt
@@ -3379,12 +3386,15 @@ type Light3dFacet () =
             entity.SetPresence Omnipresent world
             entity.SetStatic true world
             entity.SetVistaShadowsStale true world
+            World.requestVistaShadowRender world // requested directly since its vista shadows may already be stale
         | PointLight _ | SpotLight (_, _, _) -> ()
         Cascade
 
     static let handleVisibleChange (evt : Event<ChangeData, Entity>) world =
         let entity = evt.Subscriber
-        if evt.Data.Value :?> bool && (entity.GetLightType world).IsCascadedLight then entity.SetVistaShadowsStale true world
+        if evt.Data.Value :?> bool && (entity.GetLightType world).IsCascadedLight then
+            entity.SetVistaShadowsStale true world
+            World.requestVistaShadowRender world // requested directly since its vista shadows may already be stale
         Cascade
 
     static let handleVistaShadowsStaleChange (evt : Event<ChangeData, Entity>) world =
@@ -3407,7 +3417,9 @@ type Light3dFacet () =
          define Entity.DesireFog false
          define Entity.OcclusionFade true
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
-         nonPersistent Entity.VistaShadowsStale false]
+         define Entity.VistaShadowsStale true
+         define Entity.VariantName ""
+         define Entity.GroupFilePathOpt (None : string option)]
 
     override this.Register (entity, world) =
         World.sense (nameof handleLightingChange) entity.Brightness.ChangeEvent entity (nameof Light3dFacet) world
@@ -3415,7 +3427,9 @@ type Light3dFacet () =
         World.sense (nameof handleLightTypeChange) entity.LightType.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVisibleChange) entity.Visible.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVistaShadowsStaleChange) entity.VistaShadowsStale.ChangeEvent entity (nameof Light3dFacet) world
-        if (entity.GetLightType world).IsCascadedLight then entity.SetVistaShadowsStale true world
+        if (entity.GetLightType world).IsCascadedLight then
+            if (entity.GetGroupFilePathOpt world).IsNone then entity.SetVistaShadowsStale true world // an uncached vista shadow renders on register
+            if entity.GetVistaShadowsStale world then World.requestVistaShadowRender world
 
     override this.Render (renderPass, entity, world) =
         let lightId = entity.GetId world
@@ -3431,6 +3445,7 @@ type Light3dFacet () =
         let specularity = entity.GetSpecularity world
         let shadowingType = entity.GetShadowingType world
         let desireFog = entity.GetDesireFog world
+        let vistaShadowFilePathOpt = if lightType.IsCascadedLight then entity.GetCacheFilePathOpt (entity.GetVariantName world) world else None
 
         // when occlusion fading in the normal pass, fade the light's brightness from the start of the fade to nothing
         // at its presence's limit distance from the eye, so that it dims out rather than popping out when culled
@@ -3469,6 +3484,7 @@ type Light3dFacet () =
                       LightType = lightType
                       ShadowingType = shadowingType
                       DesireFog = desireFog
+                      VistaShadowFilePathOpt = vistaShadowFilePathOpt
                       RenderPass = renderPass })
                 world
 
@@ -6240,6 +6256,7 @@ type WeatherFacet () =
                           LightType = DirectionalLight 0.0f
                           ShadowingType = NoShadowing
                           DesireFog = false
+                          VistaShadowFilePathOpt = None
                           RenderPass = renderPass })
                     world
                 World.enqueueRenderMessage3d

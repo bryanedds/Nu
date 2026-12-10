@@ -53,6 +53,7 @@ module WorldDataToken =
                       LightType = light.LightType
                       ShadowingType = NoShadowing
                       DesireFog = false
+                      VistaShadowFilePathOpt = None
                       RenderPass = renderPass }
                 World.enqueueRenderMessage3d (RenderLight3d renderLight) world
 
