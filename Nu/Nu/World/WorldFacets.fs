@@ -4150,10 +4150,9 @@ type AnimatedModelFacet () =
 
     static let handleAnimationsChange (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        let playBox = fst' (World.getPlayBounds3d world)
-        let outsidePlayBounds = entity.GetPresence world <> Omnipresent && not (entity.GetAlwaysUpdate world) && not (playBox.Intersects (entity.GetBounds world))
         let disabled = not (entity.GetEnabled world)
-        let notUpdating = world.TimeHalted || outsidePlayBounds || disabled
+        let notUpdated = entity.GetStatic world && not (entity.GetAlwaysUpdate world) // so the world doesn't update it
+        let notUpdating = world.TimeHalted || notUpdated || disabled
         if notUpdating then entity.AnimateBones world
         Cascade
 

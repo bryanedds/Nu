@@ -29,9 +29,9 @@ module QuadtreeTests =
     let makeTestElement id name =
         { Id = id; Name = name }
     
-    let makeTestQuadelement id name visibleInView staticInPlay presence presenceInPlay bounds =
+    let makeTestQuadelement id name visibleInView presence bounds =
         let element = makeTestElement id name
-        Quadelement.make visibleInView staticInPlay presence presenceInPlay bounds element
+        Quadelement.make visibleInView presence bounds element
 
     // Helper to create a standard test tree
     let makeTestTree depth size =
@@ -71,10 +71,10 @@ module QuadtreeTests =
         
         // create empty tree and add element
         let tree = makeTestTree 3 16.0f
-        let element = makeTestQuadelement 1 "test1" true false Presence.Exterior Presence.Exterior (box2 (v2 0.0f 0.0f) (v2 1.0f 1.0f))
+        let element = makeTestQuadelement 1 "test1" true Presence.Exterior (box2 (v2 0.0f 0.0f) (v2 1.0f 1.0f))
         let presence = Presence.Exterior
         let bounds = box2 (v2 0.0f 0.0f) (v2 1.0f 1.0f)
-        Quadtree.addElement presence presence bounds element tree
+        Quadtree.addElement presence bounds element tree
         
         // verify element count is one
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -86,14 +86,14 @@ module QuadtreeTests =
         
         // create tree and add elements with different presence types
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestQuadelement 1 "exterior" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
-        let element2 = makeTestQuadelement 2 "interior" true false Presence.Interior Presence.Interior (box2 (v2 5.0f 5.0f) (v2 2.0f 2.0f))
-        let element3 = makeTestQuadelement 3 "omnipresent" true false Presence.Omnipresent Presence.Omnipresent (box2 (v2 10.0f 10.0f) (v2 1.0f 1.0f))
+        let element1 = makeTestQuadelement 1 "exterior" true Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
+        let element2 = makeTestQuadelement 2 "interior" true Presence.Interior (box2 (v2 5.0f 5.0f) (v2 2.0f 2.0f))
+        let element3 = makeTestQuadelement 3 "omnipresent" true Presence.Omnipresent (box2 (v2 10.0f 10.0f) (v2 1.0f 1.0f))
         
         // add elements with different presence types
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
-        Quadtree.addElement Presence.Interior Presence.Interior (box2 (v2 5.0f 5.0f) (v2 2.0f 2.0f)) element2 tree
-        Quadtree.addElement Presence.Omnipresent Presence.Omnipresent (box2 (v2 10.0f 10.0f) (v2 1.0f 1.0f)) element3 tree
+        Quadtree.addElement Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
+        Quadtree.addElement Presence.Interior (box2 (v2 5.0f 5.0f) (v2 2.0f 2.0f)) element2 tree
+        Quadtree.addElement Presence.Omnipresent (box2 (v2 10.0f 10.0f) (v2 1.0f 1.0f)) element3 tree
         
         // verify all elements were added
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -105,11 +105,11 @@ module QuadtreeTests =
         
         // add then remove
         let tree = makeTestTree 3 16.0f
-        let element = makeTestQuadelement 1 "test1" true false Presence.Exterior Presence.Exterior (box2 (v2 0.0f 0.0f) (v2 1.0f 1.0f))
+        let element = makeTestQuadelement 1 "test1" true Presence.Exterior (box2 (v2 0.0f 0.0f) (v2 1.0f 1.0f))
         let presence = Presence.Exterior
         let bounds = box2 (v2 0.0f 0.0f) (v2 1.0f 1.0f)
-        Quadtree.addElement presence presence bounds element tree
-        Quadtree.removeElement presence presence bounds element tree
+        Quadtree.addElement presence bounds element tree
+        Quadtree.removeElement presence bounds element tree
         
         // verify element count is zero
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -121,15 +121,15 @@ module QuadtreeTests =
         
         // add element at initial position
         let tree = makeTestTree 4 32.0f
-        let element = makeTestQuadelement 1 "moving" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
+        let element = makeTestQuadelement 1 "moving" true Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
         let presence = Presence.Exterior
         let boundsOld = box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)
         let boundsNew = box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f)
-        Quadtree.addElement presence presence boundsOld element tree
+        Quadtree.addElement presence boundsOld element tree
         
         // update to new position
-        let elementNew = makeTestQuadelement 1 "moving" true false Presence.Exterior Presence.Exterior boundsNew
-        Quadtree.updateElement presence presence boundsOld presence presence boundsNew elementNew tree
+        let elementNew = makeTestQuadelement 1 "moving" true Presence.Exterior boundsNew
+        Quadtree.updateElement presence boundsOld presence boundsNew elementNew tree
         
         // query at old position should return nothing
         let resultsOld = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -146,10 +146,10 @@ module QuadtreeTests =
         
         // create elements at different locations
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestQuadelement 1 "at-origin" true false Presence.Exterior Presence.Exterior (box2 (v2 -1.0f -1.0f) (v2 2.0f 2.0f))
-        let element2 = makeTestQuadelement 2 "far-away" true false Presence.Exterior Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f))
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 -1.0f -1.0f) (v2 2.0f 2.0f)) element1 tree
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f)) element2 tree
+        let element1 = makeTestQuadelement 1 "at-origin" true Presence.Exterior (box2 (v2 -1.0f -1.0f) (v2 2.0f 2.0f))
+        let element2 = makeTestQuadelement 2 "far-away" true Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f))
+        Quadtree.addElement Presence.Exterior (box2 (v2 -1.0f -1.0f) (v2 2.0f 2.0f)) element1 tree
+        Quadtree.addElement Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f)) element2 tree
         
         // query at origin should return only first element
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -163,12 +163,12 @@ module QuadtreeTests =
         
         // create elements with different bounds
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestQuadelement 1 "inside" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
-        let element2 = makeTestQuadelement 2 "outside" true false Presence.Exterior Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f))
-        let element3 = makeTestQuadelement 3 "overlapping" true false Presence.Exterior Presence.Exterior (box2 (v2 4.0f 4.0f) (v2 2.0f 2.0f))
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f)) element2 tree
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 4.0f 4.0f) (v2 2.0f 2.0f)) element3 tree
+        let element1 = makeTestQuadelement 1 "inside" true Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
+        let element2 = makeTestQuadelement 2 "outside" true Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f))
+        let element3 = makeTestQuadelement 3 "overlapping" true Presence.Exterior (box2 (v2 4.0f 4.0f) (v2 2.0f 2.0f))
+        Quadtree.addElement Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
+        Quadtree.addElement Presence.Exterior (box2 (v2 10.0f 10.0f) (v2 2.0f 2.0f)) element2 tree
+        Quadtree.addElement Presence.Exterior (box2 (v2 4.0f 4.0f) (v2 2.0f 2.0f)) element3 tree
         
         // query bounds that should intersect elements 1 and 3
         let queryBounds = box2 (v2 0.0f 0.0f) (v2 5.0f 5.0f)
@@ -184,10 +184,10 @@ module QuadtreeTests =
 
         // create elements with different visibility states
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestQuadelement 1 "visible" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
-        let element2 = makeTestQuadelement 2 "invisible" false false Presence.Exterior Presence.Exterior (box2 (v2 3.0f 3.0f) (v2 2.0f 2.0f))
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 3.0f 3.0f) (v2 2.0f 2.0f)) element2 tree
+        let element1 = makeTestQuadelement 1 "visible" true Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
+        let element2 = makeTestQuadelement 2 "invisible" false Presence.Exterior (box2 (v2 3.0f 3.0f) (v2 2.0f 2.0f))
+        Quadtree.addElement Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
+        Quadtree.addElement Presence.Exterior (box2 (v2 3.0f 3.0f) (v2 2.0f 2.0f)) element2 tree
         
         // query bounds that should intersect visible element
         let queryBounds = box2 (v2 0.0f 0.0f) (v2 6.0f 6.0f)
@@ -198,29 +198,12 @@ module QuadtreeTests =
         Assert.Equal (1, elements[0].Entry.Id)
 
     [<Test>]
-    let ``Query in play returns non-static elements`` () =
-
-        // create elements with different presence types
-        let tree = makeTestTree 4 32.0f
-        let element1 = makeTestQuadelement 1 "dynamic" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f))
-        let element2 = makeTestQuadelement 2 "static" true true Presence.Exterior Presence.Exterior (box2 (v2 3.0f 3.0f) (v2 2.0f 2.0f))
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 2.0f 2.0f)) element1 tree
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 3.0f 3.0f) (v2 2.0f 2.0f)) element2 tree
-        
-        let queryBounds = box2 (v2 0.0f 0.0f) (v2 6.0f 6.0f)
-        let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
-        Quadtree.getElementsInPlay queryBounds results tree
-        let elements = collectElements results
-        Assert.Equal (1, elements.Length)
-        Assert.Equal (1, elements[0].Entry.Id)
-
-    [<Test>]
     let ``Omnipresent elements appear in all queries`` () =
     
         // create omnipresent element that should be returned in all queries
         let tree = makeTestTree 4 32.0f
-        let element = makeTestQuadelement 1 "omnipresent" true false Presence.Omnipresent Presence.Omnipresent (box2 (v2 100.0f 100.0f) (v2 1.0f 1.0f))
-        Quadtree.addElement Presence.Omnipresent Presence.Omnipresent (box2 (v2 100.0f 100.0f) (v2 1.0f 1.0f)) element tree
+        let element = makeTestQuadelement 1 "omnipresent" true Presence.Omnipresent (box2 (v2 100.0f 100.0f) (v2 1.0f 1.0f))
+        Quadtree.addElement Presence.Omnipresent (box2 (v2 100.0f 100.0f) (v2 1.0f 1.0f)) element tree
         
         // Query at different locations should all return the omnipresent element
         let locations = [v2 0.0f 0.0f; v2 15.0f 15.0f; v2 -10.0f -10.0f]
@@ -235,8 +218,8 @@ module QuadtreeTests =
         // create element larger than the magnitude threshold
         let tree = makeTestTree 4 32.0f
         let largeBounds = box2 (v2 0.0f 0.0f) (v2 1000.0f 1000.0f)
-        let element = makeTestQuadelement 1 "large" true false Presence.Exterior Presence.Exterior largeBounds
-        Quadtree.addElement Presence.Exterior Presence.Exterior largeBounds element tree
+        let element = makeTestQuadelement 1 "large" true Presence.Exterior largeBounds
+        Quadtree.addElement Presence.Exterior largeBounds element tree
         
         // should still be queryable
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -250,8 +233,8 @@ module QuadtreeTests =
         let tree = makeTestTree 3 16.0f
         let bounds = Quadtree.getBounds tree
         let outsideBounds = box2 (v2 (bounds.Max.X + 10.0f) (bounds.Max.Y + 10.0f)) (v2 2.0f 2.0f)
-        let element = makeTestQuadelement 1 "outside" true false Presence.Exterior Presence.Exterior outsideBounds
-        Quadtree.addElement Presence.Exterior Presence.Exterior outsideBounds element tree
+        let element = makeTestQuadelement 1 "outside" true Presence.Exterior outsideBounds
+        Quadtree.addElement Presence.Exterior outsideBounds element tree
         
         // should still be queryable
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -264,8 +247,8 @@ module QuadtreeTests =
         // add multiple elements
         let tree = makeTestTree 4 32.0f
         for i in 1..5 do
-            let element = makeTestQuadelement i ("element" + string i) true false Presence.Exterior Presence.Exterior (box2 (v2 (single i) (single i)) (v2 1.0f 1.0f))
-            Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 (single i) (single i)) (v2 1.0f 1.0f)) element tree
+            let element = makeTestQuadelement i ("element" + string i) true Presence.Exterior (box2 (v2 (single i) (single i)) (v2 1.0f 1.0f))
+            Quadtree.addElement Presence.Exterior (box2 (v2 (single i) (single i)) (v2 1.0f 1.0f)) element tree
         
         // verify elements were added
         let resultsBefore = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -285,11 +268,11 @@ module QuadtreeTests =
         
         // add element to create internal structure
         let tree = makeTestTree 4 32.0f
-        let element = makeTestQuadelement 1 "temporary" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f))
-        Quadtree.addElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f)) element tree
+        let element = makeTestQuadelement 1 "temporary" true Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f))
+        Quadtree.addElement Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f)) element tree
         
         // remove element to leave empty nodes
-        Quadtree.removeElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f)) element tree
+        Quadtree.removeElement Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f)) element tree
         
         // sweep should clean up unused nodes (this is mostly to ensure it doesn't crash)
         Quadtree.sweep tree
@@ -304,11 +287,11 @@ module QuadtreeTests =
         
         // add same element multiple times
         let tree = makeTestTree 4 32.0f
-        let element = makeTestQuadelement 1 "duplicate" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f))
+        let element = makeTestQuadelement 1 "duplicate" true Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f))
         let bounds = box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f)
-        Quadtree.addElement Presence.Exterior Presence.Exterior bounds element tree
-        Quadtree.addElement Presence.Exterior Presence.Exterior bounds element tree
-        Quadtree.addElement Presence.Exterior Presence.Exterior bounds element tree
+        Quadtree.addElement Presence.Exterior bounds element tree
+        Quadtree.addElement Presence.Exterior bounds element tree
+        Quadtree.addElement Presence.Exterior bounds element tree
         
         // should only appear once in results
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -320,8 +303,8 @@ module QuadtreeTests =
         
         // remove element that was never added
         let tree = makeTestTree 4 32.0f
-        let element = makeTestQuadelement 1 "nonexistent" true false Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f))
-        Quadtree.removeElement Presence.Exterior Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f)) element tree
+        let element = makeTestQuadelement 1 "nonexistent" true Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f))
+        Quadtree.removeElement Presence.Exterior (box2 (v2 1.0f 1.0f) (v2 1.0f 1.0f)) element tree
         
         // tree should still be functional
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
@@ -338,8 +321,8 @@ module QuadtreeTests =
             let x = (single i % 60.0f) - 30.0f
             let y = (single (i * 7) % 60.0f) - 30.0f
             let bounds = box2 (v2 x y) (v2 1.0f 1.0f)
-            let element = makeTestQuadelement i ("stress" + string i) true false Presence.Exterior Presence.Exterior bounds
-            Quadtree.addElement Presence.Exterior Presence.Exterior bounds element tree
+            let element = makeTestQuadelement i ("stress" + string i) true Presence.Exterior bounds
+            Quadtree.addElement Presence.Exterior bounds element tree
         
         // verify all elements were added
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())

@@ -337,10 +337,6 @@ module WorldEntityModule =
         member this.BodySeparationImplicitEvent = Events.BodySeparationImplicitEvent --> Game.Handle
         member this.BodyTransformEvent = Events.BodyTransformEvent --> this
 
-        /// Get the optional presence override.
-        member this.GetPresenceOverride world =
-            World.getEntityPresenceOverride this world
-
         /// Try to get a property value and type.
         member this.TryGetProperty propertyName world =
             let mutable property = Unchecked.defaultof<_>
@@ -398,12 +394,6 @@ module WorldEntityModule =
 
         /// Check that an entity is in relative to eye center.
         member this.GetInView2dRelative world = World.getEntityInView2dRelative this world
-
-        /// Check that an entity is in the play area irrespective of eye center.
-        member this.GetInPlay2dAbsolute world = World.getEntityInPlay2dAbsolute this world
-
-        /// Check that an entity is in the play area relative to eye center.
-        member this.GetInPlay2dRelative world = World.getEntityInPlay2dRelative this world
 
         /// Check that an entity is in the eye's view.
         member this.GetInView3d world = World.getEntityInView3d this world
@@ -594,9 +584,6 @@ module WorldEntityModule =
 
                 // update publish update flag
                 World.updateEntityPublishUpdateFlag destination world |> ignore<bool>
-
-                // update presence property from override
-                World.updateEntityPresenceOverride destination world
 
                 // process if needed
                 if World.getUpdatingSimulants world && World.getEntitySelected destination world then

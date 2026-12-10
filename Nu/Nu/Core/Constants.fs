@@ -161,7 +161,6 @@ module Engine =
               "PerimeterMaxLocal"
               "Bounds"
               "Imperative"
-              "PresenceOverride"
               "PublishChangeEvents"
               "PublishPreUpdates"
               "PublishUpdates"
@@ -243,7 +242,6 @@ module Render =
     let [<Uniform>] mutable ObstructionResolution = match ConfigurationManager.AppSettings["ObstructionResolution"] with null -> 1024 | value -> scvalue value
     let [<Uniform>] mutable ObstructionSpan = match ConfigurationManager.AppSettings["ObstructionSpan"] with null -> 256.0f | value -> scvalue value
     let [<Uniform>] mutable ObstructionHeight = match ConfigurationManager.AppSettings["ObstructionHeight"] with null -> 64.0f | value -> scvalue value
-    let [<Uniform>] Play3dBoxSize = Vector3 64.0f
     let [<Uniform>] WindowClearColor = Color.Zero
     let [<Uniform>] ViewportClearColor = Color.Zero // NOTE: do not change this color as the deferred lighting shader checks if position.w zero to ignore fragment.
     let [<Uniform>] AmbientClearColor = Color.One // NOTE: do not change this color as it has special meaning to the shader.

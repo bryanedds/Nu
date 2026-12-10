@@ -14,11 +14,10 @@ open Prime
 module OctelementMasks =
 
     // OPTIMIZATION: Octelement flag bit-masks for performance.
-    let [<Literal>] StaticMask =        0b00001u
-    let [<Literal>] VisibleInViewMask = 0b00010u
-    let [<Literal>] StaticInPlayMask =  0b00100u
-    let [<Literal>] LightProbeMask =    0b01000u
-    let [<Literal>] LightMask =         0b10000u
+    let [<Literal>] StaticMask =        0b0001u
+    let [<Literal>] VisibleInViewMask = 0b0010u
+    let [<Literal>] LightProbeMask =    0b0100u
+    let [<Literal>] LightMask =         0b1000u
 
 // NOTE: opening this in order to make the Octelement property implementations reasonably succinct.
 open OctelementMasks
@@ -34,30 +33,26 @@ module Octelement =
             { HashCode_ : int // OPTIMIZATION: cache hash code to increase look-up speed.
               Flags_ : uint
               Presence_ : Presence
-              PresenceInPlay_ : Presence
               Bounds_ : Box3
               Entry_ : 'e }
         member this.Static = this.Flags_ &&& StaticMask <> 0u
         member this.VisibleInView = this.Flags_ &&& VisibleInViewMask <> 0u
-        member this.StaticInPlay = this.Flags_ &&& StaticInPlayMask <> 0u
         member this.LightProbe = this.Flags_ &&& LightProbeMask <> 0u
         member this.Light = this.Flags_ &&& LightMask <> 0u
         member this.Presence = this.Presence_
-        member this.PresenceInPlay = this.PresenceInPlay_
         member this.Bounds = this.Bounds_
         member this.Entry = this.Entry_
         override this.GetHashCode () = this.HashCode_
         override this.Equals that = match that with :? Octelement<'e> as that -> this.Entry_.Equals that.Entry_ | _ -> false
 
-    let make static_ visibleInView staticInPlay lightProbe light presence presenceInPlay bounds (entry : 'e) =
+    let make static_ visibleInView lightProbe light presence bounds (entry : 'e) =
         let hashCode = entry.GetHashCode ()
         let flags =
             (if static_ then StaticMask else 0u) |||
             (if visibleInView then VisibleInViewMask else 0u) |||
-            (if staticInPlay then StaticInPlayMask else 0u) |||
             (if lightProbe then LightProbeMask else 0u) |||
             (if light then LightMask else 0u)
-        { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; PresenceInPlay_ = presenceInPlay; Bounds_ = bounds; Entry_ = entry }
+        { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; Bounds_ = bounds; Entry_ = entry }
 
     /// Check that an element is visible in a view seeing interior and / or exterior elements, where seeing interior
     /// elements also sees exterior ones (as an interior view sees out), and where omnipresent elements are always seen.
@@ -319,8 +314,6 @@ module Octree =
         private
             { LeafSize : Vector3 // TODO: consider keeping the inverse of this to avoid divides.
               Leaves : Dictionary<Vector3, 'e Octnode>
-              Omnipresent : 'e Octelement HashSet
-              OmnipresentInPlayOnly : 'e Octelement HashSet
               UbiquitousFallback : 'e Octelement HashSet
               Node : 'e Octnode
               Depth : int
@@ -342,18 +335,7 @@ module Octree =
         | (_, _) -> None
 
     /// Add an element with the given presence and bounds to the tree.
-    let addElement (presence : Presence) (presenceInPlay : Presence) bounds (element : 'e Octelement) tree =
-
-        // add to omnipresent when such
-        if presence.IsOmnipresent then
-            tree.Omnipresent.Remove element |> ignore<bool>
-            tree.Omnipresent.Add element |> ignore<bool>
-
-        // add to omnipresent-in-play-only when appropriate
-        let omnipresentInPlayOnly = not presence.IsOmnipresent && presenceInPlay.IsOmnipresent
-        if omnipresentInPlayOnly then
-            tree.OmnipresentInPlayOnly.Remove element |> ignore<bool>
-            tree.OmnipresentInPlayOnly.Add element |> ignore<bool>
+    let addElement (presence : Presence) bounds (element : 'e Octelement) tree =
 
         // add to node tree or ubiquitous fallback
         let outOfBounds = not (Octnode.isIntersectingBox bounds tree.Node)
@@ -366,16 +348,7 @@ module Octree =
             tree.UbiquitousFallback.Add element |> ignore<bool>
 
     /// Remove an element with the given presence and bounds from the tree.
-    let removeElement (presence : Presence) (presenceInPlay : Presence) bounds (element : 'e Octelement) tree =
-
-        // remove from omnipresent when appropriate
-        if presence.IsOmnipresent then
-            tree.Omnipresent.Remove element |> ignore<bool>
-
-        // remove from omnipresent-in-play-only when appropriate
-        let omnipresentInPlayOnly = not presence.IsOmnipresent && presenceInPlay.IsOmnipresent
-        if omnipresentInPlayOnly then
-            tree.OmnipresentInPlayOnly.Remove element |> ignore<bool>
+    let removeElement (presence : Presence) bounds (element : 'e Octelement) tree =
 
         // remove from node tree or ubiquitous fallback
         let inNode =
@@ -387,17 +360,7 @@ module Octree =
         else tree.UbiquitousFallback.Remove element |> ignore<bool>
 
     /// Update an existing element in the tree.
-    let updateElement (presenceOld : Presence) (presenceInPlayOld : Presence) boundsOld (presenceNew : Presence) (presenceInPlayNew : Presence) boundsNew element tree =
-
-        // update omnipresent where appropriate
-        if presenceOld.IsOmnipresent then tree.Omnipresent.Remove element |> ignore<bool>
-        if presenceNew.IsOmnipresent then tree.Omnipresent.Add element |> ignore<bool>
-
-        // update omnipresent-in-play-only where appropriate
-        let omnipresentInPlayOnlyOld = not presenceOld.IsOmnipresent && presenceInPlayOld.IsOmnipresent
-        let omnipresentInPlayOnlyNew = not presenceNew.IsOmnipresent && presenceInPlayNew.IsOmnipresent
-        if omnipresentInPlayOnlyOld then tree.OmnipresentInPlayOnly.Remove element |> ignore<bool>
-        if omnipresentInPlayOnlyNew then tree.OmnipresentInPlayOnly.Add element |> ignore<bool>
+    let updateElement (presenceOld : Presence) boundsOld (presenceNew : Presence) boundsNew element tree =
 
         // update in node tree or ubiquitous fallback
         let wasOutOfBounds = not (Octnode.isIntersectingBox boundsOld tree.Node)
@@ -433,8 +396,6 @@ module Octree =
 
     /// Clear the contents of the tree.
     let clear tree =
-        tree.Omnipresent.Clear ()
-        tree.OmnipresentInPlayOnly.Clear ()
         tree.UbiquitousFallback.Clear ()
         Octnode.clearElements tree.Node
 
@@ -466,21 +427,6 @@ module Octree =
     let getElements predicate (set : _ HashSet) tree =
         getUbiquitousElements predicate (fun _ -> true) set tree
         Octnode.getElements predicate set tree.Node
-
-    /// Get all of the playing elements in a tree, being those omnipresent in play, along with those intersected by the
-    /// given play box or play frustum that aren't static in play.
-    let getElementsInPlay (playBox : Box3) (playFrustum : Frustum) (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for omnipresent in tree.OmnipresentInPlayOnly do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            let bounds = ubiquitous.Bounds
-            if playBox.Intersects bounds || playFrustum.Intersects bounds then
-                set.Add ubiquitous |> ignore<bool>
-        let playing = fun (element : _ Octelement) -> not element.StaticInPlay
-        Octnode.getElementsInBox playing playBox set tree.Node
-        Octnode.getElementsInFrustum playing playFrustum set tree.Node
 
     /// Get the size of the tree's leaves.
     let getLeafSize tree =
@@ -517,8 +463,6 @@ module Octree =
         let bounds = box3 min size
         { Leaves = leaves
           LeafSize = leafSize
-          Omnipresent = HashSet elementComparer
-          OmnipresentInPlayOnly = HashSet elementComparer
           UbiquitousFallback = HashSet elementComparer
           Node = Octnode.make<'e> elementComparer (inc depth) bounds leaves
           Depth = depth

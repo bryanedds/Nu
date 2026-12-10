@@ -684,10 +684,6 @@ and EntityDispatcher (is2d, physical, lightProbe, light) =
          Define? OverflowAbsolute false
          Define? PropagatedDescriptorOpt Option<EntityDescriptor>.None]
 
-    /// The presence override, if any.
-    abstract PresenceOverride : Presence voption
-    default this.PresenceOverride = ValueNone
-
     /// Register an entity when adding it to a group.
     abstract Register : entity : Entity * world : World -> unit
     default this.Register (_, _) = ()
@@ -773,10 +769,6 @@ and EntityDispatcher (is2d, physical, lightProbe, light) =
 /// Dynamically augments an entity's behavior in a composable way.
 and [<DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicMethods ||| DynamicallyAccessedMemberTypes.NonPublicMethods)>]
     Facet (physical, lightProbe, light) =
-
-    /// The presence override, if any.
-    abstract PresenceOverride : Presence voption
-    default this.PresenceOverride = ValueNone
 
     /// Register a facet when adding it to an entity.
     abstract Register : entity : Entity * world : World -> unit
@@ -1284,7 +1276,6 @@ and [<ReferenceEquality; CLIMutable>] EntityState =
     member this.Static with get () = this.Transform.Static and set value = this.Transform.Static <- value
     member this.Optimized imperative = this.Transform.Optimized imperative
     member internal this.VisibleInView = this.Visible || this.AlwaysRender
-    member internal this.StaticInPlay = this.Static && not this.AlwaysUpdate
 
     member this.Protection
         with get () = this.Transform.Protection
@@ -1293,15 +1284,6 @@ and [<ReferenceEquality; CLIMutable>] EntityState =
     member this.Presence
         with get () = if this.Absolute then Omnipresent else this.Transform.Presence
         and set value = this.Transform.Presence <- value
-
-    member this.PresenceOverride
-        with get () = this.Transform.PresenceOverride
-        and set value = this.Transform.PresenceOverride <- value
-
-    member internal this.PresenceInPlay =
-        match this.PresenceOverride with
-        | ValueSome presence -> if this.Absolute then Omnipresent else presence
-        | ValueNone -> this.Presence
 
     /// Copy an entity state, invalidating the incoming reference.
     /// This is used when we want to retain an old version of an entity state in face of mutation.
@@ -1999,7 +1981,6 @@ and [<NoEquality; NoComparison>] World =
 
     member internal this.Octree =
         this.WorldState.Octree
-
     member internal this.AmbientState =
         this.WorldState.AmbientState
 
