@@ -3246,6 +3246,9 @@ module Light3dFacetExtensions =
         member this.GetDesireFog world : bool = this.Get (nameof this.DesireFog) world
         member this.SetDesireFog (value : bool) world = this.Set (nameof this.DesireFog) value world
         member this.DesireFog = lens (nameof this.DesireFog) this this.GetDesireFog this.SetDesireFog
+        member this.GetOcclusionFade world : bool = this.Get (nameof this.OcclusionFade) world
+        member this.SetOcclusionFade (value : bool) world = this.Set (nameof this.OcclusionFade) value world
+        member this.OcclusionFade = lens (nameof this.OcclusionFade) this this.GetOcclusionFade this.SetOcclusionFade
         member this.GetTerrain world : Entity Address = this.Get (nameof this.Terrain) world
         member this.SetTerrain (value : Entity Address) world = this.Set (nameof this.Terrain) value world
         member this.Terrain = lens (nameof this.Terrain) this this.GetTerrain this.SetTerrain
@@ -3383,6 +3386,7 @@ type Light3dFacet () =
          define Entity.LightType (PointLight (0.0f, None))
          define Entity.ShadowingType NoShadowing
          define Entity.DesireFog false
+         define Entity.OcclusionFade true
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
          nonPersistent Entity.VistaShadowsStale false]
 
@@ -3408,23 +3412,46 @@ type Light3dFacet () =
         let specularity = entity.GetSpecularity world
         let shadowingType = entity.GetShadowingType world
         let desireFog = entity.GetDesireFog world
-        World.enqueueRenderMessage3d
-            (RenderLight3d
-                { LightId = lightId
-                  Origin = origin
-                  Rotation = rotation
-                  Direction = direction
-                  Color = color
-                  Brightness = brightness
-                  AttenuationLinear = attenuationLinear
-                  AttenuationQuadratic = attenuationQuadratic
-                  Specularity = specularity
-                  LightCutoff = lightCutoff
-                  LightType = lightType
-                  ShadowingType = shadowingType
-                  DesireFog = desireFog
-                  RenderPass = renderPass })
-            world
+
+        // when occlusion fading in the normal pass, fade the light's brightness from the start of the fade to nothing
+        // at its presence's limit distance from the eye, so that it dims out rather than popping out when culled
+        let fade =
+            match renderPass with
+            | NormalPass when entity.GetOcclusionFade world ->
+                let limitDistanceOpt =
+                    match entity.GetPresence world with
+                    | Interior -> ValueSome Constants.Render.FarPlaneDistanceInterior
+                    | Exterior -> ValueSome Constants.Render.FarPlaneDistanceExterior
+                    | Omnipresent -> ValueNone
+                match limitDistanceOpt with
+                | ValueSome limitDistance when limitDistance > 0.0f ->
+                    let fadeStart = limitDistance * Constants.Render.LightOcclusionFadeStart
+                    let distance = (origin - world.Eye3dCenter).Magnitude
+                    if distance <= fadeStart then 1.0f
+                    elif distance >= limitDistance then 0.0f
+                    else (limitDistance - distance) / (limitDistance - fadeStart)
+                | ValueSome _ | ValueNone -> 1.0f
+            | _ -> 1.0f
+
+        // render unless faded out
+        if fade > 0.0f then
+            World.enqueueRenderMessage3d
+                (RenderLight3d
+                    { LightId = lightId
+                      Origin = origin
+                      Rotation = rotation
+                      Direction = direction
+                      Color = color
+                      Brightness = brightness * fade
+                      AttenuationLinear = attenuationLinear
+                      AttenuationQuadratic = attenuationQuadratic
+                      Specularity = specularity
+                      LightCutoff = lightCutoff
+                      LightType = lightType
+                      ShadowingType = shadowingType
+                      DesireFog = desireFog
+                      RenderPass = renderPass })
+                world
 
     override this.RayCast (ray, entity, world) =
         let boundsSize = v3Dup 0.25f

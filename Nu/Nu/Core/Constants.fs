@@ -430,6 +430,7 @@ module Render =
     let [<Literal>] LightCutoffDefault = 3.0f
     let [<Uniform>] AttenuationLinearDefault = 1.0f / (BrightnessDefault * LightCutoffDefault)
     let [<Uniform>] AttenuationQuadraticDefault = 1.0f / (BrightnessDefault * pown LightCutoffDefault 2)
+    let [<Literal>] LightOcclusionFadeStart = 0.75f // fraction of a presence limit distance where lights begin fading
     let [<Uniform>] AlbedoDefault = Color.White
     let [<Uniform>] RoughnessDefault = 1.0f
     let [<Literal>] MetallicDefault = 1.0f
