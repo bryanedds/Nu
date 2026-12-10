@@ -2219,21 +2219,19 @@ module WorldModule2 =
                                                                         // pace frame when enabled
                                                                         if world.FramePacing then
                                                                             let frameTimeMinimum = GameTime.DesiredFrameTimeMinimum
+                                                                            StallProfiler.beginIdle ()
                                                                             while world.Timers.MainThreadTimer.Elapsed.TotalSeconds < frameTimeMinimum do
                                                                                 let timeToSleep = frameTimeMinimum - world.Timers.MainThreadTimer.Elapsed.TotalSeconds
                                                                                 if timeToSleep > 0.008 then Thread.Sleep 7
                                                                                 elif timeToSleep > 0.004 then Thread.Sleep 3
                                                                                 elif timeToSleep > 0.002 then Thread.Sleep 1
                                                                                 else Thread.Yield () |> ignore<bool>
+                                                                            StallProfiler.endIdle ()
 
                                                                     // process main thread timer
                                                                     world.Timers.MainThreadTimer.Restart ()
 
                                                                     // process additional frame time recording
-                                                                    let gcTotalTime = GC.GetTotalPauseDuration ()
-                                                                    let gcFrameTime = gcTotalTime - world.Timers.GcTotalTime
-                                                                    world.Timers.GcTotalTime <- gcTotalTime
-                                                                    world.Timers.GcFrameTime <- gcFrameTime
                                                                     world.Timers.ImGuiTime <- world.Timers.ImGuiTimer.Elapsed
 
                                                                     // process imgui frame
@@ -2290,6 +2288,7 @@ module WorldModule2 =
 
                                                                     // process time and recur
                                                                     world.Timers.FrameTimer.Stop ()
+                                                                    StallProfiler.endFrame world.Timers
                                                                     World.setEndFrameProcessingStarted false world
                                                                     World.processTime world
                                                                     if world.TimeAdvancing then

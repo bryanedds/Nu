@@ -19,19 +19,38 @@ open System.Threading
 open SDL
 open Prime
 
-/// GC event listener. Currently just logs whenever an object larger than 85k is allocated to notify user of possible
-/// LOH churn.
+/// GC event listener. Reports the runtime's execution engine suspensions to Stalls, and when GC debugging,
+/// logs whenever an object larger than 85k is allocated to notify user of possible LOH churn.
 type private GcEventListener () =
     inherit EventListener ()
 
     static let mutable InstanceOpt = null
+    static let mutable Verbose = false // whether to receive allocation ticks, set before construction enables events
+    let mutable suspensionStartTicks = -1L
+    let mutable suspensionInduced = false
 
     override this.OnEventSourceCreated (eventSource : EventSource) =
         if eventSource.Name = "Microsoft-Windows-DotNETRuntime" then
             let gcEventsKeyword = Branchless.reinterpret 0x1L
-            base.EnableEvents (eventSource, EventLevel.Verbose, gcEventsKeyword)
+            let level = if Verbose then EventLevel.Verbose else EventLevel.Informational
+            base.EnableEvents (eventSource, level, gcEventsKeyword)
 
     override this.OnEventWritten (eventData : EventWrittenEventArgs) =
+        match eventData.EventName with
+        | "GCSuspendEEBegin_V1" ->
+            suspensionStartTicks <- eventData.TimeStamp.Ticks
+            suspensionInduced <- false
+        | "GCStart_V2" when notNull eventData.PayloadNames ->
+            match eventData.PayloadNames.IndexOf "Reason" with
+            | -1 -> ()
+            | reasonIndex ->
+                match eventData.Payload[reasonIndex] with
+                | :? uint32 as reason -> suspensionInduced <- reason = 1u // induced, as by GC.Collect
+                | _ -> ()
+        | "GCRestartEEEnd_V1" when suspensionStartTicks >= 0L ->
+            StallProfiler.addSuspension suspensionStartTicks eventData.TimeStamp.Ticks suspensionInduced
+            suspensionStartTicks <- -1L
+        | _ -> ()
         if eventData.EventName = "GCAllocationTick_V4" && notNull eventData.Payload && eventData.Payload.Count >= 9 then
             match eventData.Payload[8] with
             | :? uint64 as allocSize when allocSize >= uint64 Constants.Runtime.LohSize ->
@@ -41,10 +60,12 @@ type private GcEventListener () =
                 | _ -> ()
             | _ -> ()
 
-    /// Initialize listener when gcDebug is true.
+    /// Initialize listener, receiving allocation ticks when gcDebug is true, then calibrate stall timing.
     static member init gcDebug =
-        if gcDebug && isNull InstanceOpt then
+        if isNull InstanceOpt then
+            Verbose <- gcDebug
             InstanceOpt <- new GcEventListener ()
+            StallProfiler.calibrate ()
 
 /// Platform-specific operations.
 [<RequireQualifiedAccess>]

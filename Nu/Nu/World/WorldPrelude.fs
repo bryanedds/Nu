@@ -637,12 +637,11 @@ type Timers =
       mutable MainThreadTime : TimeSpan
       ImGuiTimer : Stopwatch
       mutable ImGuiTime : TimeSpan
-      mutable GcTotalTime : TimeSpan
-      mutable GcFrameTime : TimeSpan }
+      StallTimes : single array
+      mutable StallFrameCount : int64 }
 
     /// Make timers.
     static member make () =
-        let gcTime = GC.GetTotalPauseDuration ()
         { InputTimer = Stopwatch ()
           PhysicsTimer = Stopwatch ()
           PreUpdateTimer = Stopwatch ()
@@ -676,8 +675,256 @@ type Timers =
           MainThreadTime = TimeSpan.Zero
           ImGuiTimer = Stopwatch ()
           ImGuiTime = TimeSpan.Zero
-          GcTotalTime = gcTime
-          GcFrameTime = gcTime }
+          StallTimes = Array.zeroCreate Constants.Runtime.StallHistoryLength
+          StallFrameCount = 0L }
+
+/// Measures the main thread's stop-the-world stalls - the runtime's execution engine suspensions, for garbage
+/// collection or otherwise, overlapping a frame's busy time (all of it but its frame pacing) - in milliseconds per
+/// frame, into Timers.StallTimes indexed by frame count modulo its length. Suspensions are reported by the
+/// runtime's events on another thread, a few milliseconds or more late, so a recent frame's stall grows as they arrive.
+/// Their timestamps are of the runtime's event clock, which is offset from Stopwatch by its session's coarse start
+/// time, so that offset is calibrated by timing forced collections.
+[<RequireQualifiedAccess>]
+module StallProfiler =
+
+    let private HistoryLength = Constants.Runtime.StallHistoryLength
+    let private UncalibratedMax = 4096
+    let private Suspensions = System.Collections.Concurrent.ConcurrentQueue<struct (double * double * bool)> ()
+    let private SuspensionsUncalibrated = List<struct (double * double)> () // event clock ms
+    let private SuspensionsUnattributed = List<struct (double * double)> () // stopwatch ms
+    let private Calibrations = List<struct (double * double)> () // stopwatch ms before and after each forced collection
+    let private CalibrationSuspensions = List<struct (double * double)> () // event clock ms
+    let private FrameStarts = Array.zeroCreate<double> HistoryLength
+    let private FrameIdleStarts = Array.zeroCreate<double> HistoryLength
+    let private FrameIdleEnds = Array.zeroCreate<double> HistoryLength
+    let private FrameEnds = Array.zeroCreate<double> HistoryLength
+    let mutable private OffsetOpt = ValueNone // event clock ms less stopwatch ms
+    let mutable private IdleStartOpt = ValueNone
+    let mutable private IdleEndOpt = ValueNone
+
+    let private getStopwatchMs () =
+        double (Stopwatch.GetTimestamp ()) * 1000.0 / double Stopwatch.Frequency
+
+    let private getOverlap start end' start2 end2 =
+        max 0.0 (min end' end2 - max start start2)
+
+    /// Add a suspension reported by the runtime by its event clock's start and end ticks. Thread-safe.
+    let addSuspension (startTicks : int64) (endTicks : int64) induced =
+        Suspensions.Enqueue struct (double startTicks / 10000.0, double endTicks / 10000.0, induced)
+
+    /// Calibrate the event clock's offset from Stopwatch by timing forced gen 0 collections, whose suspensions arrive
+    /// flagged as induced. Call once, on the main thread, after the runtime's suspension events are listened to.
+    let calibrate () =
+        for _ in 0 .. dec Constants.Runtime.StallCalibrations do
+            let before = getStopwatchMs ()
+            GC.Collect (0, GCCollectionMode.Forced, true)
+            let after = getStopwatchMs ()
+            Calibrations.Add struct (before, after)
+
+    /// Mark the start of the main thread idling, as when it paces a frame.
+    let beginIdle () =
+        IdleStartOpt <- ValueSome (getStopwatchMs ())
+
+    /// Mark the end of the main thread idling.
+    let endIdle () =
+        IdleEndOpt <- ValueSome (getStopwatchMs ())
+
+    let private tryCalibrate () =
+
+        // a suspension of a timed collection started and ended inside its timing, bounding the clocks' offset
+        if OffsetOpt.IsNone && Calibrations.Count > 0 && CalibrationSuspensions.Count = Calibrations.Count then
+            let mutable offsetMin = Double.NegativeInfinity
+            let mutable offsetMax = Double.PositiveInfinity
+            for i in 0 .. dec Calibrations.Count do
+                let struct (before, after) = Calibrations[i]
+                let struct (start, end') = CalibrationSuspensions[i]
+                offsetMin <- max offsetMin (end' - after)
+                offsetMax <- min offsetMax (start - before)
+            if offsetMin > offsetMax then
+                Log.warn "Stall clock calibration was inconsistent; stall times may be misattributed to frames."
+            OffsetOpt <- ValueSome ((offsetMin + offsetMax) * 0.5)
+
+    let private attributeSuspensions (timers : Timers) =
+
+        // attribute each suspension to the frames it overlaps once the latest frame has ended after it
+        let frameCount = timers.StallFrameCount
+        let frameIndexOldest = max 0L (frameCount - int64 HistoryLength)
+        let frameEndLatest = FrameEnds[int ((frameCount - 1L) % int64 HistoryLength)]
+        let mutable i = 0
+        while i < SuspensionsUnattributed.Count do
+            let struct (start, end') = SuspensionsUnattributed[i]
+            if end' <= frameEndLatest then
+                let mutable frameIndex = dec frameCount
+                while frameIndex >= frameIndexOldest && FrameEnds[int (frameIndex % int64 HistoryLength)] > start do
+                    let slot = int (frameIndex % int64 HistoryLength)
+                    let overlap =
+                        getOverlap start end' FrameStarts[slot] FrameIdleStarts[slot] +
+                        getOverlap start end' FrameIdleEnds[slot] FrameEnds[slot]
+                    timers.StallTimes[slot] <- timers.StallTimes[slot] + single overlap
+                    frameIndex <- dec frameIndex
+                SuspensionsUnattributed[i] <- SuspensionsUnattributed[dec SuspensionsUnattributed.Count]
+                SuspensionsUnattributed.RemoveAt (dec SuspensionsUnattributed.Count)
+            else i <- inc i
+
+    /// Mark the end of a frame, just after its frame timer has stopped, attributing to the frames in history the
+    /// suspensions reported so far.
+    let endFrame (timers : Timers) =
+
+        // record frame
+        let frameEnd = getStopwatchMs ()
+        let slot = int (timers.StallFrameCount % int64 HistoryLength)
+        FrameStarts[slot] <- frameEnd - timers.FrameTimer.Elapsed.TotalMilliseconds
+        FrameIdleStarts[slot] <- match IdleStartOpt with ValueSome idleStart -> idleStart | ValueNone -> frameEnd
+        FrameIdleEnds[slot] <- match IdleEndOpt with ValueSome idleEnd -> idleEnd | ValueNone -> frameEnd
+        FrameEnds[slot] <- frameEnd
+        timers.StallTimes[slot] <- 0.0f
+        timers.StallFrameCount <- inc timers.StallFrameCount
+        IdleStartOpt <- ValueNone
+        IdleEndOpt <- ValueNone
+
+        // collect reported suspensions, using those of the timed collections to calibrate
+        let mutable suspension = Unchecked.defaultof<_>
+        while Suspensions.TryDequeue &suspension do
+            let struct (start, end', induced) = suspension
+            if induced && CalibrationSuspensions.Count < Calibrations.Count
+            then CalibrationSuspensions.Add struct (start, end')
+            else SuspensionsUncalibrated.Add struct (start, end')
+        tryCalibrate ()
+
+        // attribute calibrated suspensions, bounding those waiting on calibration in case it never completes
+        match OffsetOpt with
+        | ValueSome offset ->
+            for struct (start, end') in SuspensionsUncalibrated do
+                SuspensionsUnattributed.Add struct (start - offset, end' - offset)
+            SuspensionsUncalibrated.Clear ()
+            attributeSuspensions timers
+        | ValueNone ->
+            if SuspensionsUncalibrated.Count > UncalibratedMax then
+                SuspensionsUncalibrated.RemoveRange (0, SuspensionsUncalibrated.Count - UncalibratedMax)
+
+/// Measures the main thread's stop-the-world stalls - the runtime's execution engine suspensions, for garbage
+/// collection or otherwise, overlapping a frame's busy time (all of it but its frame pacing) - in milliseconds per
+/// frame, into Timers.StallTimes indexed by frame count modulo its length. Suspensions are reported by the
+/// runtime's events on another thread, a few milliseconds or more late, so a recent frame's stall grows as they arrive.
+/// Their timestamps are of the runtime's event clock, which is offset from Stopwatch by its session's coarse start
+/// time, so that offset is calibrated by timing forced collections.
+[<RequireQualifiedAccess>]
+module StallProfiler =
+
+    let private HistoryLength = Constants.Runtime.StallHistoryLength
+    let private UncalibratedMax = 4096
+    let private Suspensions = System.Collections.Concurrent.ConcurrentQueue<struct (double * double * bool)> ()
+    let private SuspensionsUncalibrated = List<struct (double * double)> () // event clock ms
+    let private SuspensionsUnattributed = List<struct (double * double)> () // stopwatch ms
+    let private Calibrations = List<struct (double * double)> () // stopwatch ms before and after each forced collection
+    let private CalibrationSuspensions = List<struct (double * double)> () // event clock ms
+    let private FrameStarts = Array.zeroCreate<double> HistoryLength
+    let private FrameIdleStarts = Array.zeroCreate<double> HistoryLength
+    let private FrameIdleEnds = Array.zeroCreate<double> HistoryLength
+    let private FrameEnds = Array.zeroCreate<double> HistoryLength
+    let mutable private OffsetOpt = ValueNone // event clock ms less stopwatch ms
+    let mutable private IdleStartOpt = ValueNone
+    let mutable private IdleEndOpt = ValueNone
+
+    let private getStopwatchMs () =
+        double (Stopwatch.GetTimestamp ()) * 1000.0 / double Stopwatch.Frequency
+
+    let private getOverlap start end' start2 end2 =
+        max 0.0 (min end' end2 - max start start2)
+
+    /// Add a suspension reported by the runtime by its event clock's start and end ticks. Thread-safe.
+    let addSuspension (startTicks : int64) (endTicks : int64) induced =
+        Suspensions.Enqueue struct (double startTicks / 10000.0, double endTicks / 10000.0, induced)
+
+    /// Calibrate the event clock's offset from Stopwatch by timing forced gen 0 collections, whose suspensions arrive
+    /// flagged as induced. Call once, on the main thread, after the runtime's suspension events are listened to.
+    let calibrate () =
+        for _ in 0 .. dec Constants.Runtime.StallCalibrations do
+            let before = getStopwatchMs ()
+            GC.Collect (0, GCCollectionMode.Forced, true)
+            let after = getStopwatchMs ()
+            Calibrations.Add struct (before, after)
+
+    /// Mark the start of the main thread idling, as when it paces a frame.
+    let beginIdle () =
+        IdleStartOpt <- ValueSome (getStopwatchMs ())
+
+    /// Mark the end of the main thread idling.
+    let endIdle () =
+        IdleEndOpt <- ValueSome (getStopwatchMs ())
+
+    let private tryCalibrate () =
+
+        // a suspension of a timed collection started and ended inside its timing, bounding the clocks' offset
+        if OffsetOpt.IsNone && Calibrations.Count > 0 && CalibrationSuspensions.Count = Calibrations.Count then
+            let mutable offsetMin = Double.NegativeInfinity
+            let mutable offsetMax = Double.PositiveInfinity
+            for i in 0 .. dec Calibrations.Count do
+                let struct (before, after) = Calibrations[i]
+                let struct (start, end') = CalibrationSuspensions[i]
+                offsetMin <- max offsetMin (end' - after)
+                offsetMax <- min offsetMax (start - before)
+            if offsetMin > offsetMax then
+                Log.warn "Stall clock calibration was inconsistent; stall times may be misattributed to frames."
+            OffsetOpt <- ValueSome ((offsetMin + offsetMax) * 0.5)
+
+    let private attributeSuspensions (timers : Timers) =
+
+        // attribute each suspension to the frames it overlaps once the latest frame has ended after it
+        let frameCount = timers.StallFrameCount
+        let frameIndexOldest = max 0L (frameCount - int64 HistoryLength)
+        let frameEndLatest = FrameEnds[int ((frameCount - 1L) % int64 HistoryLength)]
+        let mutable i = 0
+        while i < SuspensionsUnattributed.Count do
+            let struct (start, end') = SuspensionsUnattributed[i]
+            if end' <= frameEndLatest then
+                let mutable frameIndex = dec frameCount
+                while frameIndex >= frameIndexOldest && FrameEnds[int (frameIndex % int64 HistoryLength)] > start do
+                    let slot = int (frameIndex % int64 HistoryLength)
+                    let overlap =
+                        getOverlap start end' FrameStarts[slot] FrameIdleStarts[slot] +
+                        getOverlap start end' FrameIdleEnds[slot] FrameEnds[slot]
+                    timers.StallTimes[slot] <- timers.StallTimes[slot] + single overlap
+                    frameIndex <- dec frameIndex
+                SuspensionsUnattributed[i] <- SuspensionsUnattributed[dec SuspensionsUnattributed.Count]
+                SuspensionsUnattributed.RemoveAt (dec SuspensionsUnattributed.Count)
+            else i <- inc i
+
+    /// Mark the end of a frame, just after its frame timer has stopped, attributing to the frames in history the
+    /// suspensions reported so far.
+    let endFrame (timers : Timers) =
+
+        // record frame
+        let frameEnd = getStopwatchMs ()
+        let slot = int (timers.StallFrameCount % int64 HistoryLength)
+        FrameStarts[slot] <- frameEnd - timers.FrameTimer.Elapsed.TotalMilliseconds
+        FrameIdleStarts[slot] <- match IdleStartOpt with ValueSome idleStart -> idleStart | ValueNone -> frameEnd
+        FrameIdleEnds[slot] <- match IdleEndOpt with ValueSome idleEnd -> idleEnd | ValueNone -> frameEnd
+        FrameEnds[slot] <- frameEnd
+        timers.StallTimes[slot] <- 0.0f
+        timers.StallFrameCount <- inc timers.StallFrameCount
+        IdleStartOpt <- ValueNone
+        IdleEndOpt <- ValueNone
+
+        // collect reported suspensions, using those of the timed collections to calibrate
+        let mutable suspension = Unchecked.defaultof<_>
+        while Suspensions.TryDequeue &suspension do
+            let struct (start, end', induced) = suspension
+            if induced && CalibrationSuspensions.Count < Calibrations.Count
+            then CalibrationSuspensions.Add struct (start, end')
+            else SuspensionsUncalibrated.Add struct (start, end')
+        tryCalibrate ()
+
+        // attribute calibrated suspensions, bounding those waiting on calibration in case it never completes
+        match OffsetOpt with
+        | ValueSome offset ->
+            for struct (start, end') in SuspensionsUncalibrated do
+                SuspensionsUnattributed.Add struct (start - offset, end' - offset)
+            SuspensionsUncalibrated.Clear ()
+            attributeSuspensions timers
+        | ValueNone ->
+            if SuspensionsUncalibrated.Count > UncalibratedMax then
+                SuspensionsUncalibrated.RemoveRange (0, SuspensionsUncalibrated.Count - UncalibratedMax)
 
 [<AutoOpen>]
 module internal AmbientState =

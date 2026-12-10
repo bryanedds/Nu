@@ -147,14 +147,15 @@ module Gaia =
 
     let private TimingCapacity = 200
     let private TimingsArray = Array.zeroCreate<single> TimingCapacity
-    let private GcTimings = Queue (Array.zeroCreate<single> TimingCapacity)
-    let private MiscTimings = Queue (Array.zeroCreate<single> TimingCapacity)
+    let private AudioTimings = Queue (Array.zeroCreate<single> TimingCapacity)
+    let private InputTimings = Queue (Array.zeroCreate<single> TimingCapacity)
     let private PhysicsTimings = Queue (Array.zeroCreate<single> TimingCapacity)
     let private UpdateTimings = Queue (Array.zeroCreate<single> TimingCapacity)
     let private RenderMessagesTimings = Queue (Array.zeroCreate<single> TimingCapacity)
     let private ImGuiTimings = Queue (Array.zeroCreate<single> TimingCapacity)
     let private MainThreadTimings = Queue (Array.zeroCreate<single> TimingCapacity)
     let private FrameTimings = Queue (Array.zeroCreate<single> TimingCapacity)
+    let private FrameTimingStopwatch = Stopwatch ()
 
     (* Modal Activity States *)
 
@@ -3837,15 +3838,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             ImGui.SameLine ()
             ImGui.Text (string (Vulkan.Hl.getDrawInstanceCount ()))
 
-            // frame timing plot
-            GcTimings.Enqueue (single world.Timers.GcFrameTime.TotalMilliseconds)
-            GcTimings.Dequeue () |> ignore<single>
-            MiscTimings.Enqueue
-                (single
-                    (world.Timers.InputTimer.Elapsed.TotalMilliseconds +
-                     world.Timers.AudioTimer.Elapsed.TotalMilliseconds))
-            MiscTimings.Dequeue () |> ignore<single>
-            PhysicsTimings.Enqueue (single world.Timers.PhysicsTimer.Elapsed.TotalMilliseconds + Seq.last MiscTimings)
+            // frame timing plot, stacking each phase onto those below it - this runs during the frame's imgui pass, so
+            // imgui's line uses the last complete pass and the frame's line the full time since the last plotting
+            AudioTimings.Enqueue (single world.Timers.AudioTimer.Elapsed.TotalMilliseconds)
+            AudioTimings.Dequeue () |> ignore<single>
+            InputTimings.Enqueue (single world.Timers.InputTimer.Elapsed.TotalMilliseconds + Seq.last AudioTimings)
+            InputTimings.Dequeue () |> ignore<single>
+            PhysicsTimings.Enqueue (single world.Timers.PhysicsTimer.Elapsed.TotalMilliseconds + Seq.last InputTimings)
             PhysicsTimings.Dequeue () |> ignore<single>
             UpdateTimings.Enqueue
                 (single
@@ -3861,11 +3860,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             UpdateTimings.Dequeue () |> ignore<single>
             RenderMessagesTimings.Enqueue (single world.Timers.RenderMessagesTimer.Elapsed.TotalMilliseconds + Seq.last UpdateTimings)
             RenderMessagesTimings.Dequeue () |> ignore<single>
-            ImGuiTimings.Enqueue (single world.Timers.ImGuiTimer.Elapsed.TotalMilliseconds + Seq.last RenderMessagesTimings)
+            ImGuiTimings.Enqueue (single world.Timers.ImGuiTime.TotalMilliseconds + Seq.last RenderMessagesTimings)
             ImGuiTimings.Dequeue () |> ignore<single>
             MainThreadTimings.Enqueue (single world.Timers.MainThreadTime.TotalMilliseconds)
             MainThreadTimings.Dequeue () |> ignore<single>
-            FrameTimings.Enqueue (single world.Timers.FrameTimer.Elapsed.TotalMilliseconds)
+            FrameTimings.Enqueue (single FrameTimingStopwatch.Elapsed.TotalMilliseconds)
+            FrameTimingStopwatch.Restart ()
             FrameTimings.Dequeue () |> ignore<single>
             if ImPlot.BeginPlot ("FrameTimings", v2 -1.0f -1.0f, ImPlotFlags.NoTitle ||| ImPlotFlags.NoInputs) then
                 ImPlot.SetupLegend (ImPlotLocation.West, ImPlotLegendFlags.Outside)
@@ -3883,10 +3883,21 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 ImPlot.PlotLine ("Update Time", &TimingsArray[0], TimingsArray.Length)
                 PhysicsTimings.CopyTo (TimingsArray, 0)
                 ImPlot.PlotLine ("Physics Time", &TimingsArray[0], TimingsArray.Length)
-                MiscTimings.CopyTo (TimingsArray, 0)
-                ImPlot.PlotLine ("Misc Time", &TimingsArray[0], TimingsArray.Length)
-                GcTimings.CopyTo (TimingsArray, 0)
-                ImPlot.PlotShaded ("GC Time", &TimingsArray[0], TimingsArray.Length)
+                InputTimings.CopyTo (TimingsArray, 0)
+                ImPlot.PlotLine ("Input Time", &TimingsArray[0], TimingsArray.Length)
+                AudioTimings.CopyTo (TimingsArray, 0)
+                ImPlot.PlotLine ("Audio Time", &TimingsArray[0], TimingsArray.Length)
+                let stallTimes = world.Timers.StallTimes
+                let stallFrameCount = world.Timers.StallFrameCount
+                for i in 0 .. dec TimingsArray.Length do
+                    let frameIndex = stallFrameCount - int64 (dec TimingsArray.Length - i) // last is this unfinished frame
+                    TimingsArray[i] <-
+                        if  frameIndex >= 0L &&
+                            frameIndex < stallFrameCount &&
+                            stallFrameCount - frameIndex <= int64 stallTimes.Length then
+                            stallTimes[int (frameIndex % int64 stallTimes.Length)]
+                        else 0.0f
+                ImPlot.PlotShaded ("Stall Time", &TimingsArray[0], TimingsArray.Length)
                 ImPlot.EndPlot ()
 
         // fin

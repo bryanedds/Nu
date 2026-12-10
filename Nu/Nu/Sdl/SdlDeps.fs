@@ -65,20 +65,26 @@ type [<ReferenceEquality>] SdlConfig =
 [<RequireQualifiedAccess>]
 module SdlEvents =
 
-    let private PolledEvents = Queue ()
+    let private EventsCache = Array.zeroCreate<SDL_Event> 64
+    let private EventsPolled = Queue ()
 
     /// Accumulate SDL events. Necessary to call when you have a long-running process on the main thread to keep OS's
     /// like Windows from eco-hanging the application when it sees user input not getting processed in a timely
     /// fashion.
     let poll () =
-        let mutable polledEvent = SDL_Event ()
-        while (SDL3.SDL_PollEvent &&polledEvent : bool) do
-            PolledEvents.Enqueue polledEvent
+        SDL3.SDL_PumpEvents () // pumping just once since SDL_PollEvent pumps on every call
+        let mutable peepedCount =
+            SDL3.SDL_PeepEvents (EventsCache, SDL_EventAction.SDL_GETEVENT, SDL_EventType.SDL_EVENT_FIRST, SDL_EventType.SDL_EVENT_LAST)
+        while peepedCount > 0 do
+            for i in 0 .. dec peepedCount do
+                EventsPolled.Enqueue EventsCache[i]
+            peepedCount <-
+                SDL3.SDL_PeepEvents (EventsCache, SDL_EventAction.SDL_GETEVENT, SDL_EventType.SDL_EVENT_FIRST, SDL_EventType.SDL_EVENT_LAST)
 
     /// Attempt to consume an SDL event. Usually only the engine should call this, but there might be cases where the
     /// user needs to utilize it to cancel a long-running process or something.
     let tryConsume (event : SDL_Event outref) =
-        PolledEvents.TryDequeue &event
+        EventsPolled.TryDequeue &event
 
 /// SdlDeps abstract data type module.
 [<RequireQualifiedAccess>]
