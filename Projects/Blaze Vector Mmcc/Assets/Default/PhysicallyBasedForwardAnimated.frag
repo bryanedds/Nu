@@ -1032,7 +1032,7 @@ void main()
     vec4 albedoPlus =
         vec4(
             pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb,
-            mix(albedoSample.a, 1.0, smoothstep(opaqueDistance * 0.667, opaqueDistance, distance)));
+            mix(albedoSample.a * albedo.a, 1.0, smoothstep(opaqueDistance * 0.667, opaqueDistance, distance)));
 
     // compute n, t, b in world space
     vec3 n = normalize(toWorld * decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), texCoords).xy));
@@ -1332,7 +1332,7 @@ void main()
     vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
 
     // compute alpha term
-    float alpha = albedoPlus.a * albedo.a;
+    float alpha = albedoPlus.a;
 
     // since alpha only affects diffuse, increase accumulated specular light in proportion to alpha's color reduction.
     // after, apply specular scalar.
