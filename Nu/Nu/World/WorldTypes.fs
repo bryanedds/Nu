@@ -1943,6 +1943,7 @@ and [<ReferenceEquality>] WorldState =
           Subsystems : Subsystems
           Simulants : UMap<Simulant, Simulant USet option> // OPTIMIZATION: using None instead of empty USet to decrease number of USet instances.
           EntitiesIndexed : UMap<struct (Group * Type), Entity USet>
+          EntitiesUpdatingOrProcessing : UMap<Group, Entity USet>
           WorldExtension : WorldExtension }
 
     override this.ToString () =
@@ -1992,6 +1993,9 @@ and [<NoEquality; NoComparison>] World =
 
     member internal this.EntitiesIndexed =
         this.WorldState.EntitiesIndexed
+
+    member internal this.EntitiesUpdatingOrProcessing =
+        this.WorldState.EntitiesUpdatingOrProcessing
 
     member internal this.WorldExtension =
         this.WorldState.WorldExtension
