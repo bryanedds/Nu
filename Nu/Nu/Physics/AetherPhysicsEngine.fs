@@ -750,6 +750,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         | SetBodyVehicleHandBrakeInputMessage _ -> () // no vehicle controller support
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> AetherPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> AetherPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointSpringEnabledMessage _ -> () // no joint spring toggling support
         | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> AetherPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> AetherPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine
         | ApplyBodyAngularImpulseMessage applyBodyAngularImpulseMessage -> AetherPhysicsEngine.applyBodyAngularImpulse applyBodyAngularImpulseMessage physicsEngine
@@ -914,6 +915,9 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
                 | :? Dynamics.Joints.WheelJoint as joint -> joint.MotorSpeed
                 | _ -> 0.0f
             | (false, _) -> 0.0f
+
+        member physicsEngine.GetBodyJointSpringEnabled _ =
+            false // no joint spring toggling support
 
         member physicsEngine.GetBodyJointTargetAngle bodyJointId =
             match physicsEngine.Joints.TryGetValue bodyJointId with

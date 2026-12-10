@@ -257,7 +257,7 @@ module WorldPhysics =
             world.Subsystems.PhysicsEngine3d.GetBodyJointBroken bodyJointId ||
             world.Subsystems.PhysicsEngine2d.GetBodyJointBroken bodyJointId
 
-        /// Get the enabled-ness of the motor of the body joint with the given body joint id.
+        /// Get the motor speed of the body joint with the given body joint id.
         static member getBodyJointMotorSpeed bodyId (world : World) =
             if world.Subsystems.PhysicsEngine3d.GetBodyJointExists bodyId then
                 world.Subsystems.PhysicsEngine3d.GetBodyJointMotorSpeed bodyId
@@ -266,6 +266,16 @@ module WorldPhysics =
             else
                 Log.info ("Body joint for '" + scstring bodyId + "' not found.")
                 0.0f
+
+        /// Check that the spring of the body joint with the given body joint id is enabled.
+        static member getBodyJointSpringEnabled bodyId (world : World) =
+            if world.Subsystems.PhysicsEngine3d.GetBodyJointExists bodyId then
+                world.Subsystems.PhysicsEngine3d.GetBodyJointSpringEnabled bodyId
+            elif world.Subsystems.PhysicsEngine2d.GetBodyJointExists bodyId then
+                world.Subsystems.PhysicsEngine2d.GetBodyJointSpringEnabled bodyId
+            else
+                Log.info ("Body joint for '" + scstring bodyId + "' not found.")
+                false
 
         /// Get the target angle of the body joint with the given body joint id.
         static member getBodyJointTargetAngle bodyId (world : World) =
@@ -422,6 +432,12 @@ module WorldPhysics =
             let setBodyJointMotorSpeed = SetBodyJointMotorSpeedMessage { BodyJointId = bodyJointId; MotorSpeed = motorSpeed }
             World.handlePhysicsMessage3d setBodyJointMotorSpeed world
             World.handlePhysicsMessage2d setBodyJointMotorSpeed world
+
+        /// Send a physics message to set the spring enabled state of a body joint with the given body joint id.
+        static member setBodyJointSpringEnabled enabled bodyJointId world =
+            let setBodyJointSpringEnabled = SetBodyJointSpringEnabledMessage { BodyJointId = bodyJointId; SpringEnabled = enabled }
+            World.handlePhysicsMessage3d setBodyJointSpringEnabled world
+            World.handlePhysicsMessage2d setBodyJointSpringEnabled world
 
         /// Send a physics message to set the target angle of a body joint with the given body joint id.
         static member setBodyJointTargetAngle targetAngle bodyJointId world =
