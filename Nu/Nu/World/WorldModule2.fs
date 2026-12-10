@@ -2665,7 +2665,8 @@ module EntityPropertyDescriptor =
         | nameof Entity.Light
         | nameof Entity.LightProbe
         | nameof Entity.PermafrozenPreBatches
-        | nameof Entity.PermafrozenShapes -> false
+        | nameof Entity.PermafrozenNavShapes
+        | nameof Entity.PermafrozenBodyShapes -> false
         | nameof Entity.Degrees
         | nameof Entity.DegreesLocal -> true
         | propertyName -> not (Reflection.isPropertyNonPersistentByName propertyName)
