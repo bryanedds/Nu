@@ -704,9 +704,17 @@ and EntityDispatcher (is2d, physical, lightProbe, light) =
     abstract TryProcess : zeroDelta : bool * entity : Entity * world : World -> unit
     default this.TryProcess (_, _, _) = ()
 
+    /// Pre-update an entity.
+    abstract PreUpdate : entity : Entity * world : World -> unit
+    default this.PreUpdate (_, _) = ()
+
     /// Update an entity.
     abstract Update : entity : Entity * world : World -> unit
     default this.Update (_, _) = ()
+
+    /// Post-update an entity.
+    abstract PostUpdate : entity : Entity * world : World -> unit
+    default this.PostUpdate (_, _) = ()
 
     /// Render an entity.
     abstract Render : renderPass : RenderPass * entity : Entity * world : World -> unit
@@ -786,9 +794,17 @@ and [<DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicMethods |
     abstract UnregisterPhysics : entity : Entity * world : World -> unit
     default this.UnregisterPhysics (_, _) = ()
 
+    /// Pre-update a facet.
+    abstract PreUpdate : entity : Entity * world : World -> unit
+    default this.PreUpdate (_, _) = ()
+
     /// Update a facet.
     abstract Update : entity : Entity * world : World -> unit
     default this.Update (_, _) = ()
+
+    /// Post-update a facet.
+    abstract PostUpdate : entity : Entity * world : World -> unit
+    default this.PostUpdate (_, _) = ()
 
     /// Render a facet.
     abstract Render : renderPass : RenderPass * entity : Entity * world : World -> unit
@@ -1264,7 +1280,9 @@ and [<ReferenceEquality; CLIMutable>] EntityState =
     member this.Pickable with get () = this.Transform.Pickable and internal set value = this.Transform.Pickable <- value
     member this.AlwaysUpdate with get () = this.Transform.AlwaysUpdate and set value = this.Transform.AlwaysUpdate <- value
     member this.AlwaysRender with get () = this.Transform.AlwaysRender and set value = this.Transform.AlwaysRender <- value
+    member this.PublishPreUpdates with get () = this.Transform.PublishPreUpdates and set value = this.Transform.PublishPreUpdates <- value
     member this.PublishUpdates with get () = this.Transform.PublishUpdates and set value = this.Transform.PublishUpdates <- value
+    member this.PublishPostUpdates with get () = this.Transform.PublishPostUpdates and set value = this.Transform.PublishPostUpdates <- value
     member this.Persistent with get () = this.Transform.Persistent and set value = this.Transform.Persistent <- value
     member this.OverflowAbsolute with get () = this.Transform.OverflowAbsolute and set value = this.Transform.OverflowAbsolute <- value
     member this.Mounted with get () = this.Transform.Mounted and set value = this.Transform.Mounted <- value

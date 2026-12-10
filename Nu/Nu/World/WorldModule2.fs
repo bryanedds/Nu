@@ -768,16 +768,16 @@ module WorldModule2 =
             if eventNamesLength >= 6 then
                 let eventFirstName = eventNames[0]
                 match eventFirstName with
-                | "Update" ->
+                | "PreUpdate" | "Update" | "PostUpdate" ->
 #if DEBUG
                     if  Array.contains Constants.Address.WildcardName eventNames ||
                         Array.contains Constants.Address.EllipsisName eventNames then
                         Log.error
-                            ("Subscribing to entity update events with a wildcard or ellipsis is not supported. " +
-                             "This will cause a bug where some entity update events are not published.")
+                            ("Subscribing to entity pre-update, update, or post-update events with a wildcard or ellipsis " +
+                             "is not supported. This will cause a bug where some of these entity events are not published.")
 #endif
                     let entity = Nu.Entity (Array.skip 2 eventNames)
-                    World.updateEntityPublishUpdateFlag entity world |> ignore<bool>
+                    World.updateEntityPublishUpdateFlags entity world |> ignore<bool>
                 | _ -> ()
             if eventNamesLength >= 4 then
                 match eventNames[0] with
@@ -1448,34 +1448,50 @@ module WorldModule2 =
 
         static member private preUpdateSimulants (world : World) =
 
-            // gather simulants
-            world.Timers.PreUpdateGatherTimer.Restart ()
-            let game = Nu.Game.Handle
-            let timeAdvancing = world.TimeAdvancing
-            let screenOpt = World.getSelectedScreenOpt world
-            let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
-            world.Timers.PreUpdateGatherTimer.Stop ()
+            // use a finally block to free cached values
+            try
 
-            // pre-update game
-            world.Timers.PreUpdateGameTimer.Restart ()
-            if timeAdvancing then World.preUpdateGame game world
-            world.Timers.PreUpdateGameTimer.Stop ()
+                // gather simulants
+                world.Timers.PreUpdateGatherTimer.Restart ()
+                let game = Nu.Game.Handle
+                let timeAdvancing = world.TimeAdvancing
+                let screenOpt = World.getSelectedScreenOpt world
+                let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
+                for group in groups do
+                    WorldModuleInternal2.EntitiesCached.AddRange (World.getEntities group world)
+                world.Timers.PreUpdateGatherTimer.Stop ()
 
-            // pre-update screen if any
-            world.Timers.PreUpdateScreensTimer.Restart ()
-            match screenOpt with
-            | Some screen ->
-                if timeAdvancing && screen.GetExists world then
-                    World.preUpdateScreen screen world
-            | None -> ()
-            world.Timers.PreUpdateScreensTimer.Stop ()
+                // pre-update game
+                world.Timers.PreUpdateGameTimer.Restart ()
+                if timeAdvancing then World.preUpdateGame game world
+                world.Timers.PreUpdateGameTimer.Stop ()
 
-            // pre-update groups
-            world.Timers.PreUpdateGroupsTimer.Restart ()
-            for group in groups do
-                if timeAdvancing && group.GetExists world then
-                    World.preUpdateGroup group world
-            world.Timers.PreUpdateGroupsTimer.Stop ()
+                // pre-update screen if any
+                world.Timers.PreUpdateScreensTimer.Restart ()
+                match screenOpt with
+                | Some screen ->
+                    if timeAdvancing && screen.GetExists world then
+                        World.preUpdateScreen screen world
+                | None -> ()
+                world.Timers.PreUpdateScreensTimer.Stop ()
+
+                // pre-update groups
+                world.Timers.PreUpdateGroupsTimer.Restart ()
+                for group in groups do
+                    if timeAdvancing && group.GetExists world then
+                        World.preUpdateGroup group world
+                world.Timers.PreUpdateGroupsTimer.Stop ()
+
+                // pre-update entities
+                world.Timers.PreUpdateEntitiesTimer.Restart ()
+                for entity in WorldModuleInternal2.EntitiesCached do
+                    if entity.GetExists world && (timeAdvancing && not (entity.GetStatic world) || entity.GetAlwaysUpdate world) then
+                        World.preUpdateEntity entity world
+                world.Timers.PreUpdateEntitiesTimer.Stop ()
+
+            // free cached values
+            finally
+                WorldModuleInternal2.EntitiesCached.Clear ()
 
         static member private updateSimulants (world : World) =
 
@@ -1531,31 +1547,47 @@ module WorldModule2 =
 
         static member private postUpdateSimulants (world : World) =
 
-            // gather simulants
-            world.Timers.PostUpdateGatherTimer.Restart ()
-            let game = Nu.Game.Handle
-            let timeAdvancing = world.TimeAdvancing
-            let screenOpt = World.getSelectedScreenOpt world
-            let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> []
-            world.Timers.PostUpdateGatherTimer.Stop ()
+            // use a finally block to free cached values
+            try
 
-            // post-update game
-            world.Timers.PostUpdateGameTimer.Restart ()
-            if timeAdvancing then World.postUpdateGame game world
-            world.Timers.PostUpdateGameTimer.Stop ()
+                // gather simulants
+                world.Timers.PostUpdateGatherTimer.Restart ()
+                let game = Nu.Game.Handle
+                let timeAdvancing = world.TimeAdvancing
+                let screenOpt = World.getSelectedScreenOpt world
+                let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> []
+                for group in groups do
+                    WorldModuleInternal2.EntitiesCached.AddRange (World.getEntities group world)
+                world.Timers.PostUpdateGatherTimer.Stop ()
 
-            // post-update screen if any
-            world.Timers.PostUpdateScreensTimer.Restart ()
-            match screenOpt with
-            | Some screen -> if timeAdvancing && screen.GetExists world then World.postUpdateScreen screen world
-            | None -> ()
-            world.Timers.PostUpdateScreensTimer.Stop ()
+                // post-update game
+                world.Timers.PostUpdateGameTimer.Restart ()
+                if timeAdvancing then World.postUpdateGame game world
+                world.Timers.PostUpdateGameTimer.Stop ()
 
-            // post-update groups
-            world.Timers.PostUpdateGroupsTimer.Restart ()
-            for group in groups do
-                if timeAdvancing && group.GetExists world then World.postUpdateGroup group world
-            world.Timers.PostUpdateGroupsTimer.Stop ()
+                // post-update screen if any
+                world.Timers.PostUpdateScreensTimer.Restart ()
+                match screenOpt with
+                | Some screen -> if timeAdvancing && screen.GetExists world then World.postUpdateScreen screen world
+                | None -> ()
+                world.Timers.PostUpdateScreensTimer.Stop ()
+
+                // post-update groups
+                world.Timers.PostUpdateGroupsTimer.Restart ()
+                for group in groups do
+                    if timeAdvancing && group.GetExists world then World.postUpdateGroup group world
+                world.Timers.PostUpdateGroupsTimer.Stop ()
+
+                // post-update entities
+                world.Timers.PostUpdateEntitiesTimer.Restart ()
+                for entity in WorldModuleInternal2.EntitiesCached do
+                    if entity.GetExists world && (timeAdvancing && not (entity.GetStatic world) || entity.GetAlwaysUpdate world) then
+                        World.postUpdateEntity entity world
+                world.Timers.PostUpdateEntitiesTimer.Stop ()
+
+            // free cached values
+            finally
+                WorldModuleInternal2.EntitiesCached.Clear ()
 
         static member private renderScreenTransition5 transitionTime (eyeSize : Vector2) renderPass transition (world : World) =
             match renderPass with

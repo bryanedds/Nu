@@ -328,7 +328,9 @@ module WorldEntityModule =
         member this.RegisterEvent = Events.RegisterEvent --> this
         member this.UnregisteringEvent = Events.UnregisteringEvent --> this
         member this.ChangeEvent propertyName = Events.ChangeEvent propertyName --> this
+        member this.PreUpdateEvent = Events.PreUpdateEvent --> this
         member this.UpdateEvent = Events.UpdateEvent --> this
+        member this.PostUpdateEvent = Events.PostUpdateEvent --> this
         member this.MountEvent = Events.MountEvent --> this
         member this.UnmountEvent = Events.UnmountEvent --> this
         member this.FacetRemovingEvent = Events.FacetRemovingEvent --> this
@@ -582,8 +584,8 @@ module WorldEntityModule =
                     let destination = destination / child.Name
                     World.renameEntityImmediate child destination world
 
-                // update publish update flag
-                World.updateEntityPublishUpdateFlag destination world |> ignore<bool>
+                // update publish update flags
+                World.updateEntityPublishUpdateFlags destination world |> ignore<bool>
 
                 // process if needed
                 if World.getUpdatingSimulants world && World.getEntitySelected destination world then
@@ -612,6 +614,17 @@ module WorldEntityModule =
         static member renameEntity source destination world =
             World.defer (World.renameEntityImmediate source destination) Game.Handle world
 
+        static member internal preUpdateEntity (entity : Entity) world =
+            let facets = entity.GetFacets world
+            if Array.notEmpty facets then // OPTIMIZATION: eliding iteration setup for speed.
+                for facet in facets do
+                    facet.PreUpdate (entity, world)
+            let dispatcher = entity.GetDispatcher world
+            dispatcher.PreUpdate (entity, world)
+            if World.getEntityPublishPreUpdates entity world then
+                let eventTrace = EventTrace.debug "World" "preUpdateEntity" "" EventTrace.empty
+                World.publishPlus () entity.PreUpdateEvent eventTrace entity false false world
+
         static member internal updateEntity (entity : Entity) world =
             let facets = entity.GetFacets world
             if Array.notEmpty facets then // OPTIMIZATION: eliding iteration setup for speed.
@@ -622,6 +635,17 @@ module WorldEntityModule =
             if World.getEntityPublishUpdates entity world then
                 let eventTrace = EventTrace.debug "World" "updateEntity" "" EventTrace.empty
                 World.publishPlus () entity.UpdateEvent eventTrace entity false false world
+
+        static member internal postUpdateEntity (entity : Entity) world =
+            let facets = entity.GetFacets world
+            if Array.notEmpty facets then // OPTIMIZATION: eliding iteration setup for speed.
+                for facet in facets do
+                    facet.PostUpdate (entity, world)
+            let dispatcher = entity.GetDispatcher world
+            dispatcher.PostUpdate (entity, world)
+            if World.getEntityPublishPostUpdates entity world then
+                let eventTrace = EventTrace.debug "World" "postUpdateEntity" "" EventTrace.empty
+                World.publishPlus () entity.PostUpdateEvent eventTrace entity false false world
 
         static member internal renderEntity renderPass (entity : Entity) world =
             let facets = entity.GetFacets world
