@@ -831,6 +831,7 @@ module WorldModuleEntity =
                     let entityState = EntityState.copy entityState
                     entityState.Static <- value
                     World.setEntityState entityState entity world
+                World.updateEntityUpdatingOrProcessing entity world
                 World.updateEntityInEntityTree staticOld visibleInViewOld lightProbeOld lightOld presenceOld boundsOld entity world
                 World.publishEntityChange (nameof entityState.Static) previous value entityState.PublishChangeEvents entity world
                 true
@@ -840,19 +841,13 @@ module WorldModuleEntity =
             let entityState = World.getEntityState entity world
             let previous = entityState.AlwaysUpdate
             if value <> previous then
-                let staticOld = entityState.Static
-                let visibleInViewOld = entityState.VisibleInView
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
-                let presenceOld = entityState.Presence
-                let boundsOld = entityState.Bounds
                 if world.Imperative then
                     entityState.AlwaysUpdate <- value
                 else
                     let entityState = EntityState.copy entityState
                     entityState.AlwaysUpdate <- value
                     World.setEntityState entityState entity world
-                World.updateEntityInEntityTree staticOld visibleInViewOld lightProbeOld lightOld presenceOld boundsOld entity world
+                World.updateEntityUpdatingOrProcessing entity world
                 World.publishEntityChange (nameof entityState.AlwaysUpdate) previous value entityState.PublishChangeEvents entity world
                 true
             else false
@@ -2295,6 +2290,34 @@ module WorldModuleEntity =
                         entitiesIndexed
             world.WorldState <- { world.WorldState with EntitiesIndexed = entitiesIndexed }
 
+        static member internal setEntityUpdatingOrProcessing value (entity : Entity) (world : World) =
+            let entities = world.EntitiesUpdatingOrProcessing
+            let group = entity.Group
+            match entities.TryGetValue group with
+            | (true, groupEntities) ->
+                if value then
+                    if not (USet.contains entity groupEntities) then
+                        let entities = UMap.add group (USet.add entity groupEntities) entities
+                        world.WorldState <- { world.WorldState with EntitiesUpdatingOrProcessing = entities }
+                elif USet.contains entity groupEntities then
+                    let groupEntities = USet.remove entity groupEntities
+                    let entities =
+                        if USet.isEmpty groupEntities
+                        then UMap.remove group entities
+                        else UMap.add group groupEntities entities
+                    world.WorldState <- { world.WorldState with EntitiesUpdatingOrProcessing = entities }
+            | (false, _) ->
+                if value then
+                    let groupEntities = USet.singleton HashIdentity.Structural (World.getCollectionConfig world) entity
+                    let entities = UMap.add group groupEntities entities
+                    world.WorldState <- { world.WorldState with EntitiesUpdatingOrProcessing = entities }
+
+        static member internal updateEntityUpdatingOrProcessing entity world =
+            let entityState = World.getEntityState entity world
+            let imSim = WorldModuleInternal.isEntityDispatcherImSim entityState.Dispatcher
+            let updatingOrProcessing = not entityState.Static || entityState.AlwaysUpdate || imSim
+            World.setEntityUpdatingOrProcessing updatingOrProcessing entity world
+
         static member internal registerEntity entity world =
 
             // register facets, both regular registration and physics
@@ -2313,6 +2336,7 @@ module WorldModuleEntity =
             World.registerEntityIndex (getType dispatcher) entity world
 
             // update bookkeeping
+            World.updateEntityUpdatingOrProcessing entity world
             World.updateEntityPublishUpdateFlags entity world |> ignore<bool>
 
             // publish related events
@@ -2344,6 +2368,7 @@ module WorldModuleEntity =
             // unregister dispatcher, both regular unregistration and physics
             let dispatcher = World.getEntityDispatcher entity world : EntityDispatcher
             World.unregisterEntityIndex (getType dispatcher) entity world
+            World.setEntityUpdatingOrProcessing false entity world
             dispatcher.Unregister (entity, world)
             if WorldModuleInternal.getSelected entity world then
                 dispatcher.UnregisterPhysics (entity, world)

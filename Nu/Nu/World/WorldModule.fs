@@ -82,6 +82,10 @@ module internal WorldModuleInternal =
     let mutable internal tryProcessEntity : bool -> Entity -> World -> unit =
         Unchecked.defaultof<_>
 
+    /// F# reach function for checking that an entity dispatcher is an ImSim dispatcher.
+    let mutable internal isEntityDispatcherImSim : EntityDispatcher -> bool =
+        Unchecked.defaultof<_>
+
     let mutable internal signal : obj -> Simulant -> World -> unit =
         Unchecked.defaultof<_>
 
