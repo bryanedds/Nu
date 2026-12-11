@@ -772,10 +772,12 @@ type [<ReferenceEquality>] VulkanContext =
         // advance cursor
         context.RenderCommandBuffersCursor_ <- inc context.RenderCommandBuffersCursor_
 
-    /// Formerly submitted the current render command buffer and started a new one so the device could begin work early.
-    /// NOTE: with multiple frames in flight, a frame's commands are recorded into one command buffer instead.
-    static member advanceRenderCommandBuffer (_ : VulkanContext) =
-        ()
+    /// Submit the current render command buffer and then start new one so the device can begin work early, unless in
+    /// high throughput mode, where a frame's commands are recorded into one command buffer.
+    static member advanceRenderCommandBuffer context =
+        if Constants.Vulkan.LowLatencyMode then
+            VulkanContext.endRenderCommandBuffer false context
+            VulkanContext.beginRenderCommandBuffer context
 
     /// Submit the current render command buffer, await the execution of every one submitted this frame, then start
     /// anew from the first, so that the resources of the commands recorded so far can be recycled mid-frame.
