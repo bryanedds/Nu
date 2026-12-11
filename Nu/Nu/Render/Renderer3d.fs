@@ -5814,7 +5814,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         (shadowProjection : Matrix4x4)
         (shadowFrustum : Frustum)
         (shadowResolution : Vector2i)
-        (colorAttachment : VkImageView)
+        (shadowCascadeArray : Texture)
         (depthAttachment : Texture)
         renderTasks
         renderer =
@@ -5823,8 +5823,18 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
             renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
 
+        // make the shadow cascade's layer and depth attachment writable
+        let commandBuffer = renderer.VulkanContext.RenderCommandBuffer
+        Hl.recordTransitionLayout true 1 shadowCascadeLevel 1 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite shadowCascadeArray.Image commandBuffer
+        Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite depthAttachment commandBuffer
+
         // actually render to shadow cascade with its own exponent
-        VulkanRenderer3d.renderShadow false eye3dCenter lightOrigin shadowView shadowProjection shadowFrustum CascadedLight lightCutoff renderer.LightingConfig.LightShadowExponents[shadowCascadeLevel] shadowResolution colorAttachment depthAttachment renderTasks renderer
+        VulkanRenderer3d.renderShadow false eye3dCenter lightOrigin shadowView shadowProjection shadowFrustum CascadedLight lightCutoff renderer.LightingConfig.LightShadowExponents[shadowCascadeLevel] shadowResolution shadowCascadeArray.LayerViews[shadowCascadeLevel] depthAttachment renderTasks renderer
+
+        // make the shadow cascade's layer and depth attachment readable again
+        let commandBuffer = renderer.VulkanContext.RenderCommandBuffer
+        Hl.recordTransitionLayout true 1 shadowCascadeLevel 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead shadowCascadeArray.Image commandBuffer
+        Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead depthAttachment commandBuffer
 
     /// Create a texture for a cascaded light's vista shadow, which can be rendered to, sampled, saved, and loaded.
     static member private createShadowVistaTexture (shadowResolution : Vector2i) renderer =
@@ -6240,14 +6250,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 if  renderer.LightShadowConfigChanged ||
                                     renderer.RendererConfigChanged ||
                                     renderer.ShadowCascadeLayersCleared[shadowCascadeLayer] <> ValueSome shadowCascadeArray.Image then
-                                    VulkanRenderer3d.renderShadowCascade eye3dCenter lightOrigin lightCutoff shadowCascadeLevel shadowView shadowProjection shadowFrustum shadowResolution shadowCascadeArray.LayerViews[shadowCascadeLevel] shadowZTexture renderTasks renderer
+                                    VulkanRenderer3d.renderShadowCascade eye3dCenter lightOrigin lightCutoff shadowCascadeLevel shadowView shadowProjection shadowFrustum shadowResolution shadowCascadeArray shadowZTexture renderTasks renderer
                                     renderer.ShadowCascadeLayersCleared[shadowCascadeLayer] <- ValueSome shadowCascadeArray.Image
 
                             elif shouldDraw then
 
                                 // draw shadow cascade
                                 renderer.ShadowCascadeLayersCleared[shadowCascadeLayer] <- ValueNone
-                                VulkanRenderer3d.renderShadowCascade eye3dCenter lightOrigin lightCutoff shadowCascadeLevel shadowView shadowProjection shadowFrustum shadowResolution shadowCascadeArray.LayerViews[shadowCascadeLevel] shadowZTexture renderTasks renderer
+                                VulkanRenderer3d.renderShadowCascade eye3dCenter lightOrigin lightCutoff shadowCascadeLevel shadowView shadowProjection shadowFrustum shadowResolution shadowCascadeArray shadowZTexture renderTasks renderer
 
                                 // filter shadows on the x
                                 let gaussianEsmArrayTexture = renderer.PhysicallyBasedAttachments.GaussianEsmArrayAttachment
