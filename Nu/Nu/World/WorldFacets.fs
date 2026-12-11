@@ -2804,7 +2804,7 @@ module SkyBoxFacetExtensions =
 
         /// Drive the light standing in for the sun from its direction, tinting it by its transmittance, and shining it
         /// from no lower than the least light elevation so that its shadows stay short enough for what casts them to
-        /// lie within its shadow's reach.
+        /// lie within its shadow's reach, showing it only while the sun is up.
         member this.DriveSunLight
             (sunDirection : Vector3)
             (sunColor : Color)
@@ -2817,11 +2817,13 @@ module SkyBoxFacetExtensions =
                 sun.SetRotation (Celestial.computeLightRotation -(Celestial.clampLightElevation Constants.Environment.LightElevationMin sunDirection)) world
                 sun.SetColor color world
                 sun.SetBrightness brightness world
+                sun.SetVisibleLocal (sunDirection.Y >= 0.0f) world
             | Some _ | None -> ()
 
         /// Drive the light standing in for the moon from its direction, tinting it by its transmittance and the
         /// fraction of it that is lit by the sun, and shining it from no lower than the least light elevation so that
-        /// its shadows stay short enough for what casts them to lie within its shadow's reach.
+        /// its shadows stay short enough for what casts them to lie within its shadow's reach, showing it only while
+        /// the sun is down and the moon is up.
         member this.DriveMoonLight
             (sunDirection : Vector3)
             (moonDirection : Vector3)
@@ -2835,6 +2837,7 @@ module SkyBoxFacetExtensions =
                 moon.SetRotation (Celestial.computeLightRotation -(Celestial.clampLightElevation Constants.Environment.LightElevationMin moonDirection)) world
                 moon.SetColor color world
                 moon.SetBrightness brightness world
+                moon.SetVisibleLocal (sunDirection.Y < 0.0f && moonDirection.Y >= 0.0f) world
             | Some _ | None -> ()
 
 /// Augments an entity with a sky box that dims and tints with its time of day and drives its sun and moon lights.
