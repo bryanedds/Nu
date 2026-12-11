@@ -85,7 +85,6 @@ type DescriptorBinding =
 type DescriptorSet =
     interface
         abstract BeginFrame : unit -> unit
-        abstract Specify : obj -> (VkDescriptorSet -> unit) -> VkDescriptorSet // TODO: P0: attempt to get rid of boxing here!
         abstract Destroy : unit -> unit
         end
 
@@ -151,30 +150,32 @@ and DescriptorSet<'k when 'k : equality> =
         // fin
         descriptorSet
 
+    /// Get the descriptor set for the given key this frame, specifying a newly-assigned one with the given function.
+    /// NOTE: a direct call on the typed descriptor set rather than one through the DescriptorSet interface so that
+    /// value-typed keys aren't boxed.
+    member this.Specify (key : 'k) (specify : VkDescriptorSet -> unit) : VkDescriptorSet =
+        match this.VkDescriptorSets_.TryGetValue key with
+        | (false, _) ->
+            let mutable vkDescriptorSet = Unchecked.defaultof<_>
+            let found = this.VkDescriptorSetsAvailable_.TryDequeue &vkDescriptorSet
+            if not found then
+                let count = this.VkDescriptorSets_.Count
+                let (vkDescriptorPool, vkDescriptorSets) =
+                    DescriptorSet<_>.allocateVkDescriptorSets count this.DescriptorSetDefinition_ this.VkDescriptorSetLayout_
+                this.VkDescriptorPools_.Add vkDescriptorPool
+                this.VkDescriptorSetsAvailable_ <- vkDescriptorSets
+                vkDescriptorSet <- this.VkDescriptorSetsAvailable_.Dequeue ()
+            this.VkDescriptorSets_.Add (key, vkDescriptorSet)
+            specify vkDescriptorSet
+            vkDescriptorSet
+        | (true, vkDescriptorSet) -> vkDescriptorSet
+
     interface DescriptorSet with
 
         member this.BeginFrame () =
             for entry in this.VkDescriptorSets_ do
                 this.VkDescriptorSetsAvailable_.Enqueue entry.Value
             this.VkDescriptorSets_.Clear ()
-
-        member this.Specify (keyObj : obj) (specify : VkDescriptorSet -> unit) : VkDescriptorSet =
-            let key = keyObj :?> 'k
-            match this.VkDescriptorSets_.TryGetValue key with
-            | (false, _) ->
-                let mutable vkDescriptorSet = Unchecked.defaultof<_>
-                let found = this.VkDescriptorSetsAvailable_.TryDequeue &vkDescriptorSet
-                if not found then
-                    let count = this.VkDescriptorSets_.Count
-                    let (vkDescriptorPool, vkDescriptorSets) =
-                        DescriptorSet<_>.allocateVkDescriptorSets count this.DescriptorSetDefinition_ this.VkDescriptorSetLayout_
-                    this.VkDescriptorPools_.Add vkDescriptorPool
-                    this.VkDescriptorSetsAvailable_ <- vkDescriptorSets
-                    vkDescriptorSet <- this.VkDescriptorSetsAvailable_.Dequeue ()
-                this.VkDescriptorSets_.Add (key, vkDescriptorSet)
-                specify vkDescriptorSet
-                vkDescriptorSet
-            | (true, vkDescriptorSet) -> vkDescriptorSet
 
         member this.Destroy () =
             for pool in this.VkDescriptorPools_ do
@@ -667,7 +668,7 @@ type Pipeline =
 
     /// Specify a descriptor set.
     static member specifyDescriptorSet<'k when 'k : equality> set (key : 'k) pipeline specify =
-        let descriptorSet = Pipeline.getDescriptorSet set pipeline
+        let descriptorSet = Pipeline.getDescriptorSet set pipeline :?> DescriptorSet<'k>
         descriptorSet.Specify key specify
 
     /// Try to recreate VkPipelines with updated shaders.
