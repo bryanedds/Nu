@@ -4922,21 +4922,23 @@ module PhysicallyBased =
 
                 // specify material
                 let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 1 material pipeline.Pipeline $ fun vkSet ->
-                    Pipeline.writeDescriptorSampledTexture 0 0 material.AlbedoTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 1 0 material.RoughnessTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 2 0 material.MetallicTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 3 0 material.AmbientOcclusionTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 4 0 material.EmissionTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 5 0 material.NormalTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 6 0 material.SubdermalTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 7 0 material.FinenessTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 8 0 material.ScatterTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 9 0 material.SharedImage0Texture vkSet
-                    Pipeline.writeDescriptorSampledTexture 10 0 material.SharedImage1Texture vkSet
-                    Pipeline.writeDescriptorSampledTexture 11 0 material.SharedImage2Texture vkSet
-                    Pipeline.writeDescriptorSampledTexture 12 0 material.UserDefinedImage0Texture vkSet
-                    Pipeline.writeDescriptorSampledTexture 13 0 material.UserDefinedImage1Texture vkSet
-                    Pipeline.writeDescriptorSampledTexture 14 0 material.UserDefinedImage2Texture vkSet
+                    let imageViews = NativePtr.stackalloc<VkImageView> 15
+                    NativePtr.set imageViews 0 material.AlbedoTexture.ImageView
+                    NativePtr.set imageViews 1 material.RoughnessTexture.ImageView
+                    NativePtr.set imageViews 2 material.MetallicTexture.ImageView
+                    NativePtr.set imageViews 3 material.AmbientOcclusionTexture.ImageView
+                    NativePtr.set imageViews 4 material.EmissionTexture.ImageView
+                    NativePtr.set imageViews 5 material.NormalTexture.ImageView
+                    NativePtr.set imageViews 6 material.SubdermalTexture.ImageView
+                    NativePtr.set imageViews 7 material.FinenessTexture.ImageView
+                    NativePtr.set imageViews 8 material.ScatterTexture.ImageView
+                    NativePtr.set imageViews 9 material.SharedImage0Texture.ImageView
+                    NativePtr.set imageViews 10 material.SharedImage1Texture.ImageView
+                    NativePtr.set imageViews 11 material.SharedImage2Texture.ImageView
+                    NativePtr.set imageViews 12 material.UserDefinedImage0Texture.ImageView
+                    NativePtr.set imageViews 13 material.UserDefinedImage1Texture.ImageView
+                    NativePtr.set imageViews 14 material.UserDefinedImage2Texture.ImageView
+                    Pipeline.writeDescriptorSampledImageViewBindings 0 15 imageViews vkSet
 
                 // specify dynamic when animated
                 let mutable dynamicDescriptorSet =
@@ -7370,18 +7372,23 @@ module PhysicallyBased =
 
             // specify material
             let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 1 material pipeline.Pipeline $ fun vkSet ->
-                Pipeline.writeDescriptorSampledTexture 0 0 material.AlbedoTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 1 0 material.RoughnessTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 2 0 material.MetallicTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 3 0 material.AmbientOcclusionTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 4 0 material.EmissionTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 5 0 material.NormalTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 9 0 material.SharedImage0Texture vkSet
-                Pipeline.writeDescriptorSampledTexture 10 0 material.SharedImage1Texture vkSet
-                Pipeline.writeDescriptorSampledTexture 11 0 material.SharedImage2Texture vkSet
-                Pipeline.writeDescriptorSampledTexture 12 0 material.UserDefinedImage0Texture vkSet
-                Pipeline.writeDescriptorSampledTexture 13 0 material.UserDefinedImage1Texture vkSet
-                Pipeline.writeDescriptorSampledTexture 14 0 material.UserDefinedImage2Texture vkSet
+                let imageViews = NativePtr.stackalloc<VkImageView> 15
+                NativePtr.set imageViews 0 material.AlbedoTexture.ImageView
+                NativePtr.set imageViews 1 material.RoughnessTexture.ImageView
+                NativePtr.set imageViews 2 material.MetallicTexture.ImageView
+                NativePtr.set imageViews 3 material.AmbientOcclusionTexture.ImageView
+                NativePtr.set imageViews 4 material.EmissionTexture.ImageView
+                NativePtr.set imageViews 5 material.NormalTexture.ImageView
+                NativePtr.set imageViews 6 material.SubdermalTexture.ImageView
+                NativePtr.set imageViews 7 material.FinenessTexture.ImageView
+                NativePtr.set imageViews 8 material.ScatterTexture.ImageView
+                NativePtr.set imageViews 9 material.SharedImage0Texture.ImageView
+                NativePtr.set imageViews 10 material.SharedImage1Texture.ImageView
+                NativePtr.set imageViews 11 material.SharedImage2Texture.ImageView
+                NativePtr.set imageViews 12 material.UserDefinedImage0Texture.ImageView
+                NativePtr.set imageViews 13 material.UserDefinedImage1Texture.ImageView
+                NativePtr.set imageViews 14 material.UserDefinedImage2Texture.ImageView
+                Pipeline.writeDescriptorSampledImageViewBindings 0 15 imageViews vkSet
 
             // specify dynamic
             // NOTE: we do more work on bones specification even when there aren't bones to specify than in the other

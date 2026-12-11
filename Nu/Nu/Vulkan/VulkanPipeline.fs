@@ -542,6 +542,33 @@ type Pipeline =
     static member writeDescriptorSampledTexture binding descriptorIndex (texture : Texture) vkDescriptorSet =
         Pipeline.writeDescriptorSampledImageView binding descriptorIndex texture.ImageView vkDescriptorSet
 
+    /// Write sampled image views, each to the first descriptor of its own binding counting up from the given binding,
+    /// to the given descriptor set in a single update.
+    static member writeDescriptorSampledImageViewBindings (binding : int) (count : int) (imageViews : nativeptr<VkImageView>) vkDescriptorSet =
+
+        // image infos
+        let infosPtr = NativePtr.stackalloc<VkDescriptorImageInfo> count
+        for i in 0 .. dec count do
+            let mutable info = VkDescriptorImageInfo ()
+            info.imageView <- NativePtr.get imageViews i
+            info.imageLayout <- ColorAttachmentRead.VkImageLayout
+            NativePtr.set infosPtr i info
+
+        // descriptor set writes
+        let writesPtr = NativePtr.stackalloc<VkWriteDescriptorSet> count
+        for i in 0 .. dec count do
+            let mutable write = VkWriteDescriptorSet ()
+            write.dstSet <- vkDescriptorSet
+            write.dstBinding <- uint (binding + i)
+            write.dstArrayElement <- 0u
+            write.descriptorCount <- 1u
+            write.descriptorType <- VkDescriptorType.SampledImage
+            write.pImageInfo <- NativePtr.add infosPtr i
+            NativePtr.set writesPtr i write
+
+        // write descriptor set
+        DeviceApi.vkUpdateDescriptorSets (uint count, writesPtr, 0u, nullPtr)
+
     /// Write sampled textures to the given descriptor set.
     static member writeDescriptorSampledTextures binding descriptorIndex (textures : Texture array) vkDescriptorSet =
         let imageViews = Array.map (fun (texture : Texture) -> texture.ImageView) textures
