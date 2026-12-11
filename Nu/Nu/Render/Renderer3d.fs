@@ -8277,6 +8277,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // destroy omnipresent textures
             Texture.destroy renderer.CubeMap renderer.VulkanContext
+            Texture.destroy renderer.ImageTexture renderer.VulkanContext
             Texture.destroy renderer.WhiteTexture renderer.VulkanContext
             Texture.destroy renderer.BlackTexture renderer.VulkanContext
             Texture.destroy renderer.BrdfTexture renderer.VulkanContext
