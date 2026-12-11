@@ -684,8 +684,9 @@ module Hl =
         blit.dstOffsets <- NativePtr.writeArrayToFixedBuffer [|dstOffsetMin; dstOffsetMax|] blit.dstOffsets
         blit
         
-    /// Make a VkRenderingInfo and utilize within the given scope for memory safety.
-    let withRenderingInfo (colorAttachments : VkImageView array) depthAttachmentOpt renderArea loadOperation action =
+    /// Make a VkRenderingInfo and utilize within the given scope for memory safety, storing the depth attachment's
+    /// contents at the end of rendering only when depthStored is true.
+    let withRenderingInfo (colorAttachments : VkImageView array) depthAttachmentOpt renderArea loadOperation depthStored action =
         
         // color attachment infos
         let colorInfos = Array.zeroCreate colorAttachments.Length
@@ -711,7 +712,7 @@ module Hl =
         | Some depthAttachment ->
             depthInfo.imageView <- depthAttachment
             depthInfo.imageLayout <- DepthAttachmentWrite.VkImageLayout
-            depthInfo.storeOp <- VkAttachmentStoreOp.Store
+            depthInfo.storeOp <- if depthStored then VkAttachmentStoreOp.Store else VkAttachmentStoreOp.DontCare
             match loadOperation with
             | LoadAttachments ->
                 depthInfo.loadOp <- VkAttachmentLoadOp.Load

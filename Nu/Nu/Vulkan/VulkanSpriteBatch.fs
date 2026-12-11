@@ -213,7 +213,7 @@ module SpriteBatch =
                         Pipeline.writeDescriptorSampler 0 0 sampler vkSet
 
                     // set up render
-                    Hl.withRenderingInfo [|resolveTexture.ImageView|] None renderArea LoadAttachments $ fun renderingInfo ->
+                    Hl.withRenderingInfo [|resolveTexture.ImageView|] None renderArea LoadAttachments true $ fun renderingInfo ->
                         let mutable renderingInfo = renderingInfo
                         DeviceApi.vkCmdBeginRendering (env.VulkanContext.RenderCommandBuffer, &&renderingInfo)
                     DeviceApi.vkCmdSetViewport (env.VulkanContext.RenderCommandBuffer, 0u, 1u, &&vkViewport)

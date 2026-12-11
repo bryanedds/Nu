@@ -198,7 +198,7 @@ module LightMap =
             let commandBuffer = getCommandBuffer ()
             let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (commandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (commandBuffer, 0u, 1u, &&vkViewport)
@@ -354,7 +354,7 @@ module LightMap =
             let commandBuffer = getCommandBuffer ()
             let mutable renderArea = VkRect2D (0, 0, uint resolution, uint resolution)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (commandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (commandBuffer, 0u, 1u, &&vkViewport)

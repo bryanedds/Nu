@@ -174,7 +174,7 @@ module Atmosphere =
         // set up render
         let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
         let mutable vkViewport = Hl.makeViewport false renderArea
-        Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea loadOperation $ fun renderingInfo ->
+        Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea loadOperation true $ fun renderingInfo ->
             let mutable renderingInfo = renderingInfo
             DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
         DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
@@ -282,7 +282,7 @@ module Atmosphere =
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite texture context.RenderCommandBuffer
             let mutable renderArea = VkRect2D (0, 0, uint metadata.TextureWidth, uint metadata.TextureHeight)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|texture.ImageView|] None renderArea DontCareAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|texture.ImageView|] None renderArea DontCareAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
@@ -367,7 +367,7 @@ module Atmosphere =
             let metadata = cloudTexture.TextureMetadata
             let mutable renderArea = VkRect2D (0, 0, uint metadata.TextureWidth, uint metadata.TextureHeight)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|cloudTexture.ImageView; cloudDistanceTexture.ImageView|] None renderArea DontCareAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|cloudTexture.ImageView; cloudDistanceTexture.ImageView|] None renderArea DontCareAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
