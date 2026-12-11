@@ -3052,7 +3052,7 @@ module RenderCacheExtensions =
         /// the entity has no group file path and so isn't cached.
         member this.GetCacheFilePathOpt (variantName : string) world =
             match this.GetGroupFilePathOpt world with
-            | Some groupFilePath -> Some (RenderCache.getFilePath groupFilePath this.Surnames variantName)
+            | Some groupFilePath -> Some (World.getCacheResourceFilePath groupFilePath this variantName)
             | None -> None
 
 [<AutoOpen>]

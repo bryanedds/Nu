@@ -222,20 +222,6 @@ type [<SymbolicExpansion>] NavBuilderResultData =
           NavInteriorEdges = interiorEdges
           NavExteriorEdges = exteriorEdges }
 
-/// Render cache operations, for render results cached in files beside their entities' group files, such as light
-/// probes' light maps and cascaded lights' vista shadows.
-[<RequireQualifiedAccess>]
-module RenderCache =
-
-    /// Get the file path stem of an entity's cached render results, which is its group's file path followed by its
-    /// surnames.
-    let getFileStem (groupFilePath : string) (surnames : string array) =
-        groupFilePath + "+" + String.Join (".", surnames)
-
-    /// Get the file path of an entity's cached render result in raw form for the given variant name.
-    let getFilePath groupFilePath surnames (variantName : string) =
-        getFileStem groupFilePath surnames + (if String.IsNullOrEmpty variantName then "" else "+" + variantName) + ".raw"
-
 /// Tracks the static shadow passes of point and spot lights whose casters the 3d renderer keeps, so that their casters
 /// are sent only when the passes are first sent. The renderer forgets the kept casters of a pass that isn't sent in a
 /// frame, and this likewise forgets a pass that isn't sent in a frame.

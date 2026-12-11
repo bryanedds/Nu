@@ -9,6 +9,7 @@ open System
 open System.Collections.Generic
 open System.Numerics
 open System.Reflection
+open System.Text
 open Prime
 
 /// Global operators for the world.
@@ -1459,6 +1460,19 @@ module WorldModule =
             let deferrals = UMap.clear world.WorldState.WorldExtension.EditDeferrals
             let worldExtension = { world.WorldExtension with EditDeferrals = deferrals }
             world.WorldState <- { world.WorldState with WorldExtension = worldExtension }
+
+    type World with // caching
+
+        /// Get the file path of an entity cache resource for the given variant name.
+        static member getCacheResourceFilePath (groupFilePath : string) (entity : Entity) (variantName : string) =
+            let names = entity.EntityAddress.Names
+            let builder = StringBuilder (groupFilePath.Length + 64)
+            builder.Append(groupFilePath).Append('+') |> ignore<StringBuilder>
+            for i in 3 .. dec names.Length do
+                if i > 3 then builder.Append '.' |> ignore<StringBuilder>
+                builder.Append names[i] |> ignore<StringBuilder>
+            if not (String.IsNullOrEmpty variantName) then builder.Append('+').Append(variantName) |> ignore<StringBuilder>
+            builder.Append(".raw").ToString()
 
     type World with // Debugging
 

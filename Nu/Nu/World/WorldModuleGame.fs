@@ -533,7 +533,7 @@ module WorldModuleGame =
                     | _ -> true
                 else false
 
-        static member internal tryGetGameXtensionValueObj<'a> propertyName game world =
+        static member internal tryGetGameXtensionValueObj<'a> propertyName game world : obj voption =
             let gameState = World.getGameState game world
             let mutable property = Unchecked.defaultof<_>
             if GameState.tryGetProperty (propertyName, gameState, &property) then
@@ -543,8 +543,8 @@ module WorldModuleGame =
                     | :? ComputedProperty as cp -> cp.ComputedGet game world
                     | _ -> property.PropertyValue
                 match valueObj with
-                | :? 'a -> Some valueObj
-                | null -> null :> obj |> Some
+                | :? 'a -> ValueSome valueObj
+                | null -> null :> obj |> ValueSome
                 | _ ->
                     let valueObj =
                         try valueObj |> valueToSymbol |> symbolToValue<'a> :> obj
@@ -558,7 +558,7 @@ module WorldModuleGame =
                     | _ ->
                         property.PropertyType <- typeof<'a>
                         property.PropertyValue <- valueObj
-                    Some valueObj
+                    ValueSome valueObj
             else
                 let definitions = Reflection.getPropertyDefinitions (getType gameState.Dispatcher)
                 let valueObj =
@@ -571,17 +571,17 @@ module WorldModuleGame =
                     | None -> failwith ("Game property '" + propertyName + "' not found on '" + scstring Game.Handle + "' (sentinel properties are only supported by Entities).")
                 let property = { PropertyType = typeof<'a>; PropertyValue = valueObj }
                 gameState.Xtension <- Xtension.attachProperty propertyName property gameState.Xtension
-                Some valueObj
+                ValueSome valueObj
 
         static member internal tryGetGameXtensionValue<'a> propertyName game world : 'a voption =
             match World.tryGetGameXtensionValueObj<'a> propertyName game world with
-            | Some valueObj -> valueObj :?> 'a |> ValueSome
-            | None -> ValueNone
+            | ValueSome valueObj -> valueObj :?> 'a |> ValueSome
+            | ValueNone -> ValueNone
 
         static member internal getGameXtensionValue<'a> propertyName game (world : World) =
             match World.tryGetGameXtensionValueObj<'a> propertyName game world with
-            | Some valueObj -> valueObj :?> 'a
-            | None ->
+            | ValueSome valueObj -> valueObj :?> 'a
+            | ValueNone ->
                 Log.warnOnce ("Getting sentinel property '" + propertyName + "' for '" + scstringMemo game + "'.")
                 scsentinel<'a> ()
 

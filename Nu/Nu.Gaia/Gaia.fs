@@ -681,11 +681,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         | Some filePath -> Some (PathF.GetRelativePath(TargetDir, filePath).Replace("../", ""))
         | None -> None
 
-    /// Get the existing cache files of an entity at the given group file path and surnames, paired with their variant
-    /// names.
-    let private getCacheFiles groupFilePath surnames =
-        let filePath = RenderCache.getFilePath groupFilePath surnames ""
-        let filePattern = RenderCache.getFilePath groupFilePath surnames "*"
+    /// Get the existing cache files of an entity at the given group file path, paired with their variant names.
+    let private getCacheFiles groupFilePath (entity : Entity) =
+        let filePath = World.getCacheResourceFilePath groupFilePath entity ""
+        let filePattern = World.getCacheResourceFilePath groupFilePath entity "*"
         let directoryPath = PathF.GetDirectoryName filePattern
         let fileNamePattern = PathF.GetFileName filePattern
         let variantIndex = fileNamePattern.IndexOf '*'
@@ -696,10 +695,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 let fileName = PathF.GetFileName filePath
                 (fileName.Substring (variantIndex, fileName.Length - variantIndex - variantSuffixLength), filePath)]
 
-    /// Copy or move the cache files of an entity from one group file path and surnames to another.
-    let private relocateCacheFiles move groupFilePath surnames groupFilePath' surnames' =
-        for (variantName, filePath) in getCacheFiles groupFilePath surnames do
-            let filePath' = RenderCache.getFilePath groupFilePath' surnames' variantName
+    /// Copy or move the cache files of an entity at a group file path to those of another entity at another group file
+    /// path.
+    let private relocateCacheFiles move groupFilePath (entity : Entity) groupFilePath' (entity' : Entity) =
+        for (variantName, filePath) in getCacheFiles groupFilePath entity do
+            let filePath' = World.getCacheResourceFilePath groupFilePath' entity' variantName
             if filePath' <> filePath then
                 try let directoryPath = PathF.GetDirectoryName filePath'
                     if not (String.IsNullOrEmpty directoryPath) then Directory.CreateDirectory directoryPath |> ignore<DirectoryInfo>
@@ -731,7 +731,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         for cachingEntity in getCachingEntities entity world do
             match cachingEntity.GetGroupFilePathOpt world with
             | Some groupFilePath ->
-                for (_, filePath) in getCacheFiles groupFilePath cachingEntity.Surnames do
+                for (_, filePath) in getCacheFiles groupFilePath cachingEntity do
                     try File.Delete filePath
                     with exn -> Log.warn ("Failed to delete cache file '" + filePath + "' due to: " + scstring exn)
             | None -> ()
@@ -839,12 +839,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             [for cachingEntity in getCachingEntities source world do
                 match cachingEntity.GetGroupFilePathOpt world with
                 | Some groupFilePath ->
-                    let surnames' = Array.append destination.Surnames (Array.skip source.Surnames.Length cachingEntity.Surnames)
-                    (groupFilePath, cachingEntity.Surnames, surnames')
+                    let sourceNames = Address.getNames source.EntityAddress
+                    let destinationNames = Address.getNames destination.EntityAddress
+                    let cachingEntityNames = Address.getNames cachingEntity.EntityAddress
+                    let cachingEntity' = Nu.Entity (Array.append destinationNames (Array.skip sourceNames.Length cachingEntityNames))
+                    (groupFilePath, cachingEntity, cachingEntity')
                 | None -> ()]
         World.renameEntityImmediate source destination world
-        for (groupFilePath, surnames, surnames') in cacheMoves do
-            relocateCacheFiles true groupFilePath surnames groupFilePath surnames'
+        for (groupFilePath, cachingEntity, cachingEntity') in cacheMoves do
+            relocateCacheFiles true groupFilePath cachingEntity groupFilePath cachingEntity'
 
     let private tryDropEntitiesInHierarchy entities (parentOpt : Entity option) (nextOpt : Entity option) world =
         match tryGetHierarchyDropProblem entities parentOpt world with
@@ -1595,7 +1598,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             if getEntityCaches entity world then
                 match entity.GetGroupFilePathOpt world with
                 | Some groupFilePathOld when groupFilePathOld <> groupFilePath ->
-                    relocateCacheFiles false groupFilePathOld entity.Surnames groupFilePath entity.Surnames
+                    relocateCacheFiles false groupFilePathOld entity groupFilePath entity
                     entity.SetGroupFilePathOpt (Some groupFilePath) world
                 | Some _ -> ()
                 | None -> entity.SetGroupFilePathOpt (Some groupFilePath) world

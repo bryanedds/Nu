@@ -1897,7 +1897,7 @@ module WorldModuleEntity =
                     else true
                 else false
 
-        static member internal tryGetEntityXtensionValueObj<'a> propertyName entity world : obj option =
+        static member internal tryGetEntityXtensionValueObj<'a> propertyName entity world : obj voption =
             let entityState = World.getEntityState entity world
             let mutable property = Unchecked.defaultof<_>
             if EntityState.tryGetProperty (propertyName, entityState, &property) then
@@ -1907,8 +1907,8 @@ module WorldModuleEntity =
                     | :? ComputedProperty as cp -> cp.ComputedGet entity world
                     | _ -> property.PropertyValue
                 match valueObj with
-                | :? 'a -> Some valueObj
-                | null -> null :> obj |> Some
+                | :? 'a -> ValueSome valueObj
+                | null -> null :> obj |> ValueSome
                 | _ ->
                     let valueObj =
                         try valueObj |> valueToSymbol |> symbolToValue<'a> :> obj
@@ -1922,47 +1922,47 @@ module WorldModuleEntity =
                     | _ ->
                         property.PropertyType <- typeof<'a>
                         property.PropertyValue <- valueObj
-                    Some valueObj
+                    ValueSome valueObj
             else
                 let valueObjOpt =
                     match entityState.OverlayNameOpt with
                     | Some overlayName ->
                         match World.tryGetOverlayerPropertyValue propertyName typeof<'a> overlayName entityState.FacetNames world with
-                        | Some value -> Some value
+                        | Some value -> ValueSome value
                         | None ->
                             let definitions = Reflection.getPropertyDefinitions (getType entityState.Dispatcher)
                             match List.tryFind (fun (pd : PropertyDefinition) -> pd.PropertyName = propertyName) definitions with
                             | Some definition ->
                                 match definition.PropertyExpr with
-                                | DefineExpr value -> Some value
-                                | VariableExpr eval -> eval world |> Some
-                                | ComputedExpr property -> property.ComputedGet entity world |> Some
-                            | None -> None
+                                | DefineExpr value -> ValueSome value
+                                | VariableExpr eval -> eval world |> ValueSome
+                                | ComputedExpr property -> property.ComputedGet entity world |> ValueSome
+                            | None -> ValueNone
                     | None ->
                         let definitions = Reflection.getPropertyDefinitions (getType entityState.Dispatcher)
                         match List.tryFind (fun (pd : PropertyDefinition) -> pd.PropertyName = propertyName) definitions with
                         | Some definition ->
                             match definition.PropertyExpr with
-                            | DefineExpr value -> Some value
-                            | VariableExpr eval -> eval world |> Some
-                            | ComputedExpr property -> property.ComputedGet entity world |> Some
-                        | None -> None
+                            | DefineExpr value -> ValueSome value
+                            | VariableExpr eval -> eval world |> ValueSome
+                            | ComputedExpr property -> property.ComputedGet entity world |> ValueSome
+                        | None -> ValueNone
                 match valueObjOpt with
-                | Some valueObj ->
+                | ValueSome valueObj ->
                     let property = { PropertyType = typeof<'a>; PropertyValue = valueObj }
                     entityState.Xtension <- Xtension.attachProperty propertyName property entityState.Xtension
-                    Some valueObj
-                | None -> None
+                    ValueSome valueObj
+                | ValueNone -> ValueNone
 
         static member internal tryGetEntityXtensionValue<'a> propertyName entity world : 'a voption =
             match World.tryGetEntityXtensionValueObj<'a> propertyName entity world with
-            | Some valueObj -> valueObj :?> 'a |> ValueSome
-            | None -> ValueNone
+            | ValueSome valueObj -> valueObj :?> 'a |> ValueSome
+            | ValueNone -> ValueNone
 
         static member internal getEntityXtensionValue<'a> propertyName entity (world : World) =
             match World.tryGetEntityXtensionValueObj<'a> propertyName entity world with
-            | Some valueObj -> valueObj :?> 'a
-            | None ->
+            | ValueSome valueObj -> valueObj :?> 'a
+            | ValueNone ->
                 Log.warnOnce ("Getting sentinel property '" + propertyName + "' for '" + scstringMemo entity + "'.")
                 scsentinel<'a> ()
 
