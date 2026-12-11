@@ -859,10 +859,9 @@ module Hl =
                         // decide the minimum number of images in the swapchain. Sellers, Vulkan Programming Guide p. 144, recommends
                         // at least 3 for performance, but to keep latency low let's start with the more conservative recommendation of
                         // https://vulkan-tutorial.com/Drawing_a_triangle/Presentation/Swap_chain#page_Creating-the-swap-chain.
-                        let minImageCount =
-                            if capabilities.maxImageCount = 0u
-                            then capabilities.minImageCount + 1u
-                            else min (capabilities.minImageCount + 1u) capabilities.maxImageCount
+                        // Further, ask for an image more than there are frames in flight so that each can acquire one.
+                        let minImageCountDesired = max (capabilities.minImageCount + 1u) (uint Constants.Vulkan.FramesInFlight + 1u)
+                        let minImageCount = if capabilities.maxImageCount = 0u then minImageCountDesired else min minImageCountDesired capabilities.maxImageCount
 
                         // attempt to create swapchain, indicating that the surface is lost when such is indicated on creation failure
                         let surfaceExtent = VkExtent2D (width, height)
