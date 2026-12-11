@@ -1128,15 +1128,15 @@ type [<ReferenceEquality>] VulkanRenderer2d =
 
         // create user-defined textures
         let userDefinedImage0Texture =
-            match TextureInternal.tryCreate false true ColorCompression ("Assets/Default/UserDefinedImage0.png") RenderThread context with
+            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/UserDefinedImage0.png") RenderThread context with
             | Right textureInternal -> EagerTexture textureInternal
             | Left error -> failwith ("Could not load user-defined image 0 texture due to: " + error)
         let userDefinedImage1Texture =
-            match TextureInternal.tryCreate false true ColorCompression ("Assets/Default/UserDefinedImage1.png") RenderThread context with
+            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/UserDefinedImage1.png") RenderThread context with
             | Right textureInternal -> EagerTexture textureInternal
             | Left error -> failwith ("Could not load user-defined image 1 texture due to: " + error)
         let userDefinedImage2Texture =
-            match TextureInternal.tryCreate false true ColorCompression ("Assets/Default/UserDefinedImage2.png") RenderThread context with
+            match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/UserDefinedImage2.png") RenderThread context with
             | Right textureInternal -> EagerTexture textureInternal
             | Left error -> failwith ("Could not load user-defined image 2 texture due to: " + error)
 
