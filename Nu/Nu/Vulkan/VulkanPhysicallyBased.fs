@@ -5045,6 +5045,23 @@ module PhysicallyBased =
     let destroyPhysicallyBasedDeferredTerrainPipeline (pipeline : PhysicallyBasedDeferredTerrainPipeline) context =
         Pipeline.destroy pipeline.Pipeline context
 
+    /// Begin drawing a batch of physically-based terrain patches.
+    let beginPhysicallyBasedTerrain
+        (colorAttachments : VkImageView array)
+        (depthAttachment : Texture)
+        (resolution : Vector2i)
+        (context : VulkanContext) =
+
+        // set up render
+        let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+        let mutable vkViewport = Hl.makeViewport false renderArea
+        Hl.withRenderingInfo colorAttachments (Some depthAttachment.ImageView) renderArea LoadAttachments $ fun renderingInfo ->
+            let mutable renderingInfo = renderingInfo
+            DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+        DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+        DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+    /// Draw a physically-based terrain patch.
     let drawPhysicallyBasedTerrain
         (shadowCubeMapFace : bool)
         (depthReversed : bool)
@@ -5063,9 +5080,6 @@ module PhysicallyBased =
         (userDefinedImage1Texture : Texture)
         (materialSamplers : Sampler array)
         (geometry : PhysicallyBasedGeometry)
-        (colorAttachments : VkImageView array)
-        (depthAttachment : Texture)
-        (resolution : Vector2i)
         (renderPassIndex : int)
         (pipeline : PhysicallyBasedDeferredTerrainPipeline)
         (context : VulkanContext) =
@@ -5082,15 +5096,6 @@ module PhysicallyBased =
 
         // enforce layer limit
         let layersCount = min materials.Length Constants.Render.TerrainLayersMax
-            
-        // set up render
-        let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
-        let mutable vkViewport = Hl.makeViewport false renderArea
-        Hl.withRenderingInfo colorAttachments (Some depthAttachment.ImageView) renderArea LoadAttachments $ fun renderingInfo ->
-            let mutable renderingInfo = renderingInfo
-            DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
-        DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
-        DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
 
         // only draw when required vkPipeline exists
         // NOTE: we invert cull mode when rendering to a shadow cube map face since it lacks a flipped projection!
@@ -5186,6 +5191,9 @@ module PhysicallyBased =
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// End drawing a batch of physically-based terrain patches.
+    let endPhysicallyBasedTerrain (_ : PhysicallyBasedDeferredTerrainPipeline) (context : VulkanContext) =
 
         // tear down render
         DeviceApi.vkCmdEndRendering context.RenderCommandBuffer

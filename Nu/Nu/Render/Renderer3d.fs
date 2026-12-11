@@ -5611,11 +5611,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     if lightFrustum.Intersects patchDescriptor.PatchBounds then
                         terrainPatch|]
         Array.sortInPlaceBy (fun struct (_, patchDescriptor, _) -> patchDescriptor.PatchBounds.DistanceSquared lightOrigin) terrainPatches
-        for struct (descriptor, patchDescriptor, geometry) in terrainPatches do
-            VulkanRenderer3d.renderPhysicallyBasedTerrain
-                lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection eye3dCenter renderer.Eye3dPixelsPerMeter
-                renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar lightShadowExponent renderer.LightingConfig.LightShadowDensity
-                descriptor patchDescriptor renderer.MaterialSamplers geometry [|colorAttachment|] depthAttachment resolution renderer.RenderPassIndex shadowTerrainPipeline renderer
+        if terrainPatches.Length > 0 then
+            VulkanRenderer3d.beginPhysicallyBasedTerrain [|colorAttachment|] depthAttachment resolution renderer
+            for struct (descriptor, patchDescriptor, geometry) in terrainPatches do
+                VulkanRenderer3d.renderPhysicallyBasedTerrain
+                    lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection eye3dCenter renderer.Eye3dPixelsPerMeter
+                    renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar lightShadowExponent renderer.LightingConfig.LightShadowDensity
+                    descriptor patchDescriptor renderer.MaterialSamplers geometry renderer.RenderPassIndex shadowTerrainPipeline renderer
+            VulkanRenderer3d.endPhysicallyBasedTerrain shadowTerrainPipeline renderer.VulkanContext
 
         // begin deferred static surface shadow rendering
         let mutable counted = 0
@@ -6301,12 +6304,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             (Numerics.BitOperations.TrailingZeroCount (max patchSpacing.X 1))
             (Numerics.BitOperations.TrailingZeroCount (max patchSpacing.Y 1))
 
+    static member private beginPhysicallyBasedTerrain colorAttachments depthAttachment resolution renderer =
+        PhysicallyBased.beginPhysicallyBasedTerrain colorAttachments depthAttachment resolution renderer.VulkanContext
+
     // TODO: apply intention blocks to this function.
     static member private renderPhysicallyBasedTerrain
         shadowCubeMapFace depthReversed eyeCenter view projection (morphOrigin : Vector3) (morphPixelsPerMeter : single)
         lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowDensity
-        terrainDescriptor (patchDescriptor : TerrainPatchDescriptor) materialSamplers geometry colorAttachments depthAttachment
-        resolution renderPassIndex pipeline renderer =
+        terrainDescriptor (patchDescriptor : TerrainPatchDescriptor) materialSamplers geometry renderPassIndex pipeline renderer =
         let (texelWidth, texelHeight, materials, userDefinedImage0Texture, userDefinedImage1Texture) =
 
             // determine terrain material textures
@@ -6508,10 +6513,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         PhysicallyBased.drawPhysicallyBasedTerrain
             shadowCubeMapFace depthReversed eyeCenter view projection terrainMorph
             instanceFields lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowDensity
-            materials userDefinedImage0Texture userDefinedImage1Texture materialSamplers geometry colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
+            materials userDefinedImage0Texture userDefinedImage1Texture materialSamplers geometry renderPassIndex pipeline renderer.VulkanContext
 
         // track geometry instancing
         renderer.GeometryInstanced.Add geometry |> ignore<bool>
+
+    static member private endPhysicallyBasedTerrain pipeline context =
+        PhysicallyBased.endPhysicallyBasedTerrain pipeline context
 
     static member private renderGeometry
         frustumInterior
@@ -6678,12 +6686,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // TODO: consider getting rid of frame-based allocation here.
             let terrainPatches = renderTasks.DeferredTerrains[pipelineName].ToArray ()
             Array.sortInPlaceBy (fun struct (_, patchDescriptor, _) -> patchDescriptor.PatchBounds.DistanceSquared eyeCenter) terrainPatches
-            for struct (descriptor, patchDescriptor, geometry) in terrainPatches do
-                VulkanRenderer3d.renderPhysicallyBasedTerrain
-                    false true eyeCenter view geometryProjection eyeCenter (VulkanRenderer3d.computePixelsPerMeter geometryProjection geometryResolution.Y)
-                    renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowDensity
-                    descriptor patchDescriptor renderer.MaterialSamplers geometry geometryTextureViews depthBufferTexture
-                    geometryResolution renderer.RenderPassIndex pipeline renderer
+            if terrainPatches.Length > 0 then
+                VulkanRenderer3d.beginPhysicallyBasedTerrain geometryTextureViews depthBufferTexture geometryResolution renderer
+                for struct (descriptor, patchDescriptor, geometry) in terrainPatches do
+                    VulkanRenderer3d.renderPhysicallyBasedTerrain
+                        false true eyeCenter view geometryProjection eyeCenter (VulkanRenderer3d.computePixelsPerMeter geometryProjection geometryResolution.Y)
+                        renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowDensity
+                        descriptor patchDescriptor renderer.MaterialSamplers geometry renderer.RenderPassIndex pipeline renderer
+                VulkanRenderer3d.endPhysicallyBasedTerrain pipeline renderer.VulkanContext
 
         // deferred static surface rendering
         // TODO: consider getting rid of frame-based allocation here.
