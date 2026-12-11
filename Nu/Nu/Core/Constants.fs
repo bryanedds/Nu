@@ -18,8 +18,8 @@ open Nu
 module Runtime =
 
     let [<Uniform>] mutable GcDebug = match ConfigurationManager.AppSettings["GcDebug"] with null -> false | value -> scvalue value
-    let [<Literal>] StallHistoryLength = 1024 // frames of history kept so late suspensions land in theirs
-    let [<Literal>] StallCalibrations = 4 // forced gen 0 collections timing the event clock against Stopwatch
+    let [<Literal>] GcStallHistoryLength = 1024 // frames of history kept so late suspensions land in theirs
+    let [<Literal>] GcStallCalibrations = 4 // forced gen 0 collections timing the event clock against Stopwatch
 
 [<RequireQualifiedAccess>]
 module Assimp =

@@ -3989,17 +3989,17 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 ImPlot.PlotLine ("Input Time", &TimingsArray[0], TimingsArray.Length)
                 AudioTimings.CopyTo (TimingsArray, 0)
                 ImPlot.PlotLine ("Audio Time", &TimingsArray[0], TimingsArray.Length)
-                let stallTimes = world.Timers.StallTimes
-                let stallFrameCount = world.Timers.StallFrameCount
+                let gcStallMaxes = world.Timers.GcStallMaxes
+                let gcStallFrameCount = world.Timers.GcStallFrameCount
                 for i in 0 .. dec TimingsArray.Length do
-                    let frameIndex = stallFrameCount - int64 (dec TimingsArray.Length - i) // last is this unfinished frame
+                    let frameIndex = gcStallFrameCount - int64 (dec TimingsArray.Length - i) // last is this unfinished frame
                     TimingsArray[i] <-
                         if  frameIndex >= 0L &&
-                            frameIndex < stallFrameCount &&
-                            stallFrameCount - frameIndex <= int64 stallTimes.Length then
-                            stallTimes[int (frameIndex % int64 stallTimes.Length)]
+                            frameIndex < gcStallFrameCount &&
+                            gcStallFrameCount - frameIndex <= int64 gcStallMaxes.Length then
+                            gcStallMaxes[int (frameIndex % int64 gcStallMaxes.Length)]
                         else 0.0f
-                ImPlot.PlotShaded ("Stall Time", &TimingsArray[0], TimingsArray.Length)
+                ImPlot.PlotShaded ("GC Stall Max", &TimingsArray[0], TimingsArray.Length)
                 ImPlot.EndPlot ()
 
         // fin

@@ -2246,14 +2246,14 @@ module WorldModule2 =
                                                                         // pace frame when enabled
                                                                         if world.FramePacing then
                                                                             let frameTimeMinimum = GameTime.DesiredFrameTimeMinimum
-                                                                            StallProfiler.beginIdle ()
+                                                                            GcStallProfiler.beginIdle ()
                                                                             while world.Timers.MainThreadTimer.Elapsed.TotalSeconds < frameTimeMinimum do
                                                                                 let timeToSleep = frameTimeMinimum - world.Timers.MainThreadTimer.Elapsed.TotalSeconds
                                                                                 if timeToSleep > 0.008 then Thread.Sleep 7
                                                                                 elif timeToSleep > 0.004 then Thread.Sleep 3
                                                                                 elif timeToSleep > 0.002 then Thread.Sleep 1
                                                                                 else Thread.Yield () |> ignore<bool>
-                                                                            StallProfiler.endIdle ()
+                                                                            GcStallProfiler.endIdle ()
 
                                                                     // process main thread timer
                                                                     world.Timers.MainThreadTimer.Restart ()
@@ -2315,7 +2315,7 @@ module WorldModule2 =
 
                                                                     // process time and recur
                                                                     world.Timers.FrameTimer.Stop ()
-                                                                    StallProfiler.endFrame world.Timers
+                                                                    GcStallProfiler.endFrame world.Timers
                                                                     World.setEndFrameProcessingStarted false world
                                                                     World.processTime world
                                                                     if world.TimeAdvancing then

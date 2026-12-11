@@ -19,15 +19,29 @@ open System.Threading
 open SDL
 open Prime
 
-/// GC event listener. Reports the runtime's execution engine suspensions to Stalls, and when GC debugging,
-/// logs whenever an object larger than 85k is allocated to notify user of possible LOH churn.
+/// GC event listener. Reports the runtime's execution engine suspensions for GC to GcStallProfiler, and when GC
+/// debugging, logs whenever an object larger than 85k is allocated to notify user of possible LOH churn.
 type private GcEventListener () =
     inherit EventListener ()
 
     static let mutable InstanceOpt = null
     static let mutable Verbose = false // whether to receive allocation ticks, set before construction enables events
-    let mutable suspensionStartTicks = -1L
-    let mutable suspensionInduced = false
+
+    // the start ticks of each GC suspension underway and whether its GC is induced, keyed by its suspending thread.
+    // NOTE: suspensions are keyed by thread since the runtime begins and ends each one on the same thread, and since
+    // another thread's suspension can begin before the one underway ends as its begin event precedes its wait to
+    // suspend. Static since the base constructor may enable events before instance fields are initialized.
+    static let Suspensions = Dictionary<int64, struct (int64 * bool)> ()
+
+    static let tryGetPayloadUInt32 (name : string) (eventData : EventWrittenEventArgs) =
+        if notNull eventData.PayloadNames then
+            match eventData.PayloadNames.IndexOf name with
+            | -1 -> ValueNone
+            | index ->
+                match eventData.Payload[index] with
+                | :? uint32 as value -> ValueSome value
+                | _ -> ValueNone
+        else ValueNone
 
     override this.OnEventSourceCreated (eventSource : EventSource) =
         if eventSource.Name = "Microsoft-Windows-DotNETRuntime" then
@@ -36,21 +50,47 @@ type private GcEventListener () =
             base.EnableEvents (eventSource, level, gcEventsKeyword)
 
     override this.OnEventWritten (eventData : EventWrittenEventArgs) =
+
+        // 
         match eventData.EventName with
         | "GCSuspendEEBegin_V1" ->
-            suspensionStartTicks <- eventData.TimeStamp.Ticks
-            suspensionInduced <- false
-        | "GCStart_V2" when notNull eventData.PayloadNames ->
-            match eventData.PayloadNames.IndexOf "Reason" with
-            | -1 -> ()
-            | reasonIndex ->
-                match eventData.Payload[reasonIndex] with
-                | :? uint32 as reason -> suspensionInduced <- reason = 1u // induced, as by GC.Collect
-                | _ -> ()
-        | "GCRestartEEEnd_V1" when suspensionStartTicks >= 0L ->
-            StallProfiler.addSuspension suspensionStartTicks eventData.TimeStamp.Ticks suspensionInduced
-            suspensionStartTicks <- -1L
+
+            // track only suspensions for GC, not those for tiered compilation, debugging, profiling, and such
+            match tryGetPayloadUInt32 "Reason" eventData with
+            | ValueSome reason when reason = 1u || reason = 6u -> // SuspendForGC or SuspendForGCPrep
+                Suspensions[eventData.OSThreadId] <- struct (eventData.TimeStamp.Ticks, false)
+            | ValueSome _ | ValueNone -> ()
+
+        | "GCStart_V2" ->
+
+            // mark the GC's suspension induced when it is, as by GC.Collect, finding it on the GC's thread, or else
+            // taking the earliest suspension underway
+            match tryGetPayloadUInt32 "Reason" eventData with
+            | ValueSome 1u when Suspensions.Count > 0 ->
+                let mutable threadId = eventData.OSThreadId
+                if not (Suspensions.ContainsKey threadId) then
+                    let mutable startTicksEarliest = Int64.MaxValue
+                    for entry in Suspensions do
+                        let struct (startTicks, _) = entry.Value
+                        if startTicks < startTicksEarliest then
+                            startTicksEarliest <- startTicks
+                            threadId <- entry.Key
+                let struct (startTicks, _) = Suspensions[threadId]
+                Suspensions[threadId] <- struct (startTicks, true)
+            | ValueSome _ | ValueNone -> ()
+
+        | "GCRestartEEEnd_V1" ->
+
+            // report the suspension ended by this thread, if any
+            match Suspensions.TryGetValue eventData.OSThreadId with
+            | (true, struct (startTicks, induced)) ->
+                GcStallProfiler.addSuspension startTicks eventData.TimeStamp.Ticks induced
+                Suspensions.Remove eventData.OSThreadId |> ignore<bool>
+            | (false, _) -> ()
+
         | _ -> ()
+
+        // 
         if eventData.EventName = "GCAllocationTick_V4" && notNull eventData.Payload && eventData.Payload.Count >= 9 then
             match eventData.Payload[8] with
             | :? uint64 as allocSize when allocSize >= uint64 Constants.Runtime.LohSize ->
@@ -60,12 +100,12 @@ type private GcEventListener () =
                 | _ -> ()
             | _ -> ()
 
-    /// Initialize listener, receiving allocation ticks when gcDebug is true, then calibrate stall timing.
+    /// Initialize listener, receiving allocation ticks when gcDebug is true, then calibrate GC stall timing.
     static member init gcDebug =
         if isNull InstanceOpt then
             Verbose <- gcDebug
             InstanceOpt <- new GcEventListener ()
-            StallProfiler.calibrate ()
+            GcStallProfiler.calibrate ()
 
 /// Platform-specific operations.
 [<RequireQualifiedAccess>]
