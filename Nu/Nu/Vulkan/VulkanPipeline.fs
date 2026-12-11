@@ -94,8 +94,10 @@ and DescriptorSet<'k when 'k : equality> =
         { DescriptorSetDefinition_ : DescriptorSetDefinition
           VkDescriptorSetLayout_ : VkDescriptorSetLayout
           VkDescriptorPools_ : VkDescriptorPool List
-          VkDescriptorSets_ : Dictionary<'k, VkDescriptorSet>
-          mutable VkDescriptorSetsAvailable_ : VkDescriptorSet Queue }
+          mutable VkDescriptorSets_ : Dictionary<'k, VkDescriptorSet>
+          mutable VkDescriptorSetsAvailable_ : VkDescriptorSet Queue
+          FrameVkDescriptorSets_ : struct (Dictionary<'k, VkDescriptorSet> * VkDescriptorSet Queue) array // those of each frame in flight
+          mutable FrameIndex_ : int }
 
     static member private createDescriptorPool (capacity : int) (descriptorSetDefinition : DescriptorSetDefinition) =
 
@@ -140,12 +142,17 @@ and DescriptorSet<'k when 'k : equality> =
             DescriptorSet<_>.allocateVkDescriptorSets capacity descriptorSetDefinition vkDescriptorSetLayout
 
         // make DescriptorSet
+        let vkDescriptorSetsInUse = dictPlus<'a, VkDescriptorSet> HashIdentity.Structural []
+        let frameVkDescriptorSets = Array.zeroCreate Constants.Vulkan.FramesInFlight
+        frameVkDescriptorSets[0] <- struct (vkDescriptorSetsInUse, vkDescriptorSets)
         let descriptorSet =
             { DescriptorSetDefinition_ = descriptorSetDefinition
               VkDescriptorSetLayout_ = vkDescriptorSetLayout
               VkDescriptorPools_ = List [vkDescriptorPool]
-              VkDescriptorSets_ = dictPlus<'a, VkDescriptorSet> HashIdentity.Structural []
-              VkDescriptorSetsAvailable_ = vkDescriptorSets }
+              VkDescriptorSets_ = vkDescriptorSetsInUse
+              VkDescriptorSetsAvailable_ = vkDescriptorSets
+              FrameVkDescriptorSets_ = frameVkDescriptorSets
+              FrameIndex_ = 0 }
 
         // fin
         descriptorSet
@@ -173,6 +180,23 @@ and DescriptorSet<'k when 'k : equality> =
     interface DescriptorSet with
 
         member this.BeginFrame () =
+
+            // switch to the descriptor sets of the current frame in flight, allocating them when first needed
+            this.FrameVkDescriptorSets_[this.FrameIndex_] <- struct (this.VkDescriptorSets_, this.VkDescriptorSetsAvailable_)
+            this.FrameIndex_ <- Hl.FrameIndex
+            let struct (vkDescriptorSets, vkDescriptorSetsAvailable) = this.FrameVkDescriptorSets_[this.FrameIndex_]
+            if isNull vkDescriptorSets then
+                let (vkDescriptorPool, vkDescriptorSetsAvailable) =
+                    DescriptorSet<_>.allocateVkDescriptorSets
+                        Constants.Vulkan.DescriptorSetCountDefault this.DescriptorSetDefinition_ this.VkDescriptorSetLayout_
+                this.VkDescriptorPools_.Add vkDescriptorPool
+                this.VkDescriptorSets_ <- Dictionary<'k, VkDescriptorSet> (this.VkDescriptorSets_.Comparer)
+                this.VkDescriptorSetsAvailable_ <- vkDescriptorSetsAvailable
+            else
+                this.VkDescriptorSets_ <- vkDescriptorSets
+                this.VkDescriptorSetsAvailable_ <- vkDescriptorSetsAvailable
+
+            // recycle the descriptor sets used when the current frame in flight was last begun
             for entry in this.VkDescriptorSets_ do
                 this.VkDescriptorSetsAvailable_.Enqueue entry.Value
             this.VkDescriptorSets_.Clear ()

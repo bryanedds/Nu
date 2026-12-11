@@ -206,14 +206,19 @@ type VulkanBuffer =
     private
         { mutable BufferWrappersCursor_ : int
           mutable BufferWrappers_ : BufferWrapper array
+          FrameBufferWrappers_ : BufferWrapper array array // the underlying buffers of each frame in flight
+          mutable FrameIndex_ : int
+          mutable Framed_ : bool
           BufferType_ : BufferType
-          BufferSize_ : int }
+          BufferSize_ : int
+          VulkanContext_ : VulkanContext }
 
     /// Get the vulkan buffer currently at the cursor.
     member this.VkBuffer =
         this.BufferWrappers_[this.BufferWrappersCursor_].VkBuffer
 
     static member private ensureHeight (buffer : VulkanBuffer) context =
+        if buffer.Framed_ && buffer.FrameIndex_ <> Hl.FrameIndex then VulkanBuffer.beginFrame buffer // not begun this frame
         while buffer.BufferWrappersCursor_ >= buffer.BufferWrappers_.Length do
             let bufferWrappers = Array.init buffer.BufferWrappers_.Length (fun _ -> BufferWrapper.create buffer.BufferType_ buffer.BufferSize_ true context)
             buffer.BufferWrappers_ <- Array.append buffer.BufferWrappers_ bufferWrappers
@@ -278,6 +283,12 @@ type VulkanBuffer =
     /// Begin use of this buffer for the current frame, marking the contents of its underlying buffers as stale since
     /// each frame writes what it uses.
     static member beginFrame buffer =
+        buffer.Framed_ <- true
+        buffer.FrameBufferWrappers_[buffer.FrameIndex_] <- buffer.BufferWrappers_
+        buffer.FrameIndex_ <- Hl.FrameIndex
+        match buffer.FrameBufferWrappers_[buffer.FrameIndex_] with
+        | null -> buffer.BufferWrappers_ <- [|BufferWrapper.create buffer.BufferType_ buffer.BufferSize_ true buffer.VulkanContext_|]
+        | bufferWrappers -> buffer.BufferWrappers_ <- bufferWrappers
         buffer.BufferWrappersCursor_ <- 0
         for i in 0 .. dec buffer.BufferWrappers_.Length do
             buffer.BufferWrappers_[i].Stale_ <- true
@@ -289,10 +300,17 @@ type VulkanBuffer =
     /// Create a new buffer.
     /// NOTE: its initial underlying buffer isn't known to be stale since data may be copied in rather than written.
     static member create (bufferType : BufferType) bufferSize context =
+        let bufferWrappers = [|BufferWrapper.create bufferType bufferSize false context|]
+        let frameBufferWrappers = Array.zeroCreate Constants.Vulkan.FramesInFlight
+        frameBufferWrappers[0] <- bufferWrappers
         { BufferWrappersCursor_ = 0
-          BufferWrappers_ = [|BufferWrapper.create bufferType bufferSize false context|]
+          BufferWrappers_ = bufferWrappers
+          FrameBufferWrappers_ = frameBufferWrappers
+          FrameIndex_ = 0
+          Framed_ = false
           BufferType_ = bufferType
-          BufferSize_ = bufferSize }
+          BufferSize_ = bufferSize
+          VulkanContext_ = context }
 
     /// Write subdata to buffer. Caller is reponsible for ensuring buffer width and height.
     static member writeSubdata offset alignment size count data (buffer : VulkanBuffer) context =
@@ -399,6 +417,9 @@ type VulkanBuffer =
 
     /// Destroy buffer.
     static member destroy (buffer : VulkanBuffer) context =
-        for i in 0 .. dec buffer.BufferWrappers_.Length do
-            let mutable bufferWrapper = &buffer.BufferWrappers_[i]
-            BufferWrapper.destroy (&bufferWrapper, context)
+        buffer.FrameBufferWrappers_[buffer.FrameIndex_] <- buffer.BufferWrappers_
+        for bufferWrappers in buffer.FrameBufferWrappers_ do
+            if notNull bufferWrappers then
+                for i in 0 .. dec bufferWrappers.Length do
+                    let mutable bufferWrapper = &bufferWrappers[i]
+                    BufferWrapper.destroy (&bufferWrapper, context)

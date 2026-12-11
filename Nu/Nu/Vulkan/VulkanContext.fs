@@ -291,14 +291,14 @@ type [<ReferenceEquality>] VulkanContext =
           RenderCommandPool_ : VkCommandPool
           TransientCommandPool_ : VkCommandPool
           TextureCommandPool_ : VkCommandPool
-          RenderCommandBuffers_ : VkCommandBuffer List
+          RenderCommandBuffers_ : VkCommandBuffer List array
           mutable RenderCommandBuffersCursor_ : int
           RenderQueue_ : ConcurrentCommandQueue
           PresentQueue_ : ConcurrentCommandQueue
           TextureQueue_ : ConcurrentCommandQueue
-          SwapchainImageSemaphore_ : VkSemaphore
+          SwapchainImageSemaphores_ : VkSemaphore array
           RenderSemaphores_ : VkSemaphore array
-          RenderFence_ : VkFence
+          RenderFences_ : VkFence array
           TransientFence_ : VkFence
           TextureFence_ : VkFence
           mutable FrameAbandoned_ : bool }
@@ -328,7 +328,7 @@ type [<ReferenceEquality>] VulkanContext =
     member this.TextureCommandPool = this.TextureCommandPool_
     
     /// The current render command buffer.
-    member this.RenderCommandBuffer = this.RenderCommandBuffers_[this.RenderCommandBuffersCursor_]
+    member this.RenderCommandBuffer = this.RenderCommandBuffers_[Hl.FrameIndex][this.RenderCommandBuffersCursor_]
 
     /// The render command queue.
     member this.RenderQueue = this.RenderQueue_
@@ -724,12 +724,13 @@ type [<ReferenceEquality>] VulkanContext =
     static member private beginRenderCommandBuffer context =
 
         // allocate current command buffer if needed
-        if context.RenderCommandBuffersCursor_ >= context.RenderCommandBuffers_.Count then
-            let buffers = Hl.allocateCommandBuffers context.RenderCommandBuffers_.Count VkCommandBufferLevel.Primary context.RenderCommandPool_
-            context.RenderCommandBuffers_.AddRange buffers
+        let renderCommandBuffers = context.RenderCommandBuffers_[Hl.FrameIndex]
+        if context.RenderCommandBuffersCursor_ >= renderCommandBuffers.Count then
+            let buffers = Hl.allocateCommandBuffers renderCommandBuffers.Count VkCommandBufferLevel.Primary context.RenderCommandPool_
+            renderCommandBuffers.AddRange buffers
 
         // prepare command buffer for immediate use
-        let commandBuffer = context.RenderCommandBuffers_[context.RenderCommandBuffersCursor_]
+        let commandBuffer = renderCommandBuffers[context.RenderCommandBuffersCursor_]
         DeviceApi.vkResetCommandBuffer (commandBuffer, VkCommandBufferResetFlags.None) |> Hl.check
         let mutable beginInfo = VkCommandBufferBeginInfo ()
         DeviceApi.vkBeginCommandBuffer (commandBuffer, &&beginInfo) |> Hl.check
@@ -741,7 +742,7 @@ type [<ReferenceEquality>] VulkanContext =
         ConcurrentCommandQueue.withLock context.RenderQueue_ $ fun vkQueue ->
 
             // end command buffer
-            let mutable commandBuffer = context.RenderCommandBuffers_[context.RenderCommandBuffersCursor_]
+            let mutable commandBuffer = context.RenderCommandBuffers_[Hl.FrameIndex][context.RenderCommandBuffersCursor_]
             DeviceApi.vkEndCommandBuffer commandBuffer |> Hl.check
 
             // populate common submit info values, adding additional optionally utilized vulkan values on the stack
@@ -755,7 +756,7 @@ type [<ReferenceEquality>] VulkanContext =
 
             // wait for swapchain image and signal render semaphore and fence when finalizing frame
             if finalizeFrame then
-                swapchainImageSemaphoreOpt <- context.SwapchainImageSemaphore_
+                swapchainImageSemaphoreOpt <- context.SwapchainImageSemaphores_[Hl.FrameIndex]
                 stageFlagOpt <- VkPipelineStageFlags.AllCommands
                 submitInfo.waitSemaphoreCount <- 1u
                 submitInfo.pWaitSemaphores <- &&swapchainImageSemaphoreOpt
@@ -763,7 +764,7 @@ type [<ReferenceEquality>] VulkanContext =
                 renderSemaphoreOpt <- context.RenderSemaphore
                 submitInfo.signalSemaphoreCount <- 1u
                 submitInfo.pSignalSemaphores <- &&renderSemaphoreOpt
-                renderFenceOpt <- context.RenderFence_
+                renderFenceOpt <- context.RenderFences_[Hl.FrameIndex]
 
             // submit commands
             DeviceApi.vkQueueSubmit (vkQueue, 1u, &&submitInfo, renderFenceOpt) |> Hl.check
@@ -771,10 +772,10 @@ type [<ReferenceEquality>] VulkanContext =
         // advance cursor
         context.RenderCommandBuffersCursor_ <- inc context.RenderCommandBuffersCursor_
 
-    /// Submit the current render command buffer and then start new one.
-    static member advanceRenderCommandBuffer context =
-        VulkanContext.endRenderCommandBuffer false context
-        VulkanContext.beginRenderCommandBuffer context
+    /// Formerly submitted the current render command buffer and started a new one so the device could begin work early.
+    /// NOTE: with multiple frames in flight, a frame's commands are recorded into one command buffer instead.
+    static member advanceRenderCommandBuffer (_ : VulkanContext) =
+        ()
 
     /// Submit the current render command buffer, await the execution of every one submitted this frame, then start
     /// anew from the first, so that the resources of the commands recorded so far can be recycled mid-frame.
@@ -784,13 +785,17 @@ type [<ReferenceEquality>] VulkanContext =
         context.RenderCommandBuffersCursor_ <- 0
         VulkanContext.beginRenderCommandBuffer context
 
-    /// Begin the frame.
-    static member beginFrame resolveImage context =
+    /// Advance to the next frame in flight, awaiting the execution of the frame that last used it so that its
+    /// resources can be reused.
+    static member awaitFrame context =
+
+        // advance frame
+        Hl.advanceFrame ()
 
         // await render fence
         // NOTE: on Android on my Galaxy A17, we have to put vkWaitForFences in a loop because it will return before
         // the given timeout with a VkResult.Timeout result (which I'm not sure is standard-conformant).
-        let mutable renderFence = context.RenderFence_
+        let mutable renderFence = context.RenderFences_[Hl.FrameIndex]
         let mutable waiting = true
         while waiting do
             let result = DeviceApi.vkWaitForFences (1u, &&renderFence, true, UInt64.MaxValue)
@@ -798,6 +803,9 @@ type [<ReferenceEquality>] VulkanContext =
                 waiting <- false
                 Hl.check result
         DeviceApi.vkResetFences (1u, &&renderFence) |> Hl.check
+
+    /// Begin the frame.
+    static member beginFrame resolveImage context =
 
         // reset render command buffers cursor
         context.RenderCommandBuffersCursor_ <- 0
@@ -828,7 +836,7 @@ type [<ReferenceEquality>] VulkanContext =
         VulkanContext.withSwapchainWrapperOpt context $ function
             | Some swapchainWrapper ->
                 let mutable imageIndex = Hl.ImageIndex
-                let result = DeviceApi.vkAcquireNextImageKHR (swapchainWrapper.VkSwapchain, UInt64.MaxValue, context.SwapchainImageSemaphore_, VkFence.Null, &imageIndex)
+                let result = DeviceApi.vkAcquireNextImageKHR (swapchainWrapper.VkSwapchain, UInt64.MaxValue, context.SwapchainImageSemaphores_[Hl.FrameIndex], VkFence.Null, &imageIndex)
                 Hl.setImageIndex imageIndex
                 match result with
                 | VkResult.Success ->
@@ -846,7 +854,7 @@ type [<ReferenceEquality>] VulkanContext =
                 | result -> Hl.check result
             | None ->
                 ConcurrentCommandQueue.withLock context.RenderQueue_ $ fun vkQueue ->
-                    let mutable swapchainImageSemaphore = context.SwapchainImageSemaphore_
+                    let mutable swapchainImageSemaphore = context.SwapchainImageSemaphores_[Hl.FrameIndex]
                     let mutable submitInfo = VkSubmitInfo ()
                     submitInfo.signalSemaphoreCount <- 1u
                     submitInfo.pSignalSemaphores <- &&swapchainImageSemaphore
@@ -932,13 +940,15 @@ type [<ReferenceEquality>] VulkanContext =
                 then ConcurrentCommandQueue.create physicalDevice.GraphicsQueueFamily 1u
                 else renderQueue
 
-            // setup execution for rendering on render thread
-            let renderFence = Hl.createFence true
+            // setup execution for rendering on render thread, per frame in flight
+            let renderFences = Array.init Constants.Vulkan.FramesInFlight (fun _ -> Hl.createFence true)
             let renderCommandPool = VulkanContext.createCommandPool false physicalDevice.GraphicsQueueFamily
-            let renderCommandBuffers = Hl.allocateCommandBuffers Constants.Vulkan.RenderCommandBufferCountDefault VkCommandBufferLevel.Primary renderCommandPool
+            let renderCommandBuffers =
+                Array.init Constants.Vulkan.FramesInFlight (fun _ ->
+                    List (Hl.allocateCommandBuffers Constants.Vulkan.RenderCommandBufferCountDefault VkCommandBufferLevel.Primary renderCommandPool))
 
-            // setup execution for presentation on render thread
-            let swapchainImageSemaphore = Hl.createSemaphore ()
+            // setup execution for presentation on render thread, per frame in flight
+            let swapchainImageSemaphores = Array.init Constants.Vulkan.FramesInFlight (fun _ -> Hl.createSemaphore ())
 
             // setup swapchain image render semaphores
             let renderSemaphores = Array.init Constants.Vulkan.SwapchainImageMax (fun _ -> Hl.createSemaphore ())
@@ -967,14 +977,14 @@ type [<ReferenceEquality>] VulkanContext =
                   RenderCommandPool_ = renderCommandPool
                   TransientCommandPool_ = transientCommandPool
                   TextureCommandPool_ = textureCommandPool
-                  RenderCommandBuffers_ = List renderCommandBuffers
+                  RenderCommandBuffers_ = renderCommandBuffers
                   RenderCommandBuffersCursor_ = 0
                   RenderQueue_ = renderQueue
                   PresentQueue_ = presentQueue
                   TextureQueue_ = textureQueue
-                  SwapchainImageSemaphore_ = swapchainImageSemaphore
+                  SwapchainImageSemaphores_ = swapchainImageSemaphores
                   RenderSemaphores_ = renderSemaphores
-                  RenderFence_ = renderFence
+                  RenderFences_ = renderFences
                   TransientFence_ = transientFence
                   TextureFence_ = textureFence
                   FrameAbandoned_ = false }
@@ -990,9 +1000,9 @@ type [<ReferenceEquality>] VulkanContext =
     static member cleanUp context =
         DeviceApi.vkDeviceWaitIdle () |> Hl.check
         Swapchain.destroy context.Swapchain_
-        DeviceApi.vkDestroySemaphore (context.SwapchainImageSemaphore_, nullPtr)
+        for swapchainImageSemaphore in context.SwapchainImageSemaphores_ do DeviceApi.vkDestroySemaphore (swapchainImageSemaphore, nullPtr)
         for renderSemaphore in context.RenderSemaphores_ do DeviceApi.vkDestroySemaphore (renderSemaphore, nullPtr)
-        DeviceApi.vkDestroyFence (context.RenderFence_, nullPtr)
+        for renderFence in context.RenderFences_ do DeviceApi.vkDestroyFence (renderFence, nullPtr)
         DeviceApi.vkDestroyFence (context.TransientFence, nullPtr)
         DeviceApi.vkDestroyFence (context.TextureFence, nullPtr)
         DeviceApi.vkDestroyCommandPool (context.RenderCommandPool_, nullPtr)

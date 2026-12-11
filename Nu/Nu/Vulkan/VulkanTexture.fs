@@ -837,6 +837,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
         if  textureMetadata.TextureWidth <> textureInternal.TextureMetadata_.TextureWidth ||
             textureMetadata.TextureHeight <> textureInternal.TextureMetadata_.TextureHeight then
             let textureWrapper = TextureWrapper.create textureInternal.PixelFormat_ textureInternal.ImageFormat_ textureMetadata textureInternal.MipLevels_ textureInternal.AttachmentMode_ textureInternal.TextureType_ textureInternal.ImageUsages_ context
+            ConcurrentCommandQueue.waitIdle context.RenderQueue // frames in flight may still be using the old texture
             TextureWrapper.destroy textureInternal.TextureWrapper_ context
             textureInternal.TextureWrapper_ <- textureWrapper
             textureInternal.TextureMetadata_ <- textureMetadata
@@ -1037,17 +1038,24 @@ type [<CustomEquality; NoComparison>] Texture =
 /// A container for textures to be destroyed once they're no longer utilized.
 type TextureDumpster =
     private
-        { Textures_ : Texture List }
+        { Textures_ : struct (int64 * Texture) List } // each with the number of the frame it was tossed in
 
-    /// Destroy all textures that have been tossed.
+    /// Destroy the tossed textures that no frame in flight may still be using.
     static member dump dumpster context =
-        for texture in dumpster.Textures_ do
+        let frameNumberSafe = Hl.FrameNumber - int64 Constants.Vulkan.FramesInFlight
+        for struct (frameNumber, texture) in dumpster.Textures_ do
+            if frameNumber <= frameNumberSafe then Texture.destroy texture context
+        dumpster.Textures_.RemoveAll (fun struct (frameNumber, _) -> frameNumber <= frameNumberSafe) |> ignore<int>
+
+    /// Destroy all tossed textures, which the device must have finished using.
+    static member dumpAll dumpster context =
+        for struct (_, texture) in dumpster.Textures_ do
             Texture.destroy texture context
         dumpster.Textures_.Clear ()
 
     /// Relinquish texture for safe destruction.
     static member toss texture dumpster =
-        dumpster.Textures_.Add texture
+        dumpster.Textures_.Add struct (Hl.FrameNumber, texture)
 
     /// Create a TextureDumpster.
     static member create () =
@@ -1055,7 +1063,7 @@ type TextureDumpster =
 
     /// Destroy a TextureDumpster.
     static member destroy dumpster context =
-        TextureDumpster.dump dumpster context
+        TextureDumpster.dumpAll dumpster context
 
 /// Memoizes and optionally threads texture loads.
 type TextureClient (lazyTextureQueuesOpt : ConcurrentDictionary<_, _> option) =

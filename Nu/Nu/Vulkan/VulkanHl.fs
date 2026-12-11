@@ -368,6 +368,14 @@ module Hl =
     let mutable internal ImageIndex_ = 0u
     let inline internal ImageIndex<'a> = ImageIndex_
 
+    // index of the current frame in flight.
+    let mutable internal FrameIndex_ = 0
+    let inline internal FrameIndex<'a> = FrameIndex_
+
+    // number of the current frame, counting every frame begun.
+    let mutable internal FrameNumber_ = 0L
+    let inline internal FrameNumber<'a> = FrameNumber_
+
     // the currently utilized vulkan surface
     let mutable internal Surface_ = SurfaceDestroyed
     let inline internal Surface<'a> = Surface_
@@ -418,6 +426,11 @@ module Hl =
     /// Set the index of the current swapchain image.
     let internal setImageIndex imageIndex =
         ImageIndex_ <- imageIndex
+
+    /// Advance to the next frame in flight.
+    let internal advanceFrame () =
+        FrameIndex_ <- (inc FrameIndex_) % Constants.Vulkan.FramesInFlight
+        FrameNumber_ <- inc FrameNumber_
 
     /// Callback to inform render loop about app backgrounding. Official documentation for android case -
     /// https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md#activity-lifecycle

@@ -296,6 +296,9 @@ type RendererInline (windowProperties) =
             match dependenciesOpt with
             | Some (renderer3d, renderer2d, rendererImGui, context) ->
 
+                // await the frame in flight that last used this one's resources
+                VulkanContext.awaitFrame context
+
                 // attempt to size resolve texture
                 let mutable width = Hl.WindowProperties.WidthPixels
                 let mutable height = Hl.WindowProperties.HeightPixels
@@ -616,6 +619,9 @@ type RendererThread (windowProperties) =
 
             // guard against early termination
             if not terminated then
+
+                // await the frame in flight that last used this one's resources
+                VulkanContext.awaitFrame context
 
                 // attempt to size resolve texture
                 let mutable width = Hl.WindowProperties.WidthPixels

@@ -5257,6 +5257,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanBuffer.beginFrame geometry.InstanceBuffer
         renderer.GeometryInstanced.Clear ()
 
+        // begin auto exposure readback buffer frame, reading back what was copied when this frame in flight was last
+        // begun
+        VulkanBuffer.beginFrame renderer.AutoExposureReadbackBuffer
+
         // begin pipeline frames
         Pipeline.beginFrame renderer.SkyBoxPipeline.Pipeline
         Pipeline.beginFrame renderer.AtmosphereTransmittancePipeline.Pipeline
@@ -5276,7 +5280,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     static member private flush renderer =
         VulkanContext.flushRenderCommandBuffer renderer.VulkanContext
         VulkanRenderer3d.beginPipelineFrames renderer
-        TextureDumpster.dump renderer.TextureDumpster renderer.VulkanContext
+        TextureDumpster.dumpAll renderer.TextureDumpster renderer.VulkanContext
 
     /// Toss a light probe's light map, if it has one.
     static member private tossLightMap lightProbeId renderer =
