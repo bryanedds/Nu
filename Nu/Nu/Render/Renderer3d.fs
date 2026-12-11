@@ -2141,7 +2141,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable ReloadAssetsRequested : bool
           LazyTextureQueues : ConcurrentDictionary<LazyTexture ConcurrentQueue, LazyTexture ConcurrentQueue>
           TextureServer : TextureServer
-          TextureDumpster : TextureDumpster }
+          TextureDumpster : Texture ResourceDumpster
+          GeometryDumpster : PhysicallyBasedGeometry ResourceDumpster }
 
     /// Compute a light's inner and outer cones, which are full circles for lights that don't have cones.
     static member private computeLightCones lightType =
@@ -2328,17 +2329,21 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         VulkanRenderer3d.invalidateCaches renderer
         match renderAsset with
         | RawAsset -> () // nothing to do
-        | TextureAsset texture -> Texture.destroy texture renderer.VulkanContext
+        | TextureAsset texture -> ResourceDumpster<_>.toss texture renderer.TextureDumpster
         | FontAsset (_, font) -> SDL3_ttf.TTF_CloseFont font
         | CubeMapAsset (_, cubeMap, irradianceAndEnvironmentMapOptRef) ->
-            Texture.destroy cubeMap renderer.VulkanContext
+            ResourceDumpster<_>.toss cubeMap renderer.TextureDumpster
             match irradianceAndEnvironmentMapOptRef.Value with
             | Some (irradiance, environment) -> 
-                Texture.destroy irradiance renderer.VulkanContext
-                Texture.destroy environment renderer.VulkanContext
+                ResourceDumpster<_>.toss irradiance renderer.TextureDumpster
+                ResourceDumpster<_>.toss environment renderer.TextureDumpster
             | None -> ()
-        | StaticModelAsset (_, model) -> PhysicallyBased.destroyPhysicallyBasedModel model renderer.VulkanContext
-        | AnimatedModelAsset model -> PhysicallyBased.destroyPhysicallyBasedModel model renderer.VulkanContext
+        | StaticModelAsset (_, model) ->
+            for surface in model.Surfaces do
+                ResourceDumpster<_>.toss surface.PhysicallyBasedGeometry renderer.GeometryDumpster
+        | AnimatedModelAsset model ->
+            for surface in model.Surfaces do
+                ResourceDumpster<_>.toss surface.PhysicallyBasedGeometry renderer.GeometryDumpster
 
     static member private tryLoadRenderPackage packageName renderer =
 
@@ -2581,7 +2586,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2590,7 +2595,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2599,7 +2604,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2608,7 +2613,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2617,7 +2622,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2626,7 +2631,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2635,7 +2640,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedTerrainPipeline descriptor.ShaderPath colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedDeferredTerrainPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2644,7 +2649,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let pipeline = PhysicallyBased.createPhysicallyBasedPipeline lightMapsMax lightsMax descriptor.ShaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, pipeline) ->                
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 PhysicallyBased.destroyPhysicallyBasedPipeline pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -2693,7 +2698,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match package.Assets.TryGetValue assetTag.AssetName with
             | (true, (_, asset, TextureAsset texture)) when String.IsNullOrEmpty asset.FilePath ->
                 VulkanRenderer3d.invalidateCaches renderer
-                TextureDumpster.toss texture renderer.TextureDumpster
+                ResourceDumpster<_>.toss texture renderer.TextureDumpster
                 package.Assets.Remove assetTag.AssetName |> ignore<bool>
             | (_, _) -> ()
         | (false, _) -> ()
@@ -5257,8 +5262,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanBuffer.beginFrame geometry.InstanceBuffer
         renderer.GeometryInstanced.Clear ()
 
-        // begin auto exposure readback buffer frame, reading back what was copied when this frame in flight was last
-        // begun
+        // begin the auto exposure readback buffer's frame so that it reads back what was copied when this frame in
+        // flight was last rendered
         VulkanBuffer.beginFrame renderer.AutoExposureReadbackBuffer
 
         // begin pipeline frames
@@ -5280,14 +5285,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     static member private flush renderer =
         VulkanContext.flushRenderCommandBuffer renderer.VulkanContext
         VulkanRenderer3d.beginPipelineFrames renderer
-        TextureDumpster.dumpAll renderer.TextureDumpster renderer.VulkanContext
+        ResourceDumpster<_>.dumpAll renderer.TextureDumpster
+        ResourceDumpster<_>.dumpAll renderer.GeometryDumpster
 
     /// Toss a light probe's light map, if it has one.
     static member private tossLightMap lightProbeId renderer =
         match renderer.LightMaps.TryGetValue lightProbeId with
         | (true, lightMap) ->
-            TextureDumpster.toss lightMap.IrradianceMap renderer.TextureDumpster
-            TextureDumpster.toss lightMap.EnvironmentFilterMap renderer.TextureDumpster
+            ResourceDumpster<_>.toss lightMap.IrradianceMap renderer.TextureDumpster
+            ResourceDumpster<_>.toss lightMap.EnvironmentFilterMap renderer.TextureDumpster
             renderer.LightMaps.Remove lightProbeId |> ignore<bool>
         | (false, _) -> ()
 
@@ -5412,12 +5418,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // replace any previous atmosphere light map, its ambient lighting being taken from the atmosphere when used
             match renderer.AtmosphereLightMapOpt with
             | Some lightMapOld ->
-                TextureDumpster.toss lightMapOld.IrradianceMap renderer.TextureDumpster
-                TextureDumpster.toss lightMapOld.EnvironmentFilterMap renderer.TextureDumpster
+                ResourceDumpster<_>.toss lightMapOld.IrradianceMap renderer.TextureDumpster
+                ResourceDumpster<_>.toss lightMapOld.EnvironmentFilterMap renderer.TextureDumpster
             | None -> ()
             renderer.AtmosphereLightMapOpt <- Some (LightMap.createLightMap true v3Zero Color.White 1.0f box3Zero irradianceMap environmentFilterMap)
             renderer.AtmosphereLightMapRequested <- false
-            TextureDumpster.toss reflectionMap renderer.TextureDumpster
+            ResourceDumpster<_>.toss reflectionMap renderer.TextureDumpster
         | Some _ | None -> ()
 
         // load the cached light maps of probes whose light map file path changed, such as when first seen, unless
@@ -5535,7 +5541,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         renderer.LightMapFilePathOpts[lightProbeId] <- lightMapFilePathOpt
 
                         // be rid of reflection map
-                        TextureDumpster.toss reflectionMap renderer.TextureDumpster
+                        ResourceDumpster<_>.toss reflectionMap renderer.TextureDumpster
 
                         // flush so the light map's render resources and reflection map are released before the next
                         VulkanRenderer3d.flush renderer
@@ -5843,7 +5849,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     static member private tossShadowVista lightId renderer =
         match renderer.ShadowVistas.TryGetValue lightId with
         | (true, struct (shadowVistaTexture, _)) ->
-            TextureDumpster.toss shadowVistaTexture renderer.TextureDumpster
+            ResourceDumpster<_>.toss shadowVistaTexture renderer.TextureDumpster
             renderer.ShadowVistas.Remove lightId |> ignore<bool>
         | (false, _) -> ()
 
@@ -6573,8 +6579,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         if topLevelRender then
             for lightMapKvp in renderer.LightMaps do
                 if not (renderTasks.LightProbes.ContainsKey lightMapKvp.Key) then
-                    TextureDumpster.toss lightMapKvp.Value.IrradianceMap renderer.TextureDumpster
-                    TextureDumpster.toss lightMapKvp.Value.EnvironmentFilterMap renderer.TextureDumpster
+                    ResourceDumpster<_>.toss lightMapKvp.Value.IrradianceMap renderer.TextureDumpster
+                    ResourceDumpster<_>.toss lightMapKvp.Value.EnvironmentFilterMap renderer.TextureDumpster
                     renderer.LightMaps.Remove lightMapKvp.Key |> ignore<bool>
             for lightMapFilePathOptKvp in renderer.LightMapFilePathOpts do
                 if not (renderTasks.LightProbes.ContainsKey lightMapFilePathOptKvp.Key) then
@@ -7439,8 +7445,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureMeteringPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
 
-            // read back the adapted luminance that the previous frame copied, which the device has finished writing
-            // since the frame began by awaiting it
+            // read back the adapted luminance copied when this frame in flight was last rendered, which the device has
+            // finished writing since this frame began by awaiting it
             if renderer.AutoExposureAdaptedTimeOpt.IsSome then
                 let logLuminance = VulkanBuffer.downloadValue<single> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
                 renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminance))
@@ -7659,8 +7665,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Weather.updateSurfaceWeatherAttachmentsSize
             geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y renderer.SurfaceWeatherAttachments renderer.VulkanContext
 
-        // delete textures as requested on previous frame
-        TextureDumpster.dump renderer.TextureDumpster renderer.VulkanContext
+        // destroy the tossed resources that no frame in flight may still be using
+        ResourceDumpster<_>.dump renderer.TextureDumpster
+        ResourceDumpster<_>.dump renderer.GeometryDumpster
 
         // render atmosphere lookup tables and cloud shadow map from the first atmosphere found since every pass that
         // draws one reads them
@@ -7758,14 +7765,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for geometry in renderer.TerrainGeometries do
             if not (renderer.TerrainGeometriesUtilized.Contains geometry.Key) then
                 for patchGeometry in geometry.Value do
-                    PhysicallyBased.destroyPhysicallyBasedGeometry patchGeometry.Value renderer.VulkanContext
+                    ResourceDumpster<_>.toss patchGeometry.Value renderer.GeometryDumpster
                     renderer.TerrainGeometries.Remove geometry.Key |> ignore<bool>
         renderer.TerrainGeometriesUtilized.Clear ()
 
         // destroy cached water shore textures whose maps weren't rendered this frame
         for entry in renderer.WaterShoreTextures do
             if not (renderer.WaterShoreTexturesUtilized.Contains entry.Key) then
-                TextureDumpster.toss entry.Value renderer.TextureDumpster
+                ResourceDumpster<_>.toss entry.Value renderer.TextureDumpster
                 renderer.WaterShoreTextures.Remove entry.Key |> ignore<bool>
         renderer.WaterShoreTexturesUtilized.Clear ()
 
@@ -7773,7 +7780,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for entry in renderer.ShadowVistas do
             if not (renderer.ShadowVistasUtilized.Contains entry.Key) then
                 let struct (shadowVistaTexture, _) = entry.Value
-                TextureDumpster.toss shadowVistaTexture renderer.TextureDumpster
+                ResourceDumpster<_>.toss shadowVistaTexture renderer.TextureDumpster
                 renderer.ShadowVistas.Remove entry.Key |> ignore<bool>
         for entry in renderer.ShadowVistaFilePathOpts do
             if not (renderer.ShadowVistasUtilized.Contains entry.Key) then
@@ -7814,8 +7821,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let textureServer = TextureServer (lazyTextureQueues, context)
         textureServer.Start ()
 
-        // create texture dumpster
-        let textureDumpster = TextureDumpster.create ()
+        // create dumpsters
+        let textureDumpster = ResourceDumpster<_>.make (fun texture -> Texture.destroy texture context)
+        let geometryDumpster = ResourceDumpster<_>.make (fun geometry -> PhysicallyBased.destroyPhysicallyBasedGeometry geometry context)
 
         // create samplers
         let unfilteredSampler = Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Nearest VkFilter.Nearest false context
@@ -8198,6 +8206,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               LazyTextureQueues = lazyTextureQueues
               TextureServer = textureServer
               TextureDumpster = textureDumpster
+              GeometryDumpster = geometryDumpster
               VulkanContext = context }
 
         // fin
@@ -8320,8 +8329,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             for (_, _, asset) in renderAssets do VulkanRenderer3d.freeRenderAsset asset renderer
             renderer.RenderPackages.Clear ()
 
-            // destroy texture dumpster
-            TextureDumpster.destroy renderer.TextureDumpster renderer.VulkanContext
+            // empty dumpsters
+            ResourceDumpster<_>.dumpAll renderer.TextureDumpster
+            ResourceDumpster<_>.dumpAll renderer.GeometryDumpster
 
             // terminate lazy texture server
             renderer.TextureServer.Terminate ()

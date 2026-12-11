@@ -1035,36 +1035,6 @@ type [<CustomEquality; NoComparison>] Texture =
         member this.Equals that =
             Texture.equals this that
 
-/// A container for textures to be destroyed once they're no longer utilized.
-type TextureDumpster =
-    private
-        { Textures_ : struct (int64 * Texture) List } // each with the number of the frame it was tossed in
-
-    /// Destroy the tossed textures that no frame in flight may still be using.
-    static member dump dumpster context =
-        let frameNumberSafe = Hl.FrameNumber - int64 Constants.Vulkan.FramesInFlight
-        for struct (frameNumber, texture) in dumpster.Textures_ do
-            if frameNumber <= frameNumberSafe then Texture.destroy texture context
-        dumpster.Textures_.RemoveAll (fun struct (frameNumber, _) -> frameNumber <= frameNumberSafe) |> ignore<int>
-
-    /// Destroy all tossed textures, which the device must have finished using.
-    static member dumpAll dumpster context =
-        for struct (_, texture) in dumpster.Textures_ do
-            Texture.destroy texture context
-        dumpster.Textures_.Clear ()
-
-    /// Relinquish texture for safe destruction.
-    static member toss texture dumpster =
-        dumpster.Textures_.Add struct (Hl.FrameNumber, texture)
-
-    /// Create a TextureDumpster.
-    static member create () =
-        { Textures_ = List () }
-
-    /// Destroy a TextureDumpster.
-    static member destroy dumpster context =
-        TextureDumpster.dumpAll dumpster context
-
 /// Memoizes and optionally threads texture loads.
 type TextureClient (lazyTextureQueuesOpt : ConcurrentDictionary<_, _> option) =
     let textures = Dictionary<string, Texture> HashIdentity.Structural

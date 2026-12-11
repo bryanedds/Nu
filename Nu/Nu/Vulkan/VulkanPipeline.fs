@@ -96,7 +96,8 @@ and DescriptorSet<'k when 'k : equality> =
           VkDescriptorPools_ : VkDescriptorPool List
           mutable VkDescriptorSets_ : Dictionary<'k, VkDescriptorSet>
           mutable VkDescriptorSetsAvailable_ : VkDescriptorSet Queue
-          FrameVkDescriptorSets_ : struct (Dictionary<'k, VkDescriptorSet> * VkDescriptorSet Queue) array // those of each frame in flight
+          // the in-use and available descriptor sets of each frame in flight
+          FrameVkDescriptorSets_ : struct (Dictionary<'k, VkDescriptorSet> * VkDescriptorSet Queue) array
           mutable FrameIndex_ : int }
 
     static member private createDescriptorPool (capacity : int) (descriptorSetDefinition : DescriptorSetDefinition) =
@@ -697,7 +698,7 @@ type Pipeline =
 
     /// Try to recreate VkPipelines with updated shaders.
     static member reloadShaders pipeline (context : VulkanContext) =
-        ConcurrentCommandQueue.waitIdle context.RenderQueue // VkPipeline may still be in use by previous frame
+        ConcurrentCommandQueue.waitIdle context.RenderQueue // VkPipeline may still be in use by frames in flight
         Pipeline.destroyVkPipelines pipeline
         Pipeline.createVkPipelines pipeline
 

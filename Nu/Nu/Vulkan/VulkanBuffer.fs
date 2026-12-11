@@ -201,14 +201,16 @@ type [<Struct>] BufferWrapper =
 /// buffer with advance. Automatically resizes when usage exceeds its capacity and creates additional buffers when
 /// the cursor moves beyond current capacity. This type is intended for transient or frequently updated GPU data
 /// such as storage data, uniform data, and streaming data.
+/// Once begun, a buffer keeps a set of underlying buffers for each frame in flight so that a frame never writes those
+/// of another frame the device may still be reading, a buffer not begun in a frame being begun on its first write.
 /// NOTE: this type's name is prefixed with "Vulkan" in order to reliably disambiguate it from System.Buffer.
 type VulkanBuffer =
     private
         { mutable BufferWrappersCursor_ : int
           mutable BufferWrappers_ : BufferWrapper array
           FrameBufferWrappers_ : BufferWrapper array array // the underlying buffers of each frame in flight
-          mutable FrameIndex_ : int
-          mutable Framed_ : bool
+          mutable FrameIndex_ : int // the frame in flight whose underlying buffers are current
+          mutable Framed_ : bool // whether the buffer has been begun, keeping underlying buffers per frame in flight
           BufferType_ : BufferType
           BufferSize_ : int
           VulkanContext_ : VulkanContext }
@@ -218,7 +220,8 @@ type VulkanBuffer =
         this.BufferWrappers_[this.BufferWrappersCursor_].VkBuffer
 
     static member private ensureHeight (buffer : VulkanBuffer) context =
-        if buffer.Framed_ && buffer.FrameIndex_ <> Hl.FrameIndex then VulkanBuffer.beginFrame buffer // not begun this frame
+        // begin a buffer not begun this frame upon its first write
+        if buffer.Framed_ && buffer.FrameIndex_ <> Hl.FrameIndex then VulkanBuffer.beginFrame buffer
         while buffer.BufferWrappersCursor_ >= buffer.BufferWrappers_.Length do
             let bufferWrappers = Array.init buffer.BufferWrappers_.Length (fun _ -> BufferWrapper.create buffer.BufferType_ buffer.BufferSize_ true context)
             buffer.BufferWrappers_ <- Array.append buffer.BufferWrappers_ bufferWrappers

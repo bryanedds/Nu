@@ -255,7 +255,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
           mutable RenderAssetCached : RenderAssetCached
           mutable ReloadAssetsRequested : bool
           LayeredOperations : LayeredOperation2d List
-          TextureDumpster : TextureDumpster }
+          TextureDumpster : Texture ResourceDumpster }
 
     static member private handleRenderAssetUnavailable (assetTag : AssetTag) (_ : VulkanRenderer2d) =
         let message =
@@ -273,7 +273,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
         VulkanRenderer2d.invalidateCaches renderer
         match renderAsset with
         | RawAsset -> ()
-        | TextureAsset texture -> Texture.destroy texture renderer.VulkanContext
+        | TextureAsset texture -> ResourceDumpster<_>.toss texture renderer.TextureDumpster
         | FontAsset (_, font) -> SDL3_ttf.TTF_CloseFont font
         | CubeMapAsset _ -> ()
         | StaticModelAsset _ -> ()
@@ -447,7 +447,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             let pipeline = SpriteSingleton.createSpriteSingletonPipeline descriptor.ShaderPath resolveTextureFormat renderer.VulkanContext
             match pipelines.TryGetValue descriptor.PipelineName with
             | (true, (_, _, pipeline)) ->
-                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by previous frame
+                ConcurrentCommandQueue.waitIdle renderer.VulkanContext.RenderQueue // pipeline may still be in use by frames in flight
                 Pipeline.destroy pipeline renderer.VulkanContext
             | (false, _) -> ()
             pipelines[descriptor.PipelineName] <- pipeline
@@ -1038,8 +1038,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
 
     static member private preRender eyeCenter eyeSize viewport renderMessages resolveTextureFormat renderer =
 
-        // delete textures as requested on previous frame
-        TextureDumpster.dump renderer.TextureDumpster renderer.VulkanContext
+        // destroy the tossed textures that no frame in flight may still be using
+        ResourceDumpster<_>.dump renderer.TextureDumpster
 
         // begin sprite batch frame
         let viewProjectionAbsolute = Viewport.getViewProjection2d true eyeCenter eyeSize viewport
@@ -1101,7 +1101,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             |> Seq.toArray
         for entry in textTexturesUnused do
             let (_, _, _, textTexture) = snd renderer.TextTextures[entry]
-            TextureDumpster.toss textTexture renderer.TextureDumpster
+            ResourceDumpster<_>.toss textTexture renderer.TextureDumpster
             renderer.TextTextures.Remove entry |> ignore<bool>
         for entry in renderer.TextTextures.Values do
             let used = fst entry
@@ -1118,7 +1118,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
         let spriteSingletonPipeline = SpriteSingleton.createSpriteSingletonPipeline Constants.Paths.SpriteSingletonShaderFilePath resolveTexture context
         let spriteSingletonPipelines = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, spriteSingletonPipeline)]
         let textQuad = SpriteSingleton.createSpriteQuad true context
-        let textureDumpster = TextureDumpster.create ()
+        let textureDumpster = ResourceDumpster<_>.make (fun texture -> Texture.destroy texture context)
 
         // create sprite batch env
         let spriteBatchEnv = SpriteBatch.createSpriteBatchEnv unfilteredSampler filteredSampler resolveTexture context
@@ -1200,4 +1200,4 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             renderer.RenderPackages.Clear ()
 
             // destroy texture dumpster
-            TextureDumpster.destroy renderer.TextureDumpster renderer.VulkanContext
+            ResourceDumpster<_>.dumpAll renderer.TextureDumpster

@@ -1015,3 +1015,31 @@ type [<ReferenceEquality>] VulkanContext =
         Hl.destroySurface ()
         match context.DebugMessengerOpt_ with Some debugMessenger -> InstanceApi.vkDestroyDebugUtilsMessengerEXT (debugMessenger, nullPtr) | None -> ()
         InstanceApi.vkDestroyInstance nullPtr
+
+/// A container for resources to be destroyed once no frame in flight may still be using them.
+type 'r ResourceDumpster =
+    private
+        { Resources_ : struct (int64 * 'r) List // each with the number of the frame it was tossed in
+          Destroy_ : 'r -> unit }
+
+    /// Destroy the tossed resources that no frame in flight may still be using.
+    static member dump (dumpster : 'r ResourceDumpster) =
+        let frameNumberSafe = Hl.FrameNumber - int64 Constants.Vulkan.FramesInFlight
+        for struct (frameNumber, resource) in dumpster.Resources_ do
+            if frameNumber <= frameNumberSafe then dumpster.Destroy_ resource
+        dumpster.Resources_.RemoveAll (fun struct (frameNumber, _) -> frameNumber <= frameNumberSafe) |> ignore<int>
+
+    /// Destroy all tossed resources, which the device must have finished using.
+    static member dumpAll (dumpster : 'r ResourceDumpster) =
+        for struct (_, resource) in dumpster.Resources_ do
+            dumpster.Destroy_ resource
+        dumpster.Resources_.Clear ()
+
+    /// Relinquish a resource for safe destruction.
+    static member toss (resource : 'r) (dumpster : 'r ResourceDumpster) =
+        dumpster.Resources_.Add struct (Hl.FrameNumber, resource)
+
+    /// Make a ResourceDumpster that destroys its resources with the given function.
+    static member make (destroy : 'r -> unit) : 'r ResourceDumpster =
+        { Resources_ = List ()
+          Destroy_ = destroy }

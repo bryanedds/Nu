@@ -123,7 +123,7 @@ module SpriteBatch =
         let pipeline = createSpriteBatchPipeline shaderPath resolveTextureFormat context
         match env.Pipelines.TryGetValue pipelineName with
         | (true, (_, _, pipeline)) ->
-            ConcurrentCommandQueue.waitIdle context.RenderQueue // pipeline may still be in use by previous frame
+            ConcurrentCommandQueue.waitIdle context.RenderQueue // pipeline may still be in use by frames in flight
             Pipeline.destroy pipeline context
         | (false, _) -> ()
         env.Pipelines[pipelineName] <- pipeline
