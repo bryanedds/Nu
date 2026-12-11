@@ -1767,7 +1767,7 @@ module WorldModule2 =
                     |> Array.map snd
 
                 // render simulant shadows
-                let staticShadowPasses = (World.getRendererProcess world).StaticShadowPasses
+                let staticShadowPasses = world.WorldExtension.StaticShadowPasses
                 let mutable shadowTexturesCount = 0
                 let mutable shadowMapsCount = 0
                 let mutable shadowCascadesCount = 0

@@ -236,6 +236,32 @@ module RenderCache =
     let getFilePath groupFilePath surnames (variantName : string) =
         getFileStem groupFilePath surnames + (if String.IsNullOrEmpty variantName then "" else "+" + variantName) + ".raw"
 
+/// Tracks the static shadow passes of point and spot lights whose casters the 3d renderer keeps, so that their casters
+/// are sent only when the passes are first sent. The renderer forgets the kept casters of a pass that isn't sent in a
+/// frame, and this likewise forgets a pass that isn't sent in a frame.
+type internal StaticShadowPasses () =
+
+    let mutable sent = HashSet<RenderPass> HashIdentity.Structural
+    let mutable sending = HashSet<RenderPass> HashIdentity.Structural
+    let mutable resendFrames = 0
+
+    /// Send the casters of every static shadow pass anew for the given number of frames.
+    member this.Resend frames =
+        resendFrames <- max frames resendFrames
+
+    /// Note that a static shadow pass is sent this frame, returning whether the renderer keeps its casters.
+    member this.Send renderPass =
+        sending.Add renderPass |> ignore<bool>
+        resendFrames = 0 && sent.Contains renderPass
+
+    /// Finish the current frame's sending of static shadow passes.
+    member this.Finish () =
+        let sentOld = sent
+        sent <- sending
+        sending <- sentOld
+        sending.Clear ()
+        if resendFrames > 0 then resendFrames <- dec resendFrames
+
 /// A cell of generated foliage instances.
 type [<ReferenceEquality>] FoliageCell =
     { Bounds : Box3

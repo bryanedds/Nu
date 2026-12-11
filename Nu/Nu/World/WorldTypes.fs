@@ -1919,7 +1919,8 @@ and [<ReferenceEquality>] internal WorldExtension =
       TryMakeEditContext : unit -> EditContext option
       Plugin : NuPlugin
       PropagationTargets : UMap<Entity, Entity USet>
-      EditDeferrals : UMap<EditDeferralId, UList<EditDeferral>> }
+      EditDeferrals : UMap<EditDeferralId, UList<EditDeferral>>
+      StaticShadowPasses : StaticShadowPasses }
 
 /// The world state, in a functional programming sense. Hosts the simulation state, the dependencies needed to
 /// implement a game, messages to be consumed by the various engine subsystems, and general configuration data. This

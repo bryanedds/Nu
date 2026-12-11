@@ -60,32 +60,6 @@ type TryCreateVkSurfaceRequest =
         // failure
         else None
 
-/// Tracks, on the world's side, the static shadow passes of point and spot lights whose casters the 3d renderer keeps,
-/// so that their casters are sent only when the passes are first sent. The renderer forgets the kept casters of a pass
-/// that isn't sent in a frame, and this likewise forgets a pass that isn't sent in a frame.
-type StaticShadowPasses () =
-
-    let mutable sent = HashSet<RenderPass> HashIdentity.Structural
-    let mutable sending = HashSet<RenderPass> HashIdentity.Structural
-    let mutable resendFrames = 0
-
-    /// Send the casters of every static shadow pass anew for the given number of frames.
-    member this.Resend frames =
-        resendFrames <- max frames resendFrames
-
-    /// Note that a static shadow pass is sent this frame, returning whether the renderer keeps its casters.
-    member this.Send renderPass =
-        sending.Add renderPass |> ignore<bool>
-        resendFrames = 0 && sent.Contains renderPass
-
-    /// Finish the current frame's sending of static shadow passes.
-    member this.Finish () =
-        let sentOld = sent
-        sent <- sending
-        sending <- sentOld
-        sending.Clear ()
-        if resendFrames > 0 then resendFrames <- dec resendFrames
-
 /// A renderer process that may or may not be threaded.
 /// TODO: name all these abstract method parameters.
 type RendererProcess =
@@ -96,9 +70,6 @@ type RendererProcess =
 
         /// The adapted scene luminance that 3d auto-exposure last metered, before exposure, when it's adapting.
         abstract AutoExposureLuminanceOpt : single option
-
-        /// The static shadow passes whose casters the 3d renderer keeps, as tracked on the world's side.
-        abstract StaticShadowPasses : StaticShadowPasses
 
         /// Start the rendering process.
         abstract Start : ImFontAtlasPtr -> SDL_Window nativeptr option -> Viewport -> Viewport -> unit
@@ -150,12 +121,9 @@ type RendererProcess =
 /// whatever it's given.
 type RendererStub () =
 
-    let staticShadowPasses = StaticShadowPasses ()
-
     interface RendererProcess with
         member rendererProcess.Renderer3dConfig = Renderer3dConfig.defaultConfig
         member rendererProcess.AutoExposureLuminanceOpt = None
-        member rendererProcess.StaticShadowPasses = staticShadowPasses
         member rendererProcess.Start _ _ _ _ = ()
         member rendererProcess.TryGetImGuiTextureId _ = ValueNone
         member rendererProcess.EnqueueMessage3d _ = ()
@@ -185,7 +153,6 @@ type RendererInline (windowProperties) =
     let mutable dependenciesOpt = Option<Renderer3d * Renderer2d * RendererImGui * VulkanContext>.None
     let assetTextureRequests = ConcurrentDictionary<AssetTag, unit> HashIdentity.Structural
     let assetTextureOpts = ConcurrentDictionary<AssetTag, uint32 voption> HashIdentity.Structural
-    let staticShadowPasses = StaticShadowPasses ()
 
     do Hl.setWindowProperties windowProperties
 
@@ -200,9 +167,6 @@ type RendererInline (windowProperties) =
             match dependenciesOpt with
             | Some (renderer3d, _, _, _) -> renderer3d.AutoExposureLuminanceOpt
             | None -> None
-
-        member ri.StaticShadowPasses =
-            staticShadowPasses
 
         member ri.Start fonts windowOpt_ geometryViewport windowViewport =
 
@@ -409,7 +373,6 @@ type RendererThread (windowProperties) =
     let messageBuffersImGui = [|List (); List ()|]
     let assetTextureRequests = ConcurrentDictionary<AssetTag, unit> HashIdentity.Structural
     let assetTextureOpts = ConcurrentDictionary<AssetTag, uint32 voption> HashIdentity.Structural
-    let staticShadowPasses = StaticShadowPasses ()
     let cachedBillboardMessagesLock = obj ()
     let cachedBillboardMessages = System.Collections.Generic.Queue ()
     let [<VolatileField>] mutable cachedBillboardMessagesCapacity = Constants.Render.BillboardMessagesPrealloc
@@ -726,9 +689,6 @@ type RendererThread (windowProperties) =
 
         member rt.AutoExposureLuminanceOpt =
             autoExposureLuminanceOpt
-
-        member rt.StaticShadowPasses =
-            staticShadowPasses
 
         member rt.Start fonts windowOpt geometryViewport windowViewport =
 

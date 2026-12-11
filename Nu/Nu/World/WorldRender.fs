@@ -65,18 +65,18 @@ module WorldRender =
         static member unloadRenderPackage3d packageName world =
             let unloadRenderPackageMessage = UnloadRenderPackage3d packageName
             World.enqueueRenderMessage3d unloadRenderPackageMessage world
-            world.Subsystems.RendererProcess.StaticShadowPasses.Resend 1 // the renderer forgets kept casters
+            world.WorldExtension.StaticShadowPasses.Resend 1 // the renderer forgets kept casters
 
         /// Send a message to the 3d renderer to reload its rendering assets.
         static member reloadRenderAssets3d world =
             let reloadRenderAssetsMessage = ReloadRenderAssets3d
             World.enqueueRenderMessage3d reloadRenderAssetsMessage world
-            world.Subsystems.RendererProcess.StaticShadowPasses.Resend 2 // the renderer forgets kept casters next frame
+            world.WorldExtension.StaticShadowPasses.Resend 2 // the renderer forgets kept casters in its next frame
 
         /// Request that the static shadows of point and spot lights render anew, such as after editing what they
         /// shadow.
         static member requestStaticShadowRender (world : World) =
-            world.Subsystems.RendererProcess.StaticShadowPasses.Resend 1
+            world.WorldExtension.StaticShadowPasses.Resend 1
 
         /// Send a message to the render to create the given user-defined 3d image from bgra pixels, rows from the top.
         static member createUserDefinedImage3d resolution pixels image world =
