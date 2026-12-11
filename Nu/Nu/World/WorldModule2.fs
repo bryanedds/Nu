@@ -1767,6 +1767,7 @@ module WorldModule2 =
                     |> Array.map snd
 
                 // render simulant shadows
+                let staticShadowPasses = (World.getRendererProcess world).StaticShadowPasses
                 let mutable shadowTexturesCount = 0
                 let mutable shadowMapsCount = 0
                 let mutable shadowCascadesCount = 0
@@ -1795,62 +1796,85 @@ module WorldModule2 =
                             // construct projection
                             let shadowProjection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, shadowNearDistance, shadowFarDistance)
 
-                            // use a finally block to free cached values
-                            try
-
-                                // gather simulants for rendering
-                                // OPTIMIZATION: gather simulants for all faces once over the cube the faces span, then cull
-                                // them per face below.
-                                world.Timers.RenderGatherTimer.Restart ()
-                                let game = Nu.Game.Handle
-                                let screenOpt = World.getSelectedScreenOpt world
-                                let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
-                                let groupsInvisible =
-                                    if world.Accompanied
-                                    then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
-                                    else hashSetPlus HashIdentity.Structural []
-                                let shadowBox = box3 (shadowOrigin - v3Dup shadowFarDistance) (v3Dup (shadowFarDistance * 2.0f))
-                                let shadowInterior = LightType.shouldShadowInterior lightType
-                                World.getElements3dInBounds
-                                    (World.getShadowCasting shadowInterior shadowingType.IsDynamicShadowing)
-                                    shadowBox WorldModuleInternal2.HashSet3dNormalCached world
-                                world.Timers.RenderGatherTimer.Stop ()
-
-                                // render faces
-                                for i in 0 .. dec 6 do
-
-                                    // compute face view and frustum
+                            // construct face passes
+                            let shadowPasses =
+                                Array.init 6 (fun i ->
                                     let (eyeForward, eyeUp) = eyeRotations[i]
                                     let shadowRotation = Quaternion.CreateLookAt (eyeForward, eyeUp)
                                     let shadowView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + eyeForward, eyeUp)
-                                    let shadowViewProjection = shadowView * shadowProjection
-                                    let shadowFrustum = Frustum shadowViewProjection
+                                    let shadowFrustum = Frustum (shadowView * shadowProjection)
+                                    ShadowPass (lightId, Some (i, shadowView, shadowProjection), lightType, shadowingType.IsDynamicShadowing, shadowRotation, shadowFrustum))
 
-                                    // cull the gathered casters to this face, keeping Omnipresent casters in every face just as
-                                    // the gather above does since their bounds don't describe where they render
-                                    for element in WorldModuleInternal2.HashSet3dNormalCached do
-                                        let presence = element.Presence
-                                        if presence.IsOmnipresent || shadowFrustum.Intersects element.Bounds then
-                                            WorldModuleInternal2.HashSet3dShadowFaceCached.Add element |> ignore<bool>
+                            // send just the face passes of a static shadow whose casters the renderer keeps
+                            let mutable shadowKept = not shadowingType.IsDynamicShadowing
+                            if shadowKept then
+                                for shadowPass in shadowPasses do
+                                    shadowKept <- staticShadowPasses.Send shadowPass && shadowKept
+                            if shadowKept then
+                                for shadowPass in shadowPasses do
+                                    World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
 
-                                    // render
-                                    World.renderSimulantsInternal8
-                                        game screenOpt groups groupsInvisible
-                                        WorldModuleInternal2.HashSet3dShadowFaceCached WorldModuleInternal2.HashSet2dNormalCached
-                                        (ShadowPass (lightId, Some (i, shadowView, shadowProjection), lightType, shadowingType.IsDynamicShadowing, shadowRotation, shadowFrustum)) world
+                            // otherwise send the face passes with their casters, using a finally block to free cached
+                            // values
+                            else
+                                try
+
+                                    // gather simulants for rendering
+                                    // OPTIMIZATION: gather simulants for all faces once over the cube the faces span,
+                                    // then cull them per face below.
+                                    world.Timers.RenderGatherTimer.Restart ()
+                                    let game = Nu.Game.Handle
+                                    let screenOpt = World.getSelectedScreenOpt world
+                                    let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
+                                    let groupsInvisible =
+                                        if world.Accompanied
+                                        then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
+                                        else hashSetPlus HashIdentity.Structural []
+                                    let shadowBox = box3 (shadowOrigin - v3Dup shadowFarDistance) (v3Dup (shadowFarDistance * 2.0f))
+                                    let shadowInterior = LightType.shouldShadowInterior lightType
+                                    World.getElements3dInBounds
+                                        (World.getShadowCasting shadowInterior shadowingType.IsDynamicShadowing)
+                                        shadowBox WorldModuleInternal2.HashSet3dNormalCached world
+                                    world.Timers.RenderGatherTimer.Stop ()
+
+                                    // render faces
+                                    for shadowPass in shadowPasses do
+
+                                        // grab face frustum
+                                        let shadowFrustum = match shadowPass with ShadowPass (_, _, _, _, _, frustum) -> frustum | _ -> failwithumf ()
+
+                                        // cull the gathered casters to this face, keeping Omnipresent casters in every
+                                        // face just as the gather above does since their bounds don't describe where
+                                        // they render
+                                        for element in WorldModuleInternal2.HashSet3dNormalCached do
+                                            let presence = element.Presence
+                                            if presence.IsOmnipresent || shadowFrustum.Intersects element.Bounds then
+                                                WorldModuleInternal2.HashSet3dShadowFaceCached.Add element |> ignore<bool>
+
+                                        // render
+                                        World.renderSimulantsInternal8
+                                            game screenOpt groups groupsInvisible
+                                            WorldModuleInternal2.HashSet3dShadowFaceCached WorldModuleInternal2.HashSet2dNormalCached
+                                            shadowPass world
+                                        WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
+
+                                // free cached values
+                                finally
+                                    WorldModuleInternal2.HashSet3dNormalCached.Clear ()
                                     WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
-
-                            // free cached values
-                            finally
-                                WorldModuleInternal2.HashSet3dNormalCached.Clear ()
-                                WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
 
                             // fin
                             shadowMapsCount <- inc shadowMapsCount
 
                     | SpotLight (_, _, _) ->
                         if shadowTexturesCount < Constants.Render.ShadowTexturesMax then
-                            World.renderSimulantsInternal false (ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)) world
+
+                            // send just the pass of a static shadow whose casters the renderer keeps, otherwise
+                            // the pass with its casters
+                            let shadowPass = ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)
+                            if not shadowingType.IsDynamicShadowing && staticShadowPasses.Send shadowPass
+                            then World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
+                            else World.renderSimulantsInternal false shadowPass world
                             shadowTexturesCount <- inc shadowTexturesCount
 
                     | DirectionalLight _ ->
@@ -1996,6 +2020,9 @@ module WorldModule2 =
 
                             // fin
                             shadowCascadesCount <- inc shadowCascadesCount
+
+                // finish sending static shadow passes
+                staticShadowPasses.Finish ()
 
                 // render the vista shadows of cascaded lights as requested, each covering its terrain as seen along the
                 // light from static casters alone, so that a static scene stays shadowed past the light's cascades

@@ -1332,6 +1332,7 @@ type RenderMessage3d =
     | RenderCachedAnimatedModelSurface of CachedAnimatedModelSurfaceMessage
     | RenderTerrain of RenderTerrain
     | RenderEmptyPass of RenderPass
+    | RenderKeptShadowPass of RenderPass
     | ConfigureLighting3d of Lighting3dConfig
     | ConfigureRenderer3d of Renderer3dConfig
     | LoadRenderPackage3d of string
@@ -2079,6 +2080,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           ShadowVistas : Dictionary<uint64, struct (Texture * Matrix4x4)> // each cascaded light's vista shadow and its flipped matrix
           ShadowVistasUtilized : uint64 HashSet
           ShadowVistaFilePathOpts : Dictionary<uint64, string option> // where each light's vista shadow is cached, if anywhere
+          StaticShadowTasks : Dictionary<RenderPass, struct (RenderTasks * int64)> // kept static shadow casters, hashed
+          StaticShadowPassesSent : RenderPass HashSet // static shadow passes sent with their casters this frame
+          StaticShadowPassesKept : RenderPass HashSet // static shadow passes sent to draw with kept casters this frame
           mutable ShadowVistaAttachmentsOpt : struct (Texture * Texture) voption // blur and depth attachments, made with the first vista
           ShadowVistaTextures : Texture array // the vista shadow of each cascaded shadow, or the white texture where it has none
           ShadowTextureLayersCleared : VkImage voption array // per shadow texture layer, the image holding just a clear
@@ -3457,6 +3461,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private handleUnloadRenderPackage hintPackageName renderer =
         VulkanRenderer3d.invalidateCaches renderer
+        renderer.StaticShadowTasks.Clear () // kept casters may refer to the unloaded assets
         match Dictionary.tryFind hintPackageName renderer.RenderPackages with
         | Some package ->
             for (_, _, asset) in package.Assets.Values do VulkanRenderer3d.freeRenderAsset asset renderer
@@ -3467,6 +3472,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private handleReloadRenderAssets renderer =
         VulkanRenderer3d.invalidateCaches renderer
+        renderer.StaticShadowTasks.Clear () // kept casters may refer to the reloaded assets
         VulkanRenderer3d.clearRenderPasses false renderer // invalidate render task keys that now contain potentially stale data (but keep light probes for light map tracking)
         VulkanRenderer3d.handleReloadShaders renderer // waits for renders to complete, relevant to all asset reload
         for packageName in renderer.RenderPackages |> Seq.map (fun entry -> entry.Key) |> Array.ofSeq do
@@ -4514,13 +4520,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let renderTasks = VulkanRenderer3d.getRenderTasks rt.RenderPass renderer
                 VulkanRenderer3d.categorizeTerrain (frustumInterior, frustumExterior, rt.Visible, rt.TerrainDescriptor, rt.RenderPass, renderTasks, renderer)
             | RenderEmptyPass renderPass ->
-                VulkanRenderer3d.getRenderTasks renderPass renderer |> ignore<RenderTasks>
-                match renderPass with
-                | ShadowPass (lightId, _, _, _, _, _) ->
-                    // NOTE: World sends a light's shadow passes in priority order, each preceded by its empty pass, so
-                    // recording light ids here captures World's shadow light priority.
-                    if renderer.ShadowLightIdSet.Add lightId then renderer.ShadowLightIdList.Add lightId
-                | LightMapPass (_, _) | ObstructionPass (_, _, _) | ReflectionPass (_, _) | NormalPass -> ()
+                VulkanRenderer3d.registerPass renderPass renderer
+                if VulkanRenderer3d.isStaticShadowPass renderPass then
+                    renderer.StaticShadowPassesSent.Add renderPass |> ignore<bool>
+            | RenderKeptShadowPass renderPass ->
+                VulkanRenderer3d.registerPass renderPass renderer
+                renderer.StaticShadowPassesKept.Add renderPass |> ignore<bool>
+                match renderer.StaticShadowTasks.TryGetValue renderPass with
+                | (true, struct (renderTasks, _)) ->
+                    // keep the terrain geometries that the kept casters draw from being destroyed
+                    for item in renderTasks.DeferredTerrains.Values do
+                        for struct (terrainDescriptor, _, _) in item do
+                            renderer.TerrainGeometriesUtilized.Add terrainDescriptor.TerrainGeometryDescriptor |> ignore<bool>
+                | (false, _) -> ()
             | ConfigureLighting3d l3c ->
                 // NOTE: only the lighting config fields that affect shadow map contents invalidate cached shadows.
                 if  renderer.LightingConfig.LightShadowExponents <> l3c.LightShadowExponents ||
@@ -4536,6 +4548,34 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 VulkanRenderer3d.handleUnloadRenderPackage packageName renderer
             | ReloadRenderAssets3d ->
                 renderer.ReloadAssetsRequested <- true
+
+    /// Register a render pass so that it exists in the renderer even when nothing renders into it.
+    static member private registerPass renderPass renderer =
+        VulkanRenderer3d.getRenderTasks renderPass renderer |> ignore<RenderTasks>
+        match renderPass with
+        | ShadowPass (lightId, _, _, _, _, _) ->
+            // NOTE: World sends a light's shadow passes in priority order, each preceded by its empty pass, so
+            // recording light ids here captures World's shadow light priority.
+            if renderer.ShadowLightIdSet.Add lightId then renderer.ShadowLightIdList.Add lightId
+        | LightMapPass (_, _) | ObstructionPass (_, _, _) | ReflectionPass (_, _) | NormalPass -> ()
+
+    /// Check that a render pass is that of a point or spot light's static shadow, whose casters are kept so that World
+    /// sends them only when it first sends the pass.
+    static member private isStaticShadowPass renderPass =
+        match renderPass with
+        | ShadowPass (_, _, lightType, dynamicShadowing, _, _) ->
+            not dynamicShadowing &&
+            (match lightType with PointLight _ | SpotLight _ -> true | DirectionalLight _ | CascadedLight -> false)
+        | LightMapPass (_, _) | ObstructionPass (_, _, _) | ReflectionPass (_, _) | NormalPass -> false
+
+    /// Get a shadow pass's casters and their hash, taking the kept casters of a static shadow pass sent to draw with
+    /// them.
+    static member private getShadowTasks renderPass renderTasks renderer =
+        let mutable kept = Unchecked.defaultof<_>
+        if  renderer.StaticShadowPassesKept.Contains renderPass &&
+            renderer.StaticShadowTasks.TryGetValue (renderPass, &kept) then
+            kept
+        else struct (renderTasks, RenderTasks.shadowHash renderTasks)
 
     static member private beginPhysicallyBasedShadowSurfaces
         cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent ditherOrigin colorClearValue colorAttachment depthAttachment resolution renderPassIndex pipeline renderer =
@@ -5728,7 +5768,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         (colorAttachment : VkImageView)
         (depthAttachment : Texture) =
 
-        // send forward surfaces directly to sorted buffer since no sorting is needed for shadows
+        // send forward surfaces directly to sorted buffer since no sorting is needed for shadows, clearing it first
+        // since kept casters draw again
+        renderTasks.ForwardSorted.Clear ()
         for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
             renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
 
@@ -5748,7 +5790,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         renderTasks
         renderer =
 
-        // send forward surfaces directly to sorted buffer since no sorting is needed for shadows
+        // send forward surfaces directly to sorted buffer since no sorting is needed for shadows, clearing it first
+        // since kept casters draw again
+        renderTasks.ForwardSorted.Clear ()
         for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
             renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
 
@@ -5936,7 +5980,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         | PointLight _ | CascadedLight -> failwithumf ()
 
                     // draw shadow texture unless its slot holds it already
-                    let casterHash = RenderTasks.shadowHash renderTasks
+                    let struct (renderTasks, casterHash) = VulkanRenderer3d.getShadowTasks renderPass renderTasks renderer
                     let shouldDraw =
                         renderer.LightShadowConfigChanged ||
                         renderer.RendererConfigChanged ||
@@ -6025,7 +6069,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         // draw shadow map face unless its slot holds it already
                         // NOTE: it's a tiny bit inefficient that we set up and tear down the same shadow map once
                         // per face render here, but probably nothing worth caring about.
-                        let casterHash = RenderTasks.shadowHash renderTasks
+                        let struct (renderTasks, casterHash) = VulkanRenderer3d.getShadowTasks renderPass renderTasks renderer
                         let shouldDraw =
                             renderer.LightShadowConfigChanged ||
                             renderer.RendererConfigChanged ||
@@ -7707,6 +7751,20 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 renderer.ShadowVistaFilePathOpts.Remove entry.Key |> ignore<bool>
         renderer.ShadowVistasUtilized.Clear ()
 
+        // keep the casters of the static shadow passes sent with them this frame, giving their passes fresh tasks,
+        // then forget the kept casters of the static shadow passes that weren't sent this frame
+        for renderPass in renderer.StaticShadowPassesSent do
+            let mutable renderTasks = Unchecked.defaultof<RenderTasks>
+            if renderer.RenderPasses.TryGetValue (renderPass, &renderTasks) then
+                renderer.StaticShadowTasks[renderPass] <- struct (renderTasks, RenderTasks.shadowHash renderTasks)
+                renderer.RenderPasses[renderPass] <- RenderTasks.make ()
+        for entry in renderer.StaticShadowTasks do
+            if  not (renderer.StaticShadowPassesSent.Contains entry.Key) &&
+                not (renderer.StaticShadowPassesKept.Contains entry.Key) then
+                renderer.StaticShadowTasks.Remove entry.Key |> ignore<bool>
+        renderer.StaticShadowPassesSent.Clear ()
+        renderer.StaticShadowPassesKept.Clear ()
+
         // destroy user-defined static models
         for staticModel in renderer.UserDefinedStaticModelsToDestroy do
             VulkanRenderer3d.tryDestroyUserDefinedStaticModel staticModel renderer
@@ -8048,6 +8106,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               ShadowLightIdSet = hashSetPlus HashIdentity.Structural []
               ShadowVistas = dictPlus HashIdentity.Structural []
               ShadowVistasUtilized = hashSetPlus HashIdentity.Structural []
+              StaticShadowTasks = dictPlus HashIdentity.Structural []
+              StaticShadowPassesSent = hashSetPlus HashIdentity.Structural []
+              StaticShadowPassesKept = hashSetPlus HashIdentity.Structural []
               ShadowVistaFilePathOpts = dictPlus HashIdentity.Structural []
               ShadowVistaAttachmentsOpt = ValueNone
               ShadowVistaTextures = Array.create Constants.Render.ShadowCascadesMax whiteTexture
