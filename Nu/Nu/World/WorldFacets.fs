@@ -6401,33 +6401,31 @@ module TraversalInterpolatedFacetExtensions =
                 // taken of the deviation from the current value so that an unchanging value averages to exactly
                 // itself rather than to a rounding of it that varies with the durations between data points. Each
                 // past value is first carried along with the given ground velocity since then.
-                // OPTIMIZATION: accumulates in mutable locals and treats the current value as a virtual last data
-                // point rather than conjoining it, so that interpolating allocates no history or accumulators.
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current value
+                // as a virtual last data point rather than conjoining it, so that interpolating allocates no history,
+                // enumerators or accumulators.
                 let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let mutable sum = v3Zero
-                let mutable totalTime = 0.0f
-                let mutable previousFound = false
-                let mutable previousTime = GameTime.zero
-                let mutable previousDeviation = v3Zero
-                for struct (time, value) in history do
-                    let localTime = gameTime - time
-                    let value = if groundVelocity <> v3Zero then value + groundVelocity * localTime.SecondsF else value
-                    let deviation = value - current
-                    let deltaTime = time - previousTime
-                    let deltaTime = deltaTime.SecondsF
-                    if previousFound && deltaTime > 0.0f then
-                        sum <- sum + 0.5f * (previousDeviation + deviation) * deltaTime
-                        totalTime <- totalTime + deltaTime
-                    previousFound <- true
-                    previousTime <- time
-                    previousDeviation <- deviation
+                let struct (sum, totalTime, previousFound, previousTime, previousDeviation) =
+                    FQueue.fold
+                        (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousDeviation)) (struct (time : GameTime, value : Vector3)) ->
+                            let localTime = gameTime - time
+                            let value = if groundVelocity <> v3Zero then value + groundVelocity * localTime.SecondsF else value
+                            let deviation = value - current
+                            let deltaTime = time - previousTime
+                            let deltaTime = deltaTime.SecondsF
+                            if previousFound && deltaTime > 0.0f
+                            then struct (sum + 0.5f * (previousDeviation + deviation) * deltaTime, totalTime + deltaTime, true, time, deviation)
+                            else struct (sum, totalTime, true, time, deviation))
+                        (struct (v3Zero, 0.0f, false, GameTime.zero, v3Zero))
+                        history
 
                 // close with the current value, which deviates from itself by nothing
                 let deltaTime = gameTime - previousTime
                 let deltaTime = deltaTime.SecondsF
-                if previousFound && deltaTime > 0.0f then
-                    sum <- sum + 0.5f * previousDeviation * deltaTime
-                    totalTime <- totalTime + deltaTime
+                let struct (sum, totalTime) =
+                    if previousFound && deltaTime > 0.0f
+                    then struct (sum + 0.5f * previousDeviation * deltaTime, totalTime + deltaTime)
+                    else struct (sum, totalTime)
                 if totalTime > 0.0f && sum <> Vector3.Zero then current + sum / totalTime else current
 
             else current
@@ -6459,34 +6457,32 @@ module TraversalInterpolatedFacetExtensions =
                 // from the current rotation so that an unchanging rotation averages to exactly itself
                 // NOTE: q and -q describe the same rotation, so each one is first brought into the current rotation's
                 // hemisphere since summing midpoints of opposite signs would partially cancel them out.
-                // OPTIMIZATION: accumulates in mutable locals and treats the current rotation as a virtual last data
-                // point rather than conjoining it, so that interpolating allocates no history or accumulators.
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current
+                // rotation as a virtual last data point rather than conjoining it, so that interpolating allocates no
+                // history, enumerators or accumulators.
                 let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
                 let current = rotation
-                let mutable sum = Quaternion.Zero
-                let mutable totalTime = 0.0f
-                let mutable previousFound = false
-                let mutable previousTime = GameTime.zero
-                let mutable previousRotation = Quaternion.Identity
-                for struct (time, rotation) in rotationHistory do
-                    let rotation = if Quaternion.Dot (rotation, current) < 0.0f then -rotation else rotation
-                    let deltaTime = time - previousTime
-                    let deltaTime = deltaTime.SecondsF
-                    if previousFound && deltaTime > 0.0f then
-                        let midpoint = Quaternion.Slerp (previousRotation, rotation, 0.5f)
-                        sum <- sum + (midpoint - current) * deltaTime
-                        totalTime <- totalTime + deltaTime
-                    previousFound <- true
-                    previousTime <- time
-                    previousRotation <- rotation
+                let struct (sum, totalTime, previousFound, previousTime, previousRotation) =
+                    FQueue.fold
+                        (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousRotation)) (struct (time : GameTime, rotation : Quaternion)) ->
+                            let rotation = if Quaternion.Dot (rotation, current) < 0.0f then -rotation else rotation
+                            let deltaTime = time - previousTime
+                            let deltaTime = deltaTime.SecondsF
+                            if previousFound && deltaTime > 0.0f then
+                                let midpoint = Quaternion.Slerp (previousRotation, rotation, 0.5f)
+                                struct (sum + (midpoint - current) * deltaTime, totalTime + deltaTime, true, time, rotation)
+                            else struct (sum, totalTime, true, time, rotation))
+                        (struct (Quaternion.Zero, 0.0f, false, GameTime.zero, Quaternion.Identity))
+                        rotationHistory
 
                 // close with the current rotation
                 let deltaTime = gameTime - previousTime
                 let deltaTime = deltaTime.SecondsF
-                if previousFound && deltaTime > 0.0f then
-                    let midpoint = Quaternion.Slerp (previousRotation, current, 0.5f)
-                    sum <- sum + (midpoint - current) * deltaTime
-                    totalTime <- totalTime + deltaTime
+                let struct (sum, totalTime) =
+                    if previousFound && deltaTime > 0.0f then
+                        let midpoint = Quaternion.Slerp (previousRotation, current, 0.5f)
+                        struct (sum + (midpoint - current) * deltaTime, totalTime + deltaTime)
+                    else struct (sum, totalTime)
                 if totalTime > 0.0f && sum <> Quaternion.Zero
                 then (current + sum * (1.0f / totalTime)).Normalized // normalize to guard against floating point drift.
                 else rotation
