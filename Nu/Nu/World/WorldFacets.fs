@@ -6376,45 +6376,58 @@ module TraversalInterpolatedFacetExtensions =
 
     type Entity with
 
-        member this.GetPositionHistory world : FQueue<GameTime * Vector3> = this.Get (nameof this.PositionHistory) world
-        member this.SetPositionHistory (value : FQueue<GameTime * Vector3>) world = this.Set (nameof this.PositionHistory) value world
+        member this.GetPositionHistory world : FQueue<struct (GameTime * Vector3)> = this.Get (nameof this.PositionHistory) world
+        member this.SetPositionHistory (value : FQueue<struct (GameTime * Vector3)>) world = this.Set (nameof this.PositionHistory) value world
         member this.PositionHistory = lens (nameof this.PositionHistory) this this.GetPositionHistory this.SetPositionHistory
-        member this.GetRotationHistory world : FQueue<(GameTime * Quaternion)> = this.Get (nameof this.RotationHistory) world
-        member this.SetRotationHistory (value : FQueue<(GameTime * Quaternion)>) world = this.Set (nameof this.RotationHistory) value world
+        member this.GetRotationHistory world : FQueue<struct (GameTime * Quaternion)> = this.Get (nameof this.RotationHistory) world
+        member this.SetRotationHistory (value : FQueue<struct (GameTime * Quaternion)>) world = this.Set (nameof this.RotationHistory) value world
         member this.RotationHistory = lens (nameof this.RotationHistory) this this.GetRotationHistory this.SetRotationHistory
-        member this.GetLinearVelocityHistory world : FQueue<GameTime * Vector3> = this.Get (nameof this.LinearVelocityHistory) world
-        member this.SetLinearVelocityHistory (value : FQueue<GameTime * Vector3>) world = this.Set (nameof this.LinearVelocityHistory) value world
+        member this.GetLinearVelocityHistory world : FQueue<struct (GameTime * Vector3)> = this.Get (nameof this.LinearVelocityHistory) world
+        member this.SetLinearVelocityHistory (value : FQueue<struct (GameTime * Vector3)>) world = this.Set (nameof this.LinearVelocityHistory) value world
         member this.LinearVelocityHistory = lens (nameof this.LinearVelocityHistory) this this.GetLinearVelocityHistory this.SetLinearVelocityHistory
-        member this.GetAngularVelocityHistory world : FQueue<GameTime * Vector3> = this.Get (nameof this.AngularVelocityHistory) world
-        member this.SetAngularVelocityHistory (value : FQueue<GameTime * Vector3>) world = this.Set (nameof this.AngularVelocityHistory) value world
+        member this.GetAngularVelocityHistory world : FQueue<struct (GameTime * Vector3)> = this.Get (nameof this.AngularVelocityHistory) world
+        member this.SetAngularVelocityHistory (value : FQueue<struct (GameTime * Vector3)>) world = this.Set (nameof this.AngularVelocityHistory) value world
         member this.AngularVelocityHistory = lens (nameof this.AngularVelocityHistory) this this.GetAngularVelocityHistory this.SetAngularVelocityHistory
         member this.GetTraversalHistoryMax world : GameTime = this.Get (nameof this.TraversalHistoryMax) world
         member this.SetTraversalHistoryMax (value : GameTime) world = this.Set (nameof this.TraversalHistoryMax) value world
         member this.TraversalHistoryMax = lens (nameof this.TraversalHistoryMax) this this.GetTraversalHistoryMax this.SetTraversalHistoryMax
 
-        member private this.InterpolateVector3 (history : FQueue<GameTime * Vector3>) current (world : World) =
+        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current (world : World) =
             if FQueue.notEmpty history then
 
                 // the time-averaged position is defined as the integral of the position over time divided by the total
                 // time duration. for discrete data points, this involves assuming a linear interpolation between
                 // points and computing the integral as the sum of areas under the curve (trapezoids). The integral is
                 // taken of the deviation from the current value so that an unchanging value averages to exactly
-                // itself rather than to a rounding of it that varies with the durations between data points.
+                // itself rather than to a rounding of it that varies with the durations between data points. Each
+                // past value is first carried along with the given ground velocity since then.
+                // OPTIMIZATION: accumulates in mutable locals and treats the current value as a virtual last data
+                // point rather than conjoining it, so that interpolating allocates no history or accumulators.
                 let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let history = history |> FQueue.conj (gameTime, current)
-                let (sum, totalTime, _) =
-                    history |> FQueue.fold
-                        (fun (sum, totalTime, prevOpt) (time, value) ->
-                            let deviation = value - current
-                            match prevOpt with
-                            | ValueSome (previousTime, previousDeviation) ->
-                                let deltaTime = time - previousTime
-                                let deltaTime = deltaTime.SecondsF
-                                if deltaTime > 0.0f
-                                then (sum + 0.5f * (previousDeviation + deviation) * deltaTime, totalTime + deltaTime, ValueSome (time, deviation))
-                                else (sum, totalTime, ValueSome (time, deviation))
-                            | ValueNone -> (sum, totalTime, ValueSome (time, deviation)))
-                        (Vector3.Zero, 0.0f, ValueNone)
+                let mutable sum = v3Zero
+                let mutable totalTime = 0.0f
+                let mutable previousFound = false
+                let mutable previousTime = GameTime.zero
+                let mutable previousDeviation = v3Zero
+                for struct (time, value) in history do
+                    let localTime = gameTime - time
+                    let value = if groundVelocity <> v3Zero then value + groundVelocity * localTime.SecondsF else value
+                    let deviation = value - current
+                    let deltaTime = time - previousTime
+                    let deltaTime = deltaTime.SecondsF
+                    if previousFound && deltaTime > 0.0f then
+                        sum <- sum + 0.5f * (previousDeviation + deviation) * deltaTime
+                        totalTime <- totalTime + deltaTime
+                    previousFound <- true
+                    previousTime <- time
+                    previousDeviation <- deviation
+
+                // close with the current value, which deviates from itself by nothing
+                let deltaTime = gameTime - previousTime
+                let deltaTime = deltaTime.SecondsF
+                if previousFound && deltaTime > 0.0f then
+                    sum <- sum + 0.5f * previousDeviation * deltaTime
+                    totalTime <- totalTime + deltaTime
                 if totalTime > 0.0f && sum <> Vector3.Zero then current + sum / totalTime else current
 
             else current
@@ -6424,27 +6437,18 @@ module TraversalInterpolatedFacetExtensions =
             // when standing on moving ground, such as a moving platform, carry each past position along with the
             // ground's motion since then so that interpolation smooths only the entity's own motion rather than
             // making it trail behind the ground
-            let history = this.GetPositionHistory world
             let groundVelocity =
                 if this.Has<RigidBodyFacet> world then
                     let bodyId = this.GetBodyId world
                     if World.getBodyExists bodyId world then World.getBodyGroundVelocity bodyId world else v3Zero
                 else v3Zero
-            let history =
-                if groundVelocity <> v3Zero then
-                    let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                    FQueue.map (fun (time, position) ->
-                        let localTime = gameTime - time
-                        (time, position + groundVelocity * localTime.SecondsF))
-                        history
-                else history
-            this.InterpolateVector3 history (this.GetPosition world) world
+            this.InterpolateVector3 (this.GetPositionHistory world) groundVelocity (this.GetPosition world) world
 
         member this.GetLinearVelocityInterpolated world =
-            this.InterpolateVector3 (this.GetLinearVelocityHistory world) (this.GetLinearVelocity world) world
+            this.InterpolateVector3 (this.GetLinearVelocityHistory world) v3Zero (this.GetLinearVelocity world) world
 
         member this.GetAngularVelocityInterpolated world =
-            this.InterpolateVector3 (this.GetAngularVelocityHistory world) (this.GetAngularVelocity world) world
+            this.InterpolateVector3 (this.GetAngularVelocityHistory world) v3Zero (this.GetAngularVelocity world) world
 
         member this.GetRotationInterpolated world =
             let rotation = this.GetRotation world
@@ -6455,23 +6459,34 @@ module TraversalInterpolatedFacetExtensions =
                 // from the current rotation so that an unchanging rotation averages to exactly itself
                 // NOTE: q and -q describe the same rotation, so each one is first brought into the current rotation's
                 // hemisphere since summing midpoints of opposite signs would partially cancel them out.
+                // OPTIMIZATION: accumulates in mutable locals and treats the current rotation as a virtual last data
+                // point rather than conjoining it, so that interpolating allocates no history or accumulators.
                 let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let history = rotationHistory |> FQueue.conj (gameTime, rotation)
                 let current = rotation
-                let (sum, totalTime, _) =
-                    history |> FQueue.fold
-                        (fun (sum, totalTime, prevOpt) (time, rotation) ->
-                            let rotation = if Quaternion.Dot (rotation, current) < 0.0f then -rotation else rotation
-                            match prevOpt with
-                            | ValueSome (previousTime, previousRotation) ->
-                                let deltaTime = time - previousTime
-                                let deltaTime = deltaTime.SecondsF
-                                if deltaTime > 0.0f then
-                                    let midpoint = Quaternion.Slerp (previousRotation, rotation, 0.5f)
-                                    (sum + (midpoint - current) * deltaTime, totalTime + deltaTime, ValueSome (time, rotation))
-                                else (sum, totalTime, ValueSome (time, rotation))
-                            | ValueNone -> (sum, totalTime, ValueSome (time, rotation)))
-                        (Quaternion.Zero, 0.0f, ValueNone)
+                let mutable sum = Quaternion.Zero
+                let mutable totalTime = 0.0f
+                let mutable previousFound = false
+                let mutable previousTime = GameTime.zero
+                let mutable previousRotation = Quaternion.Identity
+                for struct (time, rotation) in rotationHistory do
+                    let rotation = if Quaternion.Dot (rotation, current) < 0.0f then -rotation else rotation
+                    let deltaTime = time - previousTime
+                    let deltaTime = deltaTime.SecondsF
+                    if previousFound && deltaTime > 0.0f then
+                        let midpoint = Quaternion.Slerp (previousRotation, rotation, 0.5f)
+                        sum <- sum + (midpoint - current) * deltaTime
+                        totalTime <- totalTime + deltaTime
+                    previousFound <- true
+                    previousTime <- time
+                    previousRotation <- rotation
+
+                // close with the current rotation
+                let deltaTime = gameTime - previousTime
+                let deltaTime = deltaTime.SecondsF
+                if previousFound && deltaTime > 0.0f then
+                    let midpoint = Quaternion.Slerp (previousRotation, current, 0.5f)
+                    sum <- sum + (midpoint - current) * deltaTime
+                    totalTime <- totalTime + deltaTime
                 if totalTime > 0.0f && sum <> Quaternion.Zero
                 then (current + sum * (1.0f / totalTime)).Normalized // normalize to guard against floating point drift.
                 else rotation
@@ -6496,15 +6511,16 @@ type TraversalInterpolatedFacet () =
         World.defer (fun world ->
             let historyMax = entity.GetTraversalHistoryMax world
             let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let filterFQueue (history : FQueue<GameTime * 'a>) =
+            let filterFQueue (history : FQueue<struct (GameTime * 'a)>) =
                 if FQueue.notEmpty history then
                     let (head, tail) = FQueue.uncons history
-                    if fst head <= gameTime - historyMax then tail else history // OPTIMIZATION: only filter oldest item instead of all items.
+                    let struct (headTime, _) = head
+                    if headTime <= gameTime - historyMax then tail else history // OPTIMIZATION: only filter oldest item instead of all items.
                 else history
-            entity.PositionHistory.Map (filterFQueue >> FQueue.conj (gameTime, entity.GetPosition world)) world
-            entity.RotationHistory.Map (filterFQueue >> FQueue.conj (gameTime, entity.GetRotation world)) world
-            entity.LinearVelocityHistory.Map (filterFQueue >> FQueue.conj (gameTime, entity.GetLinearVelocity world)) world
-            entity.AngularVelocityHistory.Map (filterFQueue >> FQueue.conj (gameTime, entity.GetAngularVelocity world)) world)
+            entity.PositionHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetPosition world))) world
+            entity.RotationHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetRotation world))) world
+            entity.LinearVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetLinearVelocity world))) world
+            entity.AngularVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetAngularVelocity world))) world)
             entity world
 
     override this.Edit (op, entity, world) =
@@ -6513,9 +6529,9 @@ type TraversalInterpolatedFacet () =
         match op with
         | ViewportOverlay _ when world.TimeHalted ->
             let position = entity.GetPosition world
-            if Seq.exists (fun (_, positionPast) -> positionPast <> position) (entity.GetPositionHistory world) then
+            if Seq.exists (fun struct (_, positionPast) -> positionPast <> position) (entity.GetPositionHistory world) then
                 let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let positionHistory = FQueue.singleton (gameTime, position)
+                let positionHistory = FQueue.singleton (struct (gameTime, position))
                 entity.SetPositionHistory positionHistory world
         | _ -> ()
 
