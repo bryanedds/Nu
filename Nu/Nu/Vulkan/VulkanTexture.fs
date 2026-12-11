@@ -460,6 +460,8 @@ type TextureData =
                     let config = PfimConfig (decompress = false)
                     use dds = Dds.Create (fileStream, config)
                     if dds.Compressed then
+                        if int dds.Header.MipMapCount <= 1 && (dds.Width > 4 || dds.Height > 4) then
+                            Log.info ("Block-compressed texture '" + filePath + "' has no mipmaps and will be rendered without mip filtering; consider exporting it with mipmaps.")
                         let (resolution, bytes, mipmapBytesArray) = Hl.formatCompressedPfdds minimal dds
                         let metadata = TextureMetadata.make resolution.X resolution.Y
                         Some (TextureDataMipmap (metadata, true, bytes, mipmapBytesArray))
@@ -483,6 +485,10 @@ type TextureData =
                             let resolution = v2i (int mip.Width) (int mip.Height)
                             let bytes = mip.Faces[0].Data
                             (resolution, bytes))
+                    match bytesArray with
+                    | [|(resolution, _)|] when compressed && (resolution.X > 4 || resolution.Y > 4) ->
+                        Log.info ("Block-compressed texture '" + filePath + "' has no mipmaps and will be rendered without mip filtering; consider exporting it with mipmaps.")
+                    | _ -> ()
                     if minimal && bytesArray.Length > Constants.Render.TextureMinimalMipmapIndex then
                         let bytesArray = Array.skip Constants.Render.TextureMinimalMipmapIndex bytesArray
                         let (resolution, bytes) = Array.head bytesArray
@@ -785,10 +791,13 @@ type [<CustomEquality; NoComparison>] TextureInternal =
             let textureType = if metadata.TextureDepth > 1 then Texture3d metadata.TextureDepth else Texture2d
 
             // if pregenerated mipmap images are available then that determines texture mipmaps, otherwise determined by
-            // parameter as usual, except that mipmaps aren't generated for 3d textures
+            // parameter as usual, except that mipmaps aren't generated for 3d textures or for block-compressed textures
+            // (which can't be blitted to)
             let mipmapMode =
-                if mipmapBytesArray.Length > 0 then MipmapManual (inc mipmapBytesArray.Length)
-                elif mipmaps && textureType.IsTexture2d then MipmapAuto
+                if mipmapBytesArray.Length > 0 then
+                    MipmapManual (inc mipmapBytesArray.Length)
+                elif mipmaps && textureType.IsTexture2d && not blockCompressed then
+                    MipmapAuto
                 else MipmapNone
 
             // create texture and upload original image
