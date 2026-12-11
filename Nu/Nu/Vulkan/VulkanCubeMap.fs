@@ -285,7 +285,6 @@ module CubeMap =
         (colorAttachment : VkImageView)
         (pipeline : CubeMapPipeline)
         (getCommandBuffer : unit -> VkCommandBuffer)
-        (advanceCommandBufferWhenNeeded : unit -> unit)
         (context : VulkanContext) =
 
         // compute matrices
@@ -346,9 +345,6 @@ module CubeMap =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer when needed
-            advanceCommandBufferWhenNeeded ()
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")

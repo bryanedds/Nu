@@ -4582,8 +4582,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             kept
         else struct (renderTasks, RenderTasks.shadowHash renderTasks)
 
-    static member private beginPhysicallyBasedShadow loadOperation depthStored colorAttachment depthAttachment resolution renderer =
-        PhysicallyBased.beginPhysicallyBasedShadow loadOperation depthStored colorAttachment depthAttachment resolution renderer.VulkanContext
+    static member private beginPhysicallyBasedShadow loadOperation colorAttachment depthAttachment resolution renderer =
+        PhysicallyBased.beginPhysicallyBasedShadow loadOperation colorAttachment depthAttachment resolution renderer.VulkanContext
 
     static member private specifyPhysicallyBasedShadowSurfaces
         cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent ditherOrigin renderPassIndex pipeline renderer =
@@ -4645,9 +4645,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
-        // fin
-        i
-
     static member private renderPhysicallyBasedShadowFoliagePreBatch
         obstruction shadowLightType (shadowFrustum : Frustum) (propertiesOverride : MaterialProperties voption) (parameters : StaticModelSurfacePreBatchItem array)
         (surface : PhysicallyBasedSurface) uniformsDescriptorSet pipeline renderer =
@@ -4691,9 +4688,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
-
-        // fin
-        i
 
     static member private endPhysicallyBasedShadow context =
         PhysicallyBased.endPhysicallyBasedShadow context
@@ -4970,9 +4964,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
-
-        // fin
-        i
 
     static member private endPhysicallyBasedDeferredSurfaces pipeline context =
         PhysicallyBased.endPhysicallyBasedDeferredSurfaces pipeline context
@@ -5402,7 +5393,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderer.IrradianceMap.ImageFormat
                     renderer.IrradiancePipeline
                     (fun () -> renderer.VulkanContext.RenderCommandBuffer)
-                    (fun () -> VulkanContext.advanceRenderCommandBuffer renderer.VulkanContext)
                     renderer.VulkanContext
             let environmentFilterMap =
                 LightMap.createEnvironmentFilterMap
@@ -5412,7 +5402,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderer.EnvironmentFilterMap.ImageFormat
                     renderer.EnvironmentFilterPipeline
                     (fun () -> renderer.VulkanContext.RenderCommandBuffer)
-                    (fun () -> VulkanContext.advanceRenderCommandBuffer renderer.VulkanContext)
                     renderer.VulkanContext
 
             // replace any previous atmosphere light map, its ambient lighting being taken from the atmosphere when used
@@ -5465,7 +5454,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             renderer.IrradianceMap.ImageFormat
                             renderer.IrradiancePipeline
                             (fun () -> renderer.VulkanContext.RenderCommandBuffer)
-                            (fun () -> VulkanContext.advanceRenderCommandBuffer renderer.VulkanContext)
                             renderer.VulkanContext
 
                     // render fallback env filter map
@@ -5477,7 +5465,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             renderer.EnvironmentFilterMap.ImageFormat
                             renderer.EnvironmentFilterPipeline
                             (fun () -> renderer.VulkanContext.RenderCommandBuffer)
-                            (fun () -> VulkanContext.advanceRenderCommandBuffer renderer.VulkanContext)
                             renderer.VulkanContext
 
                     // add to cache and create light map
@@ -5518,7 +5505,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 renderer.IrradianceMap.ImageFormat
                                 renderer.IrradiancePipeline
                                 (fun () -> renderer.VulkanContext.RenderCommandBuffer)
-                                (fun () -> VulkanContext.advanceRenderCommandBuffer renderer.VulkanContext)
                                 renderer.VulkanContext
 
                         // create env filter map
@@ -5530,7 +5516,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 renderer.EnvironmentFilterMap.ImageFormat
                                 renderer.EnvironmentFilterPipeline
                                 (fun () -> renderer.VulkanContext.RenderCommandBuffer)
-                                (fun () -> VulkanContext.advanceRenderCommandBuffer renderer.VulkanContext)
                                 renderer.VulkanContext
 
                         // create light map
@@ -5621,105 +5606,46 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             (fun struct (_, patchDescriptor, _) -> patchDescriptor.PatchBounds.DistanceSquared lightOrigin)
             terrainPatches
 
-        // count the most instances the shadow may draw, its depth attachment only needing to be stored when there are
-        // enough of them to split its rendering into multiple passes since only its color is read once it's rendered
-        let mutable instancesMax = terrainPatches.Length
-        for item in renderTasks.DeferredStatic.Values do
-            for entry in item do
-                instancesMax <- instancesMax + entry.Value.Count
-        for item in renderTasks.DeferredStaticPreBatches.Values do
-            for entry in item do
-                let struct (_, preBatch) = entry.Value
-                instancesMax <- instancesMax + preBatch.Length
-        for item in renderTasks.DeferredStaticClipped.Values do
-            for entry in item do
-                instancesMax <- instancesMax + entry.Value.Count
-        for item in renderTasks.DeferredStaticClippedPreBatches.Values do
-            for entry in item do
-                let struct (_, preBatch) = entry.Value
-                instancesMax <- instancesMax + preBatch.Length
-        for item in renderTasks.DeferredFoliage.Values do
-            for entry in item do
-                let struct (_, _, preBatch) = entry.Value
-                instancesMax <- instancesMax + preBatch.Length
-        for item in renderTasks.DeferredAnimated.Values do
-            for entry in item do
-                instancesMax <- instancesMax + entry.Value.Count
-        for struct (_, castShadow, _, _, _, _, _) in renderTasks.ForwardSorted do
-            if castShadow then
-                instancesMax <- inc instancesMax
-        let depthStored =
-            instancesMax >= Constants.Vulkan.ShadowSurfaceInstanceThreshold
-
-        // render the shadow in a single pass that clears its attachments, splitting it into another pass that loads
-        // them only once enough instances are drawn
-        let mutable loadOperation = ClearAttachments shadowClearColor
-        let mutable begun = false
-        let mutable counted = 0
-        let mutable committed = 0
-        let beginPass = fun () ->
-            if not begun then
-                VulkanRenderer3d.beginPhysicallyBasedShadow loadOperation depthStored colorAttachment depthAttachment resolution renderer
-                loadOperation <- LoadAttachments
-                begun <- true
-        let endPass = fun () ->
-            if begun then
-                VulkanRenderer3d.endPhysicallyBasedShadow renderer.VulkanContext
-                begun <- false
-        let advancePass = fun instances ->
-            counted <- counted + instances
-            // NOTE: a shadow whose depth isn't stored is never split since its next pass would load no depth.
-            if  depthStored &&
-                counted - committed >= Constants.Vulkan.ShadowSurfaceInstanceThreshold then
-                endPass ()
-                committed <- counted
+        // begin rendering the shadow in a single pass that clears its attachments
+        VulkanRenderer3d.beginPhysicallyBasedShadow (ClearAttachments shadowClearColor) colorAttachment depthAttachment resolution renderer
         let specify = fun pipeline ->
             VulkanRenderer3d.specifyPhysicallyBasedShadowSurfaces
                 lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent ditherOrigin
                 renderer.RenderPassIndex pipeline renderer
-        beginPass ()
 
         // deferred render terrain shadows, ahead of other shadows so that it occludes what's behind it early
         for struct (descriptor, patchDescriptor, geometry) in terrainPatches do
-            beginPass ()
             VulkanRenderer3d.renderPhysicallyBasedTerrain
                 lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection eye3dCenter renderer.Eye3dPixelsPerMeter
                 renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar lightShadowExponent renderer.LightingConfig.LightShadowDensity
                 descriptor patchDescriptor renderer.MaterialSamplers geometry renderer.RenderPassIndex shadowTerrainPipeline renderer
-            advancePass 1
 
         // deferred render static surface shadows
         let uniformsDescriptorSet = specify shadowStaticPipeline
         for item in renderTasks.DeferredStatic.Values do
             for entry in item do
                 if entry.Value.Count > 0 then
-                    beginPass ()
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
-                    advancePass entry.Value.Count
         
         // deferred render static surface pre-batches shadows
         for item in renderTasks.DeferredStaticPreBatches.Values do
             for entry in item do
                 let struct (surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
-                    beginPass ()
-                    advancePass $ VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
 
         // deferred render static surface clipped shadows (TODO: consider implementing clipped shadow rendering.)
         for item in renderTasks.DeferredStaticClipped.Values do
             for entry in item do
                 if entry.Value.Count > 0 then
-                    beginPass ()
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
-                    advancePass entry.Value.Count
 
         // deferred render static surface pre-batches clipped shadows (TODO: consider implementing clipped shadow rendering.)
         for item in renderTasks.DeferredStaticClippedPreBatches.Values do
             for entry in item do
                 let struct (surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
-                    beginPass ()
-                    advancePass $ VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
 
         // deferred render foliage shadows with the foliage shadow pipelines so that they cross-fade their levels of
         // detail as the foliage does, impostors with their own
@@ -5733,10 +5659,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             for entry in entry.Value do
                 let struct (surface, propertiesOverride, preBatch) = entry.Value
                 if preBatch.Length > 0 then
-                    beginPass ()
-                    advancePass $
-                        VulkanRenderer3d.renderPhysicallyBasedShadowFoliagePreBatch
-                            obstruction lightType lightFrustum propertiesOverride preBatch surface foliageDescriptorSet shadowFoliagePipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowFoliagePreBatch
+                        obstruction lightType lightFrustum propertiesOverride preBatch surface foliageDescriptorSet shadowFoliagePipeline renderer
 
         // deferred render animated surface shadows
         let animatedDescriptorSet = specify shadowAnimatedPipeline
@@ -5745,10 +5669,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let surfaceKey = entry.Key
                 let parameters = entry.Value
                 if parameters.Count > 0 then
-                    beginPass ()
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
                         lightType.ShadowsUseCubeMap surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface animatedDescriptorSet shadowAnimatedPipeline renderer
-                    advancePass parameters.Count
 
         // forward render (static and animated) surface shadows
         for struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.ForwardSorted do
@@ -5757,14 +5679,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     match boneTransformsOpt with
                     | ValueNone -> ([||], shadowStaticPipeline, uniformsDescriptorSet)
                     | ValueSome boneTransforms -> (boneTransforms, shadowAnimatedPipeline, animatedDescriptorSet)
-                beginPass ()
                 VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
                     lightType.ShadowsUseCubeMap boneTransforms (List ([struct (model, castShadow, false, presence, texCoordsOffset, properties)]))
                     surface forwardDescriptorSet forwardPipeline renderer
-                advancePass 1
 
-        // end the shadow's rendering
-        endPass ()
+        // end rendering the shadow
+        VulkanRenderer3d.endPhysicallyBasedShadow renderer.VulkanContext
 
         // advance render pass index
         renderer.RenderPassIndex <- inc renderer.RenderPassIndex
@@ -6740,33 +6660,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredStaticPipeline
 
             // begin deferred static surface rendering
-            let mutable counted = 0
-            let mutable committed = 0
-            let mutable eyeDescriptorSet = Unchecked.defaultof<_>
-            let mutable samplerDescriptorSet = Unchecked.defaultof<_>
-            let beginBatch = fun () ->
-                let (eyeDescriptorSet', samplerDescriptorSet') =
-                    VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
-                        eyeCenter view geometryProjection renderer.MaterialSamplers (takeLoadOperation ()) geometryTextureViews depthBufferTexture
-                        geometryResolution renderer.RenderPassIndex pipeline renderer
-                eyeDescriptorSet <- eyeDescriptorSet'
-                samplerDescriptorSet <- samplerDescriptorSet'
-            let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
-            let advanceBatch = fun instances ->
-                counted <- counted + instances
-                let delta = counted - committed
-                if delta >= Constants.Vulkan.DeferredSurfaceInstanceThreshold then
-                    endBatch ()
-                    beginBatch ()
-                    committed <- counted
-            beginBatch ()
+            let (eyeDescriptorSet, samplerDescriptorSet) =
+                VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
+                    eyeCenter view geometryProjection renderer.MaterialSamplers (takeLoadOperation ()) geometryTextureViews depthBufferTexture
+                    geometryResolution renderer.RenderPassIndex pipeline renderer
 
             // render deferred static surfaces
             match renderTasks.DeferredStatic.TryGetValue pipelineName with
             | (true, item) ->
                 for entry in item do
                     VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
-                    advanceBatch entry.Value.Count
             | (false, _) -> ()
 
             // render deferred static surface pre-batches
@@ -6774,11 +6677,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (true, item) ->
                 for entry in item do
                     let struct (surface, preBatch) = entry.Value
-                    advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred static surface rendering
-            endBatch ()
+            VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
 
         // deferred static surface clipped rendering
         // TODO: consider getting rid of frame-based allocation here.
@@ -6800,33 +6703,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredStaticClippedPipeline
 
             // begin deferred static surface clipped rendering
-            let mutable counted = 0
-            let mutable committed = 0
-            let mutable eyeDescriptorSet = Unchecked.defaultof<_>
-            let mutable samplerDescriptorSet = Unchecked.defaultof<_>
-            let beginBatch = fun () ->
-                let (eyeDescriptorSet', samplerDescriptorSet') =
-                    VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
-                        eyeCenter view geometryProjection renderer.MaterialSamplers (takeLoadOperation ()) geometryTextureViews depthBufferTexture
-                        geometryResolution renderer.RenderPassIndex pipeline renderer
-                eyeDescriptorSet <- eyeDescriptorSet'
-                samplerDescriptorSet <- samplerDescriptorSet'
-            let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
-            let advanceBatch = fun instances ->
-                counted <- counted + instances
-                let delta = counted - committed
-                if delta >= Constants.Vulkan.DeferredSurfaceInstanceThreshold then
-                    endBatch ()
-                    beginBatch ()
-                    committed <- counted
-            beginBatch ()
+            let (eyeDescriptorSet, samplerDescriptorSet) =
+                VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
+                    eyeCenter view geometryProjection renderer.MaterialSamplers (takeLoadOperation ()) geometryTextureViews depthBufferTexture
+                    geometryResolution renderer.RenderPassIndex pipeline renderer
 
             // render deferred static surfaces clipped
             match renderTasks.DeferredStaticClipped.TryGetValue pipelineName with
             | (true, item) ->
                 for entry in item do
                     VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
-                    advanceBatch entry.Value.Count
             | (false, _) -> ()
         
             // render deferred static surface clipped pre-batches
@@ -6834,11 +6720,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (true, item) ->
                 for entry in item do
                     let struct (surface, preBatch) = entry.Value
-                    advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred static surface clipped rendering
-            endBatch ()
+            VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
 
         // deferred foliage rendering
         // TODO: consider getting rid of frame-based allocation here.
@@ -6865,37 +6751,21 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | (false, _) -> renderer.PhysicallyBasedPipelines.DeferredFoliagePipeline
 
             // begin deferred foliage rendering
-            let mutable counted = 0
-            let mutable committed = 0
-            let mutable eyeDescriptorSet = Unchecked.defaultof<_>
-            let mutable samplerDescriptorSet = Unchecked.defaultof<_>
-            let beginBatch = fun () ->
-                let (eyeDescriptorSet', samplerDescriptorSet') =
-                    VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
-                        eyeCenter view geometryProjection renderer.MaterialSamplers (takeLoadOperation ()) geometryTextureViews depthBufferTexture
-                        geometryResolution renderer.RenderPassIndex pipeline renderer
-                eyeDescriptorSet <- eyeDescriptorSet'
-                samplerDescriptorSet <- samplerDescriptorSet'
-            let endBatch = fun () -> VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
-            let advanceBatch = fun instances ->
-                counted <- counted + instances
-                let delta = counted - committed
-                if delta >= Constants.Vulkan.DeferredSurfaceInstanceThreshold then
-                    endBatch ()
-                    beginBatch ()
-                    committed <- counted
-            beginBatch ()
+            let (eyeDescriptorSet, samplerDescriptorSet) =
+                VulkanRenderer3d.beginPhysicallyBasedDeferredSurfaces
+                    eyeCenter view geometryProjection renderer.MaterialSamplers (takeLoadOperation ()) geometryTextureViews depthBufferTexture
+                    geometryResolution renderer.RenderPassIndex pipeline renderer
 
             // render deferred foliage pre-batches
             match renderTasks.DeferredFoliage.TryGetValue pipelineName with
             | (true, item) ->
                 for entry in item do
                     let struct (surface, propertiesOverride, preBatch) = entry.Value
-                    advanceBatch $ VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred foliage rendering
-            endBatch ()
+            VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
 
         // deferred animated rendering
         let pipelineNames =
@@ -7285,8 +7155,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | None -> ()
 
         // render forward (static and animated) surfaces to depth and composition attachments
-        let mutable counted = 0
-        let mutable committed = 0
         let mutable forwardPipeline = renderer.PhysicallyBasedPipelines.ForwardStaticPipeline // speculatively start with forward static
         let mutable uniformsDescriptorSet = Unchecked.defaultof<_>
         let mutable samplersDescriptorSet = Unchecked.defaultof<_>
@@ -7300,14 +7168,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 endBatch ()
                 forwardPipeline <- forwardPipeline'
                 beginBatch ()
-                committed <- counted
-        let advanceBatch = fun instances ->
-            counted <- counted + instances
-            let delta = counted - committed
-            if delta >= Constants.Vulkan.ForwardSurfaceInstanceThreshold then
-                endBatch ()
-                beginBatch ()
-                committed <- counted
         beginBatch ()
 
         // sort forward surfaces from far to near
@@ -7342,7 +7202,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 surface uniformsDescriptorSet samplersDescriptorSet pipeline renderer
-            advanceBatch 1
 
         // end forward (static and animated) surface rendering to depth and composition attachments
         endBatch ()
@@ -7989,7 +7848,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 irradianceFormat
                 irradiancePipeline
                 (fun () -> commandBuffer)
-                ignore
                 context
         let environmentFilterMap =
             LightMap.createEnvironmentFilterMap
@@ -7999,7 +7857,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 environmentFilterFormat
                 environmentFilterPipeline
                 (fun () -> commandBuffer)
-                ignore
                 context
         let fence = Hl.createFence false
         ConcurrentCommandQueue.runTransient commandBuffer context.TransientCommandPool fence context.RenderQueue

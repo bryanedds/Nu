@@ -228,7 +228,6 @@ module Atmosphere =
                 Constants.Render.AtmosphereTransmittanceResolution geometry context
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lookups.TransmittanceTexture context.RenderCommandBuffer
             Pipeline.advance transmittancePipeline.Pipeline
-            VulkanContext.advanceRenderCommandBuffer context
         | None -> Log.warnOnce ("Cannot draw " + getTypeName transmittancePipeline + " because VkPipeline does not exist.")
 
         // render multiple scattering lookup table
@@ -247,7 +246,6 @@ module Atmosphere =
                 Constants.Render.AtmosphereMultiScatteringResolution geometry context
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lookups.MultiScatteringTexture context.RenderCommandBuffer
             Pipeline.advance multiScatteringPipeline.Pipeline
-            VulkanContext.advanceRenderCommandBuffer context
         | None -> Log.warnOnce ("Cannot draw " + getTypeName multiScatteringPipeline + " because VkPipeline does not exist.")
 
     /// Render the clouds' shadow map centered on the given point and covering the given span, both in meters of scene,
@@ -314,7 +312,6 @@ module Atmosphere =
             Hl.reportDrawCall 1 true
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead texture context.RenderCommandBuffer
             Pipeline.advance pipeline.Pipeline
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -397,7 +394,6 @@ module Atmosphere =
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead cloudTexture context.RenderCommandBuffer
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead cloudDistanceTexture context.RenderCommandBuffer
             Pipeline.advance pipeline.Pipeline
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")

@@ -237,9 +237,6 @@ module Contour =
                         // advance pipeline
                         Pipeline.advance pipeline
 
-                        // advance rendering command buffer
-                        VulkanContext.advanceRenderCommandBuffer context
-
                 // abort
                 | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
                 

@@ -55,18 +55,11 @@ module Assimp =
 [<RequireQualifiedAccess>]
 module Vulkan =
 
-    let [<Uniform>] TileBasedRendering = OperatingSystem.IsAndroid () || OperatingSystem.IsIOS () // TODO: update this as we can determine more platforms where tile-based rendering is used.
-    let [<Uniform>] ImmediateModeRendering = not TileBasedRendering
-    let [<Uniform>] HighThroughputMode = true
-    let [<Uniform>] LowLatencyMode = not HighThroughputMode
     let [<Uniform>] FramesInFlight = 2 // TODO: make this a configurable constant.
     let [<Uniform>] MoltenVk = OperatingSystem.IsIOS () || match ConfigurationManager.AppSettings["MoltenVk"] with null -> true | value -> scvalue value // NOTE: setting this to false uses KosmicKrisp on macOS, but FPS of Metrics project drops from 50 to 2.
     let [<Literal>] RenderCommandBufferCountDefault = 32
     let [<Literal>] DescriptorSetCountDefault = 32
     let [<Literal>] SwapchainImageMax = 32 // NOTE: assuming this is a conservative maximum of the number of swapchain images available.
-    let [<Uniform>] ShadowSurfaceInstanceThreshold = if HighThroughputMode then Int32.MaxValue elif ImmediateModeRendering then 1024 else 2048 // NOTE: splitting render passes is more costly on tile-based renderers.
-    let [<Uniform>] DeferredSurfaceInstanceThreshold = if HighThroughputMode then Int32.MaxValue elif ImmediateModeRendering then 1024 else 2048 // NOTE: see above.
-    let [<Uniform>] ForwardSurfaceInstanceThreshold = if HighThroughputMode then Int32.MaxValue elif ImmediateModeRendering then 128 else 256 // NOTE: see above.
 
 [<RequireQualifiedAccess>]
 module ImGui =

@@ -279,7 +279,6 @@ module Weather =
             // tear down render
             DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
             Pipeline.advance pipeline.Pipeline
-            VulkanContext.advanceRenderCommandBuffer context
 
         // nothing to draw
         | Some _ -> ()
@@ -378,7 +377,6 @@ module Weather =
             // tear down render
             DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
             Pipeline.advance pipeline.Pipeline
-            VulkanContext.advanceRenderCommandBuffer context
 
         // nothing to draw
         | Some _ -> ()
@@ -542,7 +540,6 @@ module Weather =
             for texture in weatheredTextures do
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead texture context.RenderCommandBuffer
             Pipeline.advance pipeline.Pipeline
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")

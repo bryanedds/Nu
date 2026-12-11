@@ -161,7 +161,6 @@ module LightMap =
         (colorAttachment : VkImageView)
         (pipeline : IrradiancePipeline)
         (getCommandBuffer : unit -> VkCommandBuffer)
-        (advanceCommandBufferWhenNeeded : unit -> unit)
         (context : VulkanContext) =
 
         // compute matrices
@@ -230,9 +229,6 @@ module LightMap =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer when needed
-            advanceCommandBufferWhenNeeded ()
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -240,7 +236,7 @@ module LightMap =
     /// radiance casts, convolved with the cosine lobe and divided by pi, one per texel of a 9x1 texture. They're
     /// projected from the cube map's mip of IrradianceSampleResolution if it has one, otherwise more densely from its
     /// full resolution.
-    let createIrradianceMap (cubeMapSurface : CubeMapSurface) sampler colorFormat irradiancePipeline getCommandBuffer advanceCommandBufferWhenNeeded context =
+    let createIrradianceMap (cubeMapSurface : CubeMapSurface) sampler colorFormat irradiancePipeline getCommandBuffer context =
 
         // create irradiance map
         let resolution = v2i Constants.Render.IrradianceMapCoefficients 1
@@ -268,7 +264,7 @@ module LightMap =
         drawIrradiance
             v3Zero view projection sampleResolution (single sampleLod) cubeMap sampler
             cubeMapSurface.Geometry resolution irradianceMap.ImageView
-            irradiancePipeline getCommandBuffer advanceCommandBufferWhenNeeded context
+            irradiancePipeline getCommandBuffer context
         Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead irradianceMap.Image (getCommandBuffer ())
 
         // fin
@@ -317,7 +313,6 @@ module LightMap =
         (colorAttachment : VkImageView)
         (pipeline : EnvironmentFilterPipeline)
         (getCommandBuffer : unit -> VkCommandBuffer)
-        (advanceCommandBufferWhenNeeded : unit -> unit)
         (context : VulkanContext) =
 
         // compute matrices
@@ -386,14 +381,11 @@ module LightMap =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer when needed
-            advanceCommandBufferWhenNeeded ()
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
     
     /// Create an environment filter map.
-    let createEnvironmentFilterMap resolution (environmentFilterSurface : CubeMapSurface) sampler colorFormat environmentFilterPipeline getCommandBuffer advanceCommandBufferWhenNeeded context =
+    let createEnvironmentFilterMap resolution (environmentFilterSurface : CubeMapSurface) sampler colorFormat environmentFilterPipeline getCommandBuffer context =
 
         // create environment filter cube map
         let metadata = TextureMetadata.make resolution resolution
@@ -428,7 +420,7 @@ module LightMap =
                 drawEnvironmentFilter
                     eyeCenter view projection mipRoughness mipResolution environmentFilterSurface.CubeMap sampler
                     environmentFilterSurface.Geometry cubeMap.SubViews[mip, i]
-                    environmentFilterPipeline getCommandBuffer advanceCommandBufferWhenNeeded context
+                    environmentFilterPipeline getCommandBuffer context
 
                 // take a snapshot for testing
                 //Hl.saveFramebufferRgbaToBitmap (int mipResolution) (int mipResolution) ("EnvironmentFilter." + string i + "." + string mip + ".bmp")

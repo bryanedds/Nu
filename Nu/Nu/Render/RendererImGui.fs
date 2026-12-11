@@ -309,9 +309,6 @@ type VulkanRendererImGui
             // report draw scope
             Hl.reportDrawScope ()
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         member renderer.CleanUp () =
             Sampler.destroy fontSampler
             Sampler.destroy assetSampler

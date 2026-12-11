@@ -2504,9 +2504,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -2597,9 +2594,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -2693,9 +2687,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -2800,9 +2791,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -2905,9 +2893,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -3045,9 +3030,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -3163,9 +3145,6 @@ module PhysicallyBased =
 
                 // advance pipeline
                 Pipeline.advance pipeline.Pipeline
-
-                // advance rendering command buffer
-                VulkanContext.advanceRenderCommandBuffer context
                 
                 // transition target to read
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead targetTexture context.RenderCommandBuffer
@@ -3281,9 +3260,6 @@ module PhysicallyBased =
 
                 // advance pipeline
                 Pipeline.advance pipeline.Pipeline
-
-                // advance rendering command buffer
-                VulkanContext.advanceRenderCommandBuffer context
                 
                 // transition target to read
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead targetTexture context.RenderCommandBuffer
@@ -3388,9 +3364,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -3494,9 +3467,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -3584,9 +3554,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -3705,9 +3672,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -3836,9 +3800,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -3943,9 +3904,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -4062,9 +4020,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -4154,9 +4109,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -4260,9 +4212,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -4363,9 +4312,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -4477,9 +4423,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -4554,11 +4497,10 @@ module PhysicallyBased =
     let destroyPhysicallyBasedShadowPipeline (physicallyBasedShadowPipeline : PhysicallyBasedShadowPipeline) context =
         Pipeline.destroy physicallyBasedShadowPipeline.Pipeline context
 
-    /// Begin rendering a shadow, storing its depth attachment's contents at the end of rendering only when
-    /// depthStored is true.
+    /// Begin rendering a shadow, its depth attachment's contents not being stored at the end of rendering since only
+    /// its color is read once it's rendered.
     let beginPhysicallyBasedShadow
         (loadOperation : LoadOperation)
-        (depthStored : bool)
         (colorAttachment : VkImageView)
         (depthAttachment : Texture)
         (resolution : Vector2i)
@@ -4567,7 +4509,7 @@ module PhysicallyBased =
         // set up render
         let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
         let mutable vkViewport = Hl.makeViewport false renderArea
-        Hl.withRenderingInfo [|colorAttachment|] (Some depthAttachment.ImageView) renderArea loadOperation depthStored $ fun renderingInfo ->
+        Hl.withRenderingInfo [|colorAttachment|] (Some depthAttachment.ImageView) renderArea loadOperation false $ fun renderingInfo ->
             let mutable renderingInfo = renderingInfo
             DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
         DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
@@ -4754,9 +4696,6 @@ module PhysicallyBased =
 
         // report draw scope
         Hl.reportDrawScope ()
-
-        // advance rendering command buffer
-        VulkanContext.advanceRenderCommandBuffer context
 
     /// Create a physically-based pipeline.
     let createPhysicallyBasedPipeline lightMapsMax lightsMax shaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat context =
@@ -5001,9 +4940,6 @@ module PhysicallyBased =
         // report draw scope
         Hl.reportDrawScope ()
 
-        // advance rendering command buffer
-        VulkanContext.advanceRenderCommandBuffer context
-
     let createPhysicallyBasedTerrainPipeline shaderFilePath colorAttachmentFormats depthTest context =
 
         // create uniform buffers
@@ -5207,9 +5143,6 @@ module PhysicallyBased =
 
         // report draw scope
         Hl.reportDrawScope ()
-
-        // advance rendering command buffer
-        VulkanContext.advanceRenderCommandBuffer context
 
     /// Create a PhysicallyBasedDeferredLighting3dPipeline.
     let createPhysicallyBasedDeferredLighting3dPipeline colorAttachmentFormat context =
@@ -5446,9 +5379,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -5674,9 +5604,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -5826,9 +5753,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -5969,9 +5893,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -6095,9 +6016,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -6252,9 +6170,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -6379,9 +6294,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -6562,9 +6474,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -6715,9 +6624,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -6881,9 +6787,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -7056,9 +6959,6 @@ module PhysicallyBased =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -7194,9 +7094,6 @@ module PhysicallyBased =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
@@ -7522,9 +7419,6 @@ module PhysicallyBased =
 
         // report draw scope
         Hl.reportDrawScope ()
-
-        // advance rendering command buffer
-        VulkanContext.advanceRenderCommandBuffer context
 
     let createPhysicallyBasedPipelines lightMapsMax lightsMax attachments context =
 
