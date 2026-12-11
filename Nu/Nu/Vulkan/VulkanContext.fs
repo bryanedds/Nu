@@ -36,6 +36,10 @@ type PhysicalDevice =
     member this.SupportsImageCubeArray =
         this.Features.imageCubeArray = VkBool32.True
 
+    /// Supports independent blending of color attachments.
+    member this.SupportsIndependentBlend =
+        this.Features.independentBlend = VkBool32.True
+
     /// Get properties.
     static member private getProperties vkPhysicalDevice =
         let mutable properties = Unchecked.defaultof<VkPhysicalDeviceProperties>
@@ -485,7 +489,7 @@ type [<ReferenceEquality>] VulkanContext =
     static member private trySelectPhysicalDevice () =
 
         // compatibility criteria: device must support essential rendering components, texture compression, cube map
-        // arrays (for point light shadow maps) and at least Vulkan 1.3
+        // arrays (for point light shadow maps), independent blending (for forward rendering) and at least Vulkan 1.3
         let isCompatible physicalDevice =
             let swapchainExtensionName = NativePtr.spanToString Vulkan.VK_KHR_SWAPCHAIN_EXTENSION_NAME
             let swapchainSupported = Array.exists (fun ext -> Hl.getExtensionName ext = swapchainExtensionName) physicalDevice.Extensions
@@ -493,6 +497,7 @@ type [<ReferenceEquality>] VulkanContext =
             physicalDevice.SurfaceFormats.Length > 0 &&
             physicalDevice.Properties.apiVersion >= VkVersion.Version_1_3 &&
             physicalDevice.SupportsImageCubeArray &&
+            physicalDevice.SupportsIndependentBlend &&
             match Constants.Render.TextureBlockCompression with
             | BcCompression -> physicalDevice.Features.textureCompressionBC
             | AstcCompression -> physicalDevice.Features.textureCompressionASTC_LDR
@@ -591,6 +596,7 @@ type [<ReferenceEquality>] VulkanContext =
         let mutable features = VkPhysicalDeviceFeatures ()
         if physicalDevice.SupportsAnisotropy then features.samplerAnisotropy <- true
         features.imageCubeArray <- true // NOTE: required by device selection.
+        features.independentBlend <- true // NOTE: required by device selection.
 
         // create device
         let mutable info = VkDeviceCreateInfo ()
