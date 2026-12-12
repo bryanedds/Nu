@@ -889,7 +889,7 @@ module Hl =
                             else VkCompositeAlphaFlagsKHR.Inherit
                         info.presentMode <-
                             if Constants.Render.RenderVsync
-                            then VkPresentModeKHR.Fifo
+                            then VkPresentModeKHR.Fifo // should work with VRR
                             else VkPresentModeKHR.Immediate
                         info.clipped <- true
                         let mutable vkSwapchain = Unchecked.defaultof<VkSwapchainKHR>
