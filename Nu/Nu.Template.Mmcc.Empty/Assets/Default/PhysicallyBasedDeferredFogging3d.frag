@@ -3,7 +3,7 @@
 const float PI = 3.141592654;
 const float ATTENUATION_CONSTANT = 1.0;
 const int LIGHTS_MAX = 96;
-const int SHADOW_TEXTURES_MAX = 12;
+const int SHADOW_TEXTURES_MAX = 24;
 const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;
 const int SHADOW_MATRICES_MAX = SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS + SHADOW_CASCADES_MAX; // the vista matrix of each cascaded shadow follows the cascade matrices
