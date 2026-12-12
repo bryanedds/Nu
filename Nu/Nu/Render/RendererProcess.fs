@@ -69,7 +69,11 @@ type RendererProcess =
         abstract Renderer3dConfig : Renderer3dConfig
 
         /// The adapted scene luminance that 3d auto-exposure last metered, before exposure, when it's adapting.
-        abstract AutoExposureLuminanceOpt : single option
+        abstract Luminance3dAdaptedOpt : single option
+
+        /// The scene luminance that 3d auto-exposure last metered, before adapting to it and before exposure, when it's
+        /// adapting.
+        abstract Luminance3dOpt : single option
 
         /// Start the rendering process.
         abstract Start : ImFontAtlasPtr -> SDL_Window nativeptr option -> Viewport -> Viewport -> unit
@@ -123,7 +127,8 @@ type RendererStub () =
 
     interface RendererProcess with
         member rendererProcess.Renderer3dConfig = Renderer3dConfig.defaultConfig
-        member rendererProcess.AutoExposureLuminanceOpt = None
+        member rendererProcess.Luminance3dAdaptedOpt = None
+        member rendererProcess.Luminance3dOpt = None
         member rendererProcess.Start _ _ _ _ = ()
         member rendererProcess.TryGetImGuiTextureId _ = ValueNone
         member rendererProcess.EnqueueMessage3d _ = ()
@@ -163,9 +168,14 @@ type RendererInline (windowProperties) =
             | Some (renderer3d, _, _, _) -> renderer3d.RendererConfig
             | None -> Renderer3dConfig.defaultConfig
 
-        member ri.AutoExposureLuminanceOpt =
+        member ri.Luminance3dAdaptedOpt =
             match dependenciesOpt with
-            | Some (renderer3d, _, _, _) -> renderer3d.AutoExposureLuminanceOpt
+            | Some (renderer3d, _, _, _) -> renderer3d.LuminanceAdaptedOpt
+            | None -> None
+
+        member ri.Luminance3dOpt =
+            match dependenciesOpt with
+            | Some (renderer3d, _, _, _) -> renderer3d.LuminanceOpt
             | None -> None
 
         member ri.Start fonts windowOpt_ geometryViewport windowViewport =
@@ -369,7 +379,8 @@ type RendererThread (windowProperties) =
     let [<VolatileField>] mutable swapRequestAcknowledged = false
     let [<VolatileField>] mutable tryCreateVkSurfaceRequest = TryCreateVkSurfaceRequestUninitiated
     let [<VolatileField>] mutable renderer3dConfig = Renderer3dConfig.defaultConfig
-    let [<VolatileField>] mutable autoExposureLuminanceOpt = Option<single>.None
+    let [<VolatileField>] mutable luminance3dAdaptedOpt = Option<single>.None
+    let [<VolatileField>] mutable luminance3dOpt = Option<single>.None
     let [<VolatileField>] mutable messageBufferIndex = 0
     let messageBuffers3d = [|List (); List ()|]
     let messageBuffers2d = [|List (); List ()|]
@@ -646,7 +657,8 @@ type RendererThread (windowProperties) =
 
                 // render 3d, freeing allocated messaages after use
                 renderer3d.Render dateTime frustumInterior frustumExterior eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
-                autoExposureLuminanceOpt <- renderer3d.AutoExposureLuminanceOpt
+                luminance3dAdaptedOpt <- renderer3d.LuminanceAdaptedOpt
+                luminance3dOpt <- renderer3d.LuminanceOpt
                 freeBillboardMessages messages3d
                 freeStaticModelMessages messages3d
                 freeStaticModelSurfaceMessages messages3d
@@ -693,8 +705,11 @@ type RendererThread (windowProperties) =
         member rt.Renderer3dConfig =
             renderer3dConfig
 
-        member rt.AutoExposureLuminanceOpt =
-            autoExposureLuminanceOpt
+        member rt.Luminance3dAdaptedOpt =
+            luminance3dAdaptedOpt
+
+        member rt.Luminance3dOpt =
+            luminance3dOpt
 
         member rt.Start fonts windowOpt geometryViewport windowViewport =
 

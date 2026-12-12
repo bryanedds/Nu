@@ -25,7 +25,7 @@ layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 
 layout(location = 0) in vec2 texCoords;
 
-layout(location = 0) out float frag;
+layout(location = 0) out vec2 frag;
 
 float computeWeight(ivec2 texel, ivec2 resolution)
 {
@@ -110,6 +110,6 @@ void main()
         logLuminanceAdapted = mix(logLuminancePrevious, logLuminance, adaptation);
     }
 
-    // write fragment
-    frag = logLuminanceAdapted;
+    // write fragment, the adapted log luminance along with the metered one that it adapts toward
+    frag = vec2(logLuminanceAdapted, logLuminance);
 }

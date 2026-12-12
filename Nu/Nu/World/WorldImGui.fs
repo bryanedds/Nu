@@ -1703,10 +1703,10 @@ module WorldImGui =
                 lighting3dEdited <- ImGui.SliderFloat ("##autoExposureReference", &autoExposureReference, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.SameLine ()
                 ImGui.PushID "##captureAutoExposureReference"
-                let autoExposureLuminanceOpt = World.getAutoExposureLuminanceOpt world // NOTE: some only when adapting.
-                ImGui.BeginDisabled autoExposureLuminanceOpt.IsNone
+                let luminance3dAdaptedOpt = World.getLuminance3dAdaptedOpt world // NOTE: some only when adapting.
+                ImGui.BeginDisabled luminance3dAdaptedOpt.IsNone
                 if ImGui.Button ("@", v2Dup 19.0f) then
-                    autoExposureReference <- autoExposureLuminanceOpt.Value // keeps the current look here
+                    autoExposureReference <- luminance3dAdaptedOpt.Value // keeps the current look here
                     lighting3dEdited <- true
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.EndDisabled ()

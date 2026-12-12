@@ -1212,7 +1212,7 @@ module PhysicallyBased =
             Attachment.createColorAttachment
                 Texture2d VkImageUsageFlags.Sampled R16f Red
                 Constants.Render.AutoExposureMeteringResolution Constants.Render.AutoExposureMeteringResolution context
-        let autoExposureAdaptationAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) R32f Red 1 1 context
+        let autoExposureAdaptationAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rg32f Rg 1 1 context
         let autoExposureLuminanceAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
 
         // create tone-mapping attachment

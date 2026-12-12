@@ -1999,8 +1999,12 @@ type Renderer3d =
     /// The current renderer configuration.
     abstract RendererConfig : Renderer3dConfig
 
-    /// The adapted scene luminance that auto-exposure last metered, before exposure, when it's adapting.
-    abstract AutoExposureLuminanceOpt : single option
+    /// The 3d rendered adapted luminance that auto-exposure last metered, before exposure, when it's adapting.
+    abstract LuminanceAdaptedOpt : single option
+
+    /// The 3d rendered luminance that auto-exposure last metered, before adapting to it and before exposure, when it's
+    /// adapting.
+    abstract LuminanceOpt : single option
 
     /// Pre-render a frame of the game.
     abstract PreRender :
@@ -2037,7 +2041,8 @@ type [<ReferenceEquality>] StubRenderer3d =
 
     interface Renderer3d with
         member renderer.RendererConfig = Renderer3dConfig.defaultConfig
-        member renderer.AutoExposureLuminanceOpt = None
+        member renderer.LuminanceAdaptedOpt = None
+        member renderer.LuminanceOpt = None
         member renderer.PreRender _ _ _ _ _ = ()
         member renderer.Render _ _ _ _ _ _ _ _ _ _ = ()
         member renderer.CleanUp () = ()
@@ -2120,6 +2125,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable RendererConfigChanged : bool
           AutoExposureReadbackBuffer : VulkanBuffer
           mutable AutoExposureAdaptedTimeOpt : DateTimeOffset option
+          mutable AutoExposureLuminanceAdaptedOpt : single option
           mutable AutoExposureLuminanceOpt : single option
           mutable SsrlFrameIndex : int
           mutable SsrlHistoryIndex : int
@@ -7314,11 +7320,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureMeteringPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
 
-            // read back the adapted luminance copied when this frame in flight was last rendered, which the device has
-            // finished writing since this frame began by awaiting it
+            // read back the adapted and metered luminances copied when this frame in flight was last rendered, which the
+            // device has finished writing since this frame began by awaiting it
             if renderer.AutoExposureAdaptedTimeOpt.IsSome then
-                let logLuminance = VulkanBuffer.downloadValue<single> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
-                renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminance))
+                let logLuminances = VulkanBuffer.downloadValue<Vector2> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
+                renderer.AutoExposureLuminanceAdaptedOpt <- Some (MathF.Pow (2.0f, logLuminances.X))
+                renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminances.Y))
 
             // compute how far adaptation moves toward the metered luminance over the real time since it last adapted,
             // so that what's shown adapts over time even while time is halted for editing
@@ -7360,6 +7367,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // otherwise, forget adaptation in the top-level render so it starts afresh when next enabled
         elif topLevelRender then
             renderer.AutoExposureAdaptedTimeOpt <- None
+            renderer.AutoExposureLuminanceAdaptedOpt <- None
             renderer.AutoExposureLuminanceOpt <- None
 
         // run tone-mapping pass
@@ -7710,7 +7718,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let physicallyBasedAttachments = PhysicallyBased.createPhysicallyBasedAttachments geometryViewport context
 
         // create auto-exposure readback buffer
-        let autoExposureReadbackBuffer = VulkanBuffer.create Readback sizeof<single> context
+        let autoExposureReadbackBuffer = VulkanBuffer.create Readback sizeof<Vector2> context
 
         // create sky box pipeline
         let compositionTexture = physicallyBasedAttachments.CompositionAttachment
@@ -8051,6 +8059,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               RendererConfigChanged = false
               AutoExposureReadbackBuffer = autoExposureReadbackBuffer
               AutoExposureAdaptedTimeOpt = None
+              AutoExposureLuminanceAdaptedOpt = None
               AutoExposureLuminanceOpt = None
               SsrlFrameIndex = 0
               SsrlHistoryIndex = 0
@@ -8084,7 +8093,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         member renderer.RendererConfig =
             renderer.RendererConfig
 
-        member renderer.AutoExposureLuminanceOpt =
+        member renderer.LuminanceAdaptedOpt =
+            renderer.AutoExposureLuminanceAdaptedOpt
+
+        member renderer.LuminanceOpt =
             renderer.AutoExposureLuminanceOpt
 
         member renderer.PreRender frustumInterior frustumExterior eyeCenter eyeRotation renderMessages =

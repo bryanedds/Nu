@@ -22,9 +22,14 @@ module WorldRender =
         static member getRenderer3dConfig (world : World) =
             world.Subsystems.RendererProcess.Renderer3dConfig
 
-        /// Get the adapted scene luminance that 3d auto-exposure last metered, before exposure, when it's adapting.
-        static member getAutoExposureLuminanceOpt (world : World) =
-            world.Subsystems.RendererProcess.AutoExposureLuminanceOpt
+        /// Get the 3d rendered adapted luminance that auto-exposure last metered, before exposure, when it's adapting.
+        static member getLuminance3dAdaptedOpt (world : World) =
+            world.Subsystems.RendererProcess.Luminance3dAdaptedOpt
+
+        /// Get the 3d rendered luminance that auto-exposure last metered, before adapting to it and before exposure,
+        /// when it's adapting.
+        static member getLuminance3dOpt (world : World) =
+            world.Subsystems.RendererProcess.Luminance3dOpt
 
         /// Enqueue a rendering message to the world.
         static member enqueueRenderMessage3d (message : RenderMessage3d) world =
