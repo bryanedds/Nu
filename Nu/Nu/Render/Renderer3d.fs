@@ -5777,10 +5777,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let usage = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
         Attachment.createColorAttachment Texture2d usage Rg32f Rg shadowResolution.X shadowResolution.Y renderer.VulkanContext
 
-    /// Get the current resolution of vista shadows.
-    static member private getShadowVistaResolution () =
-        v2iDup (max (Constants.Render.ShadowVistaResolutionMax / max Constants.Render.ShadowVistaDivisor 1) 1)
-
     /// Toss a cascaded light's vista shadow, if it has one.
     static member private tossShadowVista lightId renderer =
         match renderer.ShadowVistas.TryGetValue lightId with
@@ -5798,7 +5794,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         VulkanRenderer3d.tossShadowVista lightId renderer
 
         // read raw vista shadow file, ensuring it has the size of the current vista shadow resolution
-        let shadowResolution = VulkanRenderer3d.getShadowVistaResolution ()
+        let shadowResolution = v2iDup Constants.Render.ShadowVistaResolution
         let texelsSize = ImageFormat.getImageSize shadowResolution.X shadowResolution.Y Rg32f
         let matrixSize = sizeof<Matrix4x4>
         let bytesOpt =
@@ -6087,8 +6083,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 shadowLevel = Constants.Render.ShadowVistaLevel && renderTasks.ShadowVistaRenders.Contains lightId ->
 
                 // ensure the blur and depth attachments are made and sized
-                let shadowResolutionScalar = max (Constants.Render.ShadowVistaResolutionMax / max Constants.Render.ShadowVistaDivisor 1) 1
-                let shadowResolution = v2iDup shadowResolutionScalar
+                let shadowResolution = v2iDup Constants.Render.ShadowVistaResolution
                 let struct (gaussianEsmTexture, shadowDepthTexture) =
                     match renderer.ShadowVistaAttachmentsOpt with
                     | ValueSome attachments -> attachments
