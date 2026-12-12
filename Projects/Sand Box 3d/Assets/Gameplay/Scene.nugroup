@@ -13,7 +13,6 @@
     [Name Environment]
     [SkyBox ~/SkyBox]
     [SunBrightness 5]
-    [Waters [^/Water]]
     [Weather ~/Weather]
     [WeatherState
      [[CloudCoverage 0.7]
