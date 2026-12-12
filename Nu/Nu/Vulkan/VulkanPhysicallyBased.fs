@@ -210,12 +210,7 @@ type Lighting3d2Struct =
     [<FieldOffset(28)>] val mutable lightsCount : int
     [<FieldOffset(32)>] val mutable shadowNear : single
     [<FieldOffset(36)>] val mutable shadowCascadeSplitLambda : single
-    [<FieldOffset(40)>] val mutable cloudShadowCenterX : single
-    [<FieldOffset(44)>] val mutable cloudShadowCenterZ : single
-    [<FieldOffset(48)>] val mutable cloudShadowSpan : single
-    [<FieldOffset(52)>] val mutable cloudShadowEnabled : int
-    [<FieldOffset(56)>] val mutable cloudShadowGroundHeight : single
-    [<FieldOffset(64)>] val mutable lightShadowExponents : Vector4
+    [<FieldOffset(48)>] val mutable lightShadowExponents : Vector4
 
 [<Struct; StructLayout (LayoutKind.Explicit, Size = 64)>]
 type LightMapStruct =
@@ -5174,8 +5169,7 @@ module PhysicallyBased =
                       Pipeline.descriptor 12 SampledImage FragmentStage 1 // shadowTextures
                       Pipeline.descriptor 13 SampledImage FragmentStage 1 // shadowMaps
                       Pipeline.descriptor 14 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
-                      Pipeline.descriptor 15 SampledImage FragmentStage 1 // cloudShadow
-                      Pipeline.descriptor 16 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
+                      Pipeline.descriptor 15 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1
                       Pipeline.descriptor 1 Sampler FragmentStage 1|]|]
@@ -5222,7 +5216,6 @@ module PhysicallyBased =
         (shadowMapArray : Texture)
         (shadowCascades : Texture array)
         (shadowVistas : Texture array)
-        (cloudShadowTexture : Texture)
         (lightOrigins : Vector3 array)
         (lightDirections : Vector3 array)
         (lightColors : Color array)
@@ -5240,7 +5233,6 @@ module PhysicallyBased =
         (lightsCount : int)
         (shadowNear : single)
         (shadowMatrices : Matrix4x4 array)
-        (cloudShadowOpt : struct (Vector2 * single * single) voption)
         (unfilteredSampler : Sampler)
         (filteredSampler : Sampler)
         (resolution : Vector2i)
@@ -5280,14 +5272,6 @@ module PhysicallyBased =
                 lighting2.lightsCount <- lightsCount
                 lighting2.shadowNear <- shadowNear
                 lighting2.shadowCascadeSplitLambda <- Constants.Render.ShadowCascadeSplitLambda
-                match cloudShadowOpt with
-                | ValueSome struct (cloudShadowCenter, cloudShadowSpan, cloudShadowGroundHeight) ->
-                    lighting2.cloudShadowCenterX <- cloudShadowCenter.X
-                    lighting2.cloudShadowCenterZ <- cloudShadowCenter.Y
-                    lighting2.cloudShadowSpan <- cloudShadowSpan
-                    lighting2.cloudShadowEnabled <- 1
-                    lighting2.cloudShadowGroundHeight <- cloudShadowGroundHeight
-                | ValueNone -> lighting2.cloudShadowEnabled <- 0
                 lighting2.lightShadowExponents <- lightShadowExponents
                 VulkanBuffer.uploadValue lighting2 pipeline.Lighting2Uniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting2Uniform vkSet
@@ -5334,8 +5318,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 12 0 shadowTextureArray vkSet
                 Pipeline.writeDescriptorSampledTexture 13 0 shadowMapArray vkSet
                 Pipeline.writeDescriptorSampledTextures 14 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
-                Pipeline.writeDescriptorSampledTexture 15 0 cloudShadowTexture vkSet
-                Pipeline.writeDescriptorSampledTextures 16 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
+                Pipeline.writeDescriptorSampledTextures 15 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->

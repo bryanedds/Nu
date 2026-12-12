@@ -445,8 +445,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
       CloudScale : single
       CloudAmbientScalar : single
       CloudDiffusionScalar : single
-      CloudGroundBounceScalar : single
-      CloudShadowScalar : single }
+      CloudGroundBounceScalar : single }
 
     /// Compute the extinction per kilometer at the given altitude in meters. Must match computeExtinction in the
     /// atmosphere shaders.
@@ -506,8 +505,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
           CloudScale = 12000.0f // the span over which the clouds' noise repeats
           CloudAmbientScalar = 1.0f
           CloudDiffusionScalar = 0.25f // light diffusing through thick cloud, which overcast skies want more of
-          CloudGroundBounceScalar = 0.25f // light reflected onto cloud bases by the sunlit ground
-          CloudShadowScalar = 0.5f } // how dark cloud shadows may be, from 0 to 1, since skylight still reaches them
+          CloudGroundBounceScalar = 0.25f } // light reflected onto cloud bases by the sunlit ground
 
 /// A mutable light probe value.
 type [<Struct>] LightProbeValue =
@@ -2071,8 +2069,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           ObstructionColorTexture : Texture
           ObstructionDepthTexture : Texture
           mutable ObstructionOpt : struct (Matrix4x4 * single) voption // flipped matrix and depth span
-          mutable AtmosphereCloudShadowPipeline : AtmosphereCloudShadowPipeline
-          mutable AtmosphereCloudShadowOpt : struct (Vector2 * single * single) voption // center, span, ground height
           AtmosphereLookups : AtmosphereLookups
           mutable IrradiancePipeline : IrradiancePipeline
           mutable EnvironmentFilterPipeline : EnvironmentFilterPipeline
@@ -3462,7 +3458,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Pipeline.reloadShaders renderer.PrecipitationPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.SurfaceWeatherPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.LightningPipeline.Pipeline renderer.VulkanContext
-        Pipeline.reloadShaders renderer.AtmosphereCloudShadowPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.IrradiancePipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.EnvironmentFilterPipeline.Pipeline renderer.VulkanContext
         PhysicallyBased.reloadPhysicallyBasedShaders renderer.PhysicallyBasedPipelines renderer.VulkanContext
@@ -5271,7 +5266,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Pipeline.beginFrame renderer.PrecipitationPipeline.Pipeline
         Pipeline.beginFrame renderer.SurfaceWeatherPipeline.Pipeline
         Pipeline.beginFrame renderer.LightningPipeline.Pipeline
-        Pipeline.beginFrame renderer.AtmosphereCloudShadowPipeline.Pipeline
         Pipeline.beginFrame renderer.IrradiancePipeline.Pipeline
         Pipeline.beginFrame renderer.EnvironmentFilterPipeline.Pipeline
         PhysicallyBased.beginPhysicallyBasedPipelines renderer.PhysicallyBasedPipelines
@@ -6847,9 +6841,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite lightAccumTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredLighting3dSurface
             eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowExponents renderer.LightingConfig.LightShadowDensity sssEnabled
-            depthTexture albedoPlusTexture materialTexture normalPlusTexture subdermalPlusTexture scatterPlusTexture clearCoatPlusTexture userDefinedBufferTexture shadowTextureArray shadowMapArray shadowCascades shadowVistas renderer.AtmosphereLookups.CloudShadowTexture
+            depthTexture albedoPlusTexture materialTexture normalPlusTexture subdermalPlusTexture scatterPlusTexture clearCoatPlusTexture userDefinedBufferTexture shadowTextureArray shadowMapArray shadowCascades shadowVistas
             lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) shadowNear renderer.ShadowMatricesFlipped
-            renderer.AtmosphereCloudShadowOpt renderer.UnfilteredSampler renderer.FilteredSampler
+            renderer.UnfilteredSampler renderer.FilteredSampler
             geometryResolution renderer.RenderPassIndex renderer.QuadGeometry lightAccumTexture renderer.PhysicallyBasedPipelines.DeferredLighting3dPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lightAccumTexture renderer.VulkanContext.RenderCommandBuffer
 
@@ -7541,9 +7535,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         ResourceDumpster<_>.dump renderer.TextureDumpster
         ResourceDumpster<_>.dump renderer.GeometryDumpster
 
-        // render atmosphere lookup tables and cloud shadow map from the first atmosphere found since every pass that
-        // draws one reads them
-        renderer.AtmosphereCloudShadowOpt <- ValueNone
+        // render atmosphere lookup tables from the first atmosphere found since every pass that draws one reads them
         if renderer.RendererConfig.SkyBoxEnabled then
             match renderer.RenderPasses.Values |> Seq.tryPick (fun renderTasks -> Seq.tryLast renderTasks.Atmospheres) with
             | Some atmosphere ->
@@ -7553,22 +7545,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Atmosphere.drawAtmosphereLookups
                     atmosphereStruct renderer.FilteredSampler renderer.AtmosphereLookups renderer.QuadGeometry
                     renderer.AtmosphereTransmittancePipeline renderer.AtmosphereMultiScatteringPipeline renderer.VulkanContext
-
-                // render cloud shadow map centered on the eye, snapped to its texels so its shadows don't shimmer
-                let properties = atmosphere.AtmosphereProperties
-                if properties.CloudsEnabled && atmosphere.CloudCoverage > 0.0f && properties.CloudShadowScalar > 0.0f && Constants.Render.AtmosphereCloudShadowSpan > 0.0f then
-                    let resolution = max Constants.Render.AtmosphereCloudShadowResolution 1
-                    Attachment.updateColorAttachmentSize resolution resolution renderer.AtmosphereLookups.CloudShadowTexture renderer.VulkanContext
-                    let span = Constants.Render.AtmosphereCloudShadowSpan
-                    let texelLength = span / single resolution
-                    let center = v2 (MathF.Round (eyeCenter.X / texelLength) * texelLength) (MathF.Round (eyeCenter.Z / texelLength) * texelLength)
-                    let lightDirection = // cast along the primary light as the clouds choose it, lifted as its light is above the horizon
-                        let direction = if atmosphere.SunDirection.Y > -0.1f then atmosphere.SunDirection else atmosphere.MoonDirection
-                        if direction.Y > 0.0f then Celestial.clampLightElevation Constants.Environment.LightElevationMin direction else direction
-                    Atmosphere.drawAtmosphereCloudShadow
-                        atmosphereStruct center span properties.CloudShadowScalar lightDirection renderer.NoiseSampler
-                        renderer.AtmosphereLookups renderer.QuadGeometry renderer.AtmosphereCloudShadowPipeline renderer.VulkanContext
-                    renderer.AtmosphereCloudShadowOpt <- ValueSome struct (center, span, atmosphere.GroundHeight)
 
             | None -> ()
 
@@ -7727,7 +7703,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let atmosphereCloudsPipeline =
             Atmosphere.createAtmosphereCloudsPipeline
                 atmosphereLookups.CloudTexture.ImageFormat atmosphereLookups.CloudDistanceTexture.ImageFormat context
-        let atmosphereCloudShadowPipeline = Atmosphere.createAtmosphereCloudShadowPipeline atmosphereLookups.CloudShadowTexture.ImageFormat context
 
         // create obstruction attachments
         let obstructionResolution = max Constants.Render.ObstructionResolution 1
@@ -8000,8 +7975,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               ObstructionColorTexture = obstructionColorTexture
               ObstructionDepthTexture = obstructionDepthTexture
               ObstructionOpt = ValueNone
-              AtmosphereCloudShadowPipeline = atmosphereCloudShadowPipeline
-              AtmosphereCloudShadowOpt = ValueNone
               AtmosphereLookups = atmosphereLookups
               IrradiancePipeline = irradiancePipeline
               EnvironmentFilterPipeline = environmentFilterPipeline
@@ -8112,7 +8085,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             SkyBox.destroySkyBoxPipeline renderer.SkyBoxPipeline renderer.VulkanContext
             Atmosphere.destroyAtmosphereLookupPipeline renderer.AtmosphereTransmittancePipeline renderer.VulkanContext
             Atmosphere.destroyAtmosphereLookupPipeline renderer.AtmosphereMultiScatteringPipeline renderer.VulkanContext
-            Atmosphere.destroyAtmosphereCloudShadowPipeline renderer.AtmosphereCloudShadowPipeline renderer.VulkanContext
             Atmosphere.destroyAtmosphereCloudsPipeline renderer.AtmosphereCloudsPipeline renderer.VulkanContext
             Weather.destroyPrecipitationPipeline renderer.PrecipitationPipeline renderer.VulkanContext
             Weather.destroySurfaceWeatherPipeline renderer.SurfaceWeatherPipeline renderer.VulkanContext

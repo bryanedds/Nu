@@ -1330,7 +1330,6 @@ module WorldImGui =
                 let mutable cloudDiffusionScalar = atmosphereProperties.CloudDiffusionScalar
                 let mutable cloudGroundBounceScalar = atmosphereProperties.CloudGroundBounceScalar
                 let mutable cloudScale = atmosphereProperties.CloudScale
-                let mutable cloudShadowScalar = atmosphereProperties.CloudShadowScalar
                 let mutable cloudsEnabled = atmosphereProperties.CloudsEnabled
                 let mutable groundAlbedo = let color = atmosphereProperties.GroundAlbedo in color.V4
                 let mutable groundAltitude = atmosphereProperties.GroundAltitude
@@ -1356,7 +1355,6 @@ module WorldImGui =
                 atmosphereEdited <- ImGui.SliderFloat ("Cloud Diffusion Scalar", &cloudDiffusionScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat ("Cloud Ground Bounce Scalar", &cloudGroundBounceScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat ("Cloud Scale", &cloudScale, 100.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Shadow Scalar", &cloudShadowScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.Checkbox ("Clouds Enabled", &cloudsEnabled) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.ColorEdit4 ("Ground Albedo", &groundAlbedo) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat ("Ground Altitude", &groundAltitude, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1384,7 +1382,6 @@ module WorldImGui =
                           CloudDiffusionScalar = cloudDiffusionScalar
                           CloudGroundBounceScalar = cloudGroundBounceScalar
                           CloudScale = cloudScale
-                          CloudShadowScalar = cloudShadowScalar
                           CloudsEnabled = cloudsEnabled
                           GroundAlbedo = Color groundAlbedo
                           GroundAltitude = groundAltitude

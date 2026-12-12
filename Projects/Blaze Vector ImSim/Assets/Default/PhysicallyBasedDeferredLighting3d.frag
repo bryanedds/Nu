@@ -17,8 +17,6 @@ const float SHADOW_FOV_MAX = 2.1;
 const float CLEAR_COAT_REFRACTIVE_INDEX = 1.5; // typical for automotive clear coat
 const float SSS_TRAVEL_MAX = 2.0; // the most travel any one shadow sample contributes; past this no scatter type passes light, and capping keeps a far occluder from swamping the average
 const float SSS_TRAVEL_RADIUS = 0.3; // world radius over which travel is averaged so scattering fades in and out across an occluder's silhouette like a soft shadow
-const float CLOUD_SHADOW_LIGHT_HEIGHT_MIN = 0.05; // must match AtmosphereCloudShadow.frag
-const float CLOUD_SHADOW_FADE_BEGIN = 0.8; // portion of the cloud shadow map's half span where it begins fading out
 const float SSS_SHADOW_FADE = 0.25; // portion of the shadow distance, at its far end, foliage scattering fades over
 const int SSS_TRAVEL_TAPS = 2; // taps to each side of center, so (2 * SSS_TRAVEL_TAPS + 1)^2 samples
 const float SSS_TRAVEL_SPOT_SPREAD = 4.0; // texels between spot light samples, which lack an orthographic world scale
@@ -45,11 +43,6 @@ struct Lighting3d2Struct
     int lightsCount;
     float shadowNear;
     float shadowCascadeSplitLambda;
-    float cloudShadowCenterX;
-    float cloudShadowCenterZ;
-    float cloudShadowSpan;
-    int cloudShadowEnabled;
-    float cloudShadowGroundHeight;
     vec4 lightShadowExponents; // the exponents of each shadow cascade and then the vista
 };
 
@@ -86,8 +79,7 @@ layout(set = 0, binding = 11) uniform texture2D userDefinedBufferTexture;
 layout(set = 0, binding = 12) uniform texture2DArray shadowTextures;
 layout(set = 0, binding = 13) uniform textureCubeArray shadowMaps;
 layout(set = 0, binding = 14) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
-layout(set = 0, binding = 15) uniform texture2D cloudShadowTexture;
-layout(set = 0, binding = 16) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
+layout(set = 0, binding = 15) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 1, binding = 1) uniform sampler filteredSampler;
@@ -219,21 +211,6 @@ vec3 interleavedGradientNoise3(vec2 position)
         interleavedGradientNoise(position),
         interleavedGradientNoise(position + vec2(47.0, 17.0)),
         interleavedGradientNoise(position + vec2(13.0, 71.0)));
-}
-
-float computeCloudShadowScalar(vec3 position, vec3 l)
-{
-    // the fraction of a directional light the clouds let through to a position, projecting the position along the
-    // light onto the cloud shadow map's ground plane at the ground's height, fading out toward the map's edges
-    if (lighting2.cloudShadowEnabled == 0 || l.y <= 0.0) return 1.0;
-    vec2 drift = l.xz / max(l.y, CLOUD_SHADOW_LIGHT_HEIGHT_MIN);
-    vec2 ground = position.xz - drift * (position.y - lighting2.cloudShadowGroundHeight);
-    vec2 center = vec2(lighting2.cloudShadowCenterX, lighting2.cloudShadowCenterZ);
-    vec2 shadowTexCoords = (ground - center) / lighting2.cloudShadowSpan + 0.5;
-    float edge = max(abs(shadowTexCoords.x * 2.0 - 1.0), abs(shadowTexCoords.y * 2.0 - 1.0));
-    if (edge >= 1.0) return 1.0;
-    float shadowScalar = texture(sampler2D(cloudShadowTexture, filteredSampler), shadowTexCoords).r;
-    return mix(shadowScalar, 1.0, smoothstep(CLOUD_SHADOW_FADE_BEGIN, 1.0, edge));
 }
 
 float computeShadowScalarPoint(vec4 position, vec3 lightOrigin, int shadowIndex)
@@ -730,7 +707,7 @@ void main()
                 hDotV = saturate(dot(h, v));
                 intensity = 1.0;
                 roughnessCompensation = 0.0;
-                radiance = light.color * light.brightness * computeCloudShadowScalar(position.xyz, l);
+                radiance = light.color * light.brightness;
             }
 
             // accumulate light

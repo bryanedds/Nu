@@ -23,19 +23,12 @@ type AtmosphereCloudsPipeline =
       AtmosphereUniform : VulkanBuffer
       Pipeline : Pipeline }
 
-/// Describes the pipeline that renders the clouds' shadow map around the eye.
-type AtmosphereCloudShadowPipeline =
-    { AtmosphereUniform : VulkanBuffer
-      Pipeline : Pipeline }
-
-/// The atmosphere's lookup tables and the clouds' shadow map, rendered each frame that an atmosphere is present, the
-/// clouds' 3d noise texture, loaded from its asset, and the clouds themselves along with their distances, rendered at a
+/// The atmosphere's lookup tables, rendered each frame that an atmosphere is present, the clouds' 3d noise texture, loaded from its asset, and the clouds themselves along with their distances, rendered at a
 /// fraction of the screen's resolution by each pass that draws the atmosphere.
 type AtmosphereLookups =
     { TransmittanceTexture : Texture
       MultiScatteringTexture : Texture
       CloudNoiseTexture : Texture
-      CloudShadowTexture : Texture
       CloudTexture : Texture
       CloudDistanceTexture : Texture }
 
@@ -54,12 +47,9 @@ module Atmosphere =
             match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/CloudNoise3d" + extension) RenderThread context with
             | Right textureInternal -> EagerTexture textureInternal
             | Left error -> failwith ("Could not load cloud noise texture due to: " + error)
-        let cloudShadowResolution = Constants.Render.AtmosphereCloudShadowResolution
-        let cloudShadowTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba cloudShadowResolution cloudShadowResolution context
         { TransmittanceTexture = transmittanceTexture
           MultiScatteringTexture = multiScatteringTexture
           CloudNoiseTexture = cloudNoiseTexture
-          CloudShadowTexture = cloudShadowTexture
           CloudTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context
           CloudDistanceTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context }
 
@@ -73,30 +63,8 @@ module Atmosphere =
         Texture.destroy lookups.TransmittanceTexture context
         Texture.destroy lookups.MultiScatteringTexture context
         Texture.destroy lookups.CloudNoiseTexture context
-        Texture.destroy lookups.CloudShadowTexture context
         Texture.destroy lookups.CloudTexture context
         Texture.destroy lookups.CloudDistanceTexture context
-
-    /// Create the pipeline that renders the clouds' shadow map.
-    let createAtmosphereCloudShadowPipeline colorAttachmentFormat context : AtmosphereCloudShadowPipeline =
-        let atmosphereUniform = VulkanBuffer.create Uniform sizeof<AtmosphereStruct> context
-        let pipeline =
-            Pipeline.create
-                Constants.Paths.AtmosphereCloudShadowShaderFilePath
-                [|VulkanUnblended|] [|CullNone|] PhysicallyBased.StaticVertices
-                [|Pipeline.descriptorSet<int>
-                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // atmosphere
-                      Pipeline.descriptor 1 SampledImage FragmentStage 1|] // cloudNoiseTexture
-                  Pipeline.descriptorSet<Unit>
-                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // cloudSampler
-                [|Pipeline.pushConstant 0 (2 * sizeof<Vector4>) FragmentStage|] [|colorAttachmentFormat|] None
-                [|atmosphereUniform|]
-        { AtmosphereUniform = atmosphereUniform
-          Pipeline = pipeline }
-
-    /// Destroy the pipeline that renders the clouds' shadow map.
-    let destroyAtmosphereCloudShadowPipeline (pipeline : AtmosphereCloudShadowPipeline) context =
-        Pipeline.destroy pipeline.Pipeline context
 
     /// Create the pipeline that renders the transmittance lookup table.
     let createAtmosphereTransmittancePipeline colorAttachmentFormat context : AtmosphereLookupPipeline =
@@ -247,74 +215,6 @@ module Atmosphere =
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lookups.MultiScatteringTexture context.RenderCommandBuffer
             Pipeline.advance multiScatteringPipeline.Pipeline
         | None -> Log.warnOnce ("Cannot draw " + getTypeName multiScatteringPipeline + " because VkPipeline does not exist.")
-
-    /// Render the clouds' shadow map centered on the given point and covering the given span, both in meters of scene,
-    /// cast along the given direction toward the light.
-    let drawAtmosphereCloudShadow
-        (atmosphere : AtmosphereStruct)
-        (center : Vector2)
-        (span : single)
-        (shadowScalar : single)
-        (lightDirection : Vector3)
-        (cloudSampler : Sampler)
-        (lookups : AtmosphereLookups)
-        (geometry : PhysicallyBasedGeometry)
-        (pipeline : AtmosphereCloudShadowPipeline)
-        (context : VulkanContext) =
-
-        // only draw when required vkPipeline exists
-        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
-        | Some vkPipeline ->
-
-            // specify uniforms, textures, and samplers
-            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
-                VulkanBuffer.uploadValue atmosphere pipeline.AtmosphereUniform context
-                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.AtmosphereUniform vkSet
-                Pipeline.writeDescriptorSampledTexture 1 0 lookups.CloudNoiseTexture vkSet
-            let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
-                Pipeline.writeDescriptorSampler 0 0 cloudSampler vkSet
-
-            // set up render
-            let texture = lookups.CloudShadowTexture
-            let metadata = texture.TextureMetadata
-            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite texture context.RenderCommandBuffer
-            let mutable renderArea = VkRect2D (0, 0, uint metadata.TextureWidth, uint metadata.TextureHeight)
-            let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|texture.ImageView|] None renderArea DontCareAttachments true $ fun renderingInfo ->
-                let mutable renderingInfo = renderingInfo
-                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
-            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
-            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
-
-            // set up pipeline, map placement, and light direction
-            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
-            let constants = [|Vector4 (center.X, center.Y, span, shadowScalar); Vector4 (lightDirection, 0.0f)|]
-            use constantsPin = new ArrayPin<_> (constants)
-            DeviceApi.vkCmdPushConstants
-                (context.RenderCommandBuffer, pipeline.Pipeline.PipelineLayout, FragmentStage.VkShaderStageFlags,
-                 0u, uint (2 * sizeof<Vector4>), constantsPin.VoidPtr)
-
-            // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
-
-            // bind descriptor sets
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplersDescriptorSet, 0u, nullPtr)
-
-            // draw
-            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
-            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
-            Hl.reportDrawCall 1 true
-            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead texture context.RenderCommandBuffer
-            Pipeline.advance pipeline.Pipeline
-
-        // abort
-        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
     /// Draw the clouds and their distances into their attachments at those attachments' resolution.
     let drawAtmosphereClouds
