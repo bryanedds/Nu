@@ -3005,6 +3005,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                             if snap = 0.0f
                             then ImGuizmo.Manipulate (&view[0], &projection[0], ManipulationOperation, manipulationSpace, &affine[0], &delta[0])
                             else ImGuizmo.Manipulate (&view[0], &projection[0], ManipulationOperation, manipulationSpace, &affine[0], &delta[0], &snap)
+                        let manipulationResult =
                         if manipulationResult && grouped then
                             let manipulationAwaken =
                                 if not ManipulationActive && ImGui.IsMouseDown ImGuiMouseButton.Left then
