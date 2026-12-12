@@ -1423,35 +1423,6 @@ void main()
         }
     }
 
-    // TEMPORARY: show a debug view of the water in place of its color, chosen by its emission (unused by water) -
-    //  1 - foam layers: red = foam at the water's edge, green = incoming bore's foam, blue = foam left by the water
-    //      sliding back, yellow = foam on crests, before being broken into lace
-    //  2 - depth of the water above the ground as rendered: grey bands every 5 cm, red where shallow enough for the
-    //      foam at the water's edge
-    //  3 - swash level as a fraction of the height the water washes up to: red above sea level, blue below, in bands
-    //      every quarter
-    //  4 - shore map: red = depth beneath sea level (to 2 m), green = height above sea level (to 2 m), blue bands
-    //      every 2 m of distance from shore
-    //  5 - slope of the seabed as found from the shore map: grey up to 1 in 4, red beyond
-    //  6 - incoming bore's front: green at its front, bands every meter behind it
-    int debugView = int(round(material.a));
-    if (debugView == 1)
-        color = vec3(0.05) + vec3(foamEdge + foamCrest, swash.z + foamCrest, swash.y);
-    else if (debugView == 2)
-        color = vec3(fract(sceneBeneath / 0.05) * 0.6) + (sceneBeneath < foamDepth ? vec3(0.4, 0.0, 0.0) : vec3(0.0));
-    else if (debugView == 3)
-        color =
-            (swash.x > 0.0 ? vec3(swash.x, 0.0, 0.0) : vec3(0.0, 0.0, -swash.x)) *
-            (0.6 + 0.4 * step(0.5, fract(swash.x * 4.0)));
-    else if (debugView == 4)
-        color = vec3(saturate(shoreDepth * 0.5), saturate(-shoreDepth * 0.5), fract(shoreDistance * 0.5) * 0.6);
-    else if (debugView == 5)
-        color = shoreSlope > 0.25 ? vec3(1.0, 0.0, 0.0) : vec3(shoreSlope * 4.0);
-    else if (debugView == 6)
-        color =
-            abs(swash.w) < 0.25 ? vec3(0.0, 1.0, 0.0) :
-            swash.w > 0.0 ? vec3(fract(swash.w) * 0.6) : vec3(0.1);
-
     // write depth and composition
     depthOut = depthView;
     compositionOut = vec4(color, 1.0);
