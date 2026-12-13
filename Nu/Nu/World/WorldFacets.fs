@@ -3586,15 +3586,15 @@ type StaticBillboardFacet () =
 [<AutoOpen>]
 module DecalFacetExtensions =
     type Entity with
-        member this.GetDecalAlbedoEnabled world : bool = this.Get (nameof this.DecalAlbedoEnabled) world
-        member this.SetDecalAlbedoEnabled (value : bool) world = this.Set (nameof this.DecalAlbedoEnabled) value world
-        member this.DecalAlbedoEnabled = lens (nameof this.DecalAlbedoEnabled) this this.GetDecalAlbedoEnabled this.SetDecalAlbedoEnabled
-        member this.GetDecalMaterialEnabled world : bool = this.Get (nameof this.DecalMaterialEnabled) world
-        member this.SetDecalMaterialEnabled (value : bool) world = this.Set (nameof this.DecalMaterialEnabled) value world
-        member this.DecalMaterialEnabled = lens (nameof this.DecalMaterialEnabled) this this.GetDecalMaterialEnabled this.SetDecalMaterialEnabled
-        member this.GetDecalNormalEnabled world : bool = this.Get (nameof this.DecalNormalEnabled) world
-        member this.SetDecalNormalEnabled (value : bool) world = this.Set (nameof this.DecalNormalEnabled) value world
-        member this.DecalNormalEnabled = lens (nameof this.DecalNormalEnabled) this this.GetDecalNormalEnabled this.SetDecalNormalEnabled
+        member this.GetAlbedoEnabled world : bool = this.Get (nameof this.AlbedoEnabled) world
+        member this.SetAlbedoEnabled (value : bool) world = this.Set (nameof this.AlbedoEnabled) value world
+        member this.AlbedoEnabled = lens (nameof this.AlbedoEnabled) this this.GetAlbedoEnabled this.SetAlbedoEnabled
+        member this.GetMaterialEnabled world : bool = this.Get (nameof this.MaterialEnabled) world
+        member this.SetMaterialEnabled (value : bool) world = this.Set (nameof this.MaterialEnabled) value world
+        member this.MaterialEnabled = lens (nameof this.MaterialEnabled) this this.GetMaterialEnabled this.SetMaterialEnabled
+        member this.GetNormalEnabled world : bool = this.Get (nameof this.NormalEnabled) world
+        member this.SetNormalEnabled (value : bool) world = this.Set (nameof this.NormalEnabled) value world
+        member this.NormalEnabled = lens (nameof this.NormalEnabled) this this.GetNormalEnabled this.SetNormalEnabled
         member this.GetDecalSort world : int = this.Get (nameof this.DecalSort) world
         member this.SetDecalSort (value : int) world = this.Set (nameof this.DecalSort) value world
         member this.DecalSort = lens (nameof this.DecalSort) this this.GetDecalSort this.SetDecalSort
@@ -3615,9 +3615,9 @@ type DecalFacet () =
                 RoughnessImageOpt = ValueSome Assets.Default.DecalRoughness
                 NormalImageOpt = ValueSome Assets.Default.DecalNormal }
          define Entity.MaterialProperties MaterialProperties.defaultProperties
-         define Entity.DecalAlbedoEnabled true
-         define Entity.DecalMaterialEnabled true
-         define Entity.DecalNormalEnabled true
+         define Entity.AlbedoEnabled true
+         define Entity.MaterialEnabled true
+         define Entity.NormalEnabled true
          define Entity.DecalSort 0]
 
     override this.Render (renderPass, entity, world) =
@@ -3628,9 +3628,9 @@ type DecalFacet () =
                       Presence = entity.GetPresence world
                       Material = entity.GetMaterial world
                       MaterialProperties = entity.GetMaterialProperties world
-                      AlbedoEnabled = entity.GetDecalAlbedoEnabled world
-                      MaterialEnabled = entity.GetDecalMaterialEnabled world
-                      NormalEnabled = entity.GetDecalNormalEnabled world
+                      AlbedoEnabled = entity.GetAlbedoEnabled world
+                      MaterialEnabled = entity.GetMaterialEnabled world
+                      NormalEnabled = entity.GetNormalEnabled world
                       DecalSort = entity.GetDecalSort world
                       RenderPass = renderPass })
                 world
@@ -4726,13 +4726,15 @@ type FoliageFacet () =
         | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world -> Some terrain
         | Some _ | None -> None
 
-    // find the levels of detail of a static model, finest first, from the digit its name ends in
+    // find the levels of detail of a static model, finest first, the coarser ones being named by suffixing the finest's
+    // name with .1 to .9, the finest having no suffix or .0
     static let findLods (staticModel : StaticModel AssetTag) =
         let name = staticModel.AssetName
-        if name.EndsWith "0" then
-            let stem = name.Substring (0, dec name.Length)
+        let suffixed = name.Length >= 2 && name[name.Length - 2] = '.' && Char.IsDigit name[name.Length - 1]
+        if not suffixed || name.EndsWith ".0" then
+            let stem = if suffixed then name.Substring (0, name.Length - 2) else name
             let coarser =
-                Seq.init (dec Constants.Foliage.LodsMax) (fun i -> stem + string (inc i))
+                Seq.init (dec Constants.Foliage.LodsMax) (fun i -> stem + "." + string (inc i))
                 |> Seq.map (asset<StaticModel> staticModel.PackageName)
                 |> Seq.takeWhile (Metadata.tryGetStaticModelMetadata >> ValueOption.isSome)
             Array.ofSeq (Seq.append [staticModel] coarser)
