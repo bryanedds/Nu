@@ -106,8 +106,15 @@ void main()
     float roughness = texture(sampler2D(roughnessTexture, materialSampler), decalTexCoords).r * decal.roughness;
     float metallic = texture(sampler2D(metallicTexture, materialSampler), decalTexCoords).g * decal.metallic;
     float ambientOcclusion = texture(sampler2D(ambientOcclusionTexture, materialSampler), decalTexCoords).b * decal.ambientOcclusion;
-    vec3 binormal = -normalize(cross(axisZ, axisX));
-    mat3 toWorld = mat3(axisX, binormal, axisZ);
+
+    // orient the decal's normal about the surface's normal rather than the box's axis, its tangent being the box's x
+    // axis laid onto the surface, so that a flat decal keeps the surface's normal however the box is tilted
+    vec3 tangent = axisX - surfaceNormal * dot(axisX, surfaceNormal);
+    float tangentLength = length(tangent);
+    vec3 tangentFallback = normalize(cross(surfaceNormal, abs(surfaceNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+    tangent = tangentLength > 0.0001 ? tangent / tangentLength : tangentFallback;
+    vec3 binormal = cross(tangent, surfaceNormal);
+    mat3 toWorld = mat3(tangent, binormal, surfaceNormal);
     vec3 normal = normalize(toWorld * decodeNormal(texture(sampler2D(normalTexture, materialSampler), decalTexCoords).xy));
 
     // only draw over static surfaces inside the box, once per pixel

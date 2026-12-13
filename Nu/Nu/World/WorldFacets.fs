@@ -3609,7 +3609,11 @@ type DecalFacet () =
 
     static member Properties =
         [define Entity.Size Constants.Engine.DecalSizeDefault
-         define Entity.Material Material.defaultMaterial
+         define Entity.Material
+            { Material.empty with
+                AlbedoImageOpt = ValueSome Assets.Default.DecalAlbedo
+                RoughnessImageOpt = ValueSome Assets.Default.DecalRoughness
+                NormalImageOpt = ValueSome Assets.Default.DecalNormal }
          define Entity.MaterialProperties MaterialProperties.defaultProperties
          define Entity.DecalAlbedoEnabled true
          define Entity.DecalMaterialEnabled true
@@ -3630,6 +3634,16 @@ type DecalFacet () =
                       DecalSort = entity.GetDecalSort world
                       RenderPass = renderPass })
                 world
+
+    override this.RayCast (ray, entity, world) =
+        let boundsMatrix = getBoundsMatrix entity world
+        let rayBounds = ray.Transform (Matrix4x4.Invert boundsMatrix |> snd)
+        let intersectionOpt = rayBounds.Intersects (box3 (v3Dup -0.5f) v3One)
+        if intersectionOpt.HasValue then
+            let pointBounds = rayBounds.Origin + rayBounds.Direction * intersectionOpt.Value
+            let point = pointBounds.Transform boundsMatrix
+            [|Hit (point - ray.Origin).Magnitude|]
+        else [|Miss|]
 
     override this.GetAttributesInferred (_, _) =
         AttributesInferred.important Constants.Engine.DecalSizeDefault v3Zero
