@@ -252,6 +252,32 @@ type SsaoStruct =
     [<FieldOffset(20)>] val mutable distanceMax : single
     [<FieldOffset(24)>] val mutable sampleCount : int
 
+/// The ssgi pass's uniform values, laid out as the deferred ssgi shader's SsgiStruct.
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type SsgiStruct =
+    [<FieldOffset(0)>] val mutable intensity : single
+    [<FieldOffset(4)>] val mutable distanceMax : single
+    [<FieldOffset(8)>] val mutable rayThickness : single
+    [<FieldOffset(12)>] val mutable luminanceMax : single
+    [<FieldOffset(16)>] val mutable sampleCount : int
+    [<FieldOffset(20)>] val mutable stepCount : int
+    [<FieldOffset(24)>] val mutable frameIndex : int
+
+/// The ssgi filter pass's uniform values, laid out as the deferred ssgi filter shader's SsgiFilterStruct.
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type SsgiFilterStruct =
+    [<FieldOffset(0)>] val mutable scale : Vector2
+
+/// The ssgi temporal pass's uniform values, laid out as the deferred ssgi temporal shader's SsgiTemporalStruct.
+[<Struct; StructLayout (LayoutKind.Explicit)>]
+type SsgiTemporalStruct =
+    [<FieldOffset(0)>] val mutable viewProjectionPrevious : Matrix4x4
+    [<FieldOffset(64)>] val mutable eyeCenterPrevious : Vector3
+    [<FieldOffset(76)>] val mutable blend : single
+    [<FieldOffset(80)>] val mutable clipGamma : single
+    [<FieldOffset(84)>] val mutable historyValid : int
+    [<FieldOffset(88)>] val mutable depthTolerance : single
+
 /// The ssrl pass's uniform values, laid out as the deferred ssrl shader's SsrlStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type SsrlStruct =
@@ -349,6 +375,9 @@ type PhysicallyBasedAttachments3d =
       EnvironmentFilterAttachment : Texture
       SsaoUnfilteredAttachment : Texture
       SsaoFilteredAttachment : Texture
+      SsgiUnfilteredAttachment : Texture
+      SsgiFilteredAttachment : Texture
+      SsgiTemporalAttachments : (Texture * Texture) array
       SsrlAttachments : Texture * Texture
       SsrlTemporalAttachments : (Texture * Texture) array
       ColoringAttachments : Texture * Texture
@@ -896,6 +925,23 @@ type PhysicallyBasedDeferredSsaoPipeline =
       SsaoUniform : VulkanBuffer
       Pipeline : Pipeline }
 
+/// Describes the ssgi pass of a deferred physically-based pipeline that's loaded into GPU.
+type PhysicallyBasedDeferredSsgiPipeline =
+    { Eye3dUniform : VulkanBuffer
+      SsgiUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
+/// Describes the ssgi filter pass of a deferred physically-based pipeline that's loaded into GPU.
+type PhysicallyBasedDeferredSsgiFilterPipeline =
+    { SsgiFilterUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
+/// Describes the ssgi temporal pass of a deferred physically-based pipeline that's loaded into GPU.
+type PhysicallyBasedDeferredSsgiTemporalPipeline =
+    { Eye3dUniform : VulkanBuffer
+      SsgiTemporalUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
 /// Describes the ssrl pass of a deferred physically-based pipeline that's loaded into GPU.
 type PhysicallyBasedDeferredSsrlPipeline =
     { Eye3dUniform : VulkanBuffer
@@ -1069,6 +1115,9 @@ type PhysicallyBasedPipelines =
       DeferredIrradiancePipeline : PhysicallyBasedDeferredIrradiancePipeline
       DeferredEnvironmentFilterPipeline : PhysicallyBasedDeferredEnvironmentFilterPipeline
       DeferredSsaoPipeline : PhysicallyBasedDeferredSsaoPipeline
+      DeferredSsgiPipeline : PhysicallyBasedDeferredSsgiPipeline
+      DeferredSsgiFilterPipeline : PhysicallyBasedDeferredSsgiFilterPipeline
+      DeferredSsgiTemporalPipeline : PhysicallyBasedDeferredSsgiTemporalPipeline
       DeferredSsrlPipeline : PhysicallyBasedDeferredSsrlPipeline
       DeferredSsrlTemporalPipeline : PhysicallyBasedDeferredSsrlTemporalPipeline
       DeferredColoringPipeline : PhysicallyBasedDeferredColoringPipeline
@@ -1263,6 +1312,15 @@ module PhysicallyBased =
         let ssaoUnfilteredAttachment = Attachment.createColorAttachment Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
         let ssaoFilteredAttachment = Attachment.createColorAttachment Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
 
+        // create ssgi attachments, its temporal ones each a history and the eye distances it was found at
+        let ssgiResolution = geometryViewport.SsgiResolution
+        let ssgiUnfilteredAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
+        let ssgiFilteredAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
+        let ssgiTemporalAttachments =
+            Array.init 2 (fun _ ->
+                (Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context,
+                 Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled R32f Red ssgiResolution.X ssgiResolution.Y context))
+
         // create ssrl attachments
         let ssrlAttachments = Attachment.createSsrlAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
         let ssrlTemporalAttachments = Attachment.createSsrlTemporalAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
@@ -1305,6 +1363,9 @@ module PhysicallyBased =
           EnvironmentFilterAttachment = environmentfilterAttachment
           SsaoUnfilteredAttachment = ssaoUnfilteredAttachment
           SsaoFilteredAttachment = ssaoFilteredAttachment
+          SsgiUnfilteredAttachment = ssgiUnfilteredAttachment
+          SsgiFilteredAttachment = ssgiFilteredAttachment
+          SsgiTemporalAttachments = ssgiTemporalAttachments
           SsrlAttachments = ssrlAttachments
           SsrlTemporalAttachments = ssrlTemporalAttachments
           ColoringAttachments = coloringAttachments
@@ -1344,6 +1405,11 @@ module PhysicallyBased =
         Attachment.updateEnvironmentFilterAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.EnvironmentFilterAttachment context
         Attachment.updateColorAttachmentSize geometryViewport.SsaoResolution.X geometryViewport.SsaoResolution.Y attachments.SsaoUnfilteredAttachment context
         Attachment.updateColorAttachmentSize geometryViewport.SsaoResolution.X geometryViewport.SsaoResolution.Y attachments.SsaoFilteredAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y attachments.SsgiUnfilteredAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y attachments.SsgiFilteredAttachment context
+        for (historyTexture, historyDistanceTexture) in attachments.SsgiTemporalAttachments do
+            Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y historyTexture context
+            Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y historyDistanceTexture context
         Attachment.updateSsrlAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SsrlAttachments context
         Attachment.updateSsrlTemporalAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SsrlTemporalAttachments context
         Attachment.updateColoringAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ColoringAttachments context
@@ -1386,6 +1452,11 @@ module PhysicallyBased =
         Attachment.destroyEnvironmentFilterAttachment attachments.EnvironmentFilterAttachment context
         Attachment.destroyColorAttachment attachments.SsaoUnfilteredAttachment context
         Attachment.destroyColorAttachment attachments.SsaoFilteredAttachment context
+        Attachment.destroyColorAttachment attachments.SsgiUnfilteredAttachment context
+        Attachment.destroyColorAttachment attachments.SsgiFilteredAttachment context
+        for (historyTexture, historyDistanceTexture) in attachments.SsgiTemporalAttachments do
+            Attachment.destroyColorAttachment historyTexture context
+            Attachment.destroyColorAttachment historyDistanceTexture context
         Attachment.destroySsrlAttachments attachments.SsrlAttachments context
         Attachment.destroySsrlTemporalAttachments attachments.SsrlTemporalAttachments context
         Attachment.destroyColoringAttachments attachments.ColoringAttachments context
@@ -6281,6 +6352,396 @@ module PhysicallyBased =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
+    /// Create a deferred ssgi pipeline of a physically-based surface.
+    let createPhysicallyBasedDeferredSsgiPipeline colorAttachmentFormat context =
+
+        // create set 0 uniform buffers
+        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
+        let ssgiUniform = VulkanBuffer.create Uniform sizeof<SsgiStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.PhysicallyBasedDeferredSsgiShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // eye
+                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // ssgi
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // albedoPlusTexture
+                      Pipeline.descriptor 4 SampledImage FragmentStage 1 // materialTexture
+                      Pipeline.descriptor 5 SampledImage FragmentStage 1 // normalPlusTexture
+                      Pipeline.descriptor 6 SampledImage FragmentStage 1 // lightAccumTexture
+                      Pipeline.descriptor 7 SampledImage FragmentStage 1 // ambientTexture
+                      Pipeline.descriptor 8 SampledImage FragmentStage 1 // irradianceTexture
+                      Pipeline.descriptor 9 SampledImage FragmentStage 1|] // ssaoTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // unfilteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [|eyeUniform; ssgiUniform|]
+
+        // make pipeline
+        let physicallyBasedDeferredSsgiPipeline =
+            { PhysicallyBasedDeferredSsgiPipeline.Eye3dUniform = eyeUniform
+              SsgiUniform = ssgiUniform
+              Pipeline = pipeline }
+
+        // fin
+        physicallyBasedDeferredSsgiPipeline
+
+    /// Destroy a deferred ssgi pipeline of a physically-based surface.
+    let destroyPhysicallyBasedDeferredSsgiPipeline (ssgiPipeline : PhysicallyBasedDeferredSsgiPipeline) context =
+        Pipeline.destroy ssgiPipeline.Pipeline context
+
+    /// Draw a deferred ssgi pass of a physically-based surface, gathering the light that reaches each surface from what
+    /// its rays hit on screen.
+    let drawPhysicallyBasedDeferredSsgiSurface
+        (eyeCenter : Vector3)
+        (view : Matrix4x4)
+        (projectionUnflipped : Matrix4x4)
+        (intensity : single)
+        (distanceMax : single)
+        (rayThickness : single)
+        (luminanceMax : single)
+        (sampleCount : int)
+        (stepCount : int)
+        (frameIndex : int)
+        (depthTexture : Texture)
+        (albedoPlusTexture : Texture)
+        (materialTexture : Texture)
+        (normalPlusTexture : Texture)
+        (lightAccumTexture : Texture)
+        (ambientTexture : Texture)
+        (irradianceTexture : Texture)
+        (ssaoTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (renderPassIndex : int)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : PhysicallyBasedDeferredSsgiPipeline)
+        (context : VulkanContext) =
+
+        // compute vulkan-appropriate matrices
+        let viewInverse = view.Inverted
+        let projection = projectionUnflipped.Flipped
+        let projectionInverse = projection.Inverted
+        let viewProjection = view * projection
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 renderPassIndex pipeline.Pipeline $ fun vkSet ->
+
+                // specify eye
+                let eye = Eye3dStruct (center = eyeCenter, view = view, viewInverse = viewInverse, projection = projection, projectionInverse = projectionInverse, viewProjection = viewProjection)
+                VulkanBuffer.uploadValue eye pipeline.Eye3dUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
+
+                // specify ssgi
+                let ssgi = SsgiStruct (intensity = intensity, distanceMax = distanceMax, rayThickness = rayThickness, luminanceMax = luminanceMax, sampleCount = sampleCount, stepCount = stepCount, frameIndex = frameIndex)
+                VulkanBuffer.uploadValue ssgi pipeline.SsgiUniform context
+                Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.SsgiUniform vkSet
+
+                // specify textures
+                Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 albedoPlusTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 4 0 materialTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 5 0 normalPlusTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 6 0 lightAccumTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 7 0 ambientTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 8 0 irradianceTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 9 0 ssaoTexture vkSet
+
+            // specify sampler
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.SsgiClearColor) true $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Create a deferred ssgi filter pipeline of a physically-based surface.
+    let createPhysicallyBasedDeferredSsgiFilterPipeline colorAttachmentFormat context =
+
+        // create set 0 uniform buffers
+        let ssgiFilterUniform = VulkanBuffer.create Uniform sizeof<SsgiFilterStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.PhysicallyBasedDeferredSsgiFilterShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // ssgiFilter
+                      Pipeline.descriptor 1 SampledImage FragmentStage 1 // depthTexture
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1 // normalPlusTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1|] // ssgiTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // unfilteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [|ssgiFilterUniform|]
+
+        // make pipeline
+        let physicallyBasedDeferredSsgiFilterPipeline =
+            { SsgiFilterUniform = ssgiFilterUniform
+              Pipeline = pipeline }
+
+        // fin
+        physicallyBasedDeferredSsgiFilterPipeline
+
+    /// Destroy a deferred ssgi filter pipeline of a physically-based surface.
+    let destroyPhysicallyBasedDeferredSsgiFilterPipeline (ssgiFilterPipeline : PhysicallyBasedDeferredSsgiFilterPipeline) context =
+        Pipeline.destroy ssgiFilterPipeline.Pipeline context
+
+    /// Draw a deferred ssgi filter pass of a physically-based surface, averaging ssgi over nearby alike surfaces along
+    /// the direction of the given scale.
+    let drawPhysicallyBasedDeferredSsgiFilterSurface
+        (scale : Vector2)
+        (depthTexture : Texture)
+        (normalPlusTexture : Texture)
+        (ssgiTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : PhysicallyBasedDeferredSsgiFilterPipeline)
+        (context : VulkanContext) =
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms and textures, varying by draw since the filter draws once per direction
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+                let ssgiFilter = SsgiFilterStruct (scale = scale)
+                VulkanBuffer.uploadValue ssgiFilter pipeline.SsgiFilterUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.SsgiFilterUniform vkSet
+                Pipeline.writeDescriptorSampledTexture 1 0 depthTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 2 0 normalPlusTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 ssgiTexture vkSet
+
+            // specify sampler
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.SsgiClearColor) true $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
+    /// Create a PhysicallyBasedDeferredSsgiTemporalPipeline.
+    let createPhysicallyBasedDeferredSsgiTemporalPipeline colorAttachmentFormats context =
+
+        // create uniform buffers
+        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
+        let ssgiTemporalUniform = VulkanBuffer.create Uniform sizeof<SsgiTemporalStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.PhysicallyBasedDeferredSsgiTemporalShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // eye
+                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // ssgiTemporal
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // ssgiTexture
+                      Pipeline.descriptor 4 SampledImage FragmentStage 1 // historyTexture
+                      Pipeline.descriptor 5 SampledImage FragmentStage 1|] // historyDistanceTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1
+                      Pipeline.descriptor 1 Sampler FragmentStage 1|]|]
+                [||] colorAttachmentFormats None
+                [|eyeUniform; ssgiTemporalUniform|]
+
+        // make PhysicallyBasedDeferredSsgiTemporalPipeline
+        let physicallyBasedDeferredSsgiTemporalPipeline =
+            { PhysicallyBasedDeferredSsgiTemporalPipeline.Eye3dUniform = eyeUniform
+              SsgiTemporalUniform = ssgiTemporalUniform
+              Pipeline = pipeline }
+
+        // fin
+        physicallyBasedDeferredSsgiTemporalPipeline
+
+    /// Destroy PhysicallyBasedDeferredSsgiTemporalPipeline.
+    let destroyPhysicallyBasedDeferredSsgiTemporalPipeline (pipeline : PhysicallyBasedDeferredSsgiTemporalPipeline) context =
+        Pipeline.destroy pipeline.Pipeline context
+
+    /// Draw the deferred ssgi temporal pass of a physically-based surface, accumulating the current ssgi into history.
+    let drawPhysicallyBasedDeferredSsgiTemporalSurface
+        (eyeCenter : Vector3)
+        (view : Matrix4x4)
+        (projectionUnflipped : Matrix4x4)
+        (viewProjectionPrevious : Matrix4x4)
+        (eyeCenterPrevious : Vector3)
+        (blend : single)
+        (clipGamma : single)
+        (historyValid : int)
+        (depthTolerance : single)
+        (depthTexture : Texture)
+        (ssgiTexture : Texture)
+        (historyTexture : Texture)
+        (historyDistanceTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (filteredSampler : Sampler)
+        (colorAttachments : VkImageView array)
+        (resolution : Vector2i)
+        (renderPassIndex : int)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : PhysicallyBasedDeferredSsgiTemporalPipeline)
+        (context : VulkanContext) =
+
+        // compute vulkan-appropriate matrices
+        let viewInverse = view.Inverted
+        let projection = projectionUnflipped.Flipped
+        let projectionInverse = projection.Inverted
+        let viewProjection = view * projection
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 renderPassIndex pipeline.Pipeline $ fun vkSet ->
+
+                // specify eye
+                let eye = Eye3dStruct (center = eyeCenter, view = view, viewInverse = viewInverse, projection = projection, projectionInverse = projectionInverse, viewProjection = viewProjection)
+                VulkanBuffer.uploadValue eye pipeline.Eye3dUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
+
+                // specify ssgi temporal
+                let mutable ssgiTemporal = SsgiTemporalStruct ()
+                ssgiTemporal.viewProjectionPrevious <- viewProjectionPrevious
+                ssgiTemporal.eyeCenterPrevious <- eyeCenterPrevious
+                ssgiTemporal.blend <- blend
+                ssgiTemporal.clipGamma <- clipGamma
+                ssgiTemporal.historyValid <- historyValid
+                ssgiTemporal.depthTolerance <- depthTolerance
+                VulkanBuffer.uploadValue ssgiTemporal pipeline.SsgiTemporalUniform context
+                Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.SsgiTemporalUniform vkSet
+
+                // specify textures
+                Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 ssgiTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 4 0 historyTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 5 0 historyDistanceTexture vkSet
+
+            // specify samplers
+            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+                Pipeline.writeDescriptorSampler 1 0 filteredSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo colorAttachments None renderArea (ClearAttachments Constants.Render.ViewportClearColor) true $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
     /// Create a PhysicallyBasedDeferredSsrlPipeline.
     let createPhysicallyBasedDeferredSsrlPipeline colorAttachmentFormats context =
 
@@ -6638,7 +7099,8 @@ module PhysicallyBased =
                       Pipeline.descriptor 11 SampledImage FragmentStage 1 // irradianceTexture
                       Pipeline.descriptor 12 SampledImage FragmentStage 1 // environmentFilterTexture
                       Pipeline.descriptor 13 SampledImage FragmentStage 1 // ssaoTexture
-                      Pipeline.descriptor 14 SampledImage FragmentStage 1|] // ssrlTexture
+                      Pipeline.descriptor 14 SampledImage FragmentStage 1 // ssgiTexture
+                      Pipeline.descriptor 15 SampledImage FragmentStage 1|] // ssrlTexture
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1
                       Pipeline.descriptor 1 Sampler FragmentStage 1|]|]
@@ -6678,6 +7140,7 @@ module PhysicallyBased =
         (irradianceTexture : Texture)
         (environmentFilterTexture : Texture)
         (ssaoTexture : Texture)
+        (ssgiTexture : Texture)
         (ssrlTexture : Texture)
         (unfilteredSampler : Sampler)
         (filteredSampler : Sampler)
@@ -6727,7 +7190,8 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 11 0 irradianceTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 12 0 environmentFilterTexture vkSet
                 Pipeline.writeDescriptorSampledTexture 13 0 ssaoTexture vkSet
-                Pipeline.writeDescriptorSampledTexture 14 0 ssrlTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 14 0 ssgiTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 15 0 ssrlTexture vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
@@ -7682,6 +8146,9 @@ module PhysicallyBased =
         let deferredIrradiancePipeline = createPhysicallyBasedDeferredIrradiancePipeline attachments.IrradianceAttachment.ImageFormat context
         let deferredEnvironmentFilterPipeline = createPhysicallyBasedDeferredEnvironmentFilterPipeline attachments.EnvironmentFilterAttachment.ImageFormat context
         let deferredSsaoPipeline = createPhysicallyBasedDeferredSsaoPipeline attachments.SsaoUnfilteredAttachment.ImageFormat context
+        let deferredSsgiPipeline = createPhysicallyBasedDeferredSsgiPipeline attachments.SsgiUnfilteredAttachment.ImageFormat context
+        let deferredSsgiFilterPipeline = createPhysicallyBasedDeferredSsgiFilterPipeline attachments.SsgiFilteredAttachment.ImageFormat context
+        let deferredSsgiTemporalPipeline = createPhysicallyBasedDeferredSsgiTemporalPipeline [|(fst attachments.SsgiTemporalAttachments[0]).ImageFormat; (snd attachments.SsgiTemporalAttachments[0]).ImageFormat|] context
         let deferredSsrlPipeline = createPhysicallyBasedDeferredSsrlPipeline [|(fst attachments.SsrlAttachments).ImageFormat; (snd attachments.SsrlAttachments).ImageFormat|] context
         let deferredSsrlTemporalPipeline = createPhysicallyBasedDeferredSsrlTemporalPipeline [|(fst attachments.SsrlTemporalAttachments[0]).ImageFormat; (snd attachments.SsrlTemporalAttachments[0]).ImageFormat|] context
         let deferredColoringPipeline = createPhysicallyBasedDeferredColoringPipeline [|(fst attachments.ColoringAttachments).ImageFormat; (snd attachments.ColoringAttachments).ImageFormat|] context
@@ -7777,6 +8244,9 @@ module PhysicallyBased =
               DeferredIrradiancePipeline = deferredIrradiancePipeline
               DeferredEnvironmentFilterPipeline = deferredEnvironmentFilterPipeline
               DeferredSsaoPipeline = deferredSsaoPipeline
+              DeferredSsgiPipeline = deferredSsgiPipeline
+              DeferredSsgiFilterPipeline = deferredSsgiFilterPipeline
+              DeferredSsgiTemporalPipeline = deferredSsgiTemporalPipeline
               DeferredSsrlPipeline = deferredSsrlPipeline
               DeferredSsrlTemporalPipeline = deferredSsrlTemporalPipeline
               DeferredColoringPipeline = deferredColoringPipeline
@@ -7845,6 +8315,9 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.DeferredIrradiancePipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredEnvironmentFilterPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredSsaoPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.DeferredSsgiPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.DeferredSsgiFilterPipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.DeferredSsgiTemporalPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredSsrlPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredSsrlTemporalPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredColoringPipeline.Pipeline
@@ -7910,6 +8383,9 @@ module PhysicallyBased =
         destroyPhysicallyBasedDeferredIrradiancePipeline physicallyBasedPipelines.DeferredIrradiancePipeline context
         destroyPhysicallyBasedDeferredEnvironmentFilterPipeline physicallyBasedPipelines.DeferredEnvironmentFilterPipeline context
         destroyPhysicallyBasedDeferredSsaoPipeline physicallyBasedPipelines.DeferredSsaoPipeline context
+        destroyPhysicallyBasedDeferredSsgiPipeline physicallyBasedPipelines.DeferredSsgiPipeline context
+        destroyPhysicallyBasedDeferredSsgiFilterPipeline physicallyBasedPipelines.DeferredSsgiFilterPipeline context
+        destroyPhysicallyBasedDeferredSsgiTemporalPipeline physicallyBasedPipelines.DeferredSsgiTemporalPipeline context
         destroyPhysicallyBasedDeferredSsrlPipeline physicallyBasedPipelines.DeferredSsrlPipeline context
         destroyPhysicallyBasedDeferredSsrlTemporalPipeline physicallyBasedPipelines.DeferredSsrlTemporalPipeline context
         destroyPhysicallyBasedDeferredColoringPipeline physicallyBasedPipelines.DeferredColoringPipeline context
@@ -7975,6 +8451,9 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredIrradiancePipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredEnvironmentFilterPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredSsaoPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.DeferredSsgiPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.DeferredSsgiFilterPipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.DeferredSsgiTemporalPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredSsrlPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredSsrlTemporalPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredColoringPipeline.Pipeline context

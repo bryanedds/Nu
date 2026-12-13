@@ -48,6 +48,7 @@ module Configure =
                 | nameof Constants.Render.ShadowCascadeSplitLambda -> Constants.Render.ShadowCascadeSplitLambda <- scvalue value
                 | nameof Constants.Render.ShadowVistaResolution -> Constants.Render.ShadowVistaResolution <- scvalue value
                 | nameof Constants.Render.SsaoResolutionDivisor -> Constants.Render.SsaoResolutionDivisor <- scvalue value
+                | nameof Constants.Render.SsgiResolutionDivisor -> Constants.Render.SsgiResolutionDivisor <- scvalue value
                 | nameof Constants.Render.AtmosphereCloudResolutionDivisor -> Constants.Render.AtmosphereCloudResolutionDivisor <- scvalue value
                 | nameof Constants.Render.ObstructionResolution -> Constants.Render.ObstructionResolution <- scvalue value
                 | nameof Constants.Render.StubRenderer3d -> Constants.Render.StubRenderer3d <- scvalue value

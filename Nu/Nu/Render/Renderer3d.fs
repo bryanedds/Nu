@@ -1097,6 +1097,15 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       SsaoBias : single
       SsaoRadius : single
       SsaoDistanceMax : single
+      SsgiEnabled : bool
+      SsgiIntensity : single
+      SsgiSteps : int
+      SsgiDistanceMax : single
+      SsgiRayThickness : single
+      SsgiLuminanceMax : single // luminance past which a ray's light is capped, lower steadier yet darker
+      SsgiTemporal : bool
+      SsgiTemporalBlend : single // portion of each frame's ssgi blended into its history, lower being smoother
+      SsgiTemporalClipGamma : single // deviations of current ssgi that history may stray, higher accumulating more
       SsvfEnabled : bool
       SsvfIntensity : single
       SsvfSteps : int
@@ -1193,6 +1202,15 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           SsaoBias = Constants.Render.SsaoBiasDefault
           SsaoRadius = Constants.Render.SsaoRadiusDefault
           SsaoDistanceMax = Constants.Render.SsaoDistanceMaxDefault
+          SsgiEnabled = Constants.Render.SsgiEnabledLocalDefault
+          SsgiIntensity = Constants.Render.SsgiIntensityDefault
+          SsgiSteps = Constants.Render.SsgiStepsDefault
+          SsgiDistanceMax = Constants.Render.SsgiDistanceMaxDefault
+          SsgiRayThickness = Constants.Render.SsgiRayThicknessDefault
+          SsgiLuminanceMax = Constants.Render.SsgiLuminanceMaxDefault
+          SsgiTemporal = Constants.Render.SsgiTemporalDefault
+          SsgiTemporalBlend = Constants.Render.SsgiTemporalBlendDefault
+          SsgiTemporalClipGamma = Constants.Render.SsgiTemporalClipGammaDefault
           SsvfEnabled = Constants.Render.SsvfEnabledLocalDefault
           SsvfIntensity = Constants.Render.SsvfIntensityDefault
           SsvfSteps = Constants.Render.SsvfStepsDefault
@@ -1249,6 +1267,8 @@ type [<SymbolicExpansion>] Renderer3dConfig =
       SssEnabled : bool
       SsaoEnabled : bool
       SsaoSampleCount : int
+      SsgiEnabled : bool
+      SsgiSampleCount : int
       SsvfEnabled : bool
       SsrlEnabled : bool
       SsrrEnabled : bool
@@ -1275,6 +1295,8 @@ type [<SymbolicExpansion>] Renderer3dConfig =
           SssEnabled = Constants.Render.SssEnabledGlobalDefault
           SsaoEnabled = Constants.Render.SsaoEnabledGlobalDefault
           SsaoSampleCount = Constants.Render.SsaoSampleCountDefault
+          SsgiEnabled = Constants.Render.SsgiEnabledGlobalDefault
+          SsgiSampleCount = Constants.Render.SsgiSampleCountDefault
           SsvfEnabled = Constants.Render.SsvfEnabledGlobalDefault
           SsrlEnabled = Constants.Render.SsrlEnabledGlobalDefault
           SsrrEnabled = Constants.Render.SsrrEnabledGlobalDefault
@@ -2123,6 +2145,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable AutoExposureAdaptedTimeOpt : DateTimeOffset option
           mutable AutoExposureLuminanceAdaptedOpt : single option
           mutable AutoExposureLuminanceOpt : single option
+          mutable SsgiFrameIndex : int
+          mutable SsgiHistoryIndex : int
+          mutable SsgiHistoryValid : bool
+          mutable SsgiEyeCenterPrevious : Vector3
+          mutable SsgiEyeForwardPrevious : Vector3
+          mutable SsgiViewProjectionPrevious : Matrix4x4
           mutable SsrlFrameIndex : int
           mutable SsrlHistoryIndex : int
           mutable SsrlHistoryValid : bool
@@ -6972,6 +7000,95 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // just use white texture
             else renderer.WhiteTexture
 
+        // run ssgi pass
+        let ssgiEnabled = renderer.RendererConfig.SsgiEnabled && renderer.LightingConfig.SsgiEnabled
+        let ssgiTemporal = topLevelRender && ssgiEnabled && renderer.LightingConfig.SsgiTemporal
+        let ssgiTexture =
+
+            // but only when desired
+            if ssgiEnabled then
+
+                // render deferred ssgi, varying its noise by frame when it's to be accumulated over time
+                let ssgiResolution = renderer.GeometryViewport.SsgiResolution
+                let ssgiUnfilteredTexture = renderer.PhysicallyBasedAttachments.SsgiUnfilteredAttachment
+                let frameIndex = if ssgiTemporal then renderer.SsgiFrameIndex else 0
+                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssgiUnfilteredTexture renderer.VulkanContext.RenderCommandBuffer
+                PhysicallyBased.drawPhysicallyBasedDeferredSsgiSurface
+                    eyeCenter view geometryProjection
+                    renderer.LightingConfig.SsgiIntensity renderer.LightingConfig.SsgiDistanceMax renderer.LightingConfig.SsgiRayThickness
+                    renderer.LightingConfig.SsgiLuminanceMax
+                    renderer.RendererConfig.SsgiSampleCount renderer.LightingConfig.SsgiSteps frameIndex
+                    depthTexture albedoPlusTexture materialTexture normalPlusTexture lightAccumTexture ambientTexture irradianceTexture ssaoTexture
+                    renderer.UnfilteredSampler ssgiUnfilteredTexture
+                    ssgiResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiPipeline renderer.VulkanContext
+                Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssgiUnfilteredTexture renderer.VulkanContext.RenderCommandBuffer
+
+                // accumulate unfiltered ssgi over time when desired so that history holds only traced samples
+                let ssgiAccumulatedTexture =
+                    if ssgiTemporal then
+
+                        // discard history when the eye cuts to somewhere else since nothing in it would be reusable
+                        let eyeForward = v3 view.M13 view.M23 view.M33
+                        let eyeMovement = (eyeCenter - renderer.SsgiEyeCenterPrevious).Magnitude
+                        let eyeRotation = acos (Math.Clamp (Vector3.Dot (eyeForward, renderer.SsgiEyeForwardPrevious), -1.0f, 1.0f))
+                        if  eyeMovement > Constants.Render.SsgiTemporalCutDistance ||
+                            eyeRotation > Constants.Render.SsgiTemporalCutAngle then
+                            renderer.SsgiHistoryValid <- false
+
+                        // resolve current ssgi with history read from one history attachment into the other
+                        let (historyTexture, historyDistanceTexture) = renderer.PhysicallyBasedAttachments.SsgiTemporalAttachments[renderer.SsgiHistoryIndex]
+                        let historyIndexNext = 1 - renderer.SsgiHistoryIndex
+                        let (resolveTexture, resolveDistanceTexture) = renderer.PhysicallyBasedAttachments.SsgiTemporalAttachments[historyIndexNext]
+                        let historyValid = if renderer.SsgiHistoryValid then 1 else 0
+                        Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite resolveTexture renderer.VulkanContext.RenderCommandBuffer
+                        Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite resolveDistanceTexture renderer.VulkanContext.RenderCommandBuffer
+                        PhysicallyBased.drawPhysicallyBasedDeferredSsgiTemporalSurface
+                            eyeCenter view geometryProjection renderer.SsgiViewProjectionPrevious renderer.SsgiEyeCenterPrevious
+                            renderer.LightingConfig.SsgiTemporalBlend renderer.LightingConfig.SsgiTemporalClipGamma historyValid Constants.Render.SsgiTemporalDepthTolerance
+                            depthTexture ssgiUnfilteredTexture historyTexture historyDistanceTexture
+                            renderer.UnfilteredSampler renderer.FilteredSampler [|resolveTexture.ImageView; resolveDistanceTexture.ImageView|]
+                            ssgiResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiTemporalPipeline renderer.VulkanContext
+                        Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveTexture renderer.VulkanContext.RenderCommandBuffer
+                        Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveDistanceTexture renderer.VulkanContext.RenderCommandBuffer
+
+                        // advance temporal state
+                        renderer.SsgiHistoryIndex <- historyIndexNext
+                        renderer.SsgiHistoryValid <- true
+                        renderer.SsgiEyeCenterPrevious <- eyeCenter
+                        renderer.SsgiEyeForwardPrevious <- eyeForward
+                        renderer.SsgiViewProjectionPrevious <- view * geometryProjection.Flipped
+                        renderer.SsgiFrameIndex <- (inc renderer.SsgiFrameIndex) % Constants.Render.SsgiJitterFrames
+                        resolveTexture
+
+                    // otherwise use unfiltered ssgi alone
+                    else ssgiUnfilteredTexture
+
+                // filter accumulated ssgi over a-trous passes, widest first and each halving the spacing of its taps so
+                // that narrower passes smooth over the bands that wider ones leave alongside edges, ping-ponging between
+                // the unfiltered and filtered attachments
+                let ssgiFilteredTexture = renderer.PhysicallyBasedAttachments.SsgiFilteredAttachment
+                for pass in 0 .. dec Constants.Render.SsgiFilterPasses do
+                    let (sourceTexture, targetTexture) =
+                        if pass = 0 then (ssgiAccumulatedTexture, ssgiFilteredTexture)
+                        elif pass % 2 = 0 then (ssgiUnfilteredTexture, ssgiFilteredTexture)
+                        else (ssgiFilteredTexture, ssgiUnfilteredTexture)
+                    let spacing = single (1 <<< (dec Constants.Render.SsgiFilterPasses - pass))
+                    Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite targetTexture renderer.VulkanContext.RenderCommandBuffer
+                    PhysicallyBased.drawPhysicallyBasedDeferredSsgiFilterSurface
+                        (v2 (spacing / single ssgiResolution.X) (spacing / single ssgiResolution.Y))
+                        depthTexture normalPlusTexture sourceTexture renderer.UnfilteredSampler targetTexture
+                        ssgiResolution renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiFilterPipeline renderer.VulkanContext
+                    Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead targetTexture renderer.VulkanContext.RenderCommandBuffer
+
+                // use filtered ssgi, which an even number of passes ends in the unfiltered attachment
+                if Constants.Render.SsgiFilterPasses % 2 = 0 then ssgiUnfilteredTexture else ssgiFilteredTexture
+
+            // just use black texture
+            else renderer.BlackTexture
+
+        // discard ssgi history while it's not being accumulated so that stale history isn't used when it resumes
+        if topLevelRender && not ssgiTemporal then renderer.SsgiHistoryValid <- false
+
         // run ssrl pass
         let ssrlEnabled = renderer.RendererConfig.SsrlEnabled && renderer.LightingConfig.SsrlEnabled
         let ssrlTemporal = topLevelRender && ssrlEnabled && renderer.LightingConfig.SsrlTemporal
@@ -7049,7 +7166,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         PhysicallyBased.drawPhysicallyBasedDeferredColoringSurface
             eyeCenter view geometryProjection renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostScalar
             (if ssrlEnabled then 1 else 0)
-            depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture userDefinedBufferTexture lightAccumTexture renderer.BrdfTexture ambientTexture irradianceTexture environmentFilterTexture ssaoTexture ssrlTexture
+            depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture userDefinedBufferTexture lightAccumTexture renderer.BrdfTexture ambientTexture irradianceTexture environmentFilterTexture ssaoTexture ssgiTexture ssrlTexture
             renderer.UnfilteredSampler renderer.FilteredSampler [|colorTexture.ImageView; depth2Texture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredColoringPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depth2Texture renderer.VulkanContext.RenderCommandBuffer
@@ -7511,6 +7628,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // update viewports
         if renderer.GeometryViewport <> geometryViewport then
             VulkanRenderer3d.invalidateCaches renderer
+            renderer.SsgiHistoryValid <- false
             renderer.SsrlHistoryValid <- false
             renderer.RenderPasses2.Clear ()
             VulkanRenderer3d.invalidateShadowSlots renderer // shadow arrays are resized with the viewport
@@ -8029,6 +8147,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               AutoExposureAdaptedTimeOpt = None
               AutoExposureLuminanceAdaptedOpt = None
               AutoExposureLuminanceOpt = None
+              SsgiFrameIndex = 0
+              SsgiHistoryIndex = 0
+              SsgiHistoryValid = false
+              SsgiEyeCenterPrevious = v3Zero
+              SsgiEyeForwardPrevious = v3Zero
+              SsgiViewProjectionPrevious = m4Identity
               SsrlFrameIndex = 0
               SsrlHistoryIndex = 0
               SsrlHistoryValid = false

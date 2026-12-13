@@ -39,6 +39,10 @@ type [<StructuralEquality; NoComparison>] Viewport =
     member this.SsaoResolution =
         this.Inner.Size / Constants.Render.SsaoResolutionDivisor
 
+    /// The screen-space global illumination texture buffer resolution appropriate for this viewport.
+    member this.SsgiResolution =
+        this.Inner.Size / Constants.Render.SsgiResolutionDivisor
+
     /// Project to the given frame.
     static member project (source : Vector3) (frame : Matrix4x4) viewport =
         let mutable vector = Vector3.Transform(source, frame)

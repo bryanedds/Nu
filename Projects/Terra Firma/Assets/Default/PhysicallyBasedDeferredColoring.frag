@@ -2,6 +2,8 @@
 
 const float PI = 3.141592654;
 const float PI_OVER_2 = PI / 2.0;
+const float SSGI_UPSAMPLE_DEPTH_SHARPNESS = 32.0; // how quickly an ssgi texel's weight falls off with relative depth
+const float SSGI_UPSAMPLE_NORMAL_POWER = 8.0; // how quickly an ssgi texel's weight falls off as its normal turns
 
 struct Eye3dStruct
 {
@@ -82,7 +84,8 @@ layout(set = 0, binding = 10) uniform texture2D ambientTexture;
 layout(set = 0, binding = 11) uniform texture2D irradianceTexture;
 layout(set = 0, binding = 12) uniform texture2D environmentFilterTexture;
 layout(set = 0, binding = 13) uniform texture2D ssaoTexture;
-layout(set = 0, binding = 14) uniform texture2D ssrlTexture;
+layout(set = 0, binding = 14) uniform texture2D ssgiTexture;
+layout(set = 0, binding = 15) uniform texture2D ssrlTexture;
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 1, binding = 1) uniform sampler filteredSampler;
@@ -95,6 +98,56 @@ layout(location = 1) out float depthOut;
 float saturate(float v)
 {
     return clamp(v, 0.0f, 1.0);
+}
+
+vec2 snapToTexel(vec2 texCoords, vec2 textureSize)
+{
+    // snap to the center of the geometry buffer texel a nearest sample at these coordinates reads, breaking ties at
+    // reduced resolution consistently (see the ssao shader)
+    return (floor(texCoords * textureSize + 0.25) + 0.5) / textureSize;
+}
+
+vec3 upsampleSsgi(float depth, vec3 normal, vec2 texCoords)
+{
+    // weight the four ssgi texels nearest this fragment bilinearly and by how alike their surfaces are to this one so
+    // that ssgi's edges follow the geometry buffers rather than ssgi's reduced resolution
+    vec2 geometrySize = vec2(textureSize(sampler2D(depthTexture, unfilteredSampler), 0));
+    vec2 ssgiSize = vec2(textureSize(sampler2D(ssgiTexture, unfilteredSampler), 0));
+    vec2 ssgiTexel = texCoords * ssgiSize - 0.5;
+    vec2 ssgiTexelBase = floor(ssgiTexel);
+    vec2 ssgiTexelFraction = ssgiTexel - ssgiTexelBase;
+    vec3 sum = vec3(0.0);
+    float weightSum = 0.0;
+    vec3 ssgiAlikest = vec3(0.0);
+    float weightAlikest = -1.0;
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 2; ++j)
+        {
+            vec2 tapTexCoords = (ssgiTexelBase + vec2(i, j) + 0.5) / ssgiSize;
+            vec2 tapTexCoordsSnapped = snapToTexel(tapTexCoords, geometrySize);
+            float tapDepth = texture(sampler2D(depthTexture, unfilteredSampler), tapTexCoordsSnapped).r;
+            if (tapDepth == 0.0) continue;
+            vec3 tapNormal = normalize(texture(sampler2D(normalPlusTexture, unfilteredSampler), tapTexCoordsSnapped).xyz);
+            vec3 tapSsgi = texture(sampler2D(ssgiTexture, unfilteredSampler), tapTexCoords).rgb;
+            float weightBilinear =
+                (i == 0 ? 1.0 - ssgiTexelFraction.x : ssgiTexelFraction.x) *
+                (j == 0 ? 1.0 - ssgiTexelFraction.y : ssgiTexelFraction.y);
+            float weightDepth = exp(-abs(tapDepth - depth) / depth * SSGI_UPSAMPLE_DEPTH_SHARPNESS);
+            float weightNormal = pow(max(dot(tapNormal, normal), 0.0), SSGI_UPSAMPLE_NORMAL_POWER);
+            float weightAlike = weightDepth * weightNormal;
+            sum += tapSsgi * weightBilinear * weightAlike;
+            weightSum += weightBilinear * weightAlike;
+            if (weightAlike > weightAlikest)
+            {
+                ssgiAlikest = tapSsgi;
+                weightAlikest = weightAlike;
+            }
+        }
+    }
+
+    // fall back on the alikest texel when no texel is alike enough to weigh, such as on features thinner than a texel
+    return weightSum > 0.0001 ? sum / weightSum : ssgiAlikest;
 }
 
 vec4 depthToPosition(float depth, vec2 texCoords)
@@ -139,6 +192,7 @@ void main()
     vec3 irradiance = texture(sampler2D(irradianceTexture, unfilteredSampler), texCoords).rgb;
     vec3 environmentFilter = texture(sampler2D(environmentFilterTexture, unfilteredSampler), texCoords).rgb;
     float ssao = texture(sampler2D(ssaoTexture, filteredSampler), texCoords).r;
+    vec3 ssgi = upsampleSsgi(depth, normal, texCoords);
 
     // compute materials
     float roughness = material.r;
@@ -168,6 +222,10 @@ void main()
     vec3 kD = 1.0 - kS;
     kD *= 1.0 - metallic;
     vec3 diffuse = kD * irradiance * albedo * ambientLight;
+
+    // add screen-space global illumination to the diffuse term, darkened only by the material's own occlusion since ssgi
+    // already finds what's occluded on screen
+    diffuse += kD * albedo * ssgi * material.b;
 
     // compute specular term
     vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;

@@ -3006,6 +3006,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                             then ImGuizmo.Manipulate (&view[0], &projection[0], ManipulationOperation, manipulationSpace, &affine[0], &delta[0])
                             else ImGuizmo.Manipulate (&view[0], &projection[0], ManipulationOperation, manipulationSpace, &affine[0], &delta[0], &snap)
                         let manipulationResult =
+                            manipulationResult &&
+                            Array.forall Single.IsFinite affine && // can actually return NaN in some cases - likely an ImGuizmo bug imo
+                            Array.forall Single.IsFinite delta // same as above
                         if manipulationResult && grouped then
                             let manipulationAwaken =
                                 if not ManipulationActive && ImGui.IsMouseDown ImGuiMouseButton.Left then
@@ -4184,6 +4187,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let mutable sssEnabled = renderer3dConfig.SssEnabled
             let mutable ssaoEnabled = renderer3dConfig.SsaoEnabled
             let mutable ssaoSampleCount = renderer3dConfig.SsaoSampleCount
+            let mutable ssgiEnabled = renderer3dConfig.SsgiEnabled
+            let mutable ssgiSampleCount = renderer3dConfig.SsgiSampleCount
             let mutable ssvfEnabled = renderer3dConfig.SsvfEnabled
             let mutable ssrlEnabled = renderer3dConfig.SsrlEnabled
             let mutable ssrrEnabled = renderer3dConfig.SsrrEnabled
@@ -4208,6 +4213,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             renderer3dEdited <- ImGui.Checkbox ("Sss Enabled", &sssEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Ssao Enabled", &ssaoEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.SliderInt ("Ssao Sample Count", &ssaoSampleCount, 0, Constants.Render.SsaoSampleCountMax) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox ("Ssgi Enabled", &ssgiEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderInt ("Ssgi Sample Count", &ssgiSampleCount, 0, Constants.Render.SsgiSampleCountMax) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Ssvf Enabled", &ssvfEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Ssrl Enabled", &ssrlEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox ("Ssrr Enabled", &ssrrEnabled) || renderer3dEdited
@@ -4234,6 +4241,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                       SssEnabled = sssEnabled
                       SsaoEnabled = ssaoEnabled
                       SsaoSampleCount = ssaoSampleCount
+                      SsgiEnabled = ssgiEnabled
+                      SsgiSampleCount = ssgiSampleCount
                       SsvfEnabled = ssvfEnabled
                       SsrlEnabled = ssrlEnabled
                       SsrrEnabled = ssrrEnabled
