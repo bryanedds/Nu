@@ -1277,12 +1277,8 @@ void main()
     // determine light map indices, including their validity
     int lm1 = lighting3.lightMapsCount > 0 && !ignoreLightMaps ? 0 : -1;
     int lm2 = lighting3.lightMapsCount > 1 && !ignoreLightMaps ? 1 : -1;
-    LightMapStruct lightMap1 = lightMaps[lm1];
-    LightMapStruct lightMap2 = lightMaps[lm2];
-    if (lm2 != -1 && !inBounds(position.xyz, lightMap2.min, lightMap2.size)) lm2 = -1;
-    if (lm1 != -1 && !inBounds(position.xyz, lightMap1.min, lightMap1.size)) lm1 = lm2;
-    lightMap1 = lightMaps[lm1];
-    lightMap2 = lightMaps[lm2];
+    if (lm2 != -1 && !inBounds(position.xyz, lightMaps[lm2].min, lightMaps[lm2].size)) lm2 = -1;
+    if (lm1 != -1 && !inBounds(position.xyz, lightMaps[lm1].min, lightMaps[lm1].size)) lm1 = lm2;
 
     // compute light mapping terms
     vec3 ambientColor = vec3(0.0);
@@ -1300,6 +1296,7 @@ void main()
     else if (lm2 == -1)
     {
         // compute blending
+        LightMapStruct lightMap1 = lightMaps[lm1];
         vec3 min1 = lightMap1.min;
         vec3 size1 = lightMap1.size;
         float distance = distanceToOutside(position.xyz, min1, size1);
@@ -1328,6 +1325,8 @@ void main()
     else
     {
         // compute blending
+        LightMapStruct lightMap1 = lightMaps[lm1];
+        LightMapStruct lightMap2 = lightMaps[lm2];
         float ratio = computeDepthRatio(lightMap1.min, lightMap1.size, lightMap2.min, lightMap2.size, position.xyz, n);
 
         // compute blended ambient values
