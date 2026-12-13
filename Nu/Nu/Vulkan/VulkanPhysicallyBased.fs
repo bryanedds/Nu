@@ -1462,6 +1462,28 @@ module PhysicallyBased =
         Attachment.destroyColoringAttachments attachments.ColoringAttachments context
         Attachment.destroyCompositionAttachment attachments.CompositionAttachment context
 
+    /// Create a mesh for physically-based full screen rendering, a single triangle overhanging the screen, which spares the
+    /// duplicate shading that two triangles' shared diagonal causes.
+    let createPhysicallyBasedFullScreenMesh () =
+
+        // make vertex data, the triangle overhanging the screen so that its texture coordinates span 0 to 1 across it
+        let vertexData =
+            [|
+                (*   positions   *)         (* tex coords *)    (* tex coords 2 *)  (* tex coords 3 *)  (*    normals    *)     (*    tangents   *)     (*   colors   *)
+                -1.0f; -1.0f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                +3.0f; -1.0f; +0.0f;        2.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // past bottom-right
+                -1.0f; +3.0f; +0.0f;        0.0f; 2.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // past top-left
+            |]
+
+        // make index data trivially
+        let indexData = Array.init 3 id
+
+        // make bounds trivially
+        let bounds = box3 (v3 -1.0f -1.0f 0.0f) (v3 4.0f 4.0f 0.0f)
+
+        // fin
+        (vertexData, indexData, bounds)
+
     /// Create a mesh for a physically-based quad.
     let createPhysicallyBasedQuadMesh () =
 
@@ -2252,6 +2274,11 @@ module PhysicallyBased =
 
         // fin
         geometry
+
+    /// Create physically-based full screen geometry.
+    let createPhysicallyBasedFullScreenGeometry contextOpt =
+        let (vertexData, indexData, bounds) = createPhysicallyBasedFullScreenMesh ()
+        createPhysicallyBasedStaticGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
 
     /// Create physically-based quad geometry.
     let createPhysicallyBasedQuadGeometry contextOpt =

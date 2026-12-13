@@ -2136,8 +2136,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable ShadowSlotsTime : int64 // the time by which shadow slots are used, advancing once per frame
           ShadowCascadeLayersCleared : VkImage voption array // per cascade layer, the image holding just a clear there
           CubeMapGeometry : CubeMapGeometry
-          BillboardGeometry : PhysicallyBasedGeometry
+          FullScreenGeometry : PhysicallyBasedGeometry
           QuadGeometry : PhysicallyBasedGeometry
+          BillboardGeometry : PhysicallyBasedGeometry
           WaterGeometry : PhysicallyBasedGeometry
           TerrainGeometries : Dictionary<TerrainGeometryDescriptor, Dictionary<TerrainPatchDescriptor, PhysicallyBasedGeometry>>
           TerrainGeometriesUtilized : TerrainGeometryDescriptor HashSet
@@ -6020,7 +6021,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         PhysicallyBased.drawFilterGaussianEsmSurface
                             (v2 (1.0f / single shadowResolution.X) 0.0f) renderer.LightingConfig.LightShadowRadius
                             shadowColorTexture.LayerViews[shadowTextureIndex] renderer.FilteredSampler gaussianEsmTexture.ImageView shadowResolution
-                            renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                            renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
 
                         // filter shadows on the y
@@ -6028,7 +6029,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         PhysicallyBased.drawFilterGaussianEsmSurface
                             (v2 0.0f (1.0f / single shadowResolution.Y)) renderer.LightingConfig.LightShadowRadius
                             gaussianEsmTexture.ImageView renderer.FilteredSampler shadowColorTexture.LayerViews[shadowTextureIndex] shadowResolution
-                            renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                            renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
 
                     // remember what the slot holds
@@ -6168,7 +6169,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 PhysicallyBased.drawFilterGaussianEsmSurface
                     (v2 (1.0f / single shadowResolution.X) 0.0f) renderer.LightingConfig.LightShadowRadius
                     shadowColorTexture.ImageView renderer.FilteredSampler gaussianEsmTexture.ImageView shadowResolution
-                    renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // filter vista shadow on the y
@@ -6176,7 +6177,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 PhysicallyBased.drawFilterGaussianEsmSurface
                     (v2 0.0f (1.0f / single shadowResolution.Y)) renderer.LightingConfig.LightShadowRadius
                     gaussianEsmTexture.ImageView renderer.FilteredSampler shadowColorTexture.ImageView shadowResolution
-                    renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // keep vista shadow with its flipped matrix
@@ -6247,7 +6248,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 PhysicallyBased.drawFilterGaussianEsmSurface
                                     (v2 (1.0f / single shadowResolution.X) 0.0f) renderer.LightingConfig.LightShadowRadius
                                     shadowCascadeArray.LayerViews[shadowCascadeLevel] renderer.FilteredSampler gaussianEsmArrayTexture.LayerViews[shadowCascadeLevel] shadowResolution
-                                    renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                                 Hl.recordTransitionLayout true 1 shadowCascadeLevel 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead gaussianEsmArrayTexture.Image renderer.VulkanContext.RenderCommandBuffer
 
                                 // filter shadows on the y
@@ -6255,7 +6256,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 PhysicallyBased.drawFilterGaussianEsmSurface
                                     (v2 0.0f (1.0f / single shadowResolution.Y)) renderer.LightingConfig.LightShadowRadius
                                     gaussianEsmArrayTexture.LayerViews[shadowCascadeLevel] renderer.FilteredSampler shadowCascadeArray.LayerViews[shadowCascadeLevel] shadowResolution
-                                    renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
+                                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                                 Hl.recordTransitionLayout true 1 shadowCascadeLevel 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead shadowCascadeArray.Image renderer.VulkanContext.RenderCommandBuffer
 
                             // remember the utilized index for the next frame
@@ -6906,7 +6907,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Weather.drawSurfaceWeather
                     eyeCenter view geometryProjection surfaceWeather.Wetness surfaceWeather.SnowCover surfaceWeather.SnowColor renderer.ObstructionOpt renderer.ObstructionColorTexture
                     depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture renderer.UnfilteredSampler
-                    attachments geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.SurfaceWeatherPipeline renderer.VulkanContext
+                    attachments geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.SurfaceWeatherPipeline renderer.VulkanContext
                 (attachments.WeatheredAlbedoPlusTexture, attachments.WeatheredMaterialTexture, attachments.WeatheredNormalPlusTexture, attachments.WeatheredClearCoatPlusTexture)
             | Some _ | None -> (albedoPlusTexture, materialTexture, normalPlusTexture, clearCoatPlusTexture)
 
@@ -6926,7 +6927,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             depthTexture albedoPlusTexture materialTexture normalPlusTexture subdermalPlusTexture scatterPlusTexture clearCoatPlusTexture userDefinedBufferTexture shadowTextureArray shadowMapArray shadowCascades shadowVistas
             lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) shadowNear renderer.ShadowMatricesFlipped
             renderer.UnfilteredSampler renderer.FilteredSampler
-            geometryResolution renderer.RenderPassIndex renderer.QuadGeometry lightAccumTexture renderer.PhysicallyBasedPipelines.DeferredLighting3dPipeline renderer.VulkanContext
+            geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry lightAccumTexture renderer.PhysicallyBasedPipelines.DeferredLighting3dPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lightAccumTexture renderer.VulkanContext.RenderCommandBuffer
 
         // setup fogging textures and viewport
@@ -6947,7 +6948,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     depthTexture shadowTextureArray shadowMapArray shadowCascades shadowVistas renderer.FogNoiseTexture lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
                     lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
                     renderer.ShadowMatricesFlipped renderer.UnfilteredSampler renderer.FilteredSampler renderer.NoiseSampler fogAccumTexture
-                    geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredFogging3dPipeline renderer.VulkanContext
+                    geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredFogging3dPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead fogAccumTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // deferred render down-sample filter quad to down-sample texture
@@ -6957,7 +6958,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite downSampleDepthTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawFilterDownSampleSurface
                     fogAccumTexture depthTexture renderer.FilteredSampler downSampleColorTexture.ImageView downSampleDepthTexture.ImageView
-                    (geometryResolution / 2) renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterBilateralDownSamplePipeline renderer.VulkanContext
+                    (geometryResolution / 2) renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBilateralDownSamplePipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead downSampleColorTexture renderer.VulkanContext.RenderCommandBuffer
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead downSampleDepthTexture renderer.VulkanContext.RenderCommandBuffer
 
@@ -6966,7 +6967,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite upSampleColorTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawFilterUpSampleSurface
                     downSampleColorTexture downSampleDepthTexture depthTexture renderer.FilteredSampler upSampleColorTexture.ImageView
-                    geometryResolution renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterBilateralUpSamplePipeline renderer.VulkanContext
+                    geometryResolution renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBilateralUpSamplePipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead upSampleColorTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // blit up-sample texture to fog accum texture
@@ -6993,7 +6994,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     eyeCenter view geometryProjection lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses
                     lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
                     renderTasks.Lights.Count depthTexture normalPlusTexture renderer.UnfilteredSampler lightMappingTexture
-                    geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredLightMappingPipeline renderer.VulkanContext
+                    geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredLightMappingPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lightMappingTexture renderer.VulkanContext.RenderCommandBuffer
                 lightMappingTexture
 
@@ -7005,7 +7006,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ambientTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredAmbientSurface
             eyeCenter view geometryProjection lightMapFallback.AmbientColor lightMapFallback.AmbientBrightness lightMapAmbientColors lightMapAmbientBrightnesses depthTexture lightMappingTexture renderer.UnfilteredSampler ambientTexture
-            geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredAmbientPipeline renderer.VulkanContext
+            geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredAmbientPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ambientTexture renderer.VulkanContext.RenderCommandBuffer
 
         // run irradiance pass
@@ -7013,7 +7014,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite irradianceTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredIrradianceSurface
             eyeCenter view geometryProjection depthTexture normalPlusTexture lightMappingTexture lightMapFallback.IrradianceMap lightMapIrradianceMaps renderer.UnfilteredSampler renderer.FilteredSampler irradianceTexture
-            geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredIrradiancePipeline renderer.VulkanContext
+            geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredIrradiancePipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead irradianceTexture renderer.VulkanContext.RenderCommandBuffer
 
         // run environment filter pass
@@ -7022,7 +7023,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         PhysicallyBased.drawPhysicallyBasedDeferredEnvironmentFilterSurface
             eyeCenter view geometryProjection lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses
             depthTexture materialTexture normalPlusTexture clearCoatPlusTexture lightMappingTexture lightMapFallback.EnvironmentFilterMap lightMapEnvironmentFilterMaps renderer.UnfilteredSampler renderer.FilteredSampler environmentFilterTexture
-            geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredEnvironmentFilterPipeline renderer.VulkanContext
+            geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredEnvironmentFilterPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead environmentFilterTexture renderer.VulkanContext.RenderCommandBuffer
 
         // run ssao pass
@@ -7039,7 +7040,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     eyeCenter view geometryProjection
                     renderer.LightingConfig.SsaoIntensity renderer.LightingConfig.SsaoBias renderer.LightingConfig.SsaoRadius renderer.LightingConfig.SsaoDistanceMax renderer.RendererConfig.SsaoSampleCount
                     depthTexture normalPlusTexture renderer.UnfilteredSampler ssaoUnfilteredTexture
-                    ssaoResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsaoPipeline renderer.VulkanContext
+                    ssaoResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredSsaoPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssaoUnfilteredTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // filter deferred ssao
@@ -7047,7 +7048,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssaoFilteredTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawFilterBoxSurface
                     ssaoUnfilteredTexture renderer.UnfilteredSampler ssaoFilteredTexture ssaoResolution
-                    renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterBox1dPipeline renderer.VulkanContext
+                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBox1dPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssaoFilteredTexture renderer.VulkanContext.RenderCommandBuffer
                 ssaoFilteredTexture
 
@@ -7074,7 +7075,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderer.RendererConfig.SsgiSampleCount renderer.LightingConfig.SsgiSteps frameIndex
                     depthTexture albedoPlusTexture materialTexture normalPlusTexture lightAccumTexture ambientTexture irradianceTexture ssaoTexture
                     renderer.UnfilteredSampler ssgiUnfilteredTexture
-                    ssgiResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiPipeline renderer.VulkanContext
+                    ssgiResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssgiUnfilteredTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // accumulate unfiltered ssgi over time when desired so that history holds only traced samples
@@ -7101,7 +7102,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             renderer.LightingConfig.SsgiTemporalBlend renderer.LightingConfig.SsgiTemporalClipGamma historyValid Constants.Render.SsgiTemporalDepthTolerance
                             depthTexture ssgiUnfilteredTexture historyTexture historyDistanceTexture
                             renderer.UnfilteredSampler renderer.FilteredSampler [|resolveTexture.ImageView; resolveDistanceTexture.ImageView|]
-                            ssgiResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiTemporalPipeline renderer.VulkanContext
+                            ssgiResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiTemporalPipeline renderer.VulkanContext
                         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveTexture renderer.VulkanContext.RenderCommandBuffer
                         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveDistanceTexture renderer.VulkanContext.RenderCommandBuffer
 
@@ -7131,7 +7132,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     PhysicallyBased.drawPhysicallyBasedDeferredSsgiFilterSurface
                         (v2 (spacing / single ssgiResolution.X) (spacing / single ssgiResolution.Y))
                         depthTexture normalPlusTexture sourceTexture renderer.UnfilteredSampler targetTexture
-                        ssgiResolution renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiFilterPipeline renderer.VulkanContext
+                        ssgiResolution renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredSsgiFilterPipeline renderer.VulkanContext
                     Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead targetTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // use filtered ssgi, which an even number of passes ends in the unfiltered attachment
@@ -7164,7 +7165,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderer.LightingConfig.SsrlEdgeHorizontalMargin renderer.LightingConfig.SsrlEdgeVerticalMargin
                     renderer.SsrlFrameIndex jitterEnabled
                     depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture lightAccumTexture ambientTexture irradianceTexture
-                    renderer.UnfilteredSampler [|ssrlColorTexture.ImageView; ssrlDistanceTexture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsrlPipeline renderer.VulkanContext
+                    renderer.UnfilteredSampler [|ssrlColorTexture.ImageView; ssrlDistanceTexture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredSsrlPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssrlColorTexture renderer.VulkanContext.RenderCommandBuffer
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssrlDistanceTexture renderer.VulkanContext.RenderCommandBuffer
 
@@ -7191,7 +7192,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         renderer.LightingConfig.SsrlTemporalBlend historyValid Constants.Render.SsrlTemporalDepthTolerance renderer.LightingConfig.SsrlRoughnessCutoff
                         depthTexture materialTexture clearCoatPlusTexture ssrlColorTexture ssrlDistanceTexture historyColorTexture historyDistanceTexture
                         renderer.UnfilteredSampler renderer.FilteredSampler [|resolveColorTexture.ImageView; resolveDistanceTexture.ImageView|]
-                        geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredSsrlTemporalPipeline renderer.VulkanContext
+                        geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredSsrlTemporalPipeline renderer.VulkanContext
                     Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveColorTexture renderer.VulkanContext.RenderCommandBuffer
                     Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead resolveDistanceTexture renderer.VulkanContext.RenderCommandBuffer
 
@@ -7221,7 +7222,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             eyeCenter view geometryProjection renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostScalar
             (if ssrlEnabled then 1 else 0)
             depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture userDefinedBufferTexture lightAccumTexture renderer.BrdfTexture ambientTexture irradianceTexture environmentFilterTexture ssaoTexture ssgiTexture ssrlTexture
-            renderer.UnfilteredSampler renderer.FilteredSampler [|colorTexture.ImageView; depth2Texture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredColoringPipeline renderer.VulkanContext
+            renderer.UnfilteredSampler renderer.FilteredSampler [|colorTexture.ImageView; depth2Texture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredColoringPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depth2Texture renderer.VulkanContext.RenderCommandBuffer
 
@@ -7238,7 +7239,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             eyeCenter view geometryProjection fogEnabled fogType renderer.LightingConfig.FogStart renderer.LightingConfig.FogFinish renderer.LightingConfig.FogDensity renderer.LightingConfig.FogColor
             renderer.LightingConfig.FogVarianceOffset renderer.LightingConfig.FogVariance renderer.LightingConfig.FogVarianceScale renderer.LightingConfig.FogBaseHeight fogHeightFalloff fogObstructionOpt
             depth2Texture userDefinedBufferTexture colorTexture fogAccumTexture renderer.FogNoiseTexture renderer.ObstructionColorTexture renderer.UnfilteredSampler renderer.NoiseSampler compositionTexture
-            geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredCompositionPipeline renderer.VulkanContext
+            geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredCompositionPipeline renderer.VulkanContext
 
         // attempt to render atmosphere, otherwise sky box, to composition attachment, fogging it as distance fog fogs
         // what's infinitely far away
@@ -7251,13 +7252,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let atmosphereStruct = VulkanRenderer3d.makeAtmosphereStruct atmosphere lightningOpt skyFogColor skyFogParams skyFogHeight
             Atmosphere.drawAtmosphereClouds
                 eyeCenter view geometryProjection atmosphereStruct renderer.AtmosphereLookups renderer.FilteredSampler renderer.NoiseSampler
-                renderer.RenderPassIndex renderer.QuadGeometry renderer.AtmosphereCloudsPipeline renderer.VulkanContext
+                renderer.RenderPassIndex renderer.FullScreenGeometry renderer.AtmosphereCloudsPipeline renderer.VulkanContext
             let lookups = renderer.AtmosphereLookups
             PhysicallyBased.drawPhysicallyBasedDeferredAtmosphereSurface
                 eyeCenter view geometryProjection atmosphereStruct
                 depth2Texture fogAccumTexture lookups.TransmittanceTexture lookups.MultiScatteringTexture lookups.CloudTexture lookups.CloudDistanceTexture
                 renderer.UnfilteredSampler renderer.FilteredSampler compositionTexture
-                geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.PhysicallyBasedPipelines.DeferredAtmospherePipeline renderer.VulkanContext
+                geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredAtmospherePipeline renderer.VulkanContext
         | None ->
             match skyBoxOpt with
             | Some (cubeMapColor, cubeMapBrightness, cubeMap, _) ->
@@ -7385,26 +7386,26 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite bloomExtractTexture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterBloomExtractSurface
                 renderer.LightingConfig.BloomThreshold compositionTexture renderer.FilteredSampler bloomExtractTexture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterBloomExtractPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBloomExtractPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead bloomExtractTexture renderer.VulkanContext.RenderCommandBuffer
 
             // down-sample bloom textures
             let bloomSampleTextures = renderer.PhysicallyBasedAttachments.BloomSampleAttachments
             PhysicallyBased.drawFilterBloomDownSampleSurfaces
                 renderer.LightingConfig.BloomKarisAverageEnabled geometryResolution bloomExtractTexture renderer.FilteredSampler bloomSampleTextures (geometryResolution / 2)
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterBloomDownSamplePipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBloomDownSamplePipeline renderer.VulkanContext
 
             // up-sample bloom textures
             PhysicallyBased.drawFilterBloomUpSampleSurfaces
                 renderer.LightingConfig.BloomFilterRadius bloomSampleTextures renderer.FilteredSampler geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterBloomUpSamplePipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBloomUpSamplePipeline renderer.VulkanContext
 
             // render bloom apply texture
             let bloomApplyTexture = renderer.PhysicallyBasedAttachments.BloomApplyAttachment
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite bloomApplyTexture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterBloomApplySurface
                 renderer.LightingConfig.BloomStrength bloomSampleTextures[0] compositionTexture renderer.FilteredSampler bloomApplyTexture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterBloomApplyPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBloomApplyPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead bloomApplyTexture renderer.VulkanContext.RenderCommandBuffer
 
             // blit bloom apply texture to composition texture
@@ -7436,7 +7437,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             PhysicallyBased.drawFilterGaussianDofSurface
                 (v2 (1.0f / single geometryResolution.X / 2.0f) 0.0f) renderer.LightingConfig.DepthOfFieldRadius
                 colorHalf0Texture.ImageView renderer.FilteredSampler colorHalf1Texture.ImageView (geometryResolution / 2)
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianDofPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianDofPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorHalf1Texture renderer.VulkanContext.RenderCommandBuffer
 
             // render color half filter 1 on the y
@@ -7444,7 +7445,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             PhysicallyBased.drawFilterGaussianDofSurface
                 (v2 0.0f (1.0f / single geometryResolution.Y / 2.0f)) renderer.LightingConfig.DepthOfFieldRadius
                 colorHalf1Texture.ImageView renderer.FilteredSampler colorHalf0Texture.ImageView (geometryResolution / 2)
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGaussianDofPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianDofPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorHalf0Texture renderer.VulkanContext.RenderCommandBuffer
 
             // render color half filter 0 texture to color full filter 0 texture
@@ -7454,7 +7455,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 eyeCenter view geometryProjection
                 renderer.LightingConfig.DepthOfFieldNearDistance renderer.LightingConfig.DepthOfFieldFarDistance renderer.LightingConfig.DepthOfFieldFocalType.Enumerate renderer.LightingConfig.DepthOfFieldFocalDistance renderer.LightingConfig.DepthOfFieldFocalPoint
                 depthTexture colorHalf0Texture compositionTexture renderer.UnfilteredSampler renderer.FilteredSampler colorFull0Texture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterDepthOfFieldPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterDepthOfFieldPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
 
             // blit color full filter 0 texture to composition texture
@@ -7477,7 +7478,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterAutoExposureMeteringSurface
                 compositionTexture renderer.FilteredSampler autoExposureMeteringTexture autoExposureMeteringResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureMeteringPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureMeteringPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
 
             // read back the adapted and metered luminances copied when this frame in flight was last rendered, which the
@@ -7508,7 +7509,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 renderer.LightingConfig.AutoExposurePercentileMin renderer.LightingConfig.AutoExposurePercentileMax
                 adaptedPreviously lightAdaptation darkAdaptation
                 autoExposureMeteringTexture autoExposureLuminanceTexture renderer.UnfilteredSampler autoExposureAdaptationTexture v2iOne
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureAdaptationPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureAdaptationPipeline renderer.VulkanContext
 
             // blit auto-exposure adaptation texture to luminance texture
             Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
@@ -7540,7 +7541,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.LightingConfig.ToneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
             renderer.LightingConfig.ToneMapPower renderer.LightingConfig.ToneMapSaturation renderer.LightingConfig.ToneMapWhitePoint
             compositionTexture autoExposureLuminanceTexture renderer.UnfilteredSampler toneMappingTexture geometryResolution
-            renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterToneMappingPipeline renderer.VulkanContext
+            renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterToneMappingPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
 
         // apply smaa filter when desired
@@ -7554,7 +7555,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             PhysicallyBased.drawFilterSmaaEdgeDetectionSurface
                 renderer.RendererConfig.SmaaEdgeDetection.Enumerate renderer.RendererConfig.SmaaThreshold texelAngle
                 toneMappingTexture depthTexture renderer.UnfilteredSampler smaaEdgeTexture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterSmaaEdgeDetectionPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead smaaEdgeTexture renderer.VulkanContext.RenderCommandBuffer
 
             // run smaa blending weight pass from smaa edge texture to smaa blending weight texture
@@ -7563,7 +7564,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             PhysicallyBased.drawFilterSmaaBlendingWeightSurface
                 renderer.RendererConfig.SmaaSearchSteps renderer.RendererConfig.SmaaSearchStepsDiagonal renderer.RendererConfig.SmaaCornerRounding
                 smaaEdgeTexture renderer.SmaaAreaTexture renderer.SmaaSearchTexture renderer.UnfilteredSampler renderer.FilteredSampler smaaBlendingWeightTexture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterSmaaBlendingWeightPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterSmaaBlendingWeightPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead smaaBlendingWeightTexture renderer.VulkanContext.RenderCommandBuffer
 
             // run smaa neighborhood blending pass from tone-mapping texture to color full 0
@@ -7571,7 +7572,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterSmaaNeighborhoodBlendingSurface
                 toneMappingTexture smaaBlendingWeightTexture renderer.FilteredSampler colorFull0Texture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterSmaaNeighborhoodBlendingPipeline renderer.VulkanContext
 
             // blit from color full 0 back to tone-mapping texture
             Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
@@ -7591,7 +7592,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             PhysicallyBased.drawFilterFxaaSurface
                 renderer.RendererConfig.FxaaSpanMax renderer.RendererConfig.FxaaReduceMinDivisor renderer.RendererConfig.FxaaReduceMulDivisor
                 toneMappingTexture renderer.UnfilteredSampler colorFull0Texture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterFxaaPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterFxaaPipeline renderer.VulkanContext
 
             // blit from color full 0 back to tone-mapping texture
             Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
@@ -7611,7 +7612,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             PhysicallyBased.drawFilterChromaticAberrationSurface
                 renderer.LightingConfig.ChromaticAberrationChannelOffsets renderer.LightingConfig.ChromaticAberrationFocalPoint
                 toneMappingTexture renderer.UnfilteredSampler colorFull0Texture geometryResolution
-                renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterChromaticAberrationPipeline renderer.VulkanContext
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterChromaticAberrationPipeline renderer.VulkanContext
 
             // blit from color full 0 back to tone-mapping texture
             Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
@@ -7642,7 +7643,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 PhysicallyBased.drawFilterGammaCorrectionSurface
                     colorGradeStrength colorGradeLutTexture renderer.FilteredSampler
                     toneMappingTexture renderer.UnfilteredSampler gammaCorrectionTexture geometryResolution
-                    renderer.QuadGeometry renderer.PhysicallyBasedPipelines.FilterGammaCorrectionPipeline renderer.VulkanContext
+                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGammaCorrectionPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gammaCorrectionTexture renderer.VulkanContext.RenderCommandBuffer
                 gammaCorrectionTexture
             else toneMappingTexture
@@ -7717,7 +7718,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 // render lookup tables
                 let atmosphereStruct = VulkanRenderer3d.makeAtmosphereStruct atmosphere None Color.Zero v4Zero v4Zero
                 Atmosphere.drawAtmosphereLookups
-                    atmosphereStruct renderer.FilteredSampler renderer.AtmosphereLookups renderer.QuadGeometry
+                    atmosphereStruct renderer.FilteredSampler renderer.AtmosphereLookups renderer.FullScreenGeometry
                     renderer.AtmosphereTransmittancePipeline renderer.AtmosphereMultiScatteringPipeline renderer.VulkanContext
 
             | None -> ()
@@ -7926,11 +7927,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // create cube map geometry
         let cubeMapGeometry = CubeMap.createCubeMapGeometry true context
 
-        // create physically-based billboard geometry
-        let billboardGeometry = PhysicallyBased.createPhysicallyBasedBillboardGeometry (Some context)
+        // create physically-based full screen geometry
+        let fullScreenGeometry = PhysicallyBased.createPhysicallyBasedFullScreenGeometry (Some context)
 
         // create physically-based quad
         let quadGeometry = PhysicallyBased.createPhysicallyBasedQuadGeometry (Some context)
+
+        // create physically-based billboard geometry
+        let billboardGeometry = PhysicallyBased.createPhysicallyBasedBillboardGeometry (Some context)
 
         // create physically-based water geometry
         let waterGeometry = PhysicallyBased.createPhysicallyBasedWaterGeometry (Some context)
@@ -8178,8 +8182,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               ShadowSlotsTime = 0L
               ShadowCascadeLayersCleared = Array.create (Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels) ValueNone
               CubeMapGeometry = cubeMapGeometry
-              BillboardGeometry = billboardGeometry
+              FullScreenGeometry = fullScreenGeometry
               QuadGeometry = quadGeometry
+              BillboardGeometry = billboardGeometry
               WaterGeometry = waterGeometry
               TerrainGeometries = Dictionary HashIdentity.Structural
               TerrainGeometriesUtilized = HashSet HashIdentity.Structural
@@ -8287,8 +8292,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // destroy omnipresent geometry
             CubeMap.destroyCubeMapGeometry renderer.CubeMapGeometry renderer.VulkanContext
-            PhysicallyBased.destroyPhysicallyBasedGeometry renderer.BillboardGeometry renderer.VulkanContext
+            PhysicallyBased.destroyPhysicallyBasedGeometry renderer.FullScreenGeometry renderer.VulkanContext
             PhysicallyBased.destroyPhysicallyBasedGeometry renderer.QuadGeometry renderer.VulkanContext
+            PhysicallyBased.destroyPhysicallyBasedGeometry renderer.BillboardGeometry renderer.VulkanContext
             PhysicallyBased.destroyPhysicallyBasedGeometry renderer.WaterGeometry renderer.VulkanContext
 
             // destroy terrain geometry
