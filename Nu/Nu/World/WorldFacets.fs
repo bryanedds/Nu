@@ -3583,6 +3583,66 @@ type StaticBillboardFacet () =
         let intersectionOpt = ray.Intersects bounds
         [|Intersection.ofNullable intersectionOpt|]
 
+[<AutoOpen>]
+module DecalFacetExtensions =
+    type Entity with
+        member this.GetDecalAlbedoEnabled world : bool = this.Get (nameof this.DecalAlbedoEnabled) world
+        member this.SetDecalAlbedoEnabled (value : bool) world = this.Set (nameof this.DecalAlbedoEnabled) value world
+        member this.DecalAlbedoEnabled = lens (nameof this.DecalAlbedoEnabled) this this.GetDecalAlbedoEnabled this.SetDecalAlbedoEnabled
+        member this.GetDecalMaterialEnabled world : bool = this.Get (nameof this.DecalMaterialEnabled) world
+        member this.SetDecalMaterialEnabled (value : bool) world = this.Set (nameof this.DecalMaterialEnabled) value world
+        member this.DecalMaterialEnabled = lens (nameof this.DecalMaterialEnabled) this this.GetDecalMaterialEnabled this.SetDecalMaterialEnabled
+        member this.GetDecalNormalEnabled world : bool = this.Get (nameof this.DecalNormalEnabled) world
+        member this.SetDecalNormalEnabled (value : bool) world = this.Set (nameof this.DecalNormalEnabled) value world
+        member this.DecalNormalEnabled = lens (nameof this.DecalNormalEnabled) this this.GetDecalNormalEnabled this.SetDecalNormalEnabled
+        member this.GetDecalSort world : int = this.Get (nameof this.DecalSort) world
+        member this.SetDecalSort (value : int) world = this.Set (nameof this.DecalSort) value world
+        member this.DecalSort = lens (nameof this.DecalSort) this this.GetDecalSort this.SetDecalSort
+
+/// Augments an entity with a decal, projected along its box's local -z onto the static surfaces within the box.
+type DecalFacet () =
+    inherit Facet (false, false, false)
+
+    static let getBoundsMatrix (entity : Entity) world =
+        let mutable transform = entity.GetTransform world
+        Matrix4x4.CreateScale transform.Size * Matrix4x4.CreateTranslation transform.Offset * transform.AffineMatrix
+
+    static member Properties =
+        [define Entity.Size Constants.Engine.DecalSizeDefault
+         define Entity.Material Material.defaultMaterial
+         define Entity.MaterialProperties MaterialProperties.defaultProperties
+         define Entity.DecalAlbedoEnabled true
+         define Entity.DecalMaterialEnabled true
+         define Entity.DecalNormalEnabled true
+         define Entity.DecalSort 0]
+
+    override this.Render (renderPass, entity, world) =
+        if not renderPass.IsShadowPass && not renderPass.IsObstructionPass then
+            World.enqueueRenderMessage3d
+                (RenderDecal
+                    { ModelMatrix = getBoundsMatrix entity world
+                      Presence = entity.GetPresence world
+                      Material = entity.GetMaterial world
+                      MaterialProperties = entity.GetMaterialProperties world
+                      AlbedoEnabled = entity.GetDecalAlbedoEnabled world
+                      MaterialEnabled = entity.GetDecalMaterialEnabled world
+                      NormalEnabled = entity.GetDecalNormalEnabled world
+                      DecalSort = entity.GetDecalSort world
+                      RenderPass = renderPass })
+                world
+
+    override this.GetAttributesInferred (_, _) =
+        AttributesInferred.important Constants.Engine.DecalSizeDefault v3Zero
+
+    override this.Edit (op, entity, world) =
+        match op with
+        | ViewportOverlay _ ->
+            let boundsMatrix = getBoundsMatrix entity world
+            for segment in (box3 (v3Dup -0.5f) v3One).Segments do
+                let segment = segment3 (segment.A.Transform boundsMatrix) (segment.B.Transform boundsMatrix)
+                World.imGuiSegment3d segment 1.0f Color.Yellow world
+        | _ -> ()
+
 /// Augments an entity with an animated billboard.
 type AnimatedBillboardFacet () =
     inherit Facet (false, false, false)

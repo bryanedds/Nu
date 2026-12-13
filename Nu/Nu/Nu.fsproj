@@ -62,6 +62,7 @@
         <Compile Include="Vulkan\VulkanSkyBox.fs" />
         <Compile Include="Vulkan\VulkanPhysicallyBased.fs" />
         <Compile Include="Vulkan\VulkanAtmosphere.fs" />
+        <Compile Include="Vulkan\VulkanDecal.fs" />
         <Compile Include="Vulkan\VulkanWeather.fs" />
         <Compile Include="Sdl\SdlInputBindings.fs" />
         <Compile Include="Sdl\SdlInput.fs" />

@@ -776,6 +776,18 @@ type RenderAtmosphere =
       GroundHeight : single // the scene height at which the atmosphere's ground lies
       RenderPass : RenderPass }
 
+/// Describes how to render a decal, projected along its box's local -z onto the static surfaces within it.
+type RenderDecal =
+    { ModelMatrix : Matrix4x4 // places the unit box centered on the origin that the decal projects through
+      Presence : Presence
+      Material : Material
+      MaterialProperties : MaterialProperties
+      AlbedoEnabled : bool
+      MaterialEnabled : bool // roughness, metallic and ambient occlusion
+      NormalEnabled : bool
+      DecalSort : int // decals of a higher sort draw over those of a lower one
+      RenderPass : RenderPass }
+
 /// Describes how to render rain and snow around the eye.
 type RenderPrecipitation =
     { Wind : Vector3
@@ -1091,6 +1103,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       FogBaseHeight : single // the height at which distance fog has its full density
       FogThickness : single // the height over which distance fog thins, 0 keeping it uniform
       FogObstructing : bool // whether distance fog gathers only in air open to the sky, per the obstruction map
+      DecalsEnabled : bool
       SssEnabled : bool
       SsaoEnabled : bool
       SsaoIntensity : single
@@ -1196,6 +1209,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           FogBaseHeight = Constants.Render.FogBaseHeightDefault
           FogThickness = Constants.Render.FogThicknessDefault
           FogObstructing = Constants.Render.FogObstructingDefault
+          DecalsEnabled = Constants.Render.DecalsEnabledLocalDefault
           SssEnabled = Constants.Render.SssEnabledLocalDefault
           SsaoEnabled = Constants.Render.SsaoEnabledLocalDefault
           SsaoIntensity = Constants.Render.SsaoIntensityDefault
@@ -1264,6 +1278,7 @@ type [<SymbolicExpansion>] Renderer3dConfig =
       LightMappingEnabled : bool
       LightShadowingEnabled : bool
       LightShadowVistaEnabled : bool
+      DecalsEnabled : bool
       SssEnabled : bool
       SsaoEnabled : bool
       SsaoSampleCount : int
@@ -1292,6 +1307,7 @@ type [<SymbolicExpansion>] Renderer3dConfig =
           LightMappingEnabled = Constants.Render.LightMappingEnabledDefault
           LightShadowingEnabled = Constants.Render.LightShadowingEnabledDefault
           LightShadowVistaEnabled = Constants.Render.LightShadowVistaEnabledGlobalDefault
+          DecalsEnabled = Constants.Render.DecalsEnabledGlobalDefault
           SssEnabled = Constants.Render.SssEnabledGlobalDefault
           SsaoEnabled = Constants.Render.SsaoEnabledGlobalDefault
           SsaoSampleCount = Constants.Render.SsaoSampleCountDefault
@@ -1324,6 +1340,7 @@ type RenderMessage3d =
     | DestroyUserDefinedStaticModel of DestroyUserDefinedStaticModel
     | RenderSkyBox of RenderSkyBox
     | RenderAtmosphere of RenderAtmosphere
+    | RenderDecal of RenderDecal
     | RenderPrecipitation of RenderPrecipitation
     | RenderSurfaceWeather of RenderSurfaceWeather
     | RenderWater of RenderWater
@@ -1574,6 +1591,7 @@ type [<CustomEquality; NoComparison; Struct>] private AnimatedModelSurfaceKey =
 type [<ReferenceEquality>] private RenderTasks =
     { SkyBoxes : (Color * single * Color * single * CubeMap AssetTag) List
       Atmospheres : RenderAtmosphere List
+      Decals : struct (PhysicallyBasedMaterial * PhysicallyBasedMaterialProperties * RenderDecal) List
       Precipitations : RenderPrecipitation List
       SurfaceWeathers : RenderSurfaceWeather List
       Lightnings : RenderLightning List
@@ -1602,6 +1620,7 @@ type [<ReferenceEquality>] private RenderTasks =
     static member make () =
         { SkyBoxes = List ()
           Atmospheres = List ()
+          Decals = List ()
           Precipitations = List ()
           SurfaceWeathers = List ()
           Lightnings = List ()
@@ -1631,6 +1650,7 @@ type [<ReferenceEquality>] private RenderTasks =
 
         renderTasks.SkyBoxes.Clear ()
         renderTasks.Atmospheres.Clear ()
+        renderTasks.Decals.Clear ()
         renderTasks.Precipitations.Clear ()
         renderTasks.SurfaceWeathers.Clear ()
         renderTasks.Lightnings.Clear ()
@@ -2084,6 +2104,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable AtmosphereTransmittancePipeline : AtmosphereLookupPipeline
           mutable AtmosphereMultiScatteringPipeline : AtmosphereLookupPipeline
           mutable AtmosphereCloudsPipeline : AtmosphereCloudsPipeline
+          mutable SurfaceDecalPipeline : SurfaceDecalPipeline
+          SurfaceDecalAttachments : SurfaceDecalAttachments
           mutable PrecipitationPipeline : PrecipitationPipeline
           mutable SurfaceWeatherPipeline : SurfaceWeatherPipeline
           mutable LightningPipeline : LightningPipeline
@@ -3483,6 +3505,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Pipeline.reloadShaders renderer.AtmosphereTransmittancePipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.AtmosphereMultiScatteringPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.AtmosphereCloudsPipeline.Pipeline renderer.VulkanContext
+        Pipeline.reloadShaders renderer.SurfaceDecalPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.PrecipitationPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.SurfaceWeatherPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.LightningPipeline.Pipeline renderer.VulkanContext
@@ -4405,6 +4428,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | RenderAtmosphere ra ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks ra.RenderPass renderer
                 renderTasks.Atmospheres.Add ra
+            | RenderDecal rd ->
+                if VulkanRenderer3d.shouldRender frustumInterior frustumExterior rd.RenderPass rd.Presence ((box3 (v3Dup -0.5f) v3One).Transform rd.ModelMatrix) then
+                    let struct (decalMaterial, decalProperties) = VulkanRenderer3d.makePhysicallyBasedMaterial rd.Material rd.MaterialProperties renderer
+                    let renderTasks = VulkanRenderer3d.getRenderTasks rd.RenderPass renderer
+                    renderTasks.Decals.Add struct (decalMaterial, decalProperties, rd)
             | RenderPrecipitation rp ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks rp.RenderPass renderer
                 renderTasks.Precipitations.Add rp
@@ -5291,6 +5319,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Pipeline.beginFrame renderer.AtmosphereTransmittancePipeline.Pipeline
         Pipeline.beginFrame renderer.AtmosphereMultiScatteringPipeline.Pipeline
         Pipeline.beginFrame renderer.AtmosphereCloudsPipeline.Pipeline
+        Pipeline.beginFrame renderer.SurfaceDecalPipeline.Pipeline
         Pipeline.beginFrame renderer.PrecipitationPipeline.Pipeline
         Pipeline.beginFrame renderer.SurfaceWeatherPipeline.Pipeline
         Pipeline.beginFrame renderer.LightningPipeline.Pipeline
@@ -6843,6 +6872,31 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead clearCoatPlusTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead userDefinedBufferTexture renderer.VulkanContext.RenderCommandBuffer
 
+        // project decals onto the geometry buffers' static surfaces when enabled, lower sorts first so that higher ones
+        // draw over them, the passes that follow reading the decal geometry buffers in place of the originals
+        let (albedoPlusTexture, materialTexture, normalPlusTexture) =
+            if  renderer.RendererConfig.DecalsEnabled &&
+                renderer.LightingConfig.DecalsEnabled &&
+                renderTasks.Decals.Count > 0 then
+                let decals =
+                    renderTasks.Decals
+                    |> Seq.sortBy (fun struct (_, _, decal) -> decal.DecalSort)
+                    |> Seq.map (fun struct (material, properties, decal) ->
+                        { Model = decal.ModelMatrix
+                          Material = material
+                          MaterialProperties = properties
+                          AlbedoEnabled = decal.AlbedoEnabled
+                          MaterialEnabled = decal.MaterialEnabled
+                          NormalEnabled = decal.NormalEnabled })
+                    |> Seq.toArray
+                let attachments = renderer.SurfaceDecalAttachments
+                Decal.drawSurfaceDecals
+                    eyeCenter view geometryProjection decals
+                    depthTexture albedoPlusTexture materialTexture normalPlusTexture renderer.UnfilteredSampler renderer.MaterialSamplers[4]
+                    attachments geometryResolution renderer.RenderPassIndex renderer.CubeMapGeometry renderer.SurfaceDecalPipeline renderer.VulkanContext
+                (attachments.DecalAlbedoPlusTexture, attachments.DecalMaterialTexture, attachments.DecalNormalPlusTexture)
+            else (albedoPlusTexture, materialTexture, normalPlusTexture)
+
         // weather the geometry buffers' surfaces when the top-level weather wets them or covers them in snow, the
         // passes that follow reading the weathered buffers in place of the originals
         let (albedoPlusTexture, materialTexture, normalPlusTexture, clearCoatPlusTexture) =
@@ -7646,6 +7700,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let cloudResolution = geometryViewport.Bounds.Size / max Constants.Render.AtmosphereCloudResolutionDivisor 1
         Atmosphere.updateAtmosphereCloudAttachmentsSize
             (max cloudResolution.X 1) (max cloudResolution.Y 1) renderer.AtmosphereLookups renderer.VulkanContext
+        Decal.updateSurfaceDecalAttachmentsSize
+            geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y renderer.SurfaceDecalAttachments renderer.VulkanContext
         Weather.updateSurfaceWeatherAttachmentsSize
             geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y renderer.SurfaceWeatherAttachments renderer.VulkanContext
 
@@ -7826,6 +7882,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let obstructionResolution = max Constants.Render.ObstructionResolution 1
         let obstructionColorTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rg32f Rg obstructionResolution obstructionResolution context
         let obstructionDepthTexture = Attachment.createDepthAttachment VkImageUsageFlags.None obstructionResolution obstructionResolution context
+
+        // create surface decal attachments and pipeline, sized to the geometry viewport each frame
+        let surfaceDecalAttachments = Decal.createSurfaceDecalAttachments 1 1 context
+        let surfaceDecalPipeline = Decal.createSurfaceDecalPipeline surfaceDecalAttachments context
 
         // create precipitation pipeline
         let precipitationPipeline = Weather.createPrecipitationPipeline compositionTexture.ImageFormat depthBufferTexture.ImageFormat context
@@ -8086,6 +8146,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               AtmosphereTransmittancePipeline = atmosphereTransmittancePipeline
               AtmosphereMultiScatteringPipeline = atmosphereMultiScatteringPipeline
               AtmosphereCloudsPipeline = atmosphereCloudsPipeline
+              SurfaceDecalPipeline = surfaceDecalPipeline
+              SurfaceDecalAttachments = surfaceDecalAttachments
               PrecipitationPipeline = precipitationPipeline
               SurfaceWeatherPipeline = surfaceWeatherPipeline
               LightningPipeline = lightningPipeline
@@ -8210,6 +8272,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Atmosphere.destroyAtmosphereLookupPipeline renderer.AtmosphereTransmittancePipeline renderer.VulkanContext
             Atmosphere.destroyAtmosphereLookupPipeline renderer.AtmosphereMultiScatteringPipeline renderer.VulkanContext
             Atmosphere.destroyAtmosphereCloudsPipeline renderer.AtmosphereCloudsPipeline renderer.VulkanContext
+            Decal.destroySurfaceDecalPipeline renderer.SurfaceDecalPipeline renderer.VulkanContext
+            Decal.destroySurfaceDecalAttachments renderer.SurfaceDecalAttachments renderer.VulkanContext
             Weather.destroyPrecipitationPipeline renderer.PrecipitationPipeline renderer.VulkanContext
             Weather.destroySurfaceWeatherPipeline renderer.SurfaceWeatherPipeline renderer.VulkanContext
             Weather.destroyLightningPipeline renderer.LightningPipeline renderer.VulkanContext

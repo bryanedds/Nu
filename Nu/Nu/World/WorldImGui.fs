@@ -1629,6 +1629,7 @@ module WorldImGui =
                 let mutable fogBaseHeight = lighting3dConfig.FogBaseHeight
                 let mutable fogThickness = lighting3dConfig.FogThickness
                 let mutable fogObstructing = lighting3dConfig.FogObstructing
+                let mutable decalsEnabled = lighting3dConfig.DecalsEnabled
                 let mutable sssEnabled = lighting3dConfig.SssEnabled
                 let mutable ssaoEnabled = lighting3dConfig.SsaoEnabled
                 let mutable ssaoIntensity = lighting3dConfig.SsaoIntensity
@@ -1758,6 +1759,8 @@ module WorldImGui =
                     lighting3dEdited <- ImGui.InputFloat ("Fog Base Height", &fogBaseHeight, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.InputFloat ("Fog Thickness", &fogThickness, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.Checkbox ("Fog Obstructing", &fogObstructing) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.CollapsingHeader "Decals" then
+                    lighting3dEdited <- ImGui.Checkbox ("Decals Enabled", &decalsEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Sub-Surface Scattering" then
                     lighting3dEdited <- ImGui.Checkbox ("Sss Enabled", &sssEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Screen-Space Ambient Occlusion" then
@@ -1874,6 +1877,7 @@ module WorldImGui =
                           FogBaseHeight = fogBaseHeight
                           FogThickness = max fogThickness 0.0f
                           FogObstructing = fogObstructing
+                          DecalsEnabled = decalsEnabled
                           SssEnabled = sssEnabled
                           SsaoEnabled = ssaoEnabled
                           SsaoIntensity = ssaoIntensity

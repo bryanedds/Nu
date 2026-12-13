@@ -23,6 +23,7 @@ type VulkanBlend =
     | VulkanSummation
     | VulkanOverwrite
     | VulkanTransmissive // adds the source to the destination scaled by the source alpha, keeping the destination alpha
+    | VulkanOverlay // blends the source over the destination by the source alpha, keeping the destination alpha
     | VulkanImGui
 
     /// Make blend attachment.
@@ -54,6 +55,11 @@ type VulkanBlend =
             Hl.makeBlendAttachment
                 (Some
                     (VkBlendFactor.One, VkBlendFactor.SrcAlpha,
+                     VkBlendFactor.Zero, VkBlendFactor.One))
+        | VulkanOverlay ->
+            Hl.makeBlendAttachment
+                (Some
+                    (VkBlendFactor.SrcAlpha, VkBlendFactor.OneMinusSrcAlpha,
                      VkBlendFactor.Zero, VkBlendFactor.One))
         | VulkanImGui ->
             Hl.makeBlendAttachment

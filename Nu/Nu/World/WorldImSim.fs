@@ -786,6 +786,12 @@ module WorldImSim =
         static member doStaticBillboard name args world = World.doEntity<StaticBillboardDispatcher> name args world
 
         /// <summary>
+        /// ImSim declare a decal with the given arguments.
+        /// See <see cref="DecalDispatcher" />.
+        /// </summary>
+        static member doDecal name args world = World.doEntity<DecalDispatcher> name args world
+
+        /// <summary>
         /// ImSim declare an animated billboard with the given arguments.
         /// See <see cref="AnimatedBillboardDispatcher" />.
         /// </summary>
