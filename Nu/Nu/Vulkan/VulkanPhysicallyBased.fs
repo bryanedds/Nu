@@ -1577,14 +1577,40 @@ module PhysicallyBased =
         // fin
         (vertexData, indexData, bounds)
 
+    /// Attempt to create texture data from a texture embedded in an assimp scene, as its *0 file path refers to its first.
+    let tryCreateTextureDataEmbedded (scene : Assimp.Scene) (textureFilePath : string) =
+        match Int32.TryParse (textureFilePath.Substring 1) with
+        | (true, textureIndex) when textureIndex >= 0 && textureIndex < scene.TextureCount ->
+            let texture = scene.Textures[textureIndex]
+            if texture.IsCompressed then
+                TextureData.tryCreateFromBytes texture.CompressedData
+            elif texture.HasNonCompressedData then
+                let bytes = Array.zeroCreate<byte> (texture.Width * texture.Height * 4)
+                for i in 0 .. dec texture.NonCompressedData.Length do
+                    let texel = texture.NonCompressedData[i]
+                    bytes[i * 4] <- texel.B
+                    bytes[i * 4 + 1] <- texel.G
+                    bytes[i * 4 + 2] <- texel.R
+                    bytes[i * 4 + 3] <- texel.A
+                Some (TextureDataDotNet (TextureMetadata.make texture.Width texture.Height, bytes))
+            else None
+        | (_, _) -> None
+
     /// Create physically-based material from an assimp mesh, falling back on defaults in case of missing textures.
     /// Uses file name-based inferences to look for texture files in case the ones that were hard-coded in the model
-    /// files can't be located.
+    /// files can't be located. Textures embedded in the model, as in a glb file, are referred to as *0, *1 and so on.
     /// Thread-safe if contextOpt = None.
-    let createPhysicallyBasedMaterial dirPath defaultMaterial (textureClient : TextureClient) (material : Assimp.Material) contextOpt =
+    let createPhysicallyBasedMaterial (modelFilePath : string) defaultMaterial (textureClient : TextureClient) (scene : Assimp.Scene) (material : Assimp.Material) contextOpt =
 
         // compute the directory string to prefix to a local asset file path
+        let dirPath = PathF.GetDirectoryName modelFilePath
         let dirPrefix = if dirPath <> "" then dirPath + "/" else ""
+
+        // create a texture from its file or else from the model when embedded there
+        let tryCreateTexture (textureFilePath : string) context =
+            if textureFilePath.StartsWith "*"
+            then textureClient.TryCreateTextureEmbedded modelFilePath textureFilePath (fun () -> tryCreateTextureDataEmbedded scene textureFilePath) RenderThread context
+            else textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression textureFilePath) (dirPrefix + textureFilePath) RenderThread context
 
         // attempt to load albedo info
         let albedo =
@@ -1598,7 +1624,7 @@ module PhysicallyBased =
                 if isNull albedoTextureSlotB.FilePath then ""
                 else albedoTextureSlotB.FilePath
             else albedoTextureSlotA.FilePath
-        if albedoTextureSlotFilePath <> "" then
+        if albedoTextureSlotFilePath <> "" && not (albedoTextureSlotFilePath.StartsWith "*") then // NOTE: embedded textures aren't files.
             albedoTextureSlotFilePath <- PathF.Normalize albedoTextureSlotFilePath
             let individualPaths = albedoTextureSlotFilePath.Split "/"
             let possibleFilePaths =
@@ -1620,7 +1646,7 @@ module PhysicallyBased =
         let albedoTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression albedoTextureSlotFilePath) (dirPrefix + albedoTextureSlotFilePath) RenderThread context with
+                match tryCreateTexture albedoTextureSlotFilePath context with
                 | Right texture -> texture
                 | Left _ -> defaultMaterial.AlbedoTexture
             | None -> defaultMaterial.AlbedoTexture
@@ -1680,28 +1706,28 @@ module PhysicallyBased =
         let roughnessTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression roughnessTextureSlot.FilePath) (dirPrefix + roughnessTextureSlot.FilePath) RenderThread context with
+                match tryCreateTexture roughnessTextureSlot.FilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression gTextureFilePath) (dirPrefix + gTextureFilePath) RenderThread context with
+                    match tryCreateTexture gTextureFilePath context with
                     | Right texture -> texture
                     | Left _ ->
-                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression sTextureFilePath) (dirPrefix + sTextureFilePath) RenderThread context with
+                        match tryCreateTexture sTextureFilePath context with
                         | Right texture -> texture
                         | Left _ ->
-                            match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression g_mTextureFilePath) (dirPrefix + g_mTextureFilePath) RenderThread context with
+                            match tryCreateTexture g_mTextureFilePath context with
                             | Right texture -> texture
                             | Left _ ->
-                                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression g_m_aoTextureFilePath) (dirPrefix + g_m_aoTextureFilePath) RenderThread context with
+                                match tryCreateTexture g_m_aoTextureFilePath context with
                                 | Right texture -> texture
                                 | Left _ ->
-                                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression roughnessTextureFilePath) (dirPrefix + roughnessTextureFilePath) RenderThread context with
+                                    match tryCreateTexture roughnessTextureFilePath context with
                                     | Right texture -> texture
                                     | Left _ ->
-                                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression rmTextureFilePath) (dirPrefix + rmTextureFilePath) RenderThread context with
+                                        match tryCreateTexture rmTextureFilePath context with
                                         | Right texture -> texture
                                         | Left _ ->
-                                            match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression rmaTextureFilePath) (dirPrefix + rmaTextureFilePath) RenderThread context with
+                                            match tryCreateTexture rmaTextureFilePath context with
                                             | Right texture -> texture
                                             | Left _ -> defaultMaterial.RoughnessTexture
             | None -> defaultMaterial.RoughnessTexture
@@ -1715,28 +1741,28 @@ module PhysicallyBased =
         let metallicTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression metallicTextureSlot.FilePath) (dirPrefix + metallicTextureSlot.FilePath) RenderThread context with
+                match tryCreateTexture metallicTextureSlot.FilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression mTextureFilePath) (dirPrefix + mTextureFilePath) RenderThread context with
+                    match tryCreateTexture mTextureFilePath context with
                     | Right texture -> texture
                     | Left _ ->
-                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression g_mTextureFilePath) (dirPrefix + g_mTextureFilePath) RenderThread context with
+                        match tryCreateTexture g_mTextureFilePath context with
                         | Right texture -> texture
                         | Left _ ->
-                            match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression g_m_aoTextureFilePath) (dirPrefix + g_m_aoTextureFilePath) RenderThread context with
+                            match tryCreateTexture g_m_aoTextureFilePath context with
                             | Right texture -> texture
                             | Left _ ->
-                                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression metallicTextureFilePath) (dirPrefix + metallicTextureFilePath) RenderThread context with
+                                match tryCreateTexture metallicTextureFilePath context with
                                 | Right texture -> texture
                                 | Left _ ->
-                                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression metalnessTextureFilePath) (dirPrefix + metalnessTextureFilePath) RenderThread context with
+                                    match tryCreateTexture metalnessTextureFilePath context with
                                     | Right texture -> texture
                                     | Left _ ->
-                                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression rmTextureFilePath) (dirPrefix + rmTextureFilePath) RenderThread context with
+                                        match tryCreateTexture rmTextureFilePath context with
                                         | Right texture -> texture
                                         | Left _ ->
-                                            match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression rmaTextureFilePath) (dirPrefix + rmaTextureFilePath) RenderThread context with
+                                            match tryCreateTexture rmaTextureFilePath context with
                                             | Right texture -> texture
                                             | Left _ -> defaultMaterial.MetallicTexture
             | None -> defaultMaterial.MetallicTexture
@@ -1753,25 +1779,25 @@ module PhysicallyBased =
         let ambientOcclusionTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression ambientOcclusionTextureSlotFilePath) (dirPrefix + ambientOcclusionTextureSlotFilePath) RenderThread context with
+                match tryCreateTexture ambientOcclusionTextureSlotFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression aoTextureFilePath) (dirPrefix + aoTextureFilePath) RenderThread context with
+                    match tryCreateTexture aoTextureFilePath context with
                     | Right texture -> texture
                     | Left _ ->
-                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression g_m_aoTextureFilePath) (dirPrefix + g_m_aoTextureFilePath) RenderThread context with
+                        match tryCreateTexture g_m_aoTextureFilePath context with
                         | Right texture -> texture
                         | Left _ ->
-                            match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression ambientOcclusionTextureFilePath) (dirPrefix + ambientOcclusionTextureFilePath) RenderThread context with
+                            match tryCreateTexture ambientOcclusionTextureFilePath context with
                             | Right texture -> texture
                             | Left _ ->
-                                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression occlusionTextureFilePath) (dirPrefix + occlusionTextureFilePath) RenderThread context with
+                                match tryCreateTexture occlusionTextureFilePath context with
                                 | Right texture -> texture
                                 | Left _ ->
-                                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression aoTextureFilePath') (dirPrefix + aoTextureFilePath') RenderThread context with
+                                    match tryCreateTexture aoTextureFilePath' context with
                                     | Right texture -> texture
                                     | Left _ ->
-                                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression rmaTextureFilePath) (dirPrefix + rmaTextureFilePath) RenderThread context with
+                                        match tryCreateTexture rmaTextureFilePath context with
                                         | Right texture -> texture
                                         | Left _ -> defaultMaterial.AmbientOcclusionTexture
             | None -> defaultMaterial.AmbientOcclusionTexture
@@ -1785,16 +1811,16 @@ module PhysicallyBased =
         let emissionTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression emissionTextureSlot.FilePath) (dirPrefix + emissionTextureSlot.FilePath) RenderThread context with
+                match tryCreateTexture emissionTextureSlot.FilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression eTextureFilePath) (dirPrefix + eTextureFilePath) RenderThread context with
+                    match tryCreateTexture eTextureFilePath context with
                     | Right texture -> texture
                     | Left _ ->
-                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression emissiveTextureFilePath) (dirPrefix + emissiveTextureFilePath) RenderThread context with
+                        match tryCreateTexture emissiveTextureFilePath context with
                         | Right texture -> texture
                         | Left _ ->
-                            match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression emissionTextureFilePath) (dirPrefix + emissionTextureFilePath) RenderThread context with
+                            match tryCreateTexture emissionTextureFilePath context with
                             | Right texture -> texture
                             | Left _ -> defaultMaterial.EmissionTexture
             | None -> defaultMaterial.EmissionTexture
@@ -1807,13 +1833,13 @@ module PhysicallyBased =
         let normalTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression normalTextureSlot.FilePath) (dirPrefix + normalTextureSlot.FilePath) RenderThread context with
+                match tryCreateTexture normalTextureSlot.FilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression nTextureFilePath) (dirPrefix + nTextureFilePath) RenderThread context with
+                    match tryCreateTexture nTextureFilePath context with
                     | Right texture -> texture
                     | Left _ ->
-                        match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression normalTextureFilePath) (dirPrefix + normalTextureFilePath) RenderThread context with
+                        match tryCreateTexture normalTextureFilePath context with
                         | Right texture -> texture
                         | Left _ -> defaultMaterial.NormalTexture
             | None -> defaultMaterial.NormalTexture
@@ -1840,10 +1866,10 @@ module PhysicallyBased =
         let subdermalTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression subdermalTextureFilePath) (dirPrefix + subdermalTextureFilePath) RenderThread context with
+                match tryCreateTexture subdermalTextureFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression subdermalTextureFilePath') (dirPrefix + subdermalTextureFilePath') RenderThread context with
+                    match tryCreateTexture subdermalTextureFilePath' context with
                     | Right texture -> texture
                     | Left _ -> defaultMaterial.SubdermalTexture
             | None -> defaultMaterial.SubdermalTexture
@@ -1853,10 +1879,10 @@ module PhysicallyBased =
         let finenessTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression finenessTextureFilePath) (dirPrefix + finenessTextureFilePath) RenderThread context with
+                match tryCreateTexture finenessTextureFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression finenessTextureFilePath') (dirPrefix + finenessTextureFilePath') RenderThread context with
+                    match tryCreateTexture finenessTextureFilePath' context with
                     | Right texture -> texture
                     | Left _ -> defaultMaterial.FinenessTexture
             | None -> defaultMaterial.FinenessTexture
@@ -1866,10 +1892,10 @@ module PhysicallyBased =
         let scatterTexture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression scatterTextureFilePath) (dirPrefix + scatterTextureFilePath) RenderThread context with
+                match tryCreateTexture scatterTextureFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression scatterTextureFilePath') (dirPrefix + scatterTextureFilePath') RenderThread context with
+                    match tryCreateTexture scatterTextureFilePath' context with
                     | Right texture -> texture
                     | Left _ -> defaultMaterial.ScatterTexture
             | None -> defaultMaterial.ScatterTexture
@@ -1905,10 +1931,10 @@ module PhysicallyBased =
         let struct (sharedSetting0, sharedImage0Texture) =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression clearCoatTextureFilePath) (dirPrefix + clearCoatTextureFilePath) RenderThread context with
+                match tryCreateTexture clearCoatTextureFilePath context with
                 | Right texture -> struct (1.0f, texture)
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression clearCoatTextureFilePath') (dirPrefix + clearCoatTextureFilePath') RenderThread context with
+                    match tryCreateTexture clearCoatTextureFilePath' context with
                     | Right texture -> struct (1.0f, texture)
                     | Left _ -> struct (0.0f, defaultMaterial.SharedImage0Texture)
             | None -> struct (0.0f, defaultMaterial.SharedImage0Texture)
@@ -1919,10 +1945,10 @@ module PhysicallyBased =
         let struct (sharedSetting1, sharedImage1Texture) =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression clearCoatRoughnessTextureFilePath) (dirPrefix + clearCoatRoughnessTextureFilePath) RenderThread context with
+                match tryCreateTexture clearCoatRoughnessTextureFilePath context with
                 | Right texture -> struct (1.0f, texture)
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression clearCoatRoughnessTextureFilePath') (dirPrefix + clearCoatRoughnessTextureFilePath') RenderThread context with
+                    match tryCreateTexture clearCoatRoughnessTextureFilePath' context with
                     | Right texture -> struct (1.0f, texture)
                     | Left _ -> struct (0.0f, defaultMaterial.SharedImage1Texture)
             | None -> struct (0.0f, defaultMaterial.SharedImage1Texture)
@@ -1933,10 +1959,10 @@ module PhysicallyBased =
         let sharedImage2Texture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression clearCoatNormalTextureFilePath) (dirPrefix + clearCoatNormalTextureFilePath) RenderThread context with
+                match tryCreateTexture clearCoatNormalTextureFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression clearCoatNormalTextureFilePath') (dirPrefix + clearCoatNormalTextureFilePath') RenderThread context with
+                    match tryCreateTexture clearCoatNormalTextureFilePath' context with
                     | Right texture -> texture
                     | Left _ -> defaultMaterial.SharedImage2Texture
             | None -> defaultMaterial.SharedImage2Texture
@@ -1950,30 +1976,30 @@ module PhysicallyBased =
         let userDefinedImage0Texture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression userDefinedImage0TextureFilePath) (dirPrefix + userDefinedImage0TextureFilePath) RenderThread context with
+                match tryCreateTexture userDefinedImage0TextureFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression userDefinedImage0TextureFilePath') (dirPrefix + userDefinedImage0TextureFilePath') RenderThread context with
+                    match tryCreateTexture userDefinedImage0TextureFilePath' context with
                     | Right texture -> texture
                     | Left _ -> defaultMaterial.UserDefinedImage0Texture
             | None -> defaultMaterial.UserDefinedImage0Texture
         let userDefinedImage1Texture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression userDefinedImage1TextureFilePath) (dirPrefix + userDefinedImage1TextureFilePath) RenderThread context with
+                match tryCreateTexture userDefinedImage1TextureFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression userDefinedImage1TextureFilePath') (dirPrefix + userDefinedImage1TextureFilePath') RenderThread context with
+                    match tryCreateTexture userDefinedImage1TextureFilePath' context with
                     | Right texture -> texture
                     | Left _ -> defaultMaterial.UserDefinedImage1Texture
             | None -> defaultMaterial.UserDefinedImage1Texture
         let userDefinedImage2Texture =
             match contextOpt with
             | Some context ->
-                match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression userDefinedImage2TextureFilePath) (dirPrefix + userDefinedImage2TextureFilePath) RenderThread context with
+                match tryCreateTexture userDefinedImage2TextureFilePath context with
                 | Right texture -> texture
                 | Left _ ->
-                    match textureClient.TryCreateTextureFiltered true (Hl.inferTextureCompression userDefinedImage2TextureFilePath') (dirPrefix + userDefinedImage2TextureFilePath') RenderThread context with
+                    match tryCreateTexture userDefinedImage2TextureFilePath' context with
                     | Right texture -> texture
                     | Left _ -> defaultMaterial.UserDefinedImage2Texture
             | None -> defaultMaterial.UserDefinedImage2Texture
@@ -2090,12 +2116,12 @@ module PhysicallyBased =
 
     /// Attempt to create physically-based material from an assimp scene.
     /// Thread-safe if contextOpt = None.
-    let tryCreatePhysicallyBasedMaterials dirPath defaultMaterial textureClient (scene : Assimp.Scene) contextOpt =
+    let tryCreatePhysicallyBasedMaterials modelFilePath defaultMaterial textureClient (scene : Assimp.Scene) contextOpt =
         let mutable errorOpt = None
         let materials = Array.zeroCreate scene.Materials.Count
         for i in 0 .. dec scene.Materials.Count do
             if Option.isNone errorOpt then
-                let (material, properties) = createPhysicallyBasedMaterial dirPath defaultMaterial textureClient scene.Materials[i] contextOpt
+                let (material, properties) = createPhysicallyBasedMaterial modelFilePath defaultMaterial textureClient scene scene.Materials[i] contextOpt
                 materials[i] <- (material, properties)
         match errorOpt with
         | Some error -> Left error
@@ -8632,8 +8658,7 @@ type PhysicallyBasedSceneClient () =
         // attempt to import from assimp scene
         match AssimpContext.TryGetScene filePath with
         | Right scene ->
-            let dirPath = PathF.GetDirectoryName filePath
-            match PhysicallyBased.tryCreatePhysicallyBasedMaterials dirPath defaultMaterial textureClient scene contextOpt with
+            match PhysicallyBased.tryCreatePhysicallyBasedMaterials filePath defaultMaterial textureClient scene contextOpt with
             | Right materials ->
                 let animated = scene.Animations.Count <> 0
                 let geometries =

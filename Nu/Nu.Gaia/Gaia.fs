@@ -103,6 +103,17 @@ module Gaia =
     let mutable private FsiSessionHasProjectCode = false
     let mutable private SplitterFocusIdOpt = Option<uint32>.None
     let mutable private LogStr = ""
+    let mutable private LogCharactersTotal = 0L // how many characters were logged, for reading since a cursor
+    let mutable private McpCallCurrentOpt = Option<McpToolCall * (World -> McpResult) * (SnapshotType * WorldState) list>.None
+    let private McpHttpClient = new Net.Http.HttpClient (Timeout = TimeSpan.FromSeconds Constants.Gaia.McpCallTimeout)
+    let mutable private McpAllowedOriginsStr = ""
+    let mutable private McpClientNameCurrent = "" // the client whose tool call is running, for tools that name it
+    let mutable private McpFrameEnded = false // whether tool calls are done for this frame, as when time was changed
+    let private McpFrameTimes = Queue<DateTimeOffset> ()
+    let mutable private ChatInputStr = ""
+    let mutable private ChatServersShown = false
+    let mutable private ChatEntryCount = 0 // the transcript entries last shown, for scrolling to new ones
+    let private ChatEntriesWrapped = Dictionary<int, single * string * string * string> () // width, text, wrapped and unwrapped text by entry
     let private EntityHierarchyIndexed = List<Entity> () // indexed lookup of hierarchy's displayed entities
     let private PropagationSourcesIndexed = List<Entity> () // indexed lookup of the propagation sources displayed
     let private FsiSessionLateBindingTypes = HashSet<Type> HashIdentity.Reference
@@ -226,79 +237,79 @@ module Gaia =
     let private ImGuiIniFileStr = """
 [Window][Gaia]
 Pos=0,0
-Size=1920,54
+Size=1280,54
 Collapsed=0
 DockId=0x0000000F,0
 
 [Window][Propagation Sources]
-Pos=290,844
-Size=665,236
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,3
 
 [Window][Edit Overlayer]
-Pos=290,844
-Size=665,236
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,2
 
 [Window][Edit Asset Graph]
-Pos=290,844
-Size=665,236
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,1
 
 [Window][Edit Property]
-Pos=290,844
-Size=665,236
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,0
 
 [Window][Log]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,7
 
 [Window][Metrics]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,6
 
 [Window][Interactive]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,5
 
 [Window][Event Tracing]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,4
 
 [Window][Renderer]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,3
 
 [Window][Audio Player]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,2
 
 [Window][Editor]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,1
 
 [Window][Asset Viewer]
-Pos=957,844
-Size=666,236
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,0
 
@@ -318,7 +329,7 @@ Size=694,406
 Collapsed=0
 
 [Window][Are you okay with exiting Gaia?]
-Pos=836,504
+Pos=516,324
 Size=247,71
 Collapsed=0
 
@@ -329,42 +340,42 @@ Collapsed=0
 
 [Window][Viewport]
 Pos=0,0
-Size=1920,1080
+Size=1280,720
 Collapsed=0
 
 [Window][Entity Hierarchy]
 Pos=0,56
-Size=288,786
+Size=288,509
 Collapsed=0
 DockId=0x00000009,0
 
 [Window][Timeline]
-Pos=0,844
-Size=288,236
+Pos=0,567
+Size=288,153
 Collapsed=0
 DockId=0x0000000A,0
 
 [Window][Entity Properties]
-Pos=1625,56
-Size=295,1024
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,3
 
 [Window][Group Properties]
-Pos=1625,56
-Size=295,1024
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,2
 
 [Window][Screen Properties]
-Pos=1625,56
-Size=295,1024
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,1
 
 [Window][Game Properties]
-Pos=1625,56
-Size=295,1024
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,0
 
@@ -464,7 +475,7 @@ Collapsed=0
 
 [Window][WindowOverViewport_11111111]
 Pos=0,0
-Size=1920,1080
+Size=1280,720
 Collapsed=0
 
 [Window][Context Menu]
@@ -478,8 +489,25 @@ Size=665,236
 Collapsed=0
 DockId=0x0000000E,4
 
+[Window][Highlighting modified entities...]
+Pos=699,516
+Size=521,48
+Collapsed=0
+
+[Window][Mcp]
+Pos=0,56
+Size=288,509
+Collapsed=0
+DockId=0x00000009,1
+
+[Window][Chat]
+Pos=290,484
+Size=345,236
+Collapsed=0
+DockId=0x0000000E,4
+
 [Docking][Data]
-DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split=Y
+DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=Y
   DockNode          ID=0x0000000F Parent=0x7C6B3D9B SizeRef=1920,54 HiddenTabBar=1 Selected=0x48908BE7
   DockNode          ID=0x00000010 Parent=0x7C6B3D9B SizeRef=1920,1024 Split=X
     DockNode        ID=0x0000000C Parent=0x00000010 SizeRef=983,1080 Split=X
@@ -519,6 +547,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
     let private concatLog (str : string) =
         truncateLog ()
         LogStr <- LogStr + str
+        LogCharactersTotal <- LogCharactersTotal + int64 str.Length
 
     let private shouldSwallowMouseButton (world : World) =
         let io = ImGui.GetIO ()
@@ -675,13 +704,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         List.exists (fun (entity : Entity) -> entity.GetIs2d world) entities &&
         List.exists (fun (entity : Entity) -> not (entity.GetIs2d world)) entities
 
-    /// Get a group's file path relative to the working directory, if it has one.
     let private tryGetGroupFilePath (group : Group) =
         match Map.tryFind group GroupFilePaths with
         | Some filePath -> Some (PathF.GetRelativePath(TargetDir, filePath).Replace("../", ""))
         | None -> None
 
-    /// Get the existing cache files of an entity at the given group file path, paired with their variant names.
     let private getCacheFiles groupFilePath (entity : Entity) =
         let filePath = World.getCacheResourceFilePath groupFilePath entity ""
         let filePattern = World.getCacheResourceFilePath groupFilePath entity "*"
@@ -695,8 +722,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 let fileName = PathF.GetFileName filePath
                 (fileName.Substring (variantIndex, fileName.Length - variantIndex - variantSuffixLength), filePath)]
 
-    /// Copy or move the cache files of an entity at a group file path to those of another entity at another group file
-    /// path.
     let private relocateCacheFiles move groupFilePath (entity : Entity) groupFilePath' (entity' : Entity) =
         for (variantName, filePath) in getCacheFiles groupFilePath entity do
             let filePath' = World.getCacheResourceFilePath groupFilePath' entity' variantName
@@ -706,19 +731,14 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                     if move then File.Move (filePath, filePath', true) else File.Copy (filePath, filePath', true)
                 with exn -> Log.warn ("Failed to relocate cache file '" + filePath + "' due to: " + scstring exn)
 
-    /// Check that an entity caches its render results, as light probes do their light maps and cascaded lights do their
-    /// vista shadows.
     let private getEntityCaches (entity : Entity) world =
         entity.Has<LightProbeFacet> world ||
         entity.Has<Light3dFacet> world && (entity.GetLightType world).IsCascadedLight
 
-    /// Get the entities that cache their render results among an entity and its descendants.
     let rec private getCachingEntities (entity : Entity) world =
         [if getEntityCaches entity world then entity
          for child in entity.GetChildren world do yield! getCachingEntities child world]
 
-    /// Point the caching entities among copied entities and their descendants at their group's file path and mark their
-    /// render results stale, since they have no cache files of their own.
     let private prepareCopiedCachingEntities (entities : Entity seq) world =
         for entity in entities do
             for cachingEntity in getCachingEntities entity world do
@@ -726,7 +746,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 if cachingEntity.Has<LightProbeFacet> world then cachingEntity.SetProbeStale true world
                 if cachingEntity.Has<Light3dFacet> world then cachingEntity.SetVistaShadowsStale true world
 
-    /// Delete the cache files of the caching entities among an entity and its descendants.
     let private deleteCacheFiles (entity : Entity) world =
         for cachingEntity in getCachingEntities entity world do
             match cachingEntity.GetGroupFilePathOpt world with
@@ -832,8 +851,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             | None -> Some "Cannot unparent an entity when there exists another unparented entity with the same name."
         else None
 
-    /// Rename an entity immediately, moving the cache files of the caching entities among it and its descendants to
-    /// their new paths.
     let private renameEntityImmediate (source : Entity) (destination : Entity) world =
         let cacheMoves =
             [for cachingEntity in getCachingEntities source world do
@@ -1041,6 +1058,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         |> Seq.filter (fun entity -> entity.Has<Freezer3dFacet> world)
         |> Seq.filter (fun entity -> not (entity.GetIgnoreGlobalFreezerCommands world))
         |> Seq.iter (fun freezer -> freezer.SetFrozen false world)
+
+    let private setEntitiesFrozen frozen (entities : Entity seq) world =
+        snapshot (SetEntityFrozen frozen) world
+        for entity in entities do
+            if entity.GetExists world && entity.Has<Freezer3dFacet> world then entity.SetFrozen frozen world
 
     let private synchronizeNav world =
         // TODO: sync nav 2d when it's available.
@@ -1484,6 +1506,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             for entity in entities do entity.AutoBounds world
             true
 
+    let private tryChangeEntityDispatcher dispatcherName (entity : Entity) world =
+        if entity.GetProtection world = Unprotected then
+            snapshot ChangeEntityDispatcher world
+            World.changeEntityDispatcher dispatcherName entity world
+            true
+        else
+            MessageBoxOpt <- Some "Cannot change dispatcher of a protected simulant (such as an entity created by the ImSim or MMCC API)."
+            false
+
     let private propagateEntityStructure entity world =
         snapshot PropagateEntity world
         World.propagateEntityStructure entity world
@@ -1506,19 +1537,22 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 World.clearPropagationTargets entity world
             true
 
+    let private tryReorderEntity up (entity : Entity) world =
+        let peerOpt =
+            if up
+            then World.tryGetPreviousEntity entity world
+            else World.tryGetNextEntity entity world
+        match peerOpt with
+        | Some peer ->
+            snapshot ReorderEntities world
+            World.swapEntityOrders entity peer world
+            true
+        | None -> false
+
     let private tryReorderSelectedEntity up world =
         if String.IsNullOrWhiteSpace EntityHierarchySearchStr then
             match Seq.tryExactlyOne SelectedEntities with
-            | Some entity when entity.GetExists world ->
-                let peerOpt =
-                    if up
-                    then World.tryGetPreviousEntity entity world
-                    else World.tryGetNextEntity entity world
-                match peerOpt with
-                | Some peer ->
-                    snapshot ReorderEntities world
-                    World.swapEntityOrders entity peer world
-                | None -> ()
+            | Some entity when entity.GetExists world -> tryReorderEntity up entity world |> ignore<bool>
             | Some _ | None -> ()
 
     let private cutSelectedEntities wipePropagationTargets world =
@@ -1589,6 +1623,14 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         | entities ->
             snapshot (SetEntityFamilyStatic static_) world
             for entity in entities do setEntityFamilyStatic static_ entity world
+
+    let private setProjectEditMode editModeName (editModeFn : World -> unit) world =
+        ProjectEditMode <- editModeName
+        snapshot (SetEditMode 0) world // snapshot before mode change
+        selectEntities true Set.empty world
+        editModeFn world
+        World.tryProcessSimulants true world
+        snapshot (SetEditMode 1) world // snapshot before after change
 
     let private trySaveSelectedGroup filePath world =
 
@@ -1676,8 +1718,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                           EntitiesModified = World.getEntityLineages entitiesDiffering }
             | None -> ()
 
-    /// Refresh the modifications of only the given entities' families, which is much faster than refreshing those of
-    /// the whole group.
     let private tryRefreshEntityFamiliesModified (entities : Entity seq) (world : World) =
         if world.Functional then
             match EntityModificationsOpt with
@@ -1726,6 +1766,14 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 MessageBoxOpt <- Some ("Could not revert entity due to: " + scstring exn)
                 World.switch worldStateOld world
                 false
+
+    let private getAssetSourceDir () =
+        PathF.GetFullPath (TargetDir + "/../../..")
+
+    let private saveAssetGraph (packageDescriptors : Map<string, PackageDescriptor>) =
+        let assetGraphFilePath = getAssetSourceDir () + "/" + Assets.Global.AssetGraphFilePath
+        let prettyPrinter = (SyntaxAttribute.defaultValue typeof<AssetGraph>).PrettyPrinter
+        File.WriteAllText (assetGraphFilePath, PrettyPrinter.prettyPrint (scstring packageDescriptors) prettyPrinter)
 
     let private tryReloadAssets world =
         let assetSourceDir = TargetDir + "/../../.."
@@ -1920,6 +1968,110 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         tryReloadAssets world
         tryReloadCode initializing world
 
+    let private tryEvalInteractive (inputStr : string) world =
+        let initialEval = InteractiveNeedsInitialization
+        if InteractiveNeedsInitialization then
+
+            // run initialization script
+            let projectDllPathValid = File.Exists ProjectDllPath
+            let initial =
+                "#r \"System.Configuration.ConfigurationManager.dll\"\n" +
+                "#r \"System.Drawing.Common.dll\"\n" +
+                "#r \"FSharp.Core.dll\"\n" +
+                "#r \"FSharp.Compiler.Service.dll\"\n" +
+                "#r \"Astc-Encoder-CSharp.dll\"\n" +
+                "#r \"Box2D.NET.dll\"\n" +
+                "#r \"BCnEncoder.dll\"\n" +
+                "#r \"JoltPhysicsSharp.dll\"\n" +
+                "#r \"AssimpNet.dll\"\n" +
+                "#r \"BulletSharp.dll\"\n" +
+                "#r \"Csv.dll\"\n" +
+                "#r \"DotRecast.Recast.Toolset.dll\"\n" +
+                "#r \"FParsec.dll\"\n" +
+                "#r \"Magick.NET-Q8-AnyCPU.dll\"\n" +
+                "#r \"Pfim.dll\"\n" +
+                "#r \"SDL3-CS.dll\"\n" +
+                "#r \"SDL3_image-CS.dll\"\n" +
+                "#r \"SDL3_mixer-CS.dll\"\n" +
+                "#r \"SDL3_ttf-CS.dll\"\n" +
+                "#r \"TiledSharp.dll\"\n" +
+                "#r \"Twizzle.ImGui-Bundle.NET.dll\"\n" +
+                "#r \"Vortice.ShaderCompiler.dll\"\n" +
+                "#r \"Vortice.Vulkan.dll\"\n" +
+                "#r \"Vortice.VulkanMemoryAllocator.dll\"\n" +
+                "#r \"Prime.dll\"\n" +
+                "#r \"Nu.Math.dll\"\n" +
+                "#r \"Nu.dll\"\n" +
+                "#r \"Nu.Gaia.dll\"\n" +
+                (if projectDllPathValid && not FsiSessionHasProjectCode then "#r \"" + PathF.GetFileName ProjectDllPath + "\"\n" else "") +
+                "open System\n" +
+                "open System.Numerics\n" +
+                "open Prime\n" +
+                "open Nu\n" +
+                "open Nu.Gaia"
+            match FsiSession.EvalInteractionNonThrowing initial with
+            | (Choice1Of2 _, _) -> ()
+            | (Choice2Of2 exn, _) -> Log.error ("Could not initialize fsi eval due to: " + scstring exn)
+
+            // attempt to open template namespace "MyGame", as well as namespace derived from project name
+            if projectDllPathValid then
+                let errorStr = string FsiErrorStream // preserve any existing error
+                let namespaceName = PathF.GetFileNameWithoutExtension (ProjectDllPath.Replace (" ", ""))
+                FsiSession.EvalInteractionNonThrowing ("open " + "MyGame") |> ignore<Choice<_, _> * _>
+                FsiSession.EvalInteractionNonThrowing ("open " + namespaceName) |> ignore<Choice<_, _> * _>
+                FsiErrorStream.GetStringBuilder().Clear() |> ignore<StringBuilder> // ignore any open directive errors
+                FsiErrorStream.Write errorStr // restore previous error string
+
+            // eval initialization finished
+            InteractiveNeedsInitialization <- false
+
+        // attempt to run interactive input
+        if inputStr.Contains (nameof TargetDir) then FsiSession.AddBoundValue (nameof TargetDir, TargetDir)
+        if inputStr.Contains (nameof ProjectDllPath) then FsiSession.AddBoundValue (nameof ProjectDllPath, ProjectDllPath)
+        if inputStr.Contains (nameof SelectedScreen) then FsiSession.AddBoundValue (nameof SelectedScreen, SelectedScreen)
+        if inputStr.Contains (nameof SelectedGroup) then FsiSession.AddBoundValue (nameof SelectedGroup, SelectedGroup)
+        if inputStr.Contains (nameof SelectedEntities) then FsiSession.AddBoundValue (nameof SelectedEntities, SelectedEntities)
+        if inputStr.Contains (nameof world) then FsiSession.AddBoundValue (nameof world, world)
+        if File.Exists Constants.Gaia.InteractiveInputFilePath then
+            File.SetAttributes (Constants.Gaia.InteractiveInputFilePath, FileAttributes.None)
+            File.WriteAllText (Constants.Gaia.InteractiveInputFilePath, inputStr)
+            File.SetAttributes (Constants.Gaia.InteractiveInputFilePath, FileAttributes.ReadOnly)
+        let interactiveInputStr = inputStr + ";;"
+        let result =
+            match FsiSession.EvalInteractionNonThrowing (interactiveInputStr, Constants.Gaia.InteractiveInputFilePath) with
+            | (Choice1Of2 _, _) ->
+                let errorStr = string FsiErrorStream
+                let outStr = string FsiOutStream
+                let outStr =
+                    if initialEval then
+                        let outStr = outStr.Replace ("\r\n> ", "") // TODO: ensure the use of \r\n also works on linux.
+                        let outStrLines = outStr.Split "\r\n"
+                        let outStrLines = Array.filter (fun (line : string) -> not (line.Contains "--> Referenced '")) outStrLines
+                        String.join "\r\n" outStrLines
+                    else outStr
+                if errorStr.Length > 0
+                then InteractiveOutputStr <- InteractiveOutputStr + errorStr
+                else InteractiveOutputStr <- InteractiveOutputStr + Environment.NewLine + outStr
+                if noteFsiSessionLateBindingTypes () then // make any facets or dispatchers defined by the evaluation available, as with code reloading
+                    selectEntities true Set.empty world // NOTE: makes sure old dispatcher doesn't hang around in old cached entity state.
+                    focusPropertyOpt None world // drop any reference to old property type
+                    World.updateLateBindings false FsiSession.DynamicAssemblies world
+                Right (if errorStr.Length > 0 then errorStr else outStr)
+            | (Choice2Of2 exn, diags) ->
+                let exnStr = "Unhandled exception: " + scstring exn
+                InteractiveOutputStr <- InteractiveOutputStr + Environment.NewLine + exnStr
+                let diagsStr = diags |> Array.map _.Message |> String.join Environment.NewLine
+                if diagsStr.Length > 0 then
+                    InteractiveOutputStr <- InteractiveOutputStr + Environment.NewLine + diagsStr
+                Left (if diagsStr.Length > 0 then exnStr + Environment.NewLine + diagsStr else exnStr)
+        InteractiveOutputStr <-
+            InteractiveOutputStr.Split Environment.NewLine
+            |> Array.filter (not << String.IsNullOrWhiteSpace)
+            |> String.join Environment.NewLine
+        FsiErrorStream.GetStringBuilder().Clear() |> ignore<StringBuilder>
+        FsiOutStream.GetStringBuilder().Clear() |> ignore<StringBuilder>
+        result
+
     let private toggleTimeAdvancing (world : World) =
         let wasTimeAdvancing = world.TimeAdvancing
         snapshot (if wasTimeAdvancing then Halt else Advance) world
@@ -1930,6 +2082,1287 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             snapshot Step world
             World.setTimeAdvancing true world
             Stepping <- true
+
+    (* MCP Functions *)
+
+    let private tryDeriveSimulant (address : string) world =
+        let names = address.Trim().Trim('"').Split ('/', StringSplitOptions.RemoveEmptyEntries)
+        let names =
+            if names.Length > 0 && names[0] = Constants.Engine.GameName
+            then names
+            else Array.append [|Constants.Engine.GameName|] names
+        let simulant = World.deriveFromNames names
+        if World.getExists simulant world
+        then Right simulant
+        else Left ("No simulant exists at '" + address + "'.")
+
+    let private tryDeriveEntity address world =
+        match tryDeriveSimulant address world with
+        | Right (:? Entity as entity) -> Right entity
+        | Right _ -> Left ("'" + address + "' isn't an entity.")
+        | Left error -> Left error
+
+    let private tryDeriveEntities addresses world =
+        let entityEirs = List.map (fun address -> tryDeriveEntity address world) addresses
+        match List.tryPick (function Left error -> Some error | Right _ -> None) entityEirs with
+        | Some error -> Left error
+        | None -> Right (List.choose (function Right entity -> Some entity | Left _ -> None) entityEirs)
+
+    let private getAddressStr (simulant : Simulant) =
+        match Array.tail simulant.SimulantAddress.Names with
+        | [||] -> Constants.Engine.GameName
+        | names -> String.join "/" names
+
+    let private getDispatcherName (simulant : Simulant) world =
+        match simulant with
+        | :? Entity as entity -> (entity.GetDispatcher world).GetType().Name
+        | :? Group as group -> (group.GetDispatcher world).GetType().Name
+        | :? Screen as screen -> (screen.GetDispatcher world).GetType().Name
+        | :? Game as game -> (game.GetDispatcher world).GetType().Name
+        | _ -> failwithumf ()
+
+    let private getChildren (simulant : Simulant) world =
+        match simulant with
+        | :? Game -> World.getScreens world |> Seq.cast<Simulant>
+        | :? Screen as screen -> World.getGroups screen world |> Seq.cast<Simulant>
+        | :? Group as group -> World.getEntitiesSovereign group world |> Seq.sortBy (fun entity -> entity.GetOrder world) |> Seq.cast<Simulant>
+        | :? Entity as entity -> World.getEntityChildren entity world |> Seq.sortBy (fun entity -> entity.GetOrder world) |> Seq.cast<Simulant>
+        | _ -> Seq.empty
+
+    let private getEntityRoots (entities : Entity list) =
+        let isDescendant (ancestor : Entity) (entity : Entity) =
+            let ancestorNames = ancestor.EntityAddress.Names
+            let entityNames = entity.EntityAddress.Names
+            entityNames.Length > ancestorNames.Length && Array.sub entityNames 0 ancestorNames.Length = ancestorNames
+        entities
+        |> List.distinct
+        |> List.filter (fun entity -> not (List.exists (fun ancestor -> isDescendant ancestor entity) entities))
+
+    let private pageLines (lines : string seq) offsetOpt =
+        let lines = Array.ofSeq lines
+        let offset = min lines.Length (max 0 (Option.defaultValue 0 offsetOpt))
+        let page = lines |> Array.skip offset |> Array.truncate Constants.Gaia.McpPageLines
+        let rest = lines.Length - offset - page.Length
+        let pageStr = if Array.isEmpty page then "(None)" else String.join "\n" page
+        if rest > 0
+        then pageStr + "\n[" + string rest + " more; call again with offset " + string (offset + page.Length) + ".]"
+        else pageStr
+
+    let private tryFindPropertyDescriptor propertyName simulant world =
+        SimulantPropertyDescriptor.getPropertyDescriptors simulant world
+        |> Seq.tryFind (fun (propertyDescriptor : PropertyDescriptor) -> propertyDescriptor.PropertyName = propertyName)
+
+    let private getPropertyValueStr (propertyDescriptor : PropertyDescriptor) simulant world =
+        let converter = SymbolicConverter (false, None, propertyDescriptor.PropertyType, ToSymbolMemo, OfSymbolMemo)
+        let propertyValueUntruncated = getPropertyValue propertyDescriptor simulant world
+        let propertyValue =
+            if propertyDescriptor.PropertyName = Constants.Engine.ModelPropertyName then
+                match World.tryTruncateModel propertyValueUntruncated simulant world with
+                | Some truncatedValue -> truncatedValue
+                | None -> propertyValueUntruncated
+            else propertyValueUntruncated
+        let propertyValueSymbol = converter.ConvertTo (propertyValue, typeof<Symbol>) :?> Symbol
+        PrettyPrinter.prettyPrintSymbol propertyValueSymbol PrettyPrinter.defaultPrinter
+
+    let private trySetPropertyValueStr propertyName (propertyValueStr : string) simulant world =
+        match tryFindPropertyDescriptor propertyName simulant world with
+        | Some propertyDescriptor when
+            propertyDescriptor.PropertyType <> typeof<ComputedProperty> &&
+            SimulantPropertyDescriptor.getEditable propertyDescriptor simulant ->
+            let propertyValueEir =
+                try let converter = SymbolicConverter (false, None, propertyDescriptor.PropertyType, ToSymbolMemo, OfSymbolMemo)
+                    let propertyValueTruncated = converter.ConvertFromString propertyValueStr
+                    if propertyDescriptor.PropertyName = Constants.Engine.ModelPropertyName then
+                        match World.tryUntruncateModel propertyValueTruncated simulant world with
+                        | Some propertyValue -> Right propertyValue
+                        | None -> Right propertyValueTruncated
+                    else Right propertyValueTruncated
+                with exn ->
+                    let typeName = Reflection.getSimplifiedTypeNameHack propertyDescriptor.PropertyType
+                    Left ("Could not read '" + propertyValueStr + "' as a " + typeName + " due to: " + exn.Message)
+            match propertyValueEir with
+            | Right propertyValue -> SimulantPropertyDescriptor.trySetValue propertyValue propertyDescriptor simulant world
+            | Left error -> Left error
+        | Some _ -> Left ("Property '" + propertyName + "' of '" + getAddressStr simulant + "' isn't editable.")
+        | None -> Left ("'" + getAddressStr simulant + "' has no property '" + propertyName + "'.")
+
+    let private tryCreateEntityOfCreation (creation : McpArguments.EntityCreation) world =
+        if (World.getEntityDispatchers world).ContainsKey creation.Dispatcher then
+            let parentEir =
+                match creation.Parent with
+                | Some address -> tryDeriveSimulant address world
+                | None -> Right (SelectedGroup :> Simulant)
+            match parentEir with
+            | Right parent ->
+                let groupOpt =
+                    match parent with
+                    | :? Entity as entity -> Some entity.Group
+                    | :? Group as group -> Some group
+                    | _ -> None
+                match groupOpt with
+                | Some group ->
+                    let name =
+                        match creation.Name with
+                        | Some name -> name
+                        | None -> World.generateEntitySequentialName creation.Dispatcher group world
+                    let surnames =
+                        match parent with
+                        | :? Entity as parent -> Array.add name parent.Surnames
+                        | _ -> [|name|]
+                    if String.IsNullOrEmpty name || not (Address.validateIdentifierName name) || name.Contains '"' then
+                        Left ("'" + name + "' isn't a valid entity name.")
+                    elif (Nu.Entity (Array.append group.GroupAddress.Names surnames)).GetExists world then
+                        Left ("An entity named '" + name + "' already exists there.")
+                    else
+                        let overlayNameDescriptor =
+                            match creation.Overlay with
+                            | Some "" -> NoOverlay
+                            | Some overlayName -> ExplicitOverlay overlayName
+                            | None -> DefaultOverlay
+                        let entity = World.createEntity7 false creation.Dispatcher (Some Address.parent) overlayNameDescriptor (Some surnames) group world
+                        if entity.Has<LightProbeFacet> world then // cache when the group has a file
+                            entity.SetGroupFilePathOpt (tryGetGroupFilePath group) world
+                        inductEntity false entity world
+                        let errors =
+                            [for property in Option.defaultValue [] creation.Properties do
+                                match trySetPropertyValueStr property.PropertyName property.Value entity world with
+                                | Right () -> ()
+                                | Left error -> error]
+                        match errors with
+                        | [] -> Right entity
+                        | _ :: _ -> Left (String.join "\n" errors)
+                | None -> Left ("'" + getAddressStr parent + "' is neither a group nor an entity.")
+            | Left error -> Left error
+        else Left ("No entity dispatcher '" + creation.Dispatcher + "' exists; list_dispatchers lists them.")
+
+    let private tryDeleteEntities addresses wipePropagationTargetsOpt world =
+        match tryDeriveEntities addresses world with
+        | Right entities ->
+            let entities = getEntityRoots entities
+            if not (List.forall (fun (entity : Entity) -> entity.GetProtection world = Unprotected) entities) then
+                Left "Cannot delete a protected simulant (such as an entity declared by ImSim or MMCC code)."
+            else
+                match (List.tryFind (fun (entity : Entity) -> entity.HasPropagationTargets world) entities, wipePropagationTargetsOpt) with
+                | (Some source, None) ->
+                    Left
+                        (getAddressStr source + " is a propagation source with targets; delete it with delete_entities, " +
+                         "choosing whether to wipe its propagation targets.")
+                | (_, _) ->
+                    for entity in entities do
+                        if wipePropagationTargetsOpt = Some true then World.clearPropagationTargets entity world
+                        deleteCacheFiles entity world
+                        World.destroyEntity entity world
+                    selectEntities false (Set.filter (fun entity -> not (List.contains entity entities)) SelectedEntities) world
+                    Right entities
+        | Left error -> Left error
+
+    let private listPropagationSources (args : McpArguments.ListPropagationSources) world =
+        let filter = (Option.defaultValue "" args.Filter).ToLowerInvariant ()
+        let lines =
+            [|for source in World.getPropagationSources world |> Seq.sortBy getAddressStr do
+                if source.GetProtection world = Unprotected && source.Name.ToLowerInvariant().Contains filter then
+                    let targets = source.GetPropagationTargets world |> Seq.filter (fun target -> target.GetExists world) |> Seq.sortBy getAddressStr |> Array.ofSeq
+                    getAddressStr source + " (" + string targets.Length + " targets)"
+                    for target in targets do "  " + getAddressStr target|]
+        McpText (pageLines lines args.Offset)
+
+    let private tryPropagateEntities addresses world =
+        match tryDeriveEntities addresses world with
+        | Right entities ->
+            match List.tryFind (fun (entity : Entity) -> not (entity.HasPropagationTargets world) && Option.isNone (entity.GetPropagatedDescriptorOpt world)) entities with
+            | Some entity -> Left (getAddressStr entity + " isn't a propagation source.")
+            | None ->
+                for entity in entities do World.propagateEntityStructure entity world
+                Right entities
+        | Left error -> Left error
+
+    let private tryWipePropagationTargets addresses world =
+        match tryDeriveEntities addresses world with
+        | Right entities ->
+            for entity in entities do
+                World.clearPropagationTargets entity world
+                entity.SetPropagatedDescriptorOpt None world
+            Right entities
+        | Left error -> Left error
+
+    let private tryCreatePropagatedEntity (args : McpArguments.PropagatedEntityCreation) world =
+        match tryDeriveEntity args.Source world with
+        | Right source when source.GetProtection world <> Unprotected ->
+            Left "Cannot propagate from a protected simulant (such as an entity declared by ImSim or MMCC code)."
+        | Right source ->
+            let parentEir =
+                match args.Parent with
+                | Some address -> tryDeriveSimulant address world
+                | None -> Right (source.Group :> Simulant)
+            match parentEir with
+            | Right (:? Entity as parent) when parent = source || Seq.contains parent (World.getEntityDescendants source world) ->
+                Left "Cannot create an entity propagated from a source inside that source."
+            | Right (:? Entity as parent) when
+                [source; yield! World.getEntityDescendants source world]
+                |> List.exists (fun entity -> entity.GetPropagationSourceOpt world = Some parent) ->
+                Left "Cannot create an entity propagated from a source inside an entity that the source propagates from."
+            | Right ((:? Entity | :? Group) as parent) ->
+                let positionSnapEir = if Snaps2dSelected then Left (a__ Snaps2d) else Right (a__ Snaps3d)
+                let entity = World.pasteEntity NewEntityDistance RightClickPosition positionSnapEir PasteAtLook source parent world
+                prepareCopiedCachingEntities [entity] world
+                if args.AtLocalOrigin = Some true && parent :? Entity then entity.SetPositionLocal v3Zero world
+                selectEntities false (Set.singleton entity) world
+                Right entity
+            | Right _ -> Left "The parent must be a group or an entity."
+            | Left error -> Left error
+        | Left error -> Left error
+
+    let private tryCaptureMessageBox fn =
+        let messageBoxOpt = MessageBoxOpt
+        let result = fn ()
+        match (messageBoxOpt, MessageBoxOpt) with
+        | (None, Some message) ->
+            MessageBoxOpt <- None
+            Left message
+        | (_, _) -> Right result
+
+    let private getAddressesStr (simulants : #Simulant seq) =
+        simulants |> Seq.map (fun simulant -> getAddressStr simulant) |> String.join ", "
+
+    let private tryDeriveEntitiesWhere (predicate : Entity -> bool) (requirement : string) addresses world =
+        match tryDeriveEntities addresses world with
+        | Right entities ->
+            match List.tryFind (predicate >> not) entities with
+            | Some entity -> Left (getAddressStr entity + " isn't " + requirement + ".")
+            | None -> Right entities
+        | Left error -> Left error
+
+    let private getUndoHistory (args : McpArguments.Page) =
+        let lines =
+            [|"Undo steps, the next first:"
+              if List.isEmpty Pasts then "  (None)"
+              for (snapshotType, _) in Pasts do "  " + snapshotType.Label
+              "Redo steps, the next first:"
+              if List.isEmpty Futures then "  (None)"
+              for (snapshotType, _) in Futures do "  " + snapshotType.Label|]
+        McpText (pageLines lines args.Offset)
+
+    let private undoOrRedo redo (args : McpArguments.UndoRedo) world =
+        let steps = max 1 (Option.defaultValue 1 args.Steps)
+        let labels = List ()
+        let mutable stepping = true
+        while stepping && labels.Count < steps do
+            match (if redo then Futures else Pasts) with
+            | (snapshotType, _) :: _ when (if redo then tryRedo world else tryUndo world) -> labels.Add snapshotType.Label
+            | _ -> stepping <- false
+        if labels.Count = 0 then McpError ("Nothing to " + (if redo then "redo" else "undo") + ", or the world is imperative.")
+        else McpText ((if redo then "Redid " else "Undid ") + String.join ", " labels + ".")
+
+    let private trySetEditMode (args : McpArguments.SetEditMode) world =
+        match (World.getEditModes world).TryGetValue args.Name with
+        | (true, editModeFn) ->
+            setProjectEditMode args.Name editModeFn world
+            McpText ("Set the edit mode to " + args.Name + ".")
+        | (false, _) -> McpError ("No edit mode '" + args.Name + "' exists; get_editor_state lists them.")
+
+    let private trySaveEntity (args : McpArguments.SaveEntity) world =
+        match tryDeriveEntity args.Address world with
+        | Right entity ->
+            match Option.orElse (Map.tryFind entity EntityFilePaths) args.FilePath with
+            | Some filePath ->
+                let filePath = Path.GetFullPath (if PathF.HasExtension filePath then filePath else filePath + ".nuentity")
+                selectEntities false (Set.singleton entity) world
+                EntityFileDialogState.FilePath <- filePath
+                match tryCaptureMessageBox (fun () -> trySaveSelectedEntity filePath world) with
+                | Right true -> McpText ("Saved " + getAddressStr entity + " to " + filePath + ".")
+                | Right false -> McpError ("Could not save to " + filePath + ".")
+                | Left error -> McpError error
+            | None -> McpError (getAddressStr entity + " has no file yet; give a file path.")
+        | Left error -> McpError error
+
+    let private tryOpenEntity (args : McpArguments.OpenEntity) world =
+        let entitiesEir =
+            match args.Address with
+            | Some address -> tryDeriveEntity address world |> Either.mapRight Set.singleton
+            | None -> Right Set.empty
+        match entitiesEir with
+        | Right entities ->
+            let filePath = Path.GetFullPath args.FilePath
+            selectEntities false entities world
+            EntityFileDialogState.FilePath <- filePath
+            match tryCaptureMessageBox (fun () -> tryLoadEntity filePath world) with
+            | Right true -> McpText ("Opened " + getAddressesStr SelectedEntities + " from " + filePath + ".")
+            | Right false -> McpError ("Could not open " + filePath + ".")
+            | Left error -> McpError error
+        | Left error -> McpError error
+
+    let private tryListModifiedEntities (args : McpArguments.ListModifiedEntities) world =
+        let groupEir =
+            match args.Address with
+            | Some address ->
+                match tryDeriveSimulant address world with
+                | Right (:? Group as group) -> Right group
+                | Right _ -> Left ("'" + address + "' isn't a group.")
+                | Left error -> Left error
+            | None -> Right SelectedGroup
+        match groupEir with
+        | Right group when not (GroupWorldStates.ContainsKey group) ->
+            McpError (getAddressStr group + " hasn't been opened or saved, so there's nothing to compare it against.")
+        | Right group ->
+            selectScreen false group.Screen
+            selectGroup false group
+            tryRefreshEntitiesModified world
+            match EntityModificationsOpt with
+            | Some modifications ->
+                modifications.EntitiesDiffering
+                |> Seq.map getAddressStr
+                |> Seq.sort
+                |> fun lines -> McpText (pageLines lines args.Offset)
+            | None -> McpError "Gaia couldn't compare the group, as an imperative world can't."
+        | Left error -> McpError error
+
+    let private downloadAsset (uri : Uri) (filePath : string) =
+        task {
+            use! response = McpHttpClient.GetAsync (uri, Net.Http.HttpCompletionOption.ResponseHeadersRead)
+            response.EnsureSuccessStatusCode () |> ignore<Net.Http.HttpResponseMessage>
+            if response.Content.Headers.ContentLength.GetValueOrDefault 0L > Constants.Gaia.McpImportBytesMax then
+                failwith "The file is too big to import."
+            use! source = response.Content.ReadAsStreamAsync ()
+            use target = File.Create filePath
+            let buffer = Array.zeroCreate<byte> 81920
+            let mutable total = 0L
+            let mutable reading = true
+            while reading do
+                let! count = source.ReadAsync (buffer, 0, buffer.Length)
+                if count = 0 then reading <- false
+                else
+                    total <- total + int64 count
+                    if total > Constants.Gaia.McpImportBytesMax then failwith "The file is too big to import."
+                    do! target.WriteAsync (buffer, 0, count) }
+
+    let private tryGetImportKind (extension : string) =
+        match extension with
+        | ModelExtension _ -> Some ([], Constants.Associations.Render3d, "a StaticModel property, or AnimatedModel when it's animated")
+        | ".bmp" | ".png" -> Some ([], Constants.Associations.Render2d, "an image property, as of a sprite or a GUI")
+        | ImageExtension _ -> Some ([BlockCompress], Constants.Associations.Render3d, "a texture of a 3d material")
+        | SoundExtension _ -> Some ([], Constants.Associations.Audio, "a sound property")
+        | SongExtension _ -> Some ([], Constants.Associations.Audio, "a song property")
+        | _ -> None
+
+    let private getImportSideFilePaths (extension : string) (filePath : string) =
+        match extension with
+        | ".gltf" ->
+            use document = Text.Json.JsonDocument.Parse (File.ReadAllText filePath)
+            [for elementsName in ["buffers"; "images"] do
+                match document.RootElement.TryGetProperty elementsName with
+                | (true, elements) when elements.ValueKind = Text.Json.JsonValueKind.Array ->
+                    for element in elements.EnumerateArray () do
+                        match element.TryGetProperty "uri" with
+                        | (true, uri) when uri.ValueKind = Text.Json.JsonValueKind.String ->
+                            let uri = uri.GetString ()
+                            if not (uri.StartsWith ("data:", StringComparison.OrdinalIgnoreCase)) then // NOTE: embedded data isn't a side file.
+                                Uri.UnescapeDataString uri
+                        | _ -> ()
+                | _ -> ()]
+        | ".obj" ->
+            [for line in File.ReadLines filePath do
+                let line = line.Trim ()
+                if line.StartsWith "mtllib " then line.Substring("mtllib ".Length).Trim ()]
+        | ".mtl" ->
+            [for line in File.ReadLines filePath do
+                match line.Trim().Split ([|' '; '\t'|], StringSplitOptions.RemoveEmptyEntries) |> List.ofArray with
+                | statement :: _ :: _ as tokens when statement.StartsWith "map_" || List.contains statement ["bump"; "disp"; "decal"; "refl"; "norm"] ->
+                    List.last tokens // NOTE: a texture's options come before its path.
+                | _ -> ()]
+        | ".dae" ->
+            let document = Xml.Linq.XDocument.Load filePath
+            [for element in document.Descendants () do
+                let isPath =
+                    (element.Name.LocalName = "init_from" && not (element.HasElements)) || // NOTE: as of COLLADA 1.4.
+                    (element.Name.LocalName = "ref" && element.Parent <> null && element.Parent.Name.LocalName = "init_from") // NOTE: as of COLLADA 1.5.
+                if isPath then
+                    let path = element.Value.Trim ()
+                    if path.Contains '.' then Uri.UnescapeDataString path] // NOTE: an init_from without an extension names an element rather than a file.
+        | _ -> []
+
+    let private getImportSideExtensions (assetGraph : AssetGraph) =
+        assetGraph.PackageDescriptors
+        |> Seq.collect (fun packageEntry -> packageEntry.Value)
+        |> Seq.collect (function
+            | Asset (_, filePath, _, _) -> [PathF.GetExtensionLower filePath]
+            | Assets (_, extensions, _, _) -> [for extension in extensions -> "." + extension.ToLowerInvariant ()])
+        |> Seq.filter (fun extension -> not (List.contains extension Constants.Gaia.McpImportSideExtensionsExcluded))
+        |> Set.ofSeq
+
+    let private tryNormalizeImportSideFilePath (extensions : string Set) (sideFilePath : string) =
+        let segments = sideFilePath.Replace('\\', '/').Split ('/', StringSplitOptions.RemoveEmptyEntries) |> Array.filter ((<>) ".")
+        if segments.Length = 0 then Left "The model refers to a side file without a name."
+        elif Path.IsPathRooted sideFilePath || sideFilePath.Contains ':' then Left ("The model refers to '" + sideFilePath + "', which isn't beside it.")
+        elif Array.contains ".." segments then Left ("The model refers to '" + sideFilePath + "', which is outside of its directory.")
+        elif not (extensions.Contains (PathF.GetExtensionLower sideFilePath)) then
+            Left ("The model refers to '" + sideFilePath + "', which isn't of a kind that the project's asset graph describes.")
+        else Right (String.Join ('/', segments))
+
+    let private placeImport (source : Either<Uri, string>) (filePath : string) (sideExtensions : string Set) (placements : List<string * string>) =
+        task {
+
+            // place the file itself
+            let placementFilePath = filePath + ".download"
+            placements.Add (placementFilePath, filePath)
+            match source with
+            | Left uri -> do! downloadAsset uri placementFilePath
+            | Right sourceFilePath ->
+                if FileInfo(sourceFilePath).Length > Constants.Gaia.McpImportBytesMax then failwith "The file is too big to import."
+                do! Threading.Tasks.Task.Run (fun () -> File.Copy (sourceFilePath, placementFilePath))
+
+            // place its side files, and then theirs, such as a material's textures, all relative to the file itself
+            let fileDir = PathF.GetDirectoryName filePath
+            let sideFilePaths = HashSet<string> StringComparer.OrdinalIgnoreCase
+            let pending = Queue (getImportSideFilePaths (PathF.GetExtensionLower filePath) placementFilePath)
+            while pending.Count > 0 do
+                match tryNormalizeImportSideFilePath sideExtensions (pending.Dequeue ()) with
+                | Right sideFilePath when sideFilePaths.Add sideFilePath ->
+                    if sideFilePaths.Count > Constants.Gaia.McpImportSideFilesMax then failwith "The model refers to too many side files to import."
+                    let targetFilePath = fileDir + "/" + sideFilePath
+                    if File.Exists targetFilePath then failwith ("A file already exists at " + targetFilePath + "; import into another package.")
+                    Directory.CreateDirectory (PathF.GetDirectoryName targetFilePath) |> ignore<DirectoryInfo>
+                    let placementSideFilePath = targetFilePath + ".download"
+                    placements.Add (placementSideFilePath, targetFilePath)
+                    match source with
+                    | Left uri ->
+                        let sideUri = Uri (uri, String.Join ('/', sideFilePath.Split '/' |> Array.map Uri.EscapeDataString))
+                        do! downloadAsset sideUri placementSideFilePath
+                    | Right sourceFilePath ->
+                        let sourceDir = Path.GetDirectoryName sourceFilePath
+                        let sourceSideFilePath = Path.GetFullPath (Path.Combine (sourceDir, sideFilePath))
+                        if not (File.Exists sourceSideFilePath) then failwith ("The model refers to '" + sideFilePath + "', which isn't beside it.")
+                        do! Threading.Tasks.Task.Run (fun () -> File.Copy (sourceSideFilePath, placementSideFilePath))
+                    for sideFilePath' in getImportSideFilePaths (PathF.GetExtensionLower targetFilePath) placementSideFilePath do
+                        pending.Enqueue sideFilePath'
+                | Right _ -> () // NOTE: already placed.
+                | Left error -> failwith error
+
+            // check the total size
+            let bytes = placements |> Seq.sumBy (fun (placementFilePath, _) -> FileInfo(placementFilePath).Length)
+            if bytes > Constants.Gaia.McpImportBytesMax then failwith "The model and its side files are too big to import." }
+
+    let private tryImportAsset (args : McpArguments.ImportAsset) world =
+
+        // determine the source and its extension
+        let sourceEir =
+            match Uri.TryCreate (args.Source.Trim (), UriKind.Absolute) with
+            | (true, uri) when uri.Scheme = Uri.UriSchemeHttps -> Right (Left uri, PathF.GetExtensionLower uri.AbsolutePath)
+            | (true, uri) when uri.Scheme = Uri.UriSchemeHttp -> Left "Only https URLs can be imported."
+            | (_, _) ->
+                let filePath = Path.GetFullPath (args.Source.Trim ())
+                if File.Exists filePath then Right (Right filePath, PathF.GetExtensionLower filePath)
+                else Left ("No file exists at '" + filePath + "'.")
+        match sourceEir with
+        | Right (source, extension) ->
+            let assetName =
+                match args.AssetName with
+                | Some assetName -> assetName
+                | None ->
+                    match source with
+                    | Left uri -> PathF.GetFileNameWithoutExtension uri.AbsolutePath
+                    | Right filePath -> PathF.GetFileNameWithoutExtension filePath
+            let assetSourceDir = getAssetSourceDir ()
+            let assetGraph = AssetGraph.makeFromFileOpt (assetSourceDir + "/" + Assets.Global.AssetGraphFilePath)
+            let importKindOpt = tryGetImportKind extension
+            if importKindOpt.IsNone then
+                McpError ("'" + extension + "' files can't be imported. Import a model, an image or a sound.")
+            elif String.IsNullOrEmpty assetName || not (Seq.forall (fun chr -> Char.IsLetterOrDigit chr || chr = '_' || chr = '-') assetName) then
+                McpError ("'" + assetName + "' isn't a valid asset name; give one with asset_name.")
+            else
+                match assetGraph.PackageDescriptors.TryGetValue args.PackageName with
+                | (true, packageDescriptor) ->
+
+                    // find the package's directory for the extension, or else describe the asset in the package
+                    let (assetDir, packageDescriptorOpt) =
+                        let extensionName = extension.TrimStart '.'
+                        match packageDescriptor |> List.tryPick (function Assets (dir, extensions, _, _) when extensions.Contains extensionName -> Some dir | _ -> None) with
+                        | Some assetDir -> (assetDir, None)
+                        | None ->
+                            let assetDir = "Assets/" + args.PackageName
+                            let (refinements, association, _) = importKindOpt.Value
+                            let assetDescriptor = AssetDescriptor.Asset (assetName, assetDir + "/" + assetName + extension, refinements, Set.singleton association)
+                            (assetDir, Some (packageDescriptor @ [assetDescriptor]))
+                    let filePath = assetSourceDir + "/" + assetDir + "/" + assetName + extension
+                    if File.Exists filePath then McpError ("An asset file already exists at " + filePath + "; give another asset_name.")
+                    else
+
+                        // place the file and its side files in the package, then describe it if needed and reload assets
+                        Directory.CreateDirectory (assetSourceDir + "/" + assetDir) |> ignore<DirectoryInfo>
+                        let placements = List<string * string> ()
+                        let placing = placeImport source filePath (getImportSideExtensions assetGraph) placements
+                        let rec awaitPlacing (world : World) =
+                            if not placing.IsCompleted then McpContinuation awaitPlacing
+                            elif placing.IsFaulted || placing.IsCanceled then
+                                for (placementFilePath, _) in placements do try File.Delete placementFilePath with _ -> ()
+                                let exn = if placing.IsFaulted then placing.Exception.GetBaseException () else TimeoutException "The download timed out."
+                                McpError ("Could not import due to: " + exn.Message)
+                            else
+                                try for (placementFilePath, targetFilePath) in placements do File.Move (placementFilePath, targetFilePath)
+                                    match packageDescriptorOpt with
+                                    | Some packageDescriptor -> saveAssetGraph (Map.add args.PackageName packageDescriptor assetGraph.PackageDescriptors)
+                                    | None -> ()
+                                    match tryCaptureMessageBox (fun () -> tryReloadAssets world) with
+                                    | Right () ->
+                                        let (_, _, usage) = importKindOpt.Value
+                                        let sideFilesStr = if placements.Count > 1 then " with " + string (dec placements.Count) + " side files" else ""
+                                        McpText ("Imported " + filePath + sideFilesStr + " as the asset " + scstring (AssetTag.make<obj> args.PackageName assetName) + ", for " + usage + ".")
+                                    | Left error -> McpError ("Imported " + filePath + ", but reloading assets failed: " + error)
+                                with exn -> McpError ("Could not import due to: " + exn.Message)
+                        awaitPlacing world
+                | (false, _) -> McpError ("No package '" + args.PackageName + "' exists; list_assets lists them.")
+        | Left error -> McpError error
+
+    let private tryRevertEntities addresses world =
+        match tryDeriveEntities addresses world with
+        | Right entities ->
+            match entities |> List.map (fun entity -> entity.Group) |> List.distinct with
+            | [group] ->
+                selectScreen false group.Screen
+                selectGroup false group
+                tryRefreshEntitiesModified world
+                selectEntities false (Set.ofList entities) world
+                match getSelectedEntitiesRevertible world with
+                | [] -> McpError "None of these entities differ from their group as last opened or saved, or they're protected."
+                | revertibles ->
+                    match tryCaptureMessageBox (fun () -> tryRevertSelectedEntity world) with
+                    | Right true -> McpText ("Reverted " + getAddressesStr revertibles + ".")
+                    | Right false -> McpError "Could not revert."
+                    | Left error -> McpError error
+            | _ -> McpError "Give entities of one group."
+        | Left error -> McpError error
+
+    let private getLogSince cursor =
+        let logged = LogCharactersTotal - cursor
+        let logStr =
+            if logged <= 0L then ""
+            elif logged >= int64 LogStr.Length then LogStr
+            else LogStr.Substring (LogStr.Length - int logged)
+        if logStr.Length > Constants.Gaia.McpResultCharactersMax
+        then "[Cut to the last " + string Constants.Gaia.McpResultCharactersMax + " characters.]\n" + logStr.Substring (logStr.Length - Constants.Gaia.McpResultCharactersMax)
+        else logStr
+
+    let private encodePng (resolution : Vector2i) (pixels : byte array) =
+        use image = new ImageMagick.MagickImage ()
+        let settings = ImageMagick.PixelReadSettings (uint resolution.X, uint resolution.Y, ImageMagick.StorageType.Char, ImageMagick.PixelMapping.RGBA)
+        image.ReadPixels (pixels, settings)
+        image.ToByteArray ImageMagick.MagickFormat.Png
+
+    let private cropFrameCapture (bounds : Box2i) (frameCapture : FrameCapture) =
+        let min = Vector2i.Max (bounds.Min, v2iZero)
+        let max = Vector2i.Min (bounds.Max, frameCapture.Resolution)
+        let resolution = Vector2i.Max (max - min, v2iZero)
+        let pixels = Array.zeroCreate<byte> (resolution.X * resolution.Y * 4)
+        for y in 0 .. dec resolution.Y do
+            let sourceIndex = ((min.Y + y) * frameCapture.Resolution.X + min.X) * 4
+            Array.blit frameCapture.Pixels sourceIndex pixels (y * resolution.X * 4) (resolution.X * 4)
+        // NOTE: the resolve image's alpha isn't meaningful, so the capture is made opaque.
+        for i in 0 .. dec (resolution.X * resolution.Y) do pixels[i * 4 + 3] <- 255uy
+        (resolution, pixels)
+
+    let private getBlockedReason () =
+        match (MessageBoxOpt, RecoverableExceptionOpt) with
+        | (Some message, _) -> "a message box showing: " + message
+        | (None, Some exn) -> "an unhandled exception: " + exn.Message
+        | (None, None) -> "a dialog"
+
+    let private getViewportBounds (world : World) =
+        let windowViewport = World.getWindowViewport world
+        let viewportMin = v2i windowViewport.Inner.Min.X (windowViewport.Outer.Max.Y - windowViewport.Inner.Max.Y) // the renderer's
+        box2i viewportMin windowViewport.Inner.Size
+
+    let private getViewportStr world =
+        let viewportBounds = getViewportBounds world
+        scstring viewportBounds.Size + " pixels from " + scstring viewportBounds.Min
+
+    let private getEditorState (world : World) =
+        let selectedEntitiesStr =
+            match List.ofSeq SelectedEntities with
+            | [] -> "(None)"
+            | entities -> entities |> List.map getAddressStr |> String.join ", "
+        let undoStr =
+            match Pasts with
+            | (snapshotType, _) :: _ -> string Pasts.Length + (if Pasts.Length = 1 then " step" else " steps") + ", last being " + snapshotType.Label
+            | [] -> "0 steps"
+        ["Project: " + (if String.IsNullOrEmpty ProjectDllPath then "(None)" else ProjectDllPath)
+         "Edit mode: " + (if String.IsNullOrEmpty ProjectEditMode then "(None)" else ProjectEditMode)
+         "Edit modes: " + (match (World.getEditModes world).Keys |> Seq.sort |> List.ofSeq with [] -> "(None)" | names -> String.join ", " names)
+         "Selected screen: " + getAddressStr SelectedScreen
+         "Selected group: " + getAddressStr SelectedGroup
+         "Selected entities: " + selectedEntitiesStr
+         "Time: " + (if world.TimeAdvancing then "advancing" else "halted") + " at update time " + string world.UpdateTime
+         "Eye 2d center: " + scstring world.Eye2dCenter
+         "Eye 3d center: " + scstring world.Eye3dCenter
+         "Eye 3d rotation: " + scstring world.Eye3dRotation
+         "Mouse position: " + scstring (World.getMousePosition world)
+         "Viewport: " + getViewportStr world
+         "Undo: " + undoStr + "; redo: " + string Futures.Length + (if Futures.Length = 1 then " step" else " steps")
+         "Blocked: " + (if modal () then "by " + getBlockedReason () else "no")]
+        |> String.join "\n"
+
+    let private listSimulants (args : McpArguments.ListSimulants) world =
+        let rootEir =
+            match args.Address with
+            | Some address -> tryDeriveSimulant address world
+            | None -> Right (Game :> Simulant)
+        match rootEir with
+        | Right root ->
+            let depth = max 1 (Option.defaultValue 1 args.Depth)
+            let filter = Option.defaultValue "" args.Filter
+            let lines = List<string> ()
+            let rec listChildren (simulant : Simulant) level =
+                if level <= depth then
+                    for child in getChildren simulant world do
+                        let dispatcherName = getDispatcherName child world
+                        if  filter.Length = 0 ||
+                            child.Name.Contains (filter, StringComparison.OrdinalIgnoreCase) ||
+                            dispatcherName.Contains (filter, StringComparison.OrdinalIgnoreCase) then
+                            lines.Add (String.replicate (dec level * 2) " " + getAddressStr child + " [" + dispatcherName + "]")
+                        listChildren child (inc level)
+            listChildren root 1
+            McpText (pageLines lines args.Offset)
+        | Left error -> McpError error
+
+    let private getSimulant (args : McpArguments.Address) world =
+        match tryDeriveSimulant args.Address world with
+        | Right simulant ->
+            let builder = StringBuilder ()
+            builder.AppendLine ("Address: " + getAddressStr simulant) |> ignore<StringBuilder>
+            builder.AppendLine ("Dispatcher: " + getDispatcherName simulant world) |> ignore<StringBuilder>
+            match simulant with
+            | :? Entity as entity ->
+                builder.AppendLine ("Facets: " + (entity.GetFacetNames world |> String.join " ")) |> ignore<StringBuilder>
+                builder.AppendLine ("Overlay: " + (entity.GetOverlayNameOpt world |> Option.defaultValue "(None)")) |> ignore<StringBuilder>
+                builder.AppendLine ("Protection: " + scstring (entity.GetProtection world)) |> ignore<StringBuilder>
+                if entity.GetProtection world = DeclarativeProtection then
+                    builder.AppendLine "Note: declared by ImSim or MMCC code, so edits last only while time is halted." |> ignore<StringBuilder>
+            | :? Group as group -> builder.AppendLine ("Protection: " + scstring (group.GetProtection world)) |> ignore<StringBuilder>
+            | :? Screen as screen -> builder.AppendLine ("Protection: " + scstring (screen.GetProtection world)) |> ignore<StringBuilder>
+            | _ -> ()
+            builder.AppendLine "Properties:" |> ignore<StringBuilder>
+            for propertyDescriptor in SimulantPropertyDescriptor.getPropertyDescriptors simulant world do
+                let typeName = Reflection.getSimplifiedTypeNameHack propertyDescriptor.PropertyType
+                let valueStr =
+                    try let valueStr = getPropertyValueStr propertyDescriptor simulant world
+                        if valueStr.Length > Constants.Gaia.McpValueCharactersMax
+                        then valueStr.Substring (0, Constants.Gaia.McpValueCharactersMax) + " [Cut; get_property gives all.]"
+                        else valueStr
+                    with _ -> "(Unprintable)"
+                builder.AppendLine ("  " + propertyDescriptor.PropertyName + " : " + typeName + " = " + valueStr) |> ignore<StringBuilder>
+            McpText (string builder)
+        | Left error -> McpError error
+
+    let private getProperty (args : McpArguments.Property) world =
+        match tryDeriveSimulant args.Address world with
+        | Right simulant ->
+            match tryFindPropertyDescriptor args.PropertyName simulant world with
+            | Some propertyDescriptor ->
+                let typeName = Reflection.getSimplifiedTypeNameHack propertyDescriptor.PropertyType
+                McpText (typeName + " = " + getPropertyValueStr propertyDescriptor simulant world)
+            | None -> McpError ("'" + args.Address + "' has no property '" + args.PropertyName + "'.")
+        | Left error -> McpError error
+
+    let private findEntities (args : McpArguments.FindEntities) world =
+        let lines =
+            [for screen in World.getScreens world do
+                for group in World.getGroups screen world do
+                    for entity in World.getEntities group world do
+                        let dispatcherName = getDispatcherName entity world
+                        if  (match args.Name with Some name -> entity.Name.Contains (name, StringComparison.OrdinalIgnoreCase) | None -> true) &&
+                            (match args.Dispatcher with Some dispatcher -> dispatcherName = dispatcher | None -> true) &&
+                            (match args.Facet with Some facet -> (entity.GetFacetNames world).Contains facet | None -> true) &&
+                            (match args.PropertyName with
+                             | Some propertyName ->
+                                match tryFindPropertyDescriptor propertyName entity world with
+                                | Some propertyDescriptor ->
+                                    match args.Value with
+                                    | Some value ->
+                                        try (getPropertyValueStr propertyDescriptor entity world).Contains (value, StringComparison.OrdinalIgnoreCase)
+                                        with _ -> false
+                                    | None -> true
+                                | None -> false
+                             | None -> true) then
+                            getAddressStr entity + " [" + dispatcherName + "]"]
+        McpText (pageLines lines args.Offset)
+
+    let private pick (args : McpArguments.Position) world =
+        match tryMousePick (v2 args.X args.Y) world with
+        | Some (_, entity) -> McpText (getAddressStr entity + " [" + getDispatcherName entity world + "]")
+        | None -> McpText ("No entity of the selected group (" + getAddressStr SelectedGroup + ") is at that position.")
+
+    let private listAssets (args : McpArguments.ListAssets) =
+        let packages = Metadata.getMetadataPackagesLoaded () |> Array.sortWith (fun a b -> String.Compare (a.Key, b.Key, true))
+        match args.PackageName with
+        | Some packageName ->
+            match Array.tryFind (fun (package : KeyValuePair<_, _>) -> package.Key = packageName) packages with
+            | Some package ->
+                package.Value
+                |> Array.sortWith (fun a b -> String.Compare (a.Key, b.Key, true))
+                |> Array.map (fun assetEntry ->
+                    let kind =
+                        match __c assetEntry.Value with
+                        | RawMetadata -> "Raw"
+                        | TextureMetadata _ -> "Image"
+                        | TileMapMetadata _ -> "TileMap"
+                        | StaticModelMetadata _ -> "StaticModel"
+                        | AnimatedModelMetadata _ -> "AnimatedModel"
+                        | SoundMetadata -> "Sound"
+                        | SongMetadata -> "Song"
+                    packageName + "/" + assetEntry.Key + " [" + kind + "]")
+                |> String.join "\n"
+                |> McpText
+            | None -> McpError ("No package '" + packageName + "' is loaded.")
+        | None -> packages |> Array.map _.Key |> String.join "\n" |> McpText
+
+    let private getMetrics (world : World) =
+        let fps =
+            match (Seq.tryHead McpFrameTimes, Seq.tryLast McpFrameTimes) with
+            | (Some first, Some last) when last > first -> double (dec McpFrameTimes.Count) / (last - first).TotalSeconds
+            | (_, _) -> 0.0
+        let timers = world.Timers
+        let updateMilliseconds =
+            timers.PreProcessTimer.Elapsed.TotalMilliseconds + timers.PreUpdateTimer.Elapsed.TotalMilliseconds +
+            timers.UpdateTimer.Elapsed.TotalMilliseconds + timers.PostUpdateTimer.Elapsed.TotalMilliseconds +
+            timers.PerProcessTimer.Elapsed.TotalMilliseconds + timers.CoroutinesTimer.Elapsed.TotalMilliseconds +
+            timers.TaskletsTimer.Elapsed.TotalMilliseconds + timers.DestructionTimer.Elapsed.TotalMilliseconds +
+            timers.PostProcessTimer.Elapsed.TotalMilliseconds
+        ["Fps: " + String.Format ("{0:f2}", fps)
+         "Draw call count: " + string (Vulkan.Hl.getDrawCallCount ())
+         "Draw instance count: " + string (Vulkan.Hl.getDrawInstanceCount ())
+         "Last frame milliseconds:"
+         "  Audio: " + String.Format ("{0:f3}", timers.AudioTimer.Elapsed.TotalMilliseconds)
+         "  Input: " + String.Format ("{0:f3}", timers.InputTimer.Elapsed.TotalMilliseconds)
+         "  Physics: " + String.Format ("{0:f3}", timers.PhysicsTimer.Elapsed.TotalMilliseconds)
+         "  Update: " + String.Format ("{0:f3}", updateMilliseconds)
+         "  Render messages: " + String.Format ("{0:f3}", timers.RenderMessagesTimer.Elapsed.TotalMilliseconds)
+         "  ImGui: " + String.Format ("{0:f3}", timers.ImGuiTime.TotalMilliseconds)
+         "  Main thread: " + String.Format ("{0:f3}", timers.MainThreadTime.TotalMilliseconds)]
+        |> String.join "\n"
+
+    let private captureViewport (args : McpArguments.CaptureViewport) world =
+        let includeEditor = Option.defaultValue false args.IncludeEditor
+        let viewportBounds = getViewportBounds world
+        let eyeStr = "eye 3d center " + scstring world.Eye3dCenter + ", rotation " + scstring world.Eye3dRotation + ", eye 2d center " + scstring world.Eye2dCenter
+        World.requestFrameCapture includeEditor world
+        let rec awaitFrameCapture (world : World) =
+            match World.tryReceiveFrameCapture world with
+            | Some frameCapture when frameCapture.Format <> Vulkan.Rgba8 ->
+                McpError ("Captures of the " + scstring frameCapture.Format + " format aren't supported.")
+            | Some frameCapture ->
+                let bounds = if includeEditor then box2i v2iZero frameCapture.Resolution else viewportBounds
+                let (resolution, pixels) = cropFrameCapture bounds frameCapture
+                if resolution.X > 0 && resolution.Y > 0 then
+                    let text = (if includeEditor then "Window" else "Viewport") + " of " + string resolution.X + "x" + string resolution.Y + " pixels from " + scstring bounds.Min + ", " + eyeStr + "."
+                    McpImage (encodePng resolution pixels, text)
+                else McpError "The viewport has no area to capture."
+            | None -> McpContinuation awaitFrameCapture
+        McpContinuation awaitFrameCapture
+
+    let private applyEdits (args : McpArguments.Edits) world =
+        let creationResults = [for creation in Option.defaultValue [] args.Creations do tryCreateEntityOfCreation creation world]
+        let setResults =
+            [for set in Option.defaultValue [] args.Sets do
+                match tryDeriveSimulant set.Address world with
+                | Right simulant -> trySetPropertyValueStr set.PropertyName set.Value simulant world
+                | Left error -> Left error]
+        let deletionResult =
+            match args.Deletions with
+            | Some deletions -> tryDeleteEntities deletions None world |> Either.mapRight ignore
+            | None -> Right ()
+        let errors =
+            [for result in creationResults do match result with Left error -> error | Right _ -> ()
+             for result in setResults do match result with Left error -> error | Right () -> ()
+             match deletionResult with Left error -> error | Right () -> ()]
+        match errors with
+        | [] ->
+            let createdStr = creationResults |> List.choose (function Right entity -> Some (getAddressStr entity) | Left _ -> None) |> String.join ", "
+            McpText
+                ("Created " + string creationResults.Length + (if creationResults.IsEmpty then "" else " (" + createdStr + ")") +
+                 ", set " + string setResults.Length +
+                 ", and deleted " + string (List.length (Option.defaultValue [] args.Deletions)) + ".")
+        | _ :: _ -> McpError (String.join "\n" errors + "\nNo edits were applied.")
+
+    let private reparentEntity (args : McpArguments.ReparentEntity) world =
+        match tryDeriveEntity args.Address world with
+        | Right entity ->
+            let parentOptEir =
+                match args.Parent with
+                | Some address -> tryDeriveEntity address world |> Either.mapRight Some
+                | None -> Right None
+            match parentOptEir with
+            | Right parentOpt ->
+                selectScreen false entity.Screen
+                selectGroup false entity.Group // NOTE: hierarchy drops destine to the selected group.
+                match tryGetHierarchyDropProblem [entity] parentOpt world with
+                | Some problem -> McpError problem
+                | None ->
+                    let entity' = getHierarchyDropDestination parentOpt entity
+                    if entity' <> entity then
+                        if parentOpt.IsNone && World.getEntityAllowedToMount entity world then
+                            entity.SetMountOptWithAdjustment false None world
+                        renameEntityImmediate entity entity' world
+                        if NewEntityParentOpt = Some entity then NewEntityParentOpt <- Some entity'
+                    selectEntities false (Set.singleton entity') world
+                    McpText ("Moved to " + getAddressStr entity' + ".")
+            | Left error -> McpError error
+        | Left error -> McpError error
+
+    let private stepFrames (args : McpArguments.StepFrames) (world : World) =
+        let frames = max 1 args.Frames
+        let samples = Option.defaultValue [] args.Samples
+        let wasTimeAdvancing = world.TimeAdvancing
+        let updateTimeStart = world.UpdateTime
+        let builder = StringBuilder ()
+        let sample (world : World) =
+            for sample in samples do
+                let valueStr =
+                    match tryDeriveSimulant sample.Address world with
+                    | Right simulant ->
+                        match tryFindPropertyDescriptor sample.PropertyName simulant world with
+                        | Some propertyDescriptor -> try getPropertyValueStr propertyDescriptor simulant world with exn -> "(Unprintable: " + exn.Message + ")"
+                        | None -> "(No such property)"
+                    | Left error -> "(" + error + ")"
+                builder.AppendLine ("Frame " + string (world.UpdateTime - updateTimeStart) + ": " + sample.Address + " " + sample.PropertyName + " = " + valueStr) |> ignore<StringBuilder>
+        sample world
+        if not wasTimeAdvancing then World.setTimeAdvancing true world
+        let mutable updateTimeLast = updateTimeStart
+        let rec awaitFrames (world : World) =
+            if world.UpdateTime > updateTimeLast then
+                updateTimeLast <- world.UpdateTime
+                sample world
+            if world.UpdateTime - updateTimeStart >= int64 frames then
+                if not wasTimeAdvancing then World.setTimeAdvancing false world
+                let stepped = world.UpdateTime - updateTimeStart
+                McpText ("Stepped " + string stepped + (if stepped = 1L then " frame." else " frames.") + (if builder.Length > 0 then "\n" + string builder else ""))
+            else McpContinuation awaitFrames
+        McpContinuation awaitFrames
+
+    let private McpToolsEditorDefined =
+        [(McpTool.make<unit> "get_editor_state" "Get Gaia's project, selection, time, eye, viewport, undo history and whether a dialog blocks it." McpRead (fun () world ->
+            McpText (getEditorState world)), false)
+         (McpTool.make<McpArguments.ListSimulants> "list_simulants" "List the screens, groups and entities under an address, with their dispatchers." McpRead (fun args world ->
+            listSimulants args world), false)
+         (McpTool.make<McpArguments.Address> "get_simulant" "Get a simulant's dispatcher, facets, overlay, protection and properties with their types and values." McpRead (fun args world ->
+            getSimulant args world), false)
+         (McpTool.make<McpArguments.Property> "get_property" "Get a property's type and its whole value in Nu symbolic text." McpRead (fun args world ->
+            getProperty args world), false)
+         (McpTool.make<McpArguments.FindEntities> "find_entities" "Find the entities matching a name, dispatcher, facet or property value text." McpRead (fun args world ->
+            findEntities args world), false)
+         (McpTool.make<McpArguments.Position> "pick" "Get the entity of the selected group at a viewport position, as clicking would pick it." McpRead (fun args world ->
+            pick args world), false)
+         (McpTool.make<unit> "list_dispatchers" "List the entity and group dispatchers that entities and groups can be created from." McpRead (fun () world ->
+            let entityDispatcherNames = (World.getEntityDispatchers world).Keys |> Seq.sort |> String.join "\n"
+            let groupDispatcherNames = (World.getGroupDispatchers world).Keys |> Seq.sort |> String.join "\n"
+            McpText ("Entity dispatchers:\n" + entityDispatcherNames + "\nGroup dispatchers:\n" + groupDispatcherNames)), false)
+         (McpTool.make<unit> "list_facets" "List the facets that entities can have." McpRead (fun () world ->
+            McpText ((World.getFacets world).Keys |> Seq.sort |> String.join "\n")), false)
+         (McpTool.make<unit> "list_overlays" "List the overlays that entities can use." McpRead (fun () world ->
+            McpText (World.getOverlayNames world |> Seq.sort |> String.join "\n")), false)
+         (McpTool.make<McpArguments.ListAssets> "list_assets" "List the loaded asset packages, or a package's assets with their kinds, as Package/Asset." McpRead (fun args _ ->
+            listAssets args), false)
+         (McpTool.make<McpArguments.ReadLog> "read_log" "Read Gaia's log since a cursor, getting a cursor to read on from." McpRead (fun args _ ->
+            McpText (getLogSince (Option.defaultValue 0L args.Cursor) + "\n[Cursor: " + string LogCharactersTotal + "]")), false)
+         (McpTool.make<unit> "get_metrics" "Get the frame rate, draw counts and the last frame's timings, as Gaia's Metrics window shows them." McpRead (fun () world ->
+            McpText (getMetrics world)), false)
+         (McpTool.make<McpArguments.CaptureViewport> "capture_viewport" "Capture the viewport, or the whole window, as a PNG image." McpRead (fun args world ->
+            captureViewport args world), false)
+         (McpTool.make<McpArguments.PropertySet> "set_property" "Set a property from Nu symbolic text." McpWrite (fun args world ->
+            match tryDeriveSimulant args.Address world with
+            | Right simulant ->
+                match trySetPropertyValueStr args.PropertyName args.Value simulant world with
+                | Right () -> McpText ("Set " + args.PropertyName + " of " + getAddressStr simulant + ".")
+                | Left error -> McpError error
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.Edits> "apply_edits" "Create entities, set properties and delete entities as one undo step, applying none if any fails." McpWrite (fun args world ->
+            applyEdits args world), true)
+         (McpTool.make<McpArguments.EntityCreation> "create_entity" "Create an entity from a dispatcher, placed as Gaia places new entities, with optional properties." McpWrite (fun args world ->
+            match tryCreateEntityOfCreation args world with
+            | Right entity ->
+                selectEntities false (Set.singleton entity) world
+                McpText ("Created " + getAddressStr entity + ".")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.DeleteEntities> "delete_entities" "Delete entities with their children." McpWrite (fun args world ->
+            match tryDeleteEntities args.Addresses args.WipePropagationTargets world with
+            | Right entities -> McpText ("Deleted " + (entities |> List.map getAddressStr |> String.join ", ") + ".")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.RenameEntity> "rename_entity" "Rename an entity." McpWrite (fun args world ->
+            match tryDeriveEntity args.Address world with
+            | Right entity ->
+                let entity' = Nu.Entity (Array.add args.Name entity.Parent.SimulantAddress.Names)
+                if entity.GetProtection world <> Unprotected then McpError "Cannot rename a protected simulant (such as an entity declared by ImSim or MMCC code)."
+                elif String.IsNullOrEmpty args.Name || not (Address.validateIdentifierName args.Name) || args.Name.Contains '"' then McpError ("'" + args.Name + "' isn't a valid entity name.")
+                elif entity'.GetExists world then McpError ("An entity already exists at " + getAddressStr entity' + ".")
+                else
+                    renameEntityImmediate entity entity' world
+                    if SelectedEntities.Contains entity then SelectedEntities <- SelectedEntities |> Set.remove entity |> Set.add entity'
+                    McpText ("Renamed to " + getAddressStr entity' + ".")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.Addresses> "duplicate_entities" "Duplicate entities beside themselves." McpWrite (fun args world ->
+            match tryDeriveEntities args.Addresses world with
+            | Right entities ->
+                let entities = getEntityRoots entities
+                if List.forall (fun (entity : Entity) -> entity.GetProtection world = Unprotected) entities then
+                    let duplicates = [for entity in entities do yield! duplicateEntities false (Some entity.Parent) [entity] world] |> List.map snd
+                    prepareCopiedCachingEntities duplicates world
+                    selectEntities false (Set.ofList duplicates) world
+                    McpText ("Duplicated as " + (duplicates |> List.map getAddressStr |> String.join ", ") + ".")
+                else McpError "Cannot duplicate a protected simulant (such as an entity declared by ImSim or MMCC code)."
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.ListPropagationSources> "list_propagation_sources" "List the entity propagation sources, each with the targets that it propagates its structure to, as Gaia's Propagation Sources window shows them." McpRead (fun args world ->
+            listPropagationSources args world), false)
+         (McpTool.make<McpArguments.PropagatedEntityCreation> "create_propagated_entity" "Create a copy of an entity as a target that its structure propagates to, making it a propagation source when it isn't one, as Gaia's Propagation Sources window does." McpWrite (fun args world ->
+            match tryCreatePropagatedEntity args world with
+            | Right entity -> McpText ("Created " + getAddressStr entity + ", propagated from " + args.Source + ".")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.Addresses> "propagate_entities" "Propagate the structure of propagation sources to their targets, preserving each target's own changes, as Gaia's Push button does." McpWrite (fun args world ->
+            match tryPropagateEntities args.Addresses world with
+            | Right entities -> McpText ("Propagated " + (entities |> List.map getAddressStr |> String.join ", ") + ".")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.Addresses> "wipe_propagation_targets" "Stop entities' targets propagating from them and wipe their propagated descriptors, as Gaia's Wipe button does." McpWrite (fun args world ->
+            match tryWipePropagationTargets args.Addresses world with
+            | Right entities -> McpText ("Wiped the propagation targets of " + (entities |> List.map getAddressStr |> String.join ", ") + ".")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.ReparentEntity> "reparent_entity" "Move an entity under another entity, or to the top of its group, as dragging it in the hierarchy does." McpWrite (fun args world ->
+            reparentEntity args world), true)
+         (McpTool.make<McpArguments.ReorderEntity> "reorder_entity" "Move an entity before or after a sibling in its parent's order, as Gaia's hierarchy does." McpWrite (fun args world ->
+            match tryDeriveEntity args.Address world with
+            | Right entity when tryReorderEntity args.Up entity world -> McpText ("Moved " + getAddressStr entity + (if args.Up then " up." else " down."))
+            | Right entity -> McpError (getAddressStr entity + " has no sibling to move " + (if args.Up then "before." else "after."))
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.Addresses> "auto_bounds_entities" "Fit entities' sizes and offsets to their contents, as Gaia's Auto Bounds does." McpWrite (fun args world ->
+            match tryDeriveEntities args.Addresses world with
+            | Right entities ->
+                selectEntities false (Set.ofList entities) world
+                tryAutoBoundsSelectedEntity world |> ignore<bool>
+                McpText ("Auto-bounded " + getAddressesStr entities + ".")
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.Addresses> "move_entities_to_origin" "Move entities to the origin, or to their parents' origin when mounted, as Gaia's Move to Origin does." McpWrite (fun args world ->
+            match tryDeriveEntities args.Addresses world with
+            | Right entities ->
+                selectEntities false (Set.ofList entities) world
+                tryMoveSelectedEntityToOrigin false world |> ignore<bool>
+                McpText ("Moved " + getAddressesStr entities + " to the origin.")
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.ChangeDispatcher> "change_dispatcher" "Change an entity's dispatcher, keeping the properties that the new one shares." McpWrite (fun args world ->
+            match tryDeriveEntity args.Address world with
+            | Right _ when not ((World.getEntityDispatchers world).ContainsKey args.Dispatcher) -> McpError ("No entity dispatcher '" + args.Dispatcher + "' exists.")
+            | Right entity ->
+                match tryCaptureMessageBox (fun () -> tryChangeEntityDispatcher args.Dispatcher entity world) with
+                | Right true -> McpText ("Changed the dispatcher of " + getAddressStr entity + " to " + args.Dispatcher + ".")
+                | Right false -> McpError "Could not change the dispatcher."
+                | Left error -> McpError error
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.SaveEntity> "save_entity" "Save an entity with its children to a .nuentity file, or to its own file." McpWrite (fun args world ->
+            trySaveEntity args world), false)
+         (McpTool.make<McpArguments.OpenEntity> "open_entity" "Open a .nuentity file as a new entity, or replacing an entity while keeping its place, and select it." McpWrite (fun args world ->
+            tryOpenEntity args world), false)
+         (McpTool.make<McpArguments.ListModifiedEntities> "list_modified_entities" "List the entities that differ from their group as it was last opened or saved, highlighting them as Gaia's Highlight Modified Entities does." McpRead (fun args world ->
+            tryListModifiedEntities args world), false)
+         (McpTool.make<McpArguments.Addresses> "revert_entities" "Revert entities of one group to how they were when the group was last opened or saved, as Gaia's Revert Entity does." McpWrite (fun args world ->
+            tryRevertEntities args.Addresses world), false)
+         (McpTool.make<McpArguments.SetFrozen> "set_frozen" "Freeze or thaw freezer entities, or every freezer of the selected screen, as Gaia's Freeze and Thaw buttons do." McpWrite (fun args world ->
+            match args.Addresses with
+            | Some addresses ->
+                match tryDeriveEntitiesWhere (fun entity -> entity.Has<Freezer3dFacet> world) "a freezer" addresses world with
+                | Right entities ->
+                    setEntitiesFrozen args.Frozen entities world
+                    McpText ((if args.Frozen then "Froze " else "Thawed ") + getAddressesStr entities + ".")
+                | Left error -> McpError error
+            | None ->
+                if args.Frozen then freezeEntities world else thawEntities world
+                McpText ((if args.Frozen then "Froze" else "Thawed") + " the freezers of " + getAddressStr SelectedScreen + ".")), false)
+         (McpTool.make<McpArguments.Addresses> "permafreeze_entities" "Permanently freeze freezer entities, deleting their freezable descendants and keeping them as permafreezers, as a freezer's Permafreeze button does." McpWrite (fun args world ->
+            match tryDeriveEntitiesWhere (fun entity -> entity.Has<Freezer3dFacet> world) "a freezer" args.Addresses world with
+            | Right entities ->
+                snapshot Permafreeze world
+                for entity in entities do entity.ConvertToPermafreezer world
+                McpText ("Permafroze " + getAddressesStr entities + ".")
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.SetFamilyStatic> "set_family_static" "Make entities and all their descendants static or not, as Gaia's Make Entity Family Static does." McpWrite (fun args world ->
+            match tryDeriveEntities args.Addresses world with
+            | Right entities ->
+                selectEntities false (Set.ofList entities) world
+                trySetSelectedEntityFamilyStatic args.Static world
+                McpText ("Made the families of " + getAddressesStr entities + (if args.Static then " static." else " non-static."))
+            | Left error -> McpError error), false)
+         (McpTool.make<unit> "rebuild_navigation" "Rebuild the selected screen's navigation mesh, as Gaia's Renav does; needed after moving what's navigated around." McpWrite (fun () world ->
+            synchronizeNav world
+            McpText ("Rebuilt the navigation of " + getAddressStr SelectedScreen + ".")), false)
+         (McpTool.make<unit> "rerender_lighting" "Rerender the selected screen's light probes, vista shadows, atmosphere light map and static shadows, as Gaia's Relight does; needed after moving lights or static geometry. Not an undo step." McpWrite (fun () world ->
+            rerenderLighting world
+            McpText ("Requested rerendering the lighting of " + getAddressStr SelectedScreen + ".")), false)
+         (McpTool.make<McpArguments.Addresses> "recenter_in_probe_bounds" "Move light probes to the centers of their probe bounds, keeping the bounds." McpWrite (fun args world ->
+            match tryDeriveEntitiesWhere (fun entity -> entity.Has<LightProbeFacet> world) "a light probe" args.Addresses world with
+            | Right entities ->
+                snapshot RencenterInProbeBounds world
+                for entity in entities do entity.RecenterInProbeBounds world
+                McpText ("Recentered " + getAddressesStr entities + " in their probe bounds.")
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.Addresses> "reset_probe_bounds" "Reset light probes' bounds to the default size around their positions." McpWrite (fun args world ->
+            match tryDeriveEntitiesWhere (fun entity -> entity.Has<LightProbeFacet> world) "a light probe" args.Addresses world with
+            | Right entities ->
+                snapshot ResetProbeBounds world
+                for entity in entities do entity.ResetProbeBounds world
+                McpText ("Reset the probe bounds of " + getAddressesStr entities + ".")
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.Addresses> "normalize_attenuation" "Set lights' attenuation to fall off to their cutoff in proportion to their brightness." McpWrite (fun args world ->
+            match tryDeriveEntitiesWhere (fun entity -> entity.Has<Light3dFacet> world) "a 3d light" args.Addresses world with
+            | Right entities ->
+                snapshot NormalizeAttenuation world
+                for entity in entities do entity.NormalizeAttenuation world
+                McpText ("Normalized the attenuation of " + getAddressesStr entities + ".")
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.NewGroup> "new_group" "Create a group in the selected screen and select it." McpWrite (fun args world ->
+            let dispatcherName = Option.defaultValue (nameof GroupDispatcher) args.Dispatcher
+            let group = SelectedScreen / args.Name
+            if String.IsNullOrEmpty args.Name || not (Address.validateIdentifierName args.Name) || args.Name.Contains '"' then McpError ("'" + args.Name + "' isn't a valid group name.")
+            elif group.GetExists world then McpError ("A group already exists at " + getAddressStr group + ".")
+            elif not ((World.getGroupDispatchers world).ContainsKey dispatcherName) then McpError ("No group dispatcher '" + dispatcherName + "' exists.")
+            else
+                World.createGroup5 false dispatcherName (Some args.Name) SelectedScreen world |> ignore<Group>
+                selectEntities true Set.empty world
+                selectGroup true group
+                McpText ("Created " + getAddressStr group + ".")), true)
+         (McpTool.make<McpArguments.OpenGroup> "open_group" "Open a .nugroup file into the selected screen, replacing any group of the same name, and select it." McpWrite (fun args world ->
+            let filePath = Path.GetFullPath args.FilePath
+            GroupFileDialogState.FilePath <- filePath
+            match tryCaptureMessageBox (fun () -> tryLoadGroup filePath world) with
+            | Right true -> McpText ("Opened " + getAddressStr SelectedGroup + " from " + filePath + ".")
+            | Right false -> McpError ("Could not open " + filePath + ".")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.SaveGroup> "save_group" "Save a group to its .nugroup file, or to the given file." McpWrite (fun args world ->
+            let groupEir =
+                match args.Address with
+                | Some address ->
+                    match tryDeriveSimulant address world with
+                    | Right (:? Group as group) -> Right group
+                    | Right _ -> Left ("'" + address + "' isn't a group.")
+                    | Left error -> Left error
+                | None -> Right SelectedGroup
+            match groupEir with
+            | Right group ->
+                match Option.orElse (Map.tryFind group GroupFilePaths) args.FilePath with
+                | Some filePath ->
+                    let filePath = Path.GetFullPath (if PathF.HasExtension filePath then filePath else filePath + ".nugroup")
+                    selectScreen false group.Screen
+                    selectGroup false group
+                    GroupFileDialogState.FilePath <- filePath
+                    match tryCaptureMessageBox (fun () -> trySaveSelectedGroup filePath world) with
+                    | Right true -> McpText ("Saved " + getAddressStr group + " to " + filePath + ".")
+                    | Right false -> McpError ("Could not save to " + filePath + ".")
+                    | Left error -> McpError error
+                | None -> McpError (getAddressStr group + " has no file yet; give a file path.")
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.Address> "close_group" "Close a group, unless it's protected or its screen's only group." McpWrite (fun args world ->
+            match tryDeriveSimulant args.Address world with
+            | Right (:? Group as group) ->
+                let groups = world |> World.getGroups group.Screen |> Set.ofSeq
+                if group.GetProtection world = Unprotected && Set.count groups > 1 then
+                    selectEntities true Set.empty world
+                    World.destroyGroupImmediate group world
+                    GroupFilePaths <- Map.remove group GroupFilePaths
+                    if SelectedGroup = group then selectGroup true (Seq.head (Set.remove group groups))
+                    McpText ("Closed " + getAddressStr group + ".")
+                else McpError "Cannot close a protected or only group."
+            | Right _ -> McpError ("'" + args.Address + "' isn't a group.")
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.Addresses> "select" "Select entities of one group, selecting that group too; an empty list clears the selection." McpWrite (fun args world ->
+            match tryDeriveEntities args.Addresses world with
+            | Right entities ->
+                match entities |> List.map _.Group |> List.distinct with
+                | [] ->
+                    selectEntities true Set.empty world
+                    McpText "Cleared the selection."
+                | [group] ->
+                    selectScreen false group.Screen
+                    selectGroup false group
+                    selectEntities true (Set.ofList entities) world
+                    McpText ("Selected " + (entities |> List.map getAddressStr |> String.join ", ") + ".")
+                | _ :: _ :: _ -> McpError "Cannot select entities of more than one group."
+            | Left error -> McpError error), false)
+         (McpTool.make<unit> "frame_selection" "Move the eye to look at the selected entities." McpWrite (fun () world ->
+            frameEntities (List.ofSeq SelectedEntities) world
+            McpText ("Eye 3d center: " + scstring world.Eye3dCenter + ", eye 2d center: " + scstring world.Eye2dCenter + ".")), false)
+         (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and rotation." McpWrite (fun args world ->
+            match args.Center2d with Some center -> World.setEye2dCenter center world | None -> ()
+            match args.Center3d with Some center -> World.setEye3dCenter center world | None -> ()
+            match args.Rotation3d with Some rotation -> World.setEye3dRotation rotation world | None -> ()
+            McpText "Set the eye."), false)
+         (McpTool.make<McpArguments.SetTimeAdvancing> "set_time_advancing" "Advance or halt time, as Gaia's Advance and Halt buttons do." McpWrite (fun args world ->
+            if world.TimeAdvancing <> args.Advancing then toggleTimeAdvancing world
+            McpFrameEnded <- true // NOTE: time advancing changes at the frame's end, so later calls await the next.
+            McpText (if args.Advancing then "Time is advancing." else "Time is halted.")), false)
+         (McpTool.make<McpArguments.StepFrames> "step_frames" "Advance time by a number of frames, sampling properties after each, then halt it if it was halted." McpWrite (fun args world ->
+            stepFrames args world), false)
+         (McpTool.make<McpArguments.SetEditMode> "set_edit_mode" "Set the project's edit mode, as Gaia's Mode menu does, which sets up the world as the project defines it." McpWrite (fun args world ->
+            trySetEditMode args world), false)
+         (McpTool.make<McpArguments.Page> "get_undo_history" "List Gaia's undo and redo steps, as its Timeline window shows them." McpRead (fun args _ ->
+            getUndoHistory args), false)
+         (McpTool.make<McpArguments.UndoRedo> "undo" "Undo Gaia's last edit operations." McpWrite (fun args world ->
+            undoOrRedo false args world), false)
+         (McpTool.make<McpArguments.UndoRedo> "redo" "Redo Gaia's last undone edit operations." McpWrite (fun args world ->
+            undoOrRedo true args world), false)
+         (McpTool.make<McpArguments.Position> "simulate_mouse_move" "Move the mouse to a viewport position as the user would." McpWrite (fun args world ->
+            World.setMousePosition (v2 args.X args.Y) world
+            McpText ("Moved the mouse to " + scstring (v2 args.X args.Y) + ".")), false)
+         (McpTool.make<McpArguments.MouseButtonChange> "simulate_mouse_button" "Press, release or click a mouse button as the user would, at the mouse's position." McpWrite (fun args world ->
+            match args.Down with
+            | Some down ->
+                World.simulateMouseButtonChange args.Button down world
+                McpText ((if down then "Pressed " else "Released ") + scstring args.Button + ".")
+            | None ->
+                World.simulateMouseButtonChange args.Button true world
+                McpContinuation (fun world ->
+                    World.simulateMouseButtonChange args.Button false world
+                    McpText ("Clicked " + scstring args.Button + "."))), false)
+         (McpTool.make<McpArguments.MouseScroll> "simulate_mouse_scroll" "Scroll the mouse as the user would, at the mouse's position." McpWrite (fun args world ->
+            World.simulateMouseScroll args.Travel world
+            McpText ("Scrolled " + string args.Travel + ".")), false)
+         (McpTool.make<McpArguments.KeyboardKeyChange> "simulate_key" "Press, release or tap a keyboard key as the user would." McpWrite (fun args world ->
+            match args.Down with
+            | Some down ->
+                World.simulateKeyboardKeyChange args.Key down world
+                McpText ((if down then "Pressed " else "Released ") + scstring args.Key + ".")
+            | None ->
+                World.simulateKeyboardKeyChange args.Key true world
+                McpContinuation (fun world ->
+                    World.simulateKeyboardKeyChange args.Key false world
+                    McpText ("Tapped " + scstring args.Key + "."))), false)
+         (McpTool.make<McpArguments.TextInput> "simulate_text" "Input text as the user would type it." McpWrite (fun args world ->
+            World.simulateTextInput args.Text world
+            McpText "Input the text."), false)
+         (McpTool.make<McpArguments.ImportAsset> "import_asset" "Import a model with its side files, an image or a sound from an https URL, such as an asset generator's download link, or a local file into a package of the project's assets, then reload assets." McpWrite (fun args world ->
+            tryImportAsset args world), false)
+         (McpTool.make<unit> "reload_assets" "Rebuild and reload the project's assets, as Gaia's Reload Assets button does." McpExecute (fun () world ->
+            match tryCaptureMessageBox (fun () -> tryReloadAssets world) with
+            | Right () -> McpText "Reloaded assets."
+            | Left error -> McpError error), false)
+         (McpTool.make<unit> "reload_code" "Recompile and hot-reload the project's code, as Gaia's Reload Code button does, giving the compiler's output." McpExecute (fun () world ->
+            let cursor = LogCharactersTotal
+            match tryCaptureMessageBox (fun () -> tryReloadCode false world) with
+            | Right () ->
+                let logStr = getLogSince cursor
+                if logStr.Contains "|Error|" then McpError logStr else McpText logStr
+            | Left error -> McpError error), false)
+         (McpTool.make<McpArguments.Code> "eval_fsharp" "Evaluate F# in Gaia's interactive session, as its Interactive window does, giving its output." McpExecute (fun args world ->
+            match tryEvalInteractive args.Code world with
+            | Right outputStr -> McpText outputStr
+            | Left error -> McpError error), true)
+         (McpTool.make<McpArguments.ReadChat> "read_chat" "Read the transcript of Gaia's Chat window, where the user talks with Gaia's own Claude, getting a cursor to read on from." McpRead (fun args _ ->
+            let entries = GaiaChat.getEntriesFrom (Option.defaultValue 0 args.Cursor)
+            let lines =
+                [for entry in entries do
+                    let speaker =
+                        match entry.ChatEntryKind with
+                        | ChatUser -> "User"
+                        | ChatAssistant -> "Claude"
+                        | ChatToolCall -> "Tool call"
+                        | ChatToolResult -> "Tool result"
+                        | ChatNote clientName -> "Note from " + clientName
+                        | ChatError -> "Error"
+                    entry.ChatEntryTime.ToString "HH:mm:ss" + " " + speaker + ": " + entry.ChatEntryText]
+            let cursor = match Array.tryLast entries with Some entry -> inc entry.ChatEntryIndex | None -> Option.defaultValue 0 args.Cursor
+            McpText ((if lines.IsEmpty then "(Nothing new)" else String.join "\n" lines) + "\n[Cursor: " + string cursor + "]")), false)
+         (McpTool.make<McpArguments.PostMessage> "post_message" "Post a message to Gaia's Chat window, where the user and Gaia's own Claude see it." McpWrite (fun args _ ->
+            GaiaChat.postNote McpClientNameCurrent args.Text
+            McpText "Posted the message."), false)]
+
+    let private getMcpToolEntries world =
+        [for (tool, snapshotted) in McpToolsEditorDefined do (tool, snapshotted, false)
+         for tool in World.getMcpTools world do (tool, tool.McpToolAccess <> McpRead, true)]
+
+    let private getMcpToolsEnabled world =
+        let settings = GaiaMcp.getSettings ()
+        getMcpToolEntries world
+        |> List.filter (fun (tool, _, _) -> settings.AccessEnabled tool.McpToolAccess && not (settings.ToolsDisabled.Contains tool.McpToolName))
+        |> List.map (fun (tool, _, _) -> tool)
+
+    let private publishMcpTools world =
+        GaiaMcp.publishTools (getMcpToolsEnabled world)
+
+    let private completeMcpCall (call : McpToolCall) pastsBefore result =
+        let callToolResult = GaiaMcp.makeCallToolResult result
+        call.Completion.TrySetResult callToolResult |> ignore<bool>
+        GaiaMcp.noteActivity
+            { ActivityTime = call.StartTime
+              ActivityClientName = call.CallClientName
+              ActivityToolName = call.CallToolName
+              ArgumentsStr = if isNull call.Arguments then "{}" else System.Text.Json.JsonSerializer.Serialize call.Arguments
+              ResultStr = GaiaMcp.summarizeCallToolResult callToolResult
+              Succeeded = not result.IsMcpError
+              Duration = DateTimeOffset.Now - call.StartTime
+              SnapshotLabelOpt =
+                if not (refEq Pasts pastsBefore) then
+                    match Pasts with
+                    | (snapshotType, _) :: _ -> Some snapshotType.Label
+                    | [] -> None
+                else None }
+
+    let private runMcpCall (call : McpToolCall) (world : World) =
+        let settings = GaiaMcp.getSettings ()
+        let pastsBefore = Pasts
+        let futuresBefore = Futures
+        let worldStateBefore = world.CurrentState
+        let result =
+            match getMcpToolEntries world |> List.tryFind (fun (tool, _, _) -> tool.McpToolName = call.CallToolName) with
+            | Some (tool, snapshotted, _) when settings.AccessEnabled tool.McpToolAccess && not (settings.ToolsDisabled.Contains tool.McpToolName) ->
+                if tool.McpToolAccess = McpRead || not (modal ()) then
+                    match GaiaMcp.tryMakeArguments tool call.Arguments with
+                    | Right arguments ->
+                        if snapshotted then snapshot (McpCall tool.McpToolName) world
+                        McpClientNameCurrent <- call.CallClientName
+                        let result = try tool.McpToolRun arguments world with exn -> McpError ("Tool failed due to: " + scstring exn)
+                        match result with
+                        | McpError _ when snapshotted && not (World.getImperative world) ->
+                            World.switch worldStateBefore world // NOTE: a failed call leaves the world as it was.
+                            Pasts <- pastsBefore
+                            Futures <- futuresBefore
+                            TimelineChanged <- true
+                        | _ -> ()
+                        result
+                    | Left error -> McpError error
+                else McpError ("Gaia is blocked by " + getBlockedReason () + " Read tools still work; ask the user to clear it.")
+            | Some _ -> McpError ("Tool '" + call.CallToolName + "' is disabled in Gaia's Mcp window.")
+            | None -> McpError ("No tool '" + call.CallToolName + "' exists.")
+        match result with
+        | McpContinuation continuation -> McpCallCurrentOpt <- Some (call, continuation, pastsBefore)
+        | _ -> completeMcpCall call pastsBefore result
+        if call.CallToolName = "reload_code" then publishMcpTools world // NOTE: the project's tools may have changed.
+
+    let private updateMcp (world : World) =
+
+        // release any input held in simulation by a client that ended or a server that stopped
+        if GaiaMcp.takeSimulatedInputReleaseRequested () then World.releaseSimulatedInput world
+
+        // track frame times for measuring the frame rate
+        McpFrameTimes.Enqueue DateTimeOffset.Now
+        if McpFrameTimes.Count > Constants.Gaia.McpFpsFrames then McpFrameTimes.Dequeue () |> ignore<DateTimeOffset>
+
+        // continue the call that spans frames, if any
+        match McpCallCurrentOpt with
+        | Some (call, continuation, pastsBefore) ->
+            if call.Completion.Task.IsCompleted then McpCallCurrentOpt <- None // cancelled by its client
+            elif (DateTimeOffset.Now - call.StartTime).TotalSeconds > Constants.Gaia.McpCallTimeout then
+                McpCallCurrentOpt <- None
+                completeMcpCall call pastsBefore (McpError "The call timed out.")
+            else
+                match (try continuation world with exn -> McpError ("Tool failed due to: " + scstring exn)) with
+                | McpContinuation continuation' -> McpCallCurrentOpt <- Some (call, continuation', pastsBefore)
+                | result ->
+                    McpCallCurrentOpt <- None
+                    McpFrameEnded <- true // NOTE: what it did, such as halting time, may settle at the frame's end.
+                    completeMcpCall call pastsBefore result
+        | None -> ()
+
+        // run queued calls within the frame budget until one spans frames
+        let stopwatch = Stopwatch.StartNew ()
+        let mutable running = McpCallCurrentOpt.IsNone && not McpFrameEnded
+        while running && stopwatch.Elapsed.TotalSeconds < Constants.Gaia.McpFrameBudget do
+            match GaiaMcp.tryDequeueCall () with
+            | Some call ->
+                runMcpCall call world
+                running <- McpCallCurrentOpt.IsNone && not McpFrameEnded
+            | None -> running <- false
+        McpFrameEnded <- false
 
     let private trySelectTargetDirAndMakeNuPluginFromFilePathOpt filePathOpt =
         let gaiaDir = Directory.GetCurrentDirectory ()
@@ -2591,11 +4024,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 ImGui.PushStyleColor (ImGuiCol.Button, color.Abgr)
                 ImGui.PushID ("##frozen" + scstringMemo entity)
                 if ImGui.SmallButton text then // on a selected row, for every selected freezer
-                    let frozen = not frozen
-                    snapshot (SetEntityFrozen frozen) world
                     let entities = if SelectedEntities.Contains entity then List.ofSeq SelectedEntities else [entity]
-                    for entity in entities do
-                        if entity.GetExists world && entity.Has<Freezer3dFacet> world then entity.SetFrozen frozen world
+                    setEntitiesFrozen (not frozen) entities world
                 ImGui.PopID ()
                 ImGui.PopStyleColor ()
             let hasPropagationTargets = entity.HasPropagationTargets world
@@ -2683,10 +4113,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let dispatcherNamePicked = tryPickName dispatcherNames
             for dispatcherName in dispatcherNames do
                 if ImGui.Selectable (dispatcherName, (dispatcherName = dispatcherNameCurrent)) then
-                    if entity.GetProtection world = Unprotected then
-                        snapshot ChangeEntityDispatcher world
-                        World.changeEntityDispatcher dispatcherName entity world
-                    else MessageBoxOpt <- Some "Cannot change dispatcher of a protected simulant (such as an entity created by the ImSim or MMCC API)."
+                    tryChangeEntityDispatcher dispatcherName entity world |> ignore<bool>
                 if Some dispatcherName = dispatcherNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
                 if dispatcherName = dispatcherNameCurrent then ImGui.SetItemDefaultFocus ()
             ImGui.EndCombo ()
@@ -3202,6 +4629,19 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
 
         ImGui.End ()
 
+    let private imGuiOutputText (name : string) (text : string) toBottom =
+        ImGui.BeginChild (name, v2Zero, ImGuiChildFlags.None, ImGuiWindowFlags.AlwaysHorizontalScrollbar ||| ImGuiWindowFlags.AlwaysVerticalScrollbar ||| ImGuiWindowFlags.NoNavInputs) |> ignore<bool>
+        let mutable text = text
+        let framePadding = ImGui.GetStyle().FramePadding
+        let textSize = ImGui.CalcTextSize text + framePadding * 2.0f + v2 (ImGui.GetFontSize ()) (ImGui.GetTextLineHeight ()) // NOTE: room for the cursor.
+        let available = ImGui.GetContentRegionAvail ()
+        ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
+        ImGui.PushStyleColor (ImGuiCol.Border, 0u)
+        ImGui.InputTextMultiline (name + "Text", &text, uint text.Length + 1u, v2 (max textSize.X available.X) (max textSize.Y available.Y), ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
+        ImGui.PopStyleColor 2
+        if toBottom then ImGui.SetScrollHereY 1.0f
+        ImGui.EndChild ()
+
     let private imGuiFullScreenWindow world =
         if ViewMode.IsFreeMode then
             if ImGui.Begin ("Full Screen Enabled", ImGuiWindowFlags.NoNav ||| ImGuiWindowFlags.AlwaysAutoResize) then
@@ -3416,12 +4856,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 let editModes = World.getEditModes world
                 for (editModeName, editModeFn) in editModes.Pairs do
                     if ImGui.Selectable (editModeName, (editModeName = ProjectEditMode)) then
-                        ProjectEditMode <- editModeName
-                        snapshot (SetEditMode 0) world // snapshot before mode change
-                        selectEntities true Set.empty world
-                        editModeFn world
-                        World.tryProcessSimulants true world
-                        snapshot (SetEditMode 1) world // snapshot before after change
+                        setProjectEditMode editModeName editModeFn world
                     if editModeName = ProjectEditMode then ImGui.SetItemDefaultFocus ()
                 ImGui.EndCombo ()
             ImGui.SameLine ()
@@ -3477,6 +4912,18 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 setViewMode (if captureMode then CaptureMode else NormalMode) world
             if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                 ImGui.Text "Toggle capture mode view (F12 to toggle)."
+                ImGui.EndTooltip ()
+
+            // mcp server indicator
+            ImGui.SameLine ()
+            ImGui.Text "|"
+            ImGui.SameLine ()
+            if GaiaMcp.getClientPending () then
+                let flash = world.DateTime.Millisecond / 400 % 2 = 0
+                ImGui.TextColored ((if flash then Color.Yellow else Color.White).V4, "MCP: client awaits approval")
+            else ImGui.Text (if GaiaMcp.getRunning () then "MCP: on" else "MCP: off")
+            if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                ImGui.Text ("MCP server status: " + GaiaMcp.getStatus () + ". See the Mcp window.")
                 ImGui.EndTooltip ()
 
         ImGui.End ()
@@ -3792,11 +5239,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
             if ImGui.Button "Save" then
-                let assetSourceDir = TargetDir + "/../../.."
-                let assetGraphFilePath = assetSourceDir + "/" + Assets.Global.AssetGraphFilePath
-                try let packageDescriptorsStr = AssetGraphStr |> scvalue<Map<string, PackageDescriptor>> |> scstring
-                    let prettyPrinter = (SyntaxAttribute.defaultValue typeof<AssetGraph>).PrettyPrinter
-                    File.WriteAllText (assetGraphFilePath, PrettyPrinter.prettyPrint packageDescriptorsStr prettyPrinter)
+                try saveAssetGraph (scvalue<Map<string, PackageDescriptor>> AssetGraphStr)
                 with exn -> MessageBoxOpt <- Some ("Could not save asset graph due to: " + scstring exn)
             ImGui.SameLine ()
             if ImGui.Button "Load" then
@@ -4025,104 +5468,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                 ImGui.EndTooltip ()
             if eval || enter then
                 snapshot (Evaluate InteractiveInputStr) world
-                let initialEval = InteractiveNeedsInitialization
-                if InteractiveNeedsInitialization then
-
-                    // run initialization script
-                    let projectDllPathValid = File.Exists ProjectDllPath
-                    let initial =
-                        "#r \"System.Configuration.ConfigurationManager.dll\"\n" +
-                        "#r \"System.Drawing.Common.dll\"\n" +
-                        "#r \"FSharp.Core.dll\"\n" +
-                        "#r \"FSharp.Compiler.Service.dll\"\n" +
-                        "#r \"Astc-Encoder-CSharp.dll\"\n" +
-                        "#r \"Box2D.NET.dll\"\n" +
-                        "#r \"BCnEncoder.dll\"\n" +
-                        "#r \"JoltPhysicsSharp.dll\"\n" +
-                        "#r \"AssimpNet.dll\"\n" +
-                        "#r \"BulletSharp.dll\"\n" +
-                        "#r \"Csv.dll\"\n" +
-                        "#r \"DotRecast.Recast.Toolset.dll\"\n" +
-                        "#r \"FParsec.dll\"\n" +
-                        "#r \"Magick.NET-Q8-AnyCPU.dll\"\n" +
-                        "#r \"Pfim.dll\"\n" +
-                        "#r \"SDL3-CS.dll\"\n" +
-                        "#r \"SDL3_image-CS.dll\"\n" +
-                        "#r \"SDL3_mixer-CS.dll\"\n" +
-                        "#r \"SDL3_ttf-CS.dll\"\n" +
-                        "#r \"TiledSharp.dll\"\n" +
-                        "#r \"Twizzle.ImGui-Bundle.NET.dll\"\n" +
-                        "#r \"Vortice.ShaderCompiler.dll\"\n" +
-                        "#r \"Vortice.Vulkan.dll\"\n" +
-                        "#r \"Vortice.VulkanMemoryAllocator.dll\"\n" +
-                        "#r \"Prime.dll\"\n" +
-                        "#r \"Nu.Math.dll\"\n" +
-                        "#r \"Nu.dll\"\n" +
-                        "#r \"Nu.Gaia.dll\"\n" +
-                        (if projectDllPathValid && not FsiSessionHasProjectCode then "#r \"" + PathF.GetFileName ProjectDllPath + "\"\n" else "") +
-                        "open System\n" +
-                        "open System.Numerics\n" +
-                        "open Prime\n" +
-                        "open Nu\n" +
-                        "open Nu.Gaia"
-                    match FsiSession.EvalInteractionNonThrowing initial with
-                    | (Choice1Of2 _, _) -> ()
-                    | (Choice2Of2 exn, _) -> Log.error ("Could not initialize fsi eval due to: " + scstring exn)
-
-                    // attempt to open template namespace "MyGame", as well as namespace derived from project name
-                    if projectDllPathValid then
-                        let errorStr = string FsiErrorStream // preserve any existing error
-                        let namespaceName = PathF.GetFileNameWithoutExtension (ProjectDllPath.Replace (" ", ""))
-                        FsiSession.EvalInteractionNonThrowing ("open " + "MyGame") |> ignore<Choice<_, _> * _>
-                        FsiSession.EvalInteractionNonThrowing ("open " + namespaceName) |> ignore<Choice<_, _> * _>
-                        FsiErrorStream.GetStringBuilder().Clear() |> ignore<StringBuilder> // ignore any open directive errors
-                        FsiErrorStream.Write errorStr // restore previous error string
-
-                    // eval initialization finished
-                    InteractiveNeedsInitialization <- false
-
-                // attempt to run interactive input
-                if InteractiveInputStr.Contains (nameof TargetDir) then FsiSession.AddBoundValue (nameof TargetDir, TargetDir)
-                if InteractiveInputStr.Contains (nameof ProjectDllPath) then FsiSession.AddBoundValue (nameof ProjectDllPath, ProjectDllPath)
-                if InteractiveInputStr.Contains (nameof SelectedScreen) then FsiSession.AddBoundValue (nameof SelectedScreen, SelectedScreen)
-                if InteractiveInputStr.Contains (nameof SelectedGroup) then FsiSession.AddBoundValue (nameof SelectedGroup, SelectedGroup)
-                if InteractiveInputStr.Contains (nameof SelectedEntities) then FsiSession.AddBoundValue (nameof SelectedEntities, SelectedEntities)
-                if InteractiveInputStr.Contains (nameof world) then FsiSession.AddBoundValue (nameof world, world)
-                if File.Exists Constants.Gaia.InteractiveInputFilePath then
-                    File.SetAttributes (Constants.Gaia.InteractiveInputFilePath, FileAttributes.None)
-                    File.WriteAllText (Constants.Gaia.InteractiveInputFilePath, InteractiveInputStr)
-                    File.SetAttributes (Constants.Gaia.InteractiveInputFilePath, FileAttributes.ReadOnly)
-                let interactiveInputStr = InteractiveInputStr + ";;"
-                match FsiSession.EvalInteractionNonThrowing (interactiveInputStr, Constants.Gaia.InteractiveInputFilePath) with
-                | (Choice1Of2 _, _) ->
-                    let errorStr = string FsiErrorStream
-                    let outStr = string FsiOutStream
-                    let outStr =
-                        if initialEval then
-                            let outStr = outStr.Replace ("\r\n> ", "") // TODO: ensure the use of \r\n also works on linux.
-                            let outStrLines = outStr.Split "\r\n"
-                            let outStrLines = Array.filter (fun (line : string) -> not (line.Contains "--> Referenced '")) outStrLines
-                            String.join "\r\n" outStrLines
-                        else outStr
-                    if errorStr.Length > 0
-                    then InteractiveOutputStr <- InteractiveOutputStr + errorStr
-                    else InteractiveOutputStr <- InteractiveOutputStr + Environment.NewLine + outStr
-                    if noteFsiSessionLateBindingTypes () then // make any facets or dispatchers defined by the evaluation available, as with code reloading
-                        selectEntities true Set.empty world // NOTE: makes sure old dispatcher doesn't hang around in old cached entity state.
-                        focusPropertyOpt None world // drop any reference to old property type
-                        World.updateLateBindings false FsiSession.DynamicAssemblies world
-                | (Choice2Of2 exn, diags) ->
-                    let exnStr = "Unhandled exception: " + scstring exn
-                    InteractiveOutputStr <- InteractiveOutputStr + Environment.NewLine + exnStr
-                    let diagsStr = diags |> Array.map _.Message |> String.join Environment.NewLine
-                    if diagsStr.Length > 0 then
-                        InteractiveOutputStr <- InteractiveOutputStr + Environment.NewLine + diagsStr
-                InteractiveOutputStr <-
-                    InteractiveOutputStr.Split Environment.NewLine
-                    |> Array.filter (not << String.IsNullOrWhiteSpace)
-                    |> String.join Environment.NewLine
-                FsiErrorStream.GetStringBuilder().Clear() |> ignore<StringBuilder>
-                FsiOutStream.GetStringBuilder().Clear() |> ignore<StringBuilder>
+                tryEvalInteractive InteractiveInputStr world |> ignore<Either<string, string>>
                 toBottom <- true
 
             ImGui.SameLine ()
@@ -4136,10 +5482,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             if enter then InteractiveInputStr <- ""
             if eval || enter then InteractiveInputFocusRequested <- true
             ImGui.Separator ()
-            ImGui.BeginChild ("##interactiveOutputStr", v2Zero, ImGuiChildFlags.None, ImGuiWindowFlags.AlwaysHorizontalScrollbar ||| ImGuiWindowFlags.AlwaysVerticalScrollbar ||| ImGuiWindowFlags.NoNavInputs) |> ignore<bool>
-            ImGui.TextUnformatted InteractiveOutputStr
-            if toBottom then ImGui.SetScrollHereY 1.0f
-            ImGui.EndChild ()
+            imGuiOutputText "##interactiveOutputStr" InteractiveOutputStr toBottom
         ImGui.End ()
 
     let private imGuiEventTracingWindow world =
@@ -4294,10 +5637,352 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                 ImGui.Text "Clear evaluation output (Alt+C)"
                 ImGui.EndTooltip ()
-            ImGui.BeginChild ("##outputBufferStr", v2Zero, ImGuiChildFlags.None, ImGuiWindowFlags.AlwaysHorizontalScrollbar ||| ImGuiWindowFlags.AlwaysVerticalScrollbar ||| ImGuiWindowFlags.NoNavInputs) |> ignore<bool>
-            ImGui.TextUnformatted LogStr
-            ImGui.EndChild ()
+            imGuiOutputText "##outputBufferStr" LogStr false
         if flash then for i in 0 .. dec 8 do ImGui.PopStyleColor ()
+        ImGui.End ()
+
+    let private imGuiMcpWindow (world : World) =
+        let windowName = "Mcp"
+        if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
+            if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
+            let settings = GaiaMcp.getSettings ()
+
+            // server
+            if ImGui.CollapsingHeader ("Server", ImGuiTreeNodeFlags.DefaultOpen) then
+                ImGui.Text ("Status: " + GaiaMcp.getStatus ())
+                if GaiaMcp.getRunning () then
+                    if ImGui.Button "Stop" then GaiaMcp.stop ()
+                elif ImGui.Button "Start" then
+                    GaiaMcp.tryStart ()
+                    publishMcpTools world
+                ImGui.SameLine ()
+                if ImGui.Button "Copy Client Config" then
+                    ImGui.SetClipboardText ("claude mcp add --transport http nu-gaia " + GaiaMcp.getUrl ())
+                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                    ImGui.Text "Copy the command that adds this server to Claude Code."
+                    ImGui.EndTooltip ()
+                let mutable port = settings.Port
+                ImGui.BeginDisabled (GaiaMcp.getRunning ())
+                if ImGui.InputInt ("Port", &port) && port > 0 && port < 65536 then
+                    GaiaMcp.setSettings { settings with Port = port }
+                ImGui.EndDisabled ()
+                let mutable autoStart = settings.AutoStart
+                if ImGui.Checkbox ("Auto Start", &autoStart) then GaiaMcp.setSettings { settings with AutoStart = autoStart }
+                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                    ImGui.Text "Start the server whenever Gaia starts."
+                    ImGui.EndTooltip ()
+                if not (ImGui.IsItemActive ()) && String.IsNullOrEmpty McpAllowedOriginsStr then McpAllowedOriginsStr <- String.join " " settings.AllowedOrigins
+                if ImGui.InputTextWithHint ("Allowed Origins", "[origins beyond loopback, space-separated]", &McpAllowedOriginsStr, 4096u, ImGuiInputTextFlags.EnterReturnsTrue) then
+                    let allowedOrigins = McpAllowedOriginsStr.Split (' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
+                    GaiaMcp.setSettings { settings with AllowedOrigins = allowedOrigins }
+
+            // clients
+            if ImGui.CollapsingHeader ("Clients", ImGuiTreeNodeFlags.DefaultOpen) then
+                let clients = GaiaMcp.getClients ()
+                if Array.isEmpty clients then ImGui.Text "(None since the server started)"
+                for client in clients do
+                    ImGui.PushID client.McpClientName
+                    let standingStr =
+                        match client.Standing with
+                        | McpClientPending -> "awaiting approval"
+                        | McpClientApproved -> "approved"
+                        | McpClientDenied -> "denied"
+                    ImGui.Text (client.McpClientName + " " + client.ClientVersion + " - " + standingStr + ", " + string client.CallCount + " calls")
+                    ImGui.SameLine ()
+                    match client.Standing with
+                    | McpClientPending | McpClientDenied ->
+                        if ImGui.SmallButton "Approve" then GaiaMcp.approveClient client.McpClientName
+                        if client.Standing.IsMcpClientPending then
+                            ImGui.SameLine ()
+                            if ImGui.SmallButton "Deny" then GaiaMcp.denyClient client.McpClientName
+                    | McpClientApproved ->
+                        if ImGui.SmallButton "Deny" then GaiaMcp.denyClient client.McpClientName
+                    ImGui.SameLine ()
+                    if ImGui.SmallButton "Forget" then GaiaMcp.forgetClient client.McpClientName
+                    ImGui.PopID ()
+                let clientNamesConnected = clients |> Array.map _.McpClientName |> Set.ofArray
+                for clientName in Set.difference settings.ClientsApproved clientNamesConnected do
+                    ImGui.PushID clientName
+                    ImGui.Text (clientName + " - approved, not connected")
+                    ImGui.SameLine ()
+                    if ImGui.SmallButton "Forget" then GaiaMcp.forgetClient clientName
+                    ImGui.PopID ()
+
+            // tools
+            if ImGui.CollapsingHeader "Tools" then
+                let mutable readEnabled = settings.ReadEnabled
+                let mutable writeEnabled = settings.WriteEnabled
+                let mutable executeEnabled = settings.ExecuteEnabled
+                let readChanged = ImGui.Checkbox ("Read", &readEnabled)
+                ImGui.SameLine ()
+                let writeChanged = ImGui.Checkbox ("Write", &writeEnabled)
+                ImGui.SameLine ()
+                let executeChanged = ImGui.Checkbox ("Execute", &executeEnabled)
+                if readChanged || writeChanged || executeChanged then
+                    GaiaMcp.setSettings { settings with ReadEnabled = readEnabled; WriteEnabled = writeEnabled; ExecuteEnabled = executeEnabled }
+                    publishMcpTools world
+                for (tool, _, projectDefined) in getMcpToolEntries world do
+                    let settings = GaiaMcp.getSettings ()
+                    let mutable enabled = not (settings.ToolsDisabled.Contains tool.McpToolName)
+                    let label = tool.McpToolName + " (" + (scstring tool.McpToolAccess).Replace ("Mcp", "") + (if projectDefined then ", project)" else ")")
+                    ImGui.BeginDisabled (not (settings.AccessEnabled tool.McpToolAccess))
+                    if ImGui.Checkbox (label, &enabled) then
+                        let toolsDisabled = (if enabled then Set.remove else Set.add) tool.McpToolName settings.ToolsDisabled
+                        GaiaMcp.setSettings { settings with ToolsDisabled = toolsDisabled }
+                        publishMcpTools world
+                    ImGui.EndDisabled ()
+                    if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
+                        ImGui.Text tool.McpToolDescription
+                        ImGui.EndTooltip ()
+                ImGui.Separator ()
+                ImGui.Text "Server instructions:"
+                ImGui.TextWrapped Constants.Gaia.McpInstructions
+
+            // activity
+            if ImGui.CollapsingHeader ("Activity", ImGuiTreeNodeFlags.DefaultOpen) then
+                if ImGui.SmallButton "Clear" then GaiaMcp.clearActivities ()
+                for activity in Seq.rev (GaiaMcp.getActivities ()) do
+                    let label =
+                        activity.ActivityTime.ToString "HH:mm:ss" + " " + activity.ActivityClientName + " " + activity.ActivityToolName +
+                        (if activity.Succeeded then " succeeded" else " failed") + " in " + string (int activity.Duration.TotalMilliseconds) + " ms"
+                    if ImGui.TreeNode (label + "##" + string activity.ActivityTime.UtcTicks) then
+                        ImGui.TextWrapped ("Arguments: " + activity.ArgumentsStr)
+                        ImGui.TextWrapped ("Result: " + activity.ResultStr)
+                        match activity.SnapshotLabelOpt with
+                        | Some snapshotLabel -> ImGui.TextWrapped ("Undo step: " + snapshotLabel)
+                        | None -> ()
+                        ImGui.TreePop ()
+        ImGui.End ()
+
+    let private imGuiChatServers () =
+        let settings = GaiaMcp.getSettings ()
+        let setServers servers = GaiaMcp.setSettings { settings with ChatServers = servers }
+        let style = ImGui.GetStyle ()
+        ImGui.TextWrapped "Services that Claude Code can use beside Gaia, from the next conversation (New)."
+        if not (OperatingSystem.IsWindows ()) then
+            ImGui.PushTextWrapPos 0.0f
+            ImGui.TextColored (Color.Yellow.V4, "On this OS, keys are saved in plain text beside Gaia.")
+            ImGui.PopTextWrapPos ()
+        if ImGui.BeginChild ("##chatServers", v2 -1.0f (-ImGui.GetFrameHeightWithSpacing ()), ImGuiChildFlags.FrameStyle, ImGuiWindowFlags.NoNavInputs) then
+            let mutable serverIndexRemovedOpt = None
+            for (serverIndex, server) in List.indexed settings.ChatServers do
+                ImGui.PushID serverIndex
+                let setServer server' = setServers (List.updateAt serverIndex server' settings.ChatServers)
+
+                // fit the entry's fields on one line, sharing its width by these proportions after the remove button
+                let removeWidth = ImGui.CalcTextSize("X").X + style.FramePadding.X * 2.0f
+                let fieldProportions = if server.Remote then [|0.25f; 0.5f; 0.25f|] else [|0.2f; 0.4f; 0.2f; 0.2f|]
+                let fieldsWidth = ImGui.GetContentRegionAvail().X - removeWidth - style.ItemSpacing.X * single fieldProportions.Length
+                let getFieldWidth fieldIndex = fieldsWidth * fieldProportions[fieldIndex]
+                let mutable name = server.ChatServerName
+                ImGui.SetNextItemWidth (getFieldWidth 0)
+                if ImGui.InputTextWithHint ("##name", "[name]", &name, 64u) then setServer { server with ChatServerName = name.Trim () }
+                ImGui.SameLine ()
+                let mutable target = server.ServerTarget
+                ImGui.SetNextItemWidth (getFieldWidth 1)
+                if ImGui.InputTextWithHint ("##target", "[https URL, or command]", &target, 1024u) then setServer { server with ServerTarget = target.Trim () }
+                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                    ImGui.Text "An https URL for a remote service, or a command that runs a local one."
+                    ImGui.EndTooltip ()
+                ImGui.SameLine ()
+                let mutable key = GaiaMcp.unprotectSecret server.ServerKeyProtected
+                ImGui.SetNextItemWidth (getFieldWidth 2)
+                if ImGui.InputTextWithHint ("##key", "[API key]", &key, 256u, ImGuiInputTextFlags.Password) then
+                    setServer { server with ServerKeyProtected = GaiaMcp.protectSecret (key.Trim ()) } // NOTE: saved as typed.
+                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                    ImGui.Text (if server.Remote then "Sent to the service as a bearer token." else "Given to the service's command in the key variable.")
+                    ImGui.EndTooltip ()
+                if not server.Remote then
+                    ImGui.SameLine ()
+                    let mutable keyVariable = server.ServerKeyVariable
+                    ImGui.SetNextItemWidth (getFieldWidth 3)
+                    if ImGui.InputTextWithHint ("##keyVariable", "[key variable]", &keyVariable, 64u) then setServer { server with ServerKeyVariable = keyVariable.Trim () }
+                ImGui.SameLine ()
+                if ImGui.Button "X" then serverIndexRemovedOpt <- Some serverIndex
+                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                    ImGui.Text "Remove this service."
+                    ImGui.EndTooltip ()
+                ImGui.PopID ()
+            match serverIndexRemovedOpt with
+            | Some serverIndex -> setServers (List.removeAt serverIndex settings.ChatServers)
+            | None -> ()
+        ImGui.EndChild ()
+        for (presetName, presetTarget) in Constants.Gaia.ChatServerPresets do
+            let presetAdded =
+                settings.ChatServers |> List.exists (fun server ->
+                    String.Equals (server.ChatServerName, presetName, StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals (server.ServerTarget, presetTarget, StringComparison.OrdinalIgnoreCase))
+            if not presetAdded then
+                if ImGui.Button ("Add " + presetName) then
+                    setServers (settings.ChatServers @ [{ ChatServer.empty with ChatServerName = presetName; ServerTarget = presetTarget }])
+                ImGui.SameLine ()
+        if ImGui.Button "Add Service" then setServers (settings.ChatServers @ [ChatServer.empty])
+
+    let private imGuiChatWindow (world : World) =
+        let windowName = "Chat"
+        if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
+            if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
+            let settings = GaiaMcp.getSettings ()
+            let busy = GaiaChat.getBusy ()
+
+            // agent, or model and api key, each combo only as wide as its text so what follows shows in narrow docks
+            let getComboWidth (texts : string seq) =
+                Seq.max (Seq.map (fun (text : string) -> ImGui.CalcTextSize(text).X) texts) +
+                ImGui.GetStyle().FramePadding.X * 2.0f + ImGui.GetFrameHeight ()
+            ImGui.SetNextItemWidth (getComboWidth ["Claude Code"; "Anthropic API"; "Add'l Services"])
+            ImGui.BeginDisabled busy
+            let chatViaName = if settings.ChatViaApi then "Anthropic API" else "Claude Code"
+            if ImGui.BeginCombo ("##chatVia", (if ChatServersShown then "Add'l Services" else chatViaName)) then
+                if ImGui.Selectable ("Claude Code", not ChatServersShown && not settings.ChatViaApi) then
+                    ChatServersShown <- false
+                    GaiaMcp.setSettings { settings with ChatViaApi = false }
+                if ImGui.Selectable ("Anthropic API", not ChatServersShown && settings.ChatViaApi) then
+                    ChatServersShown <- false
+                    GaiaMcp.setSettings { settings with ChatViaApi = true }
+                if ImGui.Selectable ("Add'l Services", ChatServersShown) then ChatServersShown <- true
+                ImGui.EndCombo ()
+            ImGui.EndDisabled ()
+
+            // the services, or the chat
+            if ChatServersShown then imGuiChatServers ()
+            else
+                ImGui.SameLine ()
+                if settings.ChatViaApi then
+                    ImGui.SetNextItemWidth (getComboWidth (Array.add settings.ChatModel Constants.Gaia.ChatModels))
+                    if ImGui.BeginCombo ("##chatModel", settings.ChatModel) then
+                        for model in Constants.Gaia.ChatModels do
+                            if ImGui.Selectable (model, (model = settings.ChatModel)) then GaiaMcp.setSettings { settings with ChatModel = model }
+                            if model = settings.ChatModel then ImGui.SetItemDefaultFocus ()
+                        ImGui.EndCombo ()
+                    ImGui.SameLine ()
+                    match GaiaChat.tryGetApiKeyFromEnvironment () with
+                    | Some _ -> ImGui.Text "API key: from ANTHROPIC_API_KEY"
+                    | None ->
+                        ImGui.SetNextItemWidth (ImGui.CalcTextSize("[paste Anthropic API key]").X + ImGui.GetStyle().FramePadding.X * 2.0f)
+                        let mutable apiKey = GaiaMcp.unprotectSecret settings.ChatApiKey
+                        if ImGui.InputTextWithHint ("API Key", "[paste Anthropic API key]", &apiKey, 256u, ImGuiInputTextFlags.Password) then
+                            GaiaMcp.setSettings { settings with ChatApiKey = GaiaMcp.protectSecret (apiKey.Trim ()) } // NOTE: saved as typed.
+                        if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                            if OperatingSystem.IsWindows ()
+                            then ImGui.Text "Saved beside Gaia, encrypted for you; ANTHROPIC_API_KEY takes precedence when it's set."
+                            else ImGui.Text "Saved in plain text beside Gaia; ANTHROPIC_API_KEY takes precedence when it's set."
+                            ImGui.EndTooltip ()
+                else
+                    if ImGui.Button "Sign In" then GaiaChat.signInAgent settings.ChatAgentCommand
+                    if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                        ImGui.Text "Open a terminal to sign in to Claude Code with your Claude subscription."
+                        ImGui.EndTooltip ()
+                    if GaiaChat.getAgentAuthRequired () then
+                        ImGui.SameLine ()
+                        ImGui.TextColored (Color.Yellow.V4, "Sign-in needed")
+                ImGui.SameLine ()
+                ImGui.BeginDisabled busy
+                if ImGui.Button "New" then GaiaChat.clear ()
+                ImGui.EndDisabled ()
+                if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
+                    ImGui.Text "Start a new conversation."
+                    ImGui.EndTooltip ()
+                let entries = GaiaChat.getEntries ()
+                let getSpeaker entry =
+                    match entry.ChatEntryKind with
+                    | ChatUser -> "You"
+                    | ChatAssistant -> "Claude"
+                    | ChatToolCall -> "Tool call"
+                    | ChatToolResult -> "Tool result"
+                    | ChatNote clientName -> "Note from " + clientName
+                    | ChatError -> "Error"
+
+                // transcript
+                let inputHeight = ImGui.GetTextLineHeightWithSpacing () * 4.0f
+                if ImGui.BeginChild ("##chatTranscript", v2 -1.0f (-inputHeight - ImGui.GetStyle().ItemSpacing.Y * 2.0f), ImGuiChildFlags.FrameStyle, ImGuiWindowFlags.NoNavInputs) then
+                    // the whole transcript, each entry wrapped to the width, as one read-only text box so any of it can be
+                    // selected and copied
+                    let style = ImGui.GetStyle ()
+                    let width = ImGui.GetContentRegionAvail().X - style.FramePadding.X * 2.0f - style.ScrollbarSize
+                    let entriesWrapped =
+                        [|for entry in entries do
+                            let entryText = getSpeaker entry + " (" + entry.ChatEntryTime.ToString "HH:mm:ss" + "):\n" + entry.ChatEntryText
+                            match ChatEntriesWrapped.TryGetValue entry.ChatEntryIndex with
+                            | (true, (widthWrapped, text, wrapped, unwrapped)) when widthWrapped = width && text = entryText -> (wrapped, unwrapped)
+                            | (_, _) ->
+                                let lines = List<string * char> () // NOTE: each line with what its break stands for, NUL when nothing.
+                                for paragraph in entryText.Replace("\r\n", "\n").Split '\n' do
+                                    let mutable line = ""
+                                    for word in paragraph.Split ' ' do
+                                        let candidate = if line.Length = 0 then word else line + " " + word
+                                        if line.Length = 0 || ImGui.CalcTextSize(candidate).X <= width then line <- candidate
+                                        else
+                                            lines.Add (line, ' ')
+                                            line <- word
+                                        while line.Length > 1 && ImGui.CalcTextSize(line).X > width do // break a word too long for a line
+                                            let mutable split = dec line.Length
+                                            while split > 1 && ImGui.CalcTextSize(line.Substring (0, split)).X > width do split <- dec split
+                                            lines.Add (line.Substring (0, split), '\000')
+                                            line <- line.Substring split
+                                    lines.Add (line, '\n')
+                                let wrapped = lines |> Seq.map fst |> String.join "\n"
+                                let unwrapped = lines |> Seq.map (fun (line, lineBreak) -> line + string lineBreak) |> String.concat ""
+                                let unwrapped = unwrapped.Substring (0, dec unwrapped.Length) // NOTE: same length as wrapped.
+                                ChatEntriesWrapped[entry.ChatEntryIndex] <- (width, entryText, wrapped, unwrapped)
+                                (wrapped, unwrapped)|]
+                    if entriesWrapped.Length > 0 then
+                        let mutable text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
+                        let lineCount = text |> Seq.filter (fun chr -> chr = '\n') |> Seq.length |> inc
+                        let height = single lineCount * ImGui.GetTextLineHeight () + style.FramePadding.Y * 2.0f
+                        ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
+                        ImGui.PushStyleColor (ImGuiCol.Border, 0u)
+                        ImGui.InputTextMultiline ("##chatTranscriptText", &text, uint text.Length + 1u, v2 -1.0f height, ImGuiInputTextFlags.ReadOnly ||| ImGuiInputTextFlags.NoHorizontalScroll) |> ignore<bool>
+                        ImGui.PopStyleColor 2
+
+                        // copy the selection without the line breaks of wrapping, putting back what they replaced
+                        let io = ImGui.GetIO ()
+                        if  ImGui.IsItemActive () &&
+                            (io.KeyCtrl || io.KeySuper) &&
+                            (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) then
+                            let copied = ImGui.GetClipboardText ()
+                            let copiedIndex = if String.IsNullOrEmpty copied then -1 else text.IndexOf (copied, StringComparison.Ordinal)
+                            if copiedIndex >= 0 then
+                                let unwrapped = entriesWrapped |> Seq.map snd |> String.join "\n\n"
+                                ImGui.SetClipboardText ((unwrapped.Substring (copiedIndex, copied.Length)).Replace ("\000", ""))
+                    for permission in GaiaChat.getPermissions () do
+                        ImGui.PushID (permission.PermissionRequestId.ToJsonString ())
+                        ImGui.TextColored (Color.Yellow.V4, "Allow " + permission.PermissionTitle + "?")
+                        for (optionId, optionName, _) in permission.PermissionOptions do
+                            ImGui.SameLine ()
+                            if ImGui.SmallButton optionName then GaiaChat.answerPermission permission optionId
+                        ImGui.PopID ()
+                    if busy then ImGui.TextColored (Color.Gray.V4, "Claude is working...")
+                    if entries.Length <> ChatEntryCount then
+                        ImGui.SetScrollHereY 1.0f
+                        ChatEntryCount <- entries.Length
+                ImGui.EndChild ()
+
+                // input
+                let sendRequested = ImGui.IsAnyItemActive () && ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown ()
+                ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 (ImGui.GetContentRegionAvail().X - 60.0f) inputHeight) |> ignore<bool>
+                ImGui.SameLine ()
+                if busy then
+                    if ImGui.Button ("Stop", v2 -1.0f inputHeight) then GaiaChat.stop ()
+                elif (ImGui.Button ("Send", v2 -1.0f inputHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
+                    if settings.ChatViaApi then
+                        match GaiaChat.tryGetApiKey settings with
+                        | Some apiKey ->
+                            let tools = getMcpToolsEnabled world |> List.filter (fun tool -> tool.McpToolName <> "read_chat" && tool.McpToolName <> "post_message")
+                            GaiaChat.sendViaApi (ChatInputStr.Trim ()) settings.ChatModel apiKey tools
+                            ChatInputStr <- ""
+                        | None -> GaiaChat.noteError "No API key; set ANTHROPIC_API_KEY or enter one above."
+                    else
+                        if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
+                            GaiaMcp.tryStart ()
+                            publishMcpTools world
+                        if GaiaMcp.getRunning () then
+                            let cwd = if File.Exists ProjectDllPath then Path.GetFullPath (TargetDir + "/../../..") else Directory.GetCurrentDirectory ()
+                            GaiaChat.sendViaAgent (ChatInputStr.Trim ()) settings.ChatAgentCommand cwd (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
+                            ChatInputStr <- ""
+                        else GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")
+                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                    ImGui.Text (if busy then "Stop Claude's reply." else "Send the message (Ctrl+Enter).")
+                    ImGui.EndTooltip ()
         ImGui.End ()
 
     let private imGuiEditorConfigWindow () =
@@ -5178,6 +6863,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             for key in [ImGuiKey.UpArrow; ImGuiKey.DownArrow; ImGuiKey.LeftArrow; ImGuiKey.RightArrow] do
                 ImGuiInternal.setKeyOwner key keyOwnerId
 
+        // run mcp tool calls, reads included while an exception awaits handling
+        updateMcp world
+
         // attempt to proceed with normal operation
         match RecoverableExceptionOpt with
         | None ->
@@ -5216,6 +6904,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
                         imGuiInteractiveWindow world
                         imGuiMetricsWindow world
                         imGuiLogWindow world
+                        imGuiMcpWindow world
+                        imGuiChatWindow world
                         imGuiAssetViewerWindow world // HACK: for some reason, this window must be processed last in order for it to be selected by default.
                         imGuiDebugWindow ()
                         let simulantPropertiesFocused = gamePropertiesFocused || screenPropertiesFocused || groupPropertiesFocused || entityPropertiesFocused
@@ -5507,7 +7197,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1920,1080 Split
             let prettyPrinter = (SyntaxAttribute.defaultValue typeof<Overlay>).PrettyPrinter
             PrettyPrinter.prettyPrint extrinsicOverlaysStr prettyPrinter
         FsiSession <- Shell.FsiEvaluationSession.Create (FsiConfig, FsiArgs, FsiInStream, FsiOutStream, FsiErrorStream)
+        let gaiaDirPath = PathF.GetDirectoryName (Assembly.GetExecutingAssembly ()).Location
+        GaiaMcp.loadSettings (gaiaDirPath + "/" + Constants.Gaia.McpSettingsFilePath)
+        if (GaiaMcp.getSettings ()).AutoStart then GaiaMcp.tryStart ()
+        publishMcpTools world
         let result = runWithCleanUpAndErrorProtection (Some ignore) world
+        GaiaChat.shutDown ()
+        GaiaMcp.stop ()
         (FsiSession :> IDisposable).Dispose () // not sure why we have to cast here...
         FsiErrorStream.Dispose ()
         FsiInStream.Dispose ()

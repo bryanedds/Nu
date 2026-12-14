@@ -43,7 +43,54 @@ module Constants =
         let [<Literal>] ImGuiIniFilePath = "imgui.ini"
         let [<Literal>] StateFilePath = "Nu.Gaia.State.txt"
         let [<Literal>] InteractiveInputFilePath = "input.fsx"
-        let [<Literal>] NonePick = "\"None\""
+        let [<Literal>] McpSettingsFilePath = "Nu.Gaia.Mcp.txt"
+        let [<Literal>] McpPortDefault = 8800
+        let [<Literal>] McpPath = "/mcp"
+        let [<Literal>] McpSessionIdHeader = "Mcp-Session-Id"
+        let [<Literal>] McpProtocolVersionHeader = "MCP-Protocol-Version"
+        let [<Literal>] McpSessionlessProtocolVersion = "2026-07-28" // the first mcp revision without sessions or handshake.
+        let [<Literal>] McpFrameBudget = 0.004 // how many seconds of a frame mcp tool calls may take.
+        let [<Literal>] McpCallTimeout = 120.0 // the seconds an mcp tool call may take over frames before failing.
+        let [<Literal>] McpResultCharactersMax = 20000 // small enough to fit an agent's context comfortably.
+        let [<Literal>] McpActivityCapacity = 200
+        let [<Literal>] McpPageLines = 200 // how many lines a listing mcp tool gives before paging.
+        let [<Literal>] McpValueCharactersMax = 300 // how much of a property value get_simulant gives before cutting.
+        let [<Literal>] McpFpsFrames = 60 // how many frames get_metrics measures the frame rate over.
+        let [<Literal>] McpImportBytesMax = 268435456L // how much import_asset takes, side files included, at 256 MiB.
+        let [<Literal>] McpImportSideFilesMax = 256 // how many side files, such as textures, import_asset takes with a model.
+        let [<Uniform>] McpImportSideExtensionsExcluded = [".nuag"] // asset graphs, which say how assets are built and loaded.
+        let [<Literal>] ChatAgentCommandDefault = "npx -y @agentclientprotocol/claude-agent-acp" // as Unreal uses.
+        let [<Literal>] ChatAgentSignInArguments = " --cli auth login --claudeai" // a Claude subscription sign-in.
+        let [<Literal>] ChatAgentErrorLinesMax = 20 // how many of the agent's last error lines a failure shows.
+        let [<Literal>] ChatMcpServerName = "gaia" // the name the agent knows Gaia's mcp server by.
+        let [<Uniform>] ChatServerPresets = [("Meshy", "https://mcp.meshy.ai/mcp")] // servers chat offers to add by name.
+        let [<Literal>] SecretProtectedPrefix = "protected:" // marks a secret protected for the user where the os allows.
+        let [<Literal>] ChatModelDefault = "claude-opus-5-5"
+        let [<Uniform>] ChatModels = [|"claude-opus-5-5"; "claude-sonnet-5-5"; "claude-haiku-5-5"|]
+        let [<Literal>] ChatApiUrlDefault = "https://api.anthropic.com" // ANTHROPIC_BASE_URL overrides it, as in the SDKs.
+        let [<Literal>] ChatApiVersion = "2023-06-01"
+        let [<Literal>] ChatTokensMax = 16000 // the most tokens a reply in the chat may take.
+        let [<Literal>] ChatRoundsMax = 50 // the most rounds of tool calls one message in the chat may lead to.
+        let [<Literal>] ChatClientName = "Gaia Chat" // the name the chat's tool calls show under in the Mcp window.
+        let [<Literal>] ChatToolResultCharactersMax = 400 // how much of a tool result the chat's transcript shows.
+        let [<Literal>] McpInstructions =
+            "Nu Gaia is the editor of the Nu Game Engine, running a game project's world. Simulants are addressed " +
+            "by slash-separated names, as Screen/Group/Entity/Child, the form Gaia's Copy Address gives. Property " +
+            "values are Nu symbolic text, the format of .nugroup files and Gaia's property editor, such as [1 2 3] " +
+            "for a Vector3 or \"Text\" for a string; get_property shows any value's format. Units are meters and " +
+            "radians. Each tool call that changes the world is one undo step in Gaia. When a change turns out " +
+            "wrong, undo it and try again rather than stacking corrective changes on top, so the user's undo " +
+            "history stays clean. Entities that an ImSim or MMCC game declares in code are rewritten from that code " +
+            "each advancing frame, so editing them lasts only while time is halted. Respect a scene's use of entity " +
+            "propagation: when entities propagate from a source, as list_propagation_sources shows, change the " +
+            "source and propagate it rather than editing each target, create further instances with " +
+            "create_propagated_entity rather than plain copies, and keep changes made to one target only to what " +
+            "makes it differ. Viewport positions are in the window's pixels from its top left, as the mouse " +
+            "position is."
+        let [<Literal>] ChatInstructions =
+            "You are Claude, in the Chat window of Gaia, beside the user at the editor. Use Gaia's tools to inspect and " +
+            "change the project as the user asks, and capture the viewport to check visual work. Keep replies short. " +
+            McpInstructions
         let [<Uniform>] EventFilter =
             NotAny
                 [Pattern (Rexpr "PreUpdate", [])
@@ -54,6 +101,8 @@ module Constants =
                  Pattern (Rexpr "Integration", [])
                  Pattern (Rexpr "BodyTransform", [])
                  Pattern (Rexpr "Mouse/Move", [])]
+        let [<Literal>] NonePick =
+            "\"None\""
         let [<Literal>] BuildName =
 #if DEBUG
             "Debug"

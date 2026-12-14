@@ -2466,10 +2466,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let renderAsset = assetEntry.Value
                 match renderAsset with
                 | RawAsset -> ()
-                | TextureAsset _ -> renderPackage.PackageState.TextureClient.Textures.Remove filePath |> ignore<bool>
+                | TextureAsset _ ->
+                    renderPackage.PackageState.TextureClient.Textures.Remove filePath |> ignore<bool>
                 | FontAsset _ -> ()
-                | CubeMapAsset (cubeMapKey, _, _) -> renderPackage.PackageState.CubeMapClient.CubeMaps.Remove cubeMapKey |> ignore<bool>
-                | StaticModelAsset _ | AnimatedModelAsset _ -> ()
+                | CubeMapAsset (cubeMapKey, _, _) ->
+                    renderPackage.PackageState.CubeMapClient.CubeMaps.Remove cubeMapKey |> ignore<bool>
+                | StaticModelAsset _ | AnimatedModelAsset _ ->
+                    for texture in renderPackage.PackageState.TextureClient.RemoveTexturesEmbedded filePath do
+                        ResourceDumpster<_>.toss texture renderer.TextureDumpster
                 VulkanRenderer3d.freeRenderAsset renderAsset renderer
 
             // categorize assets to load
@@ -2497,7 +2501,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 [|for assetEntry in assetsToKeep do
                     let assetName = assetEntry.Key
                     let (lastWriteTime, asset, renderAsset) = assetEntry.Value
-                    let dirPath = PathF.GetDirectoryName asset.FilePath
                     let renderAsset =
                         match renderAsset with
                         | RawAsset | TextureAsset _ | FontAsset _ | CubeMapAsset _ ->
@@ -2508,7 +2511,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 let surfaces =
                                     [|for surface in staticModel.Surfaces do
                                         let surfaceMaterial = scene.Materials[surface.SurfaceMaterialIndex]
-                                        let (surfaceMaterial, _) = PhysicallyBased.createPhysicallyBasedMaterial dirPath renderer.PhysicallyBasedMaterial renderPackage.PackageState.TextureClient surfaceMaterial (Some renderer.VulkanContext)
+                                        let (surfaceMaterial, _) = PhysicallyBased.createPhysicallyBasedMaterial asset.FilePath renderer.PhysicallyBasedMaterial renderPackage.PackageState.TextureClient scene surfaceMaterial (Some renderer.VulkanContext)
                                         { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }|]
                                 StaticModelAsset (userDefinedImage, { staticModel with Surfaces = surfaces })
                             | Some _ | None -> renderAsset
@@ -2518,7 +2521,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 let surfaces =
                                     [|for surface in animatedModel.Surfaces do
                                         let surfaceMaterial = scene.Materials[surface.SurfaceMaterialIndex]
-                                        let (surfaceMaterial, _) = PhysicallyBased.createPhysicallyBasedMaterial dirPath renderer.PhysicallyBasedMaterial renderPackage.PackageState.TextureClient surfaceMaterial (Some renderer.VulkanContext)
+                                        let (surfaceMaterial, _) = PhysicallyBased.createPhysicallyBasedMaterial asset.FilePath renderer.PhysicallyBasedMaterial renderPackage.PackageState.TextureClient scene surfaceMaterial (Some renderer.VulkanContext)
                                         { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }|]
                                 AnimatedModelAsset { animatedModel with Surfaces = surfaces }
                             | None -> renderAsset

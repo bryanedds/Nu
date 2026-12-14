@@ -357,6 +357,176 @@ module WorldImGui =
             if ImGui.IsItemFocused () then context.FocusProperty ()
             (promoted, edited, value' :> obj)
 
+        /// Edit a body shape via ImGui, a case at a time with its fields, its optional transform and properties, and the
+        /// shapes it's made of when compound.
+        static member imGuiEditBodyShape (name : string) (bodyShape : BodyShape) (context : EditContext) world : bool * bool * obj =
+
+            // select the shape's case, switching to the new case's defaults while keeping the transform and properties
+            ImGui.PushID name
+            let (promoted, caseNameEdited, caseName) = World.imGuiSelectCase name typeof<BodyShape> bodyShape context
+            let bodyShape =
+                if caseNameEdited then
+                    let transformOpt = bodyShape.TransformOpt
+                    let propertiesOpt = bodyShape.PropertiesOpt
+                    match caseName with
+                    | nameof BodyShape.EmptyShape -> BodyShape.EmptyShape
+                    | nameof BodyShape.BoxShape -> BodyShape.BoxShape { Size = v3One; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.SphereShape -> BodyShape.SphereShape { Radius = 0.5f; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.CapsuleShape -> BodyShape.CapsuleShape { Height = 0.5f; Radius = 0.25f; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.BoxRoundedShape -> BodyShape.BoxRoundedShape { Size = v3One; Radius = 0.1f; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.EdgeShape -> BodyShape.EdgeShape { Start = v3 -0.5f 0.0f 0.0f; Stop = v3 0.5f 0.0f 0.0f; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.ContourShape ->
+                        let links = [|v3 -0.5f -0.5f 0.0f; v3 0.5f -0.5f 0.0f; v3 0.5f 0.5f 0.0f; v3 -0.5f 0.5f 0.0f|]
+                        BodyShape.ContourShape { Links = links; Closed = true; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.PointsShape ->
+                        let points = [|for x in [-0.5f; 0.5f] do for y in [-0.5f; 0.5f] do for z in [-0.5f; 0.5f] do v3 x y z|]
+                        BodyShape.PointsShape { Points = points; Profile = Convex; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.GeometryShape -> BodyShape.GeometryShape { Vertices = [||]; Profile = Concave; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.StaticModelShape -> BodyShape.StaticModelShape { StaticModel = Assets.Default.StaticModel; Profile = Convex; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.StaticModelSurfaceShape ->
+                        BodyShape.StaticModelSurfaceShape { StaticModel = Assets.Default.StaticModel; SurfaceIndex = 0; Profile = Convex; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.TerrainShape ->
+                        let heightMap = RawHeightMap { Resolution = v2i 513 513; RawFormat = RawUInt16 LittleEndian; RawAsset = Assets.Default.HeightMap }
+                        BodyShape.TerrainShape { Resolution = v2i 513 513; Bounds = box3 (v3Dup -0.5f) v3One; HeightMap = heightMap; TransformOpt = transformOpt; PropertiesOpt = propertiesOpt }
+                    | nameof BodyShape.BodyShapes ->
+                        // NOTE: the previous shape is kept as the first part.
+                        BodyShape.BodyShapes (match bodyShape with BodyShape.EmptyShape -> [] | _ -> [bodyShape])
+                    | _ -> failwithumf ()
+                else bodyShape
+
+            // edit fields of the given type with their own editors
+            let edited = ref caseNameEdited
+            let editField (fieldName : string) (value : 'a) =
+                let (_, fieldEdited, value) = World.imGuiEditProperty fieldName typeof<'a> value context world
+                if fieldEdited then edited.Value <- true
+                value :?> 'a
+            let editPoints (pointsName : string) (points : Vector3 array) =
+                ImGui.Text pointsName
+                ImGui.SameLine ()
+                ImGui.PushID pointsName
+                let editPoint (pointName : string) (point : Vector3) =
+                    let (promoted, pointEdited, point) = World.imGuiEditProperty pointName typeof<Vector3> point context world
+                    (promoted, pointEdited, point :?> Vector3)
+                let (_, pointsEdited, points) = World.imGuiEditPropertyArray editPoint v3Zero pointsName points context
+                ImGui.PopID ()
+                if pointsEdited then edited.Value <- true
+                points
+
+            // edit the transform as a translation, rotation in degrees, and scale
+            let editTransformOpt (transformOpt : Affine option) =
+                let mutable transformEnabled = transformOpt.IsSome
+                let transformOpt =
+                    if ImGui.Checkbox ("Transform", &transformEnabled) then
+                        edited.Value <- true
+                        if transformEnabled then Some Affine.Identity else None
+                    else transformOpt
+                if ImGui.IsItemFocused () then context.FocusProperty ()
+                match transformOpt with
+                | Some transform ->
+                    ImGui.Indent ()
+                    let mutable translation = transform.Translation
+                    let mutable degrees = Math.RadiansToDegrees3d transform.Rotation.RollPitchYaw
+                    let mutable scale = transform.Scale
+                    let translationEdited = ImGui.DragFloat3 ("Translation", &translation, context.SnapDrag)
+                    if ImGui.IsItemFocused () then context.FocusProperty ()
+                    let degreesEdited = ImGui.DragFloat3 ("Degrees", &degrees, context.SnapDrag)
+                    if ImGui.IsItemFocused () then context.FocusProperty ()
+                    let scaleEdited = ImGui.DragFloat3 ("Scale", &scale, context.SnapDrag)
+                    if ImGui.IsItemFocused () then context.FocusProperty ()
+                    ImGui.Unindent ()
+                    if translationEdited || degreesEdited || scaleEdited then
+                        edited.Value <- true
+                        // NOTE: the rotation is only rebuilt from degrees when edited so it doesn't drift through the conversion.
+                        let rotation = if degreesEdited then (Math.DegreesToRadians3d degrees).RollPitchYaw else transform.Rotation
+                        Some (Affine.make translation rotation scale)
+                    else transformOpt
+                | None -> None
+
+            // edit the shape's properties
+            let editPropertiesOpt (propertiesOpt : BodyShapeProperties option) =
+                let mutable propertiesEnabled = propertiesOpt.IsSome
+                let propertiesOpt =
+                    if ImGui.Checkbox ("Properties", &propertiesEnabled) then
+                        edited.Value <- true
+                        if propertiesEnabled then Some BodyShapeProperties.empty else None
+                    else propertiesOpt
+                if ImGui.IsItemFocused () then context.FocusProperty ()
+                match propertiesOpt with
+                | Some properties ->
+                    ImGui.Indent ()
+                    let (_, propertiesEdited, properties) = World.imGuiEditPropertyRecord false "Properties" typeof<BodyShapeProperties> properties context world
+                    ImGui.Unindent ()
+                    if propertiesEdited then edited.Value <- true
+                    Some (properties :?> BodyShapeProperties)
+                | None -> None
+
+            // edit the case's fields
+            ImGui.Indent ()
+            let bodyShape =
+                match bodyShape with
+                | BodyShape.EmptyShape -> BodyShape.EmptyShape
+                | BodyShape.BoxShape box ->
+                    let size = editField "Size" box.Size
+                    BodyShape.BoxShape { Size = size; TransformOpt = editTransformOpt box.TransformOpt; PropertiesOpt = editPropertiesOpt box.PropertiesOpt }
+                | BodyShape.SphereShape sphere ->
+                    let radius = editField "Radius" sphere.Radius
+                    BodyShape.SphereShape { Radius = radius; TransformOpt = editTransformOpt sphere.TransformOpt; PropertiesOpt = editPropertiesOpt sphere.PropertiesOpt }
+                | BodyShape.CapsuleShape capsule ->
+                    let height = editField "Height" capsule.Height
+                    let radius = editField "Radius" capsule.Radius
+                    BodyShape.CapsuleShape { Height = height; Radius = radius; TransformOpt = editTransformOpt capsule.TransformOpt; PropertiesOpt = editPropertiesOpt capsule.PropertiesOpt }
+                | BodyShape.BoxRoundedShape boxRounded ->
+                    let size = editField "Size" boxRounded.Size
+                    let radius = editField "Radius" boxRounded.Radius
+                    BodyShape.BoxRoundedShape { Size = size; Radius = radius; TransformOpt = editTransformOpt boxRounded.TransformOpt; PropertiesOpt = editPropertiesOpt boxRounded.PropertiesOpt }
+                | BodyShape.EdgeShape edge ->
+                    let start = editField "Start" edge.Start
+                    let stop = editField "Stop" edge.Stop
+                    BodyShape.EdgeShape { Start = start; Stop = stop; TransformOpt = editTransformOpt edge.TransformOpt; PropertiesOpt = editPropertiesOpt edge.PropertiesOpt }
+                | BodyShape.ContourShape contour ->
+                    let links = editPoints "Links" contour.Links
+                    let closed = editField "Closed" contour.Closed
+                    BodyShape.ContourShape { Links = links; Closed = closed; TransformOpt = editTransformOpt contour.TransformOpt; PropertiesOpt = editPropertiesOpt contour.PropertiesOpt }
+                | BodyShape.PointsShape points ->
+                    let profile = editField "Profile" points.Profile
+                    let points' = editPoints "Points" points.Points
+                    BodyShape.PointsShape { Points = points'; Profile = profile; TransformOpt = editTransformOpt points.TransformOpt; PropertiesOpt = editPropertiesOpt points.PropertiesOpt }
+                | BodyShape.GeometryShape geometry ->
+                    let profile = editField "Profile" geometry.Profile
+                    let vertices = editPoints "Vertices" geometry.Vertices
+                    BodyShape.GeometryShape { Vertices = vertices; Profile = profile; TransformOpt = editTransformOpt geometry.TransformOpt; PropertiesOpt = editPropertiesOpt geometry.PropertiesOpt }
+                | BodyShape.StaticModelShape staticModel ->
+                    let staticModel' = editField "Static Model" staticModel.StaticModel
+                    let profile = editField "Profile" staticModel.Profile
+                    BodyShape.StaticModelShape { StaticModel = staticModel'; Profile = profile; TransformOpt = editTransformOpt staticModel.TransformOpt; PropertiesOpt = editPropertiesOpt staticModel.PropertiesOpt }
+                | BodyShape.StaticModelSurfaceShape surface ->
+                    let staticModel = editField "Static Model" surface.StaticModel
+                    let surfaceIndex = max 0 (editField "Surface Index" surface.SurfaceIndex)
+                    let profile = editField "Profile" surface.Profile
+                    BodyShape.StaticModelSurfaceShape
+                        { StaticModel = staticModel; SurfaceIndex = surfaceIndex; Profile = profile
+                          TransformOpt = editTransformOpt surface.TransformOpt; PropertiesOpt = editPropertiesOpt surface.PropertiesOpt }
+                | BodyShape.TerrainShape terrain ->
+                    let resolution = editField "Resolution" terrain.Resolution
+                    let bounds = editField "Bounds" terrain.Bounds
+                    let heightMap = editField "Height Map" terrain.HeightMap
+                    BodyShape.TerrainShape
+                        { Resolution = resolution; Bounds = bounds; HeightMap = heightMap
+                          TransformOpt = editTransformOpt terrain.TransformOpt; PropertiesOpt = editPropertiesOpt terrain.PropertiesOpt }
+                | BodyShape.BodyShapes bodyShapes ->
+                    ImGui.Text "Shapes"
+                    ImGui.SameLine ()
+                    let editPart (partName : string) (part : BodyShape) =
+                        let (promoted, partEdited, part) = World.imGuiEditBodyShape partName part context world
+                        (promoted, partEdited, part :?> BodyShape)
+                    let defaultPart = BodyShape.BoxShape { Size = v3One; TransformOpt = None; PropertiesOpt = None }
+                    let (partsEdited, bodyShapes) = World.imGuiEditPropertyList editPart defaultPart "Shape" bodyShapes context
+                    if partsEdited then edited.Value <- true
+                    BodyShape.BodyShapes bodyShapes
+            ImGui.Unindent ()
+            ImGui.PopID ()
+            (promoted, edited.Value, bodyShape :> obj)
+
         /// Edit a general value via ImGui, also automatically promoting user-defined types for code-reloading.
         static member imGuiEditPropertyGeneralized (name : string) (ty : Type) (value : obj) (context : EditContext) world : bool * bool * obj =
                 
@@ -1640,6 +1810,8 @@ module WorldImGui =
                         (caseNameEdited || edited, FlowTo (limit :?> single))
                 ImGui.Unindent ()
                 (false, edited, value)
+            | :? BodyShape as bodyShape ->
+                World.imGuiEditBodyShape name bodyShape context world
             | :? Gravity as gravity ->
                 let (_, caseNameEdited, caseName) = World.imGuiSelectCase name ty gravity context
                 let gravity =

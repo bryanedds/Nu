@@ -1317,6 +1317,10 @@ module WorldModule =
             | (true, makeEmitter) -> Some (makeEmitter time lifeTimeOpt particleLifeTimeMaxOpt particleRate particleMax)
             | (false, _)-> None
 
+        /// Get the user-defined tools the editor serves to agents over MCP.
+        static member getMcpTools (world : World) =
+            world.WorldExtension.Plugin.McpTools
+
         static member internal makePhysicsEngine2dRenderContext segments circles (world : World) =
             world.WorldExtension.Plugin.MakePhysicsEngine2dRenderContext segments circles world.Eye2dBounds
 

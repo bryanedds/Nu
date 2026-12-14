@@ -1441,11 +1441,3 @@ type Nav3dConfigDispatcher () =
 
             | None -> ()
         | _ -> ()
-
-/// Enables common operations on 3D entities that intersect this entity's bounds.
-/// TODO: P1: implement EditAreaDispatcher for 2D entities.
-type EditVolumeDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
-
-    static member Facets =
-        [typeof<EditVolumeFacet>]

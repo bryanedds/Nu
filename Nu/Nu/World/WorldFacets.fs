@@ -3357,6 +3357,14 @@ module Light3dFacetExtensions =
                     (vistaMin.X, vistaMax.X, vistaMin.Y, vistaMax.Y, vistaDepthNear - Constants.Render.FarPlaneDistanceExterior, vistaDepthFar)
             struct (vistaView, vistaProjection, Frustum (vistaView * vistaCullProjection))
 
+        /// Set a light's attenuation so that it falls off to its cutoff in proportion to its brightness.
+        member this.NormalizeAttenuation world =
+            let brightness = this.GetBrightness world
+            let lightCutoff = this.GetLightCutoff world
+            if brightness > 0.0f && lightCutoff > 0.0f then
+                this.SetAttenuationLinear (1.0f / (brightness * lightCutoff)) world
+                this.SetAttenuationQuadratic (1.0f / (brightness * lightCutoff * lightCutoff)) world
+
 /// Augments an entity with a 3d light.
 /// NOTE: a cascaded light renders a vista shadow of its terrain's whole extent from static casters when it's created
 /// and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing the lighting config's vista
@@ -3507,10 +3515,7 @@ type Light3dFacet () =
         | AppendProperties ap ->
             if ImGuiNET.ImGui.Button "Normalize Attenutation" then
                 ap.EditContext.Snapshot NormalizeAttenuation world
-                let brightness = entity.GetBrightness world
-                let lightCutoff = entity.GetLightCutoff world
-                entity.SetAttenuationLinear (1.0f / (brightness * lightCutoff)) world
-                entity.SetAttenuationQuadratic (1.0f / (brightness * lightCutoff * lightCutoff)) world
+                entity.NormalizeAttenuation world
             if (entity.GetLightType world).IsCascadedLight && ImGuiNET.ImGui.Button "Rerender Vista Shadows" then
                 entity.SetVistaShadowsStale true world // this isn't undoable
         | ViewportOverlay _ ->
@@ -6560,102 +6565,6 @@ type WeatherFacet () =
             | Some _ | None -> ()
 
         | _ -> ()
-
-/// Enables common operations on 3D entities that intersect this entity's bounds.
-/// TODO: P1: implement EditAreaFacet for 2D entities.
-type EditVolumeFacet () =
-    inherit Facet (false, false, false)
-
-    /// Check whether an entity can be frozen by an ancestor with a FreezerFacet.
-    static let rec getEntityParentable (entity : Entity) parent world =
-        let presence = entity.GetPresence world
-        entity <> parent &&
-        entity.GetProtection world = Unprotected &&
-        not presence.IsOmnipresent &&
-        (entity.GetChildren world |> Seq.forall (fun child -> getEntityParentable child parent world))
-
-    static let getIntersectedEntities (entity : Entity) world =
-        let bounds = entity.GetBounds world
-        World.getEntities3dInBounds bounds (hashSetPlus HashIdentity.Structural []) world
-        |> Seq.filter (fun intersected -> getEntityParentable intersected entity world)
-        |> Seq.toArray
-        |> Array.sortBy _.Names.Length
-
-    override this.Edit (op, entity, world) =
-
-        match op with
-        | AppendProperties append ->
-
-            // category and indentation
-            ImGui.Text "Volume Operations"
-            ImGui.Indent ()
-
-            // parent intersected
-            if ImGui.Button "Parent Intersected" then
-                append.EditContext.Snapshot (VolumeEdit "Parent Intersected") world
-                let intersecteds = getIntersectedEntities entity world
-                for intersected in intersecteds do
-                    if intersected.GetExists world then
-                        let intersected' =
-                            if intersected.Has<StaticModelSurfaceFacet> world && intersected.Name.StartsWith "Geometry"
-                            then entity / intersected.Parent.Name // probably generic geometry imported from another engine's scene, so using a likely more descriptive parent name
-                            else entity / intersected.Name
-                        let intersected' =
-                            if intersected'.GetExists world
-                            then entity / (intersected'.Name + Gen.name)
-                            else intersected'
-                        World.renameEntityImmediate intersected intersected' world
-
-            // unparent intersected
-            if ImGui.Button "Unparent Intersected" then
-                append.EditContext.Snapshot (VolumeEdit "Unparent Intersected") world
-                let bounds = entity.GetBounds world
-                let children =
-                    entity.GetChildren world
-                    |> Seq.filter (fun child -> bounds.Intersects (child.GetBounds world))
-                    |> Array.ofSeq
-                for child in children do
-                    if child.GetExists world then
-                        let child' = child.Names |> Array.take (entity.Names.Length - 1) |> Array.add child.Name |> rtoa |> Nu.Entity
-                        let child' =
-                            if child'.GetExists world
-                            then entity / (child'.Name + Gen.name)
-                            else child'
-                        World.renameEntityImmediate child child' world
-
-            // delete intersected
-            if ImGui.Button "Delete Intersected" then
-                append.EditContext.Snapshot (VolumeEdit "Delete Intersected") world
-                let intersecteds = getIntersectedEntities entity world
-                for intersected in intersecteds do
-                    if intersected.GetExists world then
-                        World.destroyEntity intersected world
-
-            // end of category
-            ImGui.Unindent ()
-
-        | ViewportOverlay viewportOverlay ->
-            if entity.GetOffset world = v3Zero then
-                if world.DateTime.Millisecond < 500 then
-                    for intersected in getIntersectedEntities entity world do
-                        let bounds = intersected.GetBounds world
-                        World.imGuiCircle3d bounds.Center 5.0f false Color.Orange world
-                let (manipulationResult, bounds) =
-                    World.imGuiEditBox3d viewportOverlay.EditContext.SnapDrag (entity.GetBounds world) world
-                match manipulationResult with
-                | ImGuiEditActive started ->
-                    if started then viewportOverlay.EditContext.Snapshot (ChangeProperty (None, nameof Entity.Bounds)) world
-                    entity.SetPosition bounds.Center world
-                    entity.SetSize (bounds.Size / entity.GetScale world) world
-                | ImGuiEditInactive -> ()
-            else
-                // TODO: P1: see if we can implement this properly instead of punting.
-                Log.warnOnce "Bounds adjustment currently not implemented for entities with non-zero offset."
-
-        | _ -> ()
-
-    override this.RayCast (_, _, _) =
-        [|Miss|]
 
 [<AutoOpen>]
 module TraversalInterpolatedFacetExtensions =

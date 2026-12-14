@@ -570,6 +570,27 @@ module Freezer3dFacetExtensions =
                 if descendent.GetExists world && descendent.GetSurfaceFreezable world then
                     World.destroyEntityImmediate descendent world
 
+        /// Permafreeze a freezer entity, then convert it to a permafreezer that keeps its frozen batches and shapes.
+        member this.ConvertToPermafreezer world =
+            this.Permafreeze world
+            let size = this.GetSize world
+            let offset = this.GetOffset world
+            let frozenPreBatches = this.GetFrozenPreBatches world
+            let frozenNavShapes = this.GetFrozenNavShapes world
+            let frozenBodyShapes = this.GetFrozenBodyShapes world
+            World.changeEntityDispatcher (nameof Permafreezer3dDispatcher) this world
+            World.defer
+                (fun world ->
+                    // TODO: P1: figure out why we have to defer most of this stuff.
+                    this.SetSize size world
+                    this.SetOffset offset world
+                    this.SetPermafrozenPreBatches frozenPreBatches world
+                    this.SetPermafrozenNavShapes frozenNavShapes world
+                    this.SetPermafrozenBodyShapes frozenBodyShapes world
+                    this.RegisterFrozenShapesPhysics _.GetPermafrozenBodyShapes world
+                    this.FacetNames.Map (Set.remove "Freezer3dFacet") world) // NOTE: named as Freezer3dFacet is defined below.
+                this world
+
 /// Gives an entity the ability to freeze hierarchies of 3D entities.
 type Freezer3dFacet () =
     inherit Facet (false, false, false)
@@ -619,24 +640,7 @@ type Freezer3dFacet () =
         | AppendProperties append ->
             if ImGui.Button "Permafreeze" then
                 append.EditContext.Snapshot Permafreeze world
-                entity.Permafreeze world
-                let size = entity.GetSize world
-                let offset = entity.GetOffset world
-                let frozenPreBatches = entity.GetFrozenPreBatches world
-                let frozenNavShapes = entity.GetFrozenNavShapes world
-                let frozenBodyShapes = entity.GetFrozenBodyShapes world
-                World.changeEntityDispatcher (nameof Permafreezer3dDispatcher) entity world
-                World.defer
-                    (fun world ->
-                        // TODO: P1: figure out why we have to defer most of this stuff.
-                        entity.SetSize size world
-                        entity.SetOffset offset world
-                        entity.SetPermafrozenPreBatches frozenPreBatches world
-                        entity.SetPermafrozenNavShapes frozenNavShapes world
-                        entity.SetPermafrozenBodyShapes frozenBodyShapes world
-                        entity.RegisterFrozenShapesPhysics _.GetPermafrozenBodyShapes world
-                        entity.FacetNames.Map (Set.remove typeof<Freezer3dFacet>.Name) world)
-                    entity world
+                entity.ConvertToPermafreezer world
         | _ -> ()
 
 [<AutoOpen>]

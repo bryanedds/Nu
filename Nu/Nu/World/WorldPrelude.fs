@@ -1161,6 +1161,31 @@ module internal AmbientState =
         | Some window -> MouseState.setPositionSdl window position
         | None -> ()
 
+    let internal trySimulateMouseButtonChange mouseButton down state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushMouseButtonChange window mouseButton down
+        | None -> ()
+
+    let internal trySimulateMouseScroll travel state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushMouseScroll window travel
+        | None -> ()
+
+    let internal trySimulateKeyboardKeyChange key down state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushKeyboardKeyChange window key down
+        | None -> ()
+
+    let internal trySimulateTextInput text state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushTextInput window text
+        | None -> ()
+
+    let internal tryReleaseSimulatedInput state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushSimulatedReleases window
+        | None -> ()
+
     let internal tryGetWindowSize state =
         match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
         | Some window ->

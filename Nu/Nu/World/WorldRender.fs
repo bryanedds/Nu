@@ -201,3 +201,12 @@ module WorldRender =
                   Horizon = descriptor.Transform.Horizon
                   AssetTag = AssetTag.makeEmpty ()
                   RenderOperation2d = RenderContour descriptor } world
+
+        /// Request that the next submitted frame be captured, with imgui's rendering when imGui is true. A capture
+        /// stalls its frame, so it's for occasional captures, not every frame.
+        static member requestFrameCapture imGui world =
+            (World.getRendererProcess world).RequestFrameCapture imGui
+
+        /// Attempt to receive the last frame captured as requested, if it hasn't been received already.
+        static member tryReceiveFrameCapture world =
+            (World.getRendererProcess world).TryReceiveFrameCapture ()

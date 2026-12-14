@@ -105,7 +105,7 @@ module AssetGraph =
    [Assets Assets/Default [cbm dae fbx glb gltf mtl obj raw] [] [Render3d]]
    [Assets Assets/Default [mp3 ogg wav] [] [Audio]]
    [Assets Assets/Default [cur] [] [Cursor]]
-   [Assets Assets/Default [csv nueffect nuscript] [] [Symbol]]
+   [Assets Assets/Default [csv nueffect] [] [Symbol]]
    [Assets Assets/Default [bin frag nav nbrd nuentity nugroup tmx tsx vert] [] []]]]]"""
 
     let private getAssetExtension2 blockCompression rawAssetExtension refinement =
