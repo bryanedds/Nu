@@ -97,20 +97,14 @@ type CharacterDispatcher () =
             let leftness = linearVelocity.Dot -rotation.Right
             let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
             let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
-            let walking =
-                Animation.makeMix
-                    [|(forwardness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkForward" Loop)
-                      (backness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkBack" Loop)
-                      (rightness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkRight" Loop)
-                      (leftness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkLeft" Loop)|]
-            let walkness = abs forwardness + abs rightness
-            let traversal =
-                if walkness >= 0.01f
-                then Animation.makeLayer (Animation.loop 0L None "Idle") walking None None OverrideBlend walkness
-                else Animation.loop 0L None "Idle"
-            if turnRightness >= 0.01f then Animation.makeLayer traversal (Animation.loop 0L None "TurnRight") None None OverrideBlend turnRightness
-            elif turnLeftness >= 0.01f then Animation.makeLayer traversal (Animation.loop 0L None "TurnLeft") None None OverrideBlend turnLeftness
-            else traversal
+            Animation.makeMix
+                [|(1.0f, Animation.loop 0L None "Idle")
+                  if forwardness >= 0.01f then (forwardness, Animation.loop 0L None "WalkForward")
+                  elif backness >= 0.01f then (backness, Animation.loop 0L None "WalkBack")
+                  if rightness >= 0.01f then (rightness, Animation.loop 0L None "WalkRight")
+                  elif leftness >= 0.01f then (leftness, Animation.loop 0L None "WalkLeft")
+                  if turnRightness >= 0.01f then (turnRightness, Animation.loop 0L None "TurnRight")
+                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop 0L None "TurnLeft")|]
         | _ -> Animation.defaultAnimation
 
     /// Whether a mark in an action's local time was passed this frame - never while scaled time is held.
