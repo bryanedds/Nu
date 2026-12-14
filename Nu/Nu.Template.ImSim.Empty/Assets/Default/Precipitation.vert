@@ -62,6 +62,7 @@ struct PrecipitationStruct
     mat4 obstructionMatrix;
     float obstructionDepth;
     int obstructionEnabled;
+    int precipitationType; // 0 for rain, 1 for snow
 };
 
 struct Light3dStruct
@@ -88,8 +89,6 @@ layout(set = 0, binding = 2) uniform texture2D obstructionTexture;
 layout(set = 0, binding = 3) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
-
-layout(push_constant) uniform PrecipitationConstants { int kind; }; // 0 for rain, 1 for snow
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texCoords;
@@ -147,7 +146,7 @@ vec3 computeLightScatter(vec3 center, vec3 toEye, float asymmetry)
 void main()
 {
     // derive the particle from its instance
-    bool rain = kind == 0;
+    bool rain = precipitation.precipitationType == 0;
     float volume = rain ? RAIN_VOLUME : SNOW_VOLUME;
     uint id = uint(gl_InstanceIndex);
     vec3 seed = hash3(id);

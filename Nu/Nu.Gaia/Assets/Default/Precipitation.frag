@@ -30,11 +30,10 @@ struct PrecipitationStruct
     mat4 obstructionMatrix;
     float obstructionDepth;
     int obstructionEnabled;
+    int precipitationType; // 0 for rain, 1 for snow
 };
 
 layout(set = 0, binding = 1) uniform PrecipitationUniform { PrecipitationStruct precipitation; };
-
-layout(push_constant) uniform PrecipitationConstants { int kind; }; // 0 for rain, 1 for snow
 
 layout(location = 0) in vec2 corner;
 layout(location = 1) flat in float fade;
@@ -44,7 +43,7 @@ layout(location = 0) out vec4 frag;
 
 void main()
 {
-    bool rain = kind == 0;
+    bool rain = precipitation.precipitationType == 0;
     float coverage;
     if (rain)
     {

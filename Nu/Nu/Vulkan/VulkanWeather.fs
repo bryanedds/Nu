@@ -39,6 +39,7 @@ type PrecipitationStruct =
     [<FieldOffset(128)>] val mutable obstructionMatrix : Matrix4x4
     [<FieldOffset(192)>] val mutable obstructionDepth : single
     [<FieldOffset(196)>] val mutable obstructionEnabled : int
+    [<FieldOffset(200)>] val mutable precipitationType : int // 0 for rain, 1 for snow
 
 /// Describes the pipeline that renders rain and snow around the eye.
 type PrecipitationPipeline =
@@ -120,7 +121,7 @@ module Weather =
                       Pipeline.descriptor 3 UniformBuffer VertexStage 1|] // lights
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler VertexStage 1|]|] // unfilteredSampler
-                [|Pipeline.pushConstant 0 sizeof<int> VertexAndFragmentStage|] [|colorAttachmentFormat|] (Some depthAttachmentFormat)
+                [||] [|colorAttachmentFormat|] (Some depthAttachmentFormat)
                 [|eyeUniform; precipitationUniform; lightsUniform|]
         { Eye3dUniform = eyeUniform
           PrecipitationUniform = precipitationUniform
@@ -166,7 +167,6 @@ module Weather =
         (colorAttachment : Texture)
         (depthAttachment : Texture)
         (resolution : Vector2i)
-        (renderPassIndex : int)
         (geometry : PhysicallyBasedGeometry)
         (pipeline : PrecipitationPipeline)
         (context : VulkanContext) =
@@ -182,62 +182,6 @@ module Weather =
         let snowCount = int (single SnowCountMax * Math.Clamp (snow, 0.0f, 1.0f))
         match Pipeline.tryGetVkPipeline VulkanTransmissive CullNone pipeline.Pipeline with
         | Some vkPipeline when rainCount > 0 || snowCount > 0 ->
-
-            // specify uniforms and textures
-            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 renderPassIndex pipeline.Pipeline $ fun vkSet ->
-                let eye = Eye3dStruct (center = eyeCenter, view = view, viewInverse = viewInverse, projection = projection, projectionInverse = projectionInverse, viewProjection = viewProjection)
-                VulkanBuffer.uploadValue eye pipeline.Eye3dUniform context
-                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
-                let ceiling =
-                    match ceilingOpt with
-                    | Some ceiling -> ceiling
-                    | None -> Constants.Environment.PrecipitationCeilingUnreachable
-                let struct (obstructionMatrix, obstructionDepth, obstructionEnabled) = unpackObstruction obstructionOpt
-                let precipitation =
-                    PrecipitationStruct
-                        (rainColor = rainColor.V4,
-                         rainWidth = rainWidth,
-                         rainFallSpeed = Constants.Environment.PrecipitationRainFallSpeed,
-                         rainFallOffset = fallOffsets.X,
-                         snowColor = snowColor.V4,
-                         snowSize = snowSize,
-                         snowFallSpeed = Constants.Environment.PrecipitationSnowFallSpeed,
-                         snowFallOffset = fallOffsets.Y,
-                         swayTime = swayTime,
-                         wind = wind,
-                         windOffset = windOffset,
-                         lightsCount = lightsCount,
-                         lightCutoffMargin = lightCutoffMargin,
-                         illuminance = illuminance.V3,
-                         lightScalar = Constants.Environment.WeatherLightScalar,
-                         ceilingBegin = ceiling.X,
-                         ceilingEnd = ceiling.Y,
-                         obstructionMatrix = obstructionMatrix,
-                         obstructionDepth = obstructionDepth,
-                         obstructionEnabled = obstructionEnabled)
-                VulkanBuffer.uploadValue precipitation pipeline.PrecipitationUniform context
-                Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.PrecipitationUniform vkSet
-                Pipeline.writeDescriptorSampledTexture 2 0 obstructionTexture vkSet
-
-                // specify the lights sorted around the eye, those the shaders scatter individually
-                let mutable light = Light3dStruct ()
-                use lightPtr = fixed &light
-                for i in 0 .. dec Constants.Render.LightsMaxDeferred do
-                    if i < lightOrigins.Length then
-                        light.origin <- lightOrigins[i]
-                        light.direction <- lightDirections[i]
-                        light.color <- lightColors[i].V3
-                        light.brightness <- lightBrightnesses[i]
-                        light.attenuationLinear <- lightAttenuationLinears[i]
-                        light.attenuationQuadratic <- lightAttenuationQuadratics[i]
-                        light.cutoff <- lightCutoffs[i]
-                        light.lightType <- lightTypes[i]
-                        light.coneInner <- lightConeInners[i]
-                        light.coneOuter <- lightConeOuters[i]
-                    else light <- Unchecked.defaultof<_>
-                    VulkanBuffer.writeSubdata (i * sizeof<Light3dStruct>) 0 sizeof<Light3dStruct> 1 (NativeInterop.NativePtr.toNativeInt lightPtr) pipeline.Light3dsUniform context
-                VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> Constants.Render.LightsMaxDeferred pipeline.Light3dsUniform context
-                Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.Light3dsUniform vkSet
 
             // specify samplers
             let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
@@ -262,23 +206,78 @@ module Weather =
             DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 1u, &&vertexBuffer, &&vertexOffset)
             DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
 
-            // bind descriptor sets
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            // bind samplers
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplersDescriptorSet, 0u, nullPtr)
 
             // draw rain then snow, each as instances of the quad
-            for (kind, count) in [|(0, rainCount); (1, snowCount)|] do
+            for (precipitationType, count) in [|(0, rainCount); (1, snowCount)|] do
                 if count > 0 then
-                    let mutable kind = kind
-                    DeviceApi.vkCmdPushConstants
-                        (context.RenderCommandBuffer, pipeline.Pipeline.PipelineLayout, VertexAndFragmentStage.VkShaderStageFlags,
-                         0u, uint sizeof<int>, NativeInterop.NativePtr.toVoidPtr &&kind)
+
+                    // specify uniforms and textures, the precipitation type among them
+                    let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+                        let eye = Eye3dStruct (center = eyeCenter, view = view, viewInverse = viewInverse, projection = projection, projectionInverse = projectionInverse, viewProjection = viewProjection)
+                        VulkanBuffer.uploadValue eye pipeline.Eye3dUniform context
+                        Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
+                        let ceiling =
+                            match ceilingOpt with
+                            | Some ceiling -> ceiling
+                            | None -> Constants.Environment.PrecipitationCeilingUnreachable
+                        let struct (obstructionMatrix, obstructionDepth, obstructionEnabled) = unpackObstruction obstructionOpt
+                        let precipitation =
+                            PrecipitationStruct
+                                (rainColor = rainColor.V4,
+                                 rainWidth = rainWidth,
+                                 rainFallSpeed = Constants.Environment.PrecipitationRainFallSpeed,
+                                 rainFallOffset = fallOffsets.X,
+                                 snowColor = snowColor.V4,
+                                 snowSize = snowSize,
+                                 snowFallSpeed = Constants.Environment.PrecipitationSnowFallSpeed,
+                                 snowFallOffset = fallOffsets.Y,
+                                 swayTime = swayTime,
+                                 wind = wind,
+                                 windOffset = windOffset,
+                                 lightsCount = lightsCount,
+                                 lightCutoffMargin = lightCutoffMargin,
+                                 illuminance = illuminance.V3,
+                                 lightScalar = Constants.Environment.WeatherLightScalar,
+                                 ceilingBegin = ceiling.X,
+                                 ceilingEnd = ceiling.Y,
+                                 obstructionMatrix = obstructionMatrix,
+                                 obstructionDepth = obstructionDepth,
+                                 obstructionEnabled = obstructionEnabled,
+                                 precipitationType = precipitationType)
+                        VulkanBuffer.uploadValue precipitation pipeline.PrecipitationUniform context
+                        Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.PrecipitationUniform vkSet
+                        Pipeline.writeDescriptorSampledTexture 2 0 obstructionTexture vkSet
+
+                        // specify the lights sorted around the eye, those the shaders scatter individually
+                        let mutable light = Light3dStruct ()
+                        use lightPtr = fixed &light
+                        for i in 0 .. dec Constants.Render.LightsMaxDeferred do
+                            if i < lightOrigins.Length then
+                                light.origin <- lightOrigins[i]
+                                light.direction <- lightDirections[i]
+                                light.color <- lightColors[i].V3
+                                light.brightness <- lightBrightnesses[i]
+                                light.attenuationLinear <- lightAttenuationLinears[i]
+                                light.attenuationQuadratic <- lightAttenuationQuadratics[i]
+                                light.cutoff <- lightCutoffs[i]
+                                light.lightType <- lightTypes[i]
+                                light.coneInner <- lightConeInners[i]
+                                light.coneOuter <- lightConeOuters[i]
+                            else light <- Unchecked.defaultof<_>
+                            VulkanBuffer.writeSubdata (i * sizeof<Light3dStruct>) 0 sizeof<Light3dStruct> 1 (NativeInterop.NativePtr.toNativeInt lightPtr) pipeline.Light3dsUniform context
+                        VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> Constants.Render.LightsMaxDeferred pipeline.Light3dsUniform context
+                        Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.Light3dsUniform vkSet
+
+                    // draw
+                    DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
                     DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint count, 0u, 0, 0u)
                     Hl.reportDrawCall count true
+                    Pipeline.advance pipeline.Pipeline
 
             // tear down render
             DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
-            Pipeline.advance pipeline.Pipeline
 
         // nothing to draw
         | Some _ -> ()
