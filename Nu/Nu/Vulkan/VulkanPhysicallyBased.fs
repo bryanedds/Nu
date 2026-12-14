@@ -115,6 +115,18 @@ type ShadowFragStruct =
     [<FieldOffset(12)>] val mutable lightShadowExponent : single
     [<FieldOffset(16)>] val mutable ditherOrigin : Vector2 // shadow map pixel of the world origin, anchoring dither
 
+/// The morph target counts of an animated surface, laid out as the head of the animated shaders' MorphTargetsUniform.
+[<Struct; StructLayout (LayoutKind.Explicit, Size = 16)>]
+type MorphTargetsStruct =
+    [<FieldOffset(0)>] val mutable morphTargetCount : int
+    [<FieldOffset(4)>] val mutable morphTargetActiveCount : int
+
+/// An active morph target of an animated surface, laid out as the animated shaders' MorphTargetStruct.
+[<Struct; StructLayout (LayoutKind.Explicit, Size = 16)>]
+type MorphTargetStruct =
+    [<FieldOffset(0)>] val mutable target : int
+    [<FieldOffset(4)>] val mutable weight : single
+
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type TerrainStruct =
     [<FieldOffset(0)>] val mutable layersCount : int
@@ -558,6 +570,13 @@ type PhysicallyBasedMaterialProperties =
           UserDefinedSetting6 = 0.0f
           UserDefinedSetting7 = 0.0f }
 
+/// Describes the morph targets of some physically-based animated geometry that are loaded into VRAM, as each vertex's
+/// offsets of position, normal and tangent toward each target.
+type PhysicallyBasedMorphTargets =
+    { MeshIndex : int // the scene mesh whose morph target weights apply
+      TargetCount : int
+      OffsetBuffer : VulkanBuffer }
+
 /// Describes some physically-based geometry that's loaded into VRAM.
 type PhysicallyBasedGeometry =
     { Bounds : Box3
@@ -568,7 +587,8 @@ type PhysicallyBasedGeometry =
       mutable TrianglesCached : Vector3 array option
       VertexBuffer : VulkanBuffer
       InstanceBuffer : VulkanBuffer
-      IndexBuffer : VulkanBuffer }
+      IndexBuffer : VulkanBuffer
+      MorphTargetsOpt : PhysicallyBasedMorphTargets voption } // present on animated geometry, even without targets
 
     /// Lazily access triangles, building them from Vertices and Indices if needed.
     member this.Triangles =
@@ -856,6 +876,7 @@ type PhysicallyBasedModel =
 /// Describes a physically-based depth pipeline that's loaded into GPU.
 type PhysicallyBasedShadowPipeline =
     { ShadowVertUniform : VulkanBuffer
+      MorphTargetUniform : VulkanBuffer
       BoneUniform : VulkanBuffer
       ShadowFragUniform : VulkanBuffer
       Pipeline : Pipeline }
@@ -864,6 +885,7 @@ type PhysicallyBasedShadowPipeline =
 type PhysicallyBasedPipeline =
     { Eye3dUniform : VulkanBuffer
       Lighting3dUniform : VulkanBuffer
+      MorphTargetUniform : VulkanBuffer
       BoneUniform : VulkanBuffer
       LightMapUniform : VulkanBuffer
       Lighting3d3Uniform : VulkanBuffer
@@ -2126,6 +2148,27 @@ module PhysicallyBased =
         // fin
         (vertexData, indexData, bounds)
 
+    /// Create the morph target offsets of an assimp mesh, by vertex and then by morph target, each offset being a
+    /// position, normal and tangent offset padded to four floats apiece.
+    let createPhysicallyBasedMorphTargetOffsets (mesh : Assimp.Mesh) =
+        let morphTargets = mesh.MeshAnimationAttachments
+        let targetCount = morphTargets.Count
+        let offsetData = Array.zeroCreate<single> (max 1 (mesh.VertexCount * targetCount) * 12) // one at least to bind
+        for t in 0 .. dec targetCount do
+            let morphTarget = morphTargets[t]
+            for v in 0 .. dec mesh.VertexCount do
+                let o = (v * targetCount + t) * 12
+                if v < morphTarget.Vertices.Count then
+                    let delta = morphTarget.Vertices[v] - mesh.Vertices[v]
+                    offsetData[o] <- delta.X; offsetData[o+1] <- delta.Y; offsetData[o+2] <- delta.Z
+                if v < morphTarget.Normals.Count && v < mesh.Normals.Count then
+                    let delta = morphTarget.Normals[v] - mesh.Normals[v]
+                    offsetData[o+4] <- delta.X; offsetData[o+5] <- delta.Y; offsetData[o+6] <- delta.Z
+                if v < morphTarget.Tangents.Count && v < mesh.Tangents.Count then
+                    let delta = morphTarget.Tangents[v] - mesh.Tangents[v]
+                    offsetData[o+8] <- delta.X; offsetData[o+9] <- delta.Y; offsetData[o+10] <- delta.Z
+        (targetCount, offsetData)
+
     /// Create physically-based animated mesh from an assimp mesh.
     let createPhysicallyBasedAnimatedMesh indexData (mesh : Assimp.Mesh) =
 
@@ -2270,7 +2313,8 @@ module PhysicallyBased =
               TrianglesCached = None
               VertexBuffer = vertexBuffer
               InstanceBuffer = instanceBuffer
-              IndexBuffer = indexBuffer }
+              IndexBuffer = indexBuffer
+              MorphTargetsOpt = ValueNone }
 
         // fin
         geometry
@@ -2345,10 +2389,10 @@ module PhysicallyBased =
         | (vertexData, indexData, bounds) -> createPhysicallyBasedStaticGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
 
     /// Create physically-based animated geometry from a mesh.
-    let createPhysicallyBasedAnimatedGeometry primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds contextOpt =
+    let createPhysicallyBasedAnimatedGeometry primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds meshIndex morphTargetCount (morphTargetOffsetData : single array) contextOpt =
 
         // make buffers
-        let (vertices, indices, vertexBuffer, instanceBuffer, indexBuffer) =
+        let (vertices, indices, vertexBuffer, instanceBuffer, indexBuffer, morphTargetsOpt) =
 
             // make renderable
             match contextOpt with
@@ -2363,9 +2407,14 @@ module PhysicallyBased =
                 let instanceData = Array.zeroCreate Constants.Render.InstanceFieldCount
                 m4Identity.ToArray (instanceData, 0)
                 VulkanBuffer.uploadArray instanceData instanceBuffer context
-                
+
+                // create morph target offset buffer, read by shaders as a storage buffer
+                let morphTargetOffsetBuffer = VulkanBuffer.create Storage (morphTargetOffsetData.Length * sizeof<single>) context
+                VulkanBuffer.uploadArray morphTargetOffsetData morphTargetOffsetBuffer context
+                let morphTargets = { MeshIndex = meshIndex; TargetCount = morphTargetCount; OffsetBuffer = morphTargetOffsetBuffer }
+
                 // fin
-                ([||], [||], vertexBuffer, instanceBuffer, indexBuffer)
+                ([||], [||], vertexBuffer, instanceBuffer, indexBuffer, ValueSome morphTargets)
 
             // fake buffers
             | None ->
@@ -2382,7 +2431,7 @@ module PhysicallyBased =
                 let indices = indexData.ToArray ()
 
                 // fin
-                (vertices, indices, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>)
+                (vertices, indices, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>, ValueNone)
 
         // make physically-based geometry
         let geometry =
@@ -2394,15 +2443,18 @@ module PhysicallyBased =
               TrianglesCached = None
               VertexBuffer = vertexBuffer
               InstanceBuffer = instanceBuffer
-              IndexBuffer = indexBuffer }
+              IndexBuffer = indexBuffer
+              MorphTargetsOpt = morphTargetsOpt }
 
         // fin
         geometry
 
     /// Create physically-based animated geometry from an assimp mesh.
-    let createPhysicallyBasedAnimatedGeometryFromMesh indexData (mesh : Assimp.Mesh) contextOpt =
-        match createPhysicallyBasedAnimatedMesh indexData mesh with
-        | (vertexData, indexData, bounds) -> createPhysicallyBasedAnimatedGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
+    let createPhysicallyBasedAnimatedGeometryFromMesh indexData meshIndex (mesh : Assimp.Mesh) contextOpt =
+        let (vertexData, indexData, bounds) = createPhysicallyBasedAnimatedMesh indexData mesh
+        let (morphTargetCount, morphTargetOffsetData) = createPhysicallyBasedMorphTargetOffsets mesh
+        createPhysicallyBasedAnimatedGeometry
+            VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds meshIndex morphTargetCount morphTargetOffsetData contextOpt
 
     /// Create physically-based static geometries from an assimp scene.
     /// OPTIMIZATION: duplicate geometry is detected and deduplicated here, which does have some run-time cost.
@@ -2442,7 +2494,7 @@ module PhysicallyBased =
             let indexDataEntry = scene.Metadata["IndexData" + string i]
             let indexData = indexDataEntry.Data :?> int array
             let mesh = scene.Meshes[i]
-            let geometry = createPhysicallyBasedAnimatedGeometryFromMesh indexData mesh contextOpt
+            let geometry = createPhysicallyBasedAnimatedGeometryFromMesh indexData i mesh contextOpt
             geometries.Add geometry
         geometries
 
@@ -2496,7 +2548,8 @@ module PhysicallyBased =
               TrianglesCached = None
               VertexBuffer = vertexBuffer
               InstanceBuffer = instanceBuffer
-              IndexBuffer = indexBuffer }
+              IndexBuffer = indexBuffer
+              MorphTargetsOpt = ValueNone }
 
         // fin
         geometry
@@ -2506,6 +2559,9 @@ module PhysicallyBased =
         VulkanBuffer.destroy geometry.VertexBuffer context
         VulkanBuffer.destroy geometry.InstanceBuffer context
         VulkanBuffer.destroy geometry.IndexBuffer context
+        match geometry.MorphTargetsOpt with
+        | ValueSome morphTargets -> VulkanBuffer.destroy morphTargets.OffsetBuffer context
+        | ValueNone -> ()
 
     /// Destroy physically-based model resources.
     /// NOTE: models are created via a PhysicallyBasedSceneClient instance.
@@ -4519,6 +4575,43 @@ module PhysicallyBased =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
+    /// The size of the uniform that gives an animated surface's vertex shader its active morph targets, its counts
+    /// followed by its active morph targets.
+    let MorphTargetsUniformSize = sizeof<MorphTargetsStruct> + Constants.Render.MorphTargetsActiveMax * sizeof<MorphTargetStruct>
+
+    /// Upload the active morph targets of an animated surface, the most strongly weighted of its geometry's morph
+    /// targets up to Constants.Render.MorphTargetsActiveMax of them, for its vertex shader to apply.
+    let private uploadMorphTargets (morphTargetWeights : single array) (geometry : PhysicallyBasedGeometry) morphTargetUniform context =
+
+        // select the active morph targets by descending weight magnitude, dropping the weakest when full
+        let activeMax = Constants.Render.MorphTargetsActiveMax
+        let actives = NativePtr.stackalloc<MorphTargetStruct> activeMax
+        let targetCount = match geometry.MorphTargetsOpt with ValueSome morphTargets -> morphTargets.TargetCount | ValueNone -> 0
+        let mutable activeCount = 0
+        for target in 0 .. dec (min targetCount morphTargetWeights.Length) do
+            let weight = morphTargetWeights[target]
+            if weight <> 0.0f && (activeCount < activeMax || abs weight > abs (NativePtr.get actives (dec activeMax)).weight) then
+                let mutable i = min activeCount (dec activeMax)
+                while i > 0 && abs (NativePtr.get actives (dec i)).weight < abs weight do
+                    NativePtr.set actives i (NativePtr.get actives (dec i))
+                    i <- dec i
+                let mutable active = MorphTargetStruct ()
+                active.target <- target
+                active.weight <- weight
+                NativePtr.set actives i active
+                if activeCount < activeMax then activeCount <- inc activeCount
+        for i in activeCount .. dec activeMax do
+            NativePtr.set actives i (MorphTargetStruct ())
+
+        // upload the morph target counts followed by the active morph targets
+        let mutable morphTargets = MorphTargetsStruct ()
+        morphTargets.morphTargetCount <- targetCount
+        morphTargets.morphTargetActiveCount <- activeCount
+        use morphTargetsPtr = fixed &morphTargets
+        VulkanBuffer.writeSubdata 0 0 sizeof<MorphTargetsStruct> 1 (NativePtr.toNativeInt morphTargetsPtr) morphTargetUniform context
+        VulkanBuffer.writeSubdata sizeof<MorphTargetsStruct> 0 sizeof<MorphTargetStruct> activeMax (NativePtr.toNativeInt actives) morphTargetUniform context
+        VulkanBuffer.flushSubdata 0 0 MorphTargetsUniformSize 1 morphTargetUniform context
+
     /// Create a physically-based shadow pipeline.
     let createPhysicallyBasedShadowPipeline shaderPath vertexBindings colorAttachmentFormats depthAttachmentFormat context =
 
@@ -4527,6 +4620,7 @@ module PhysicallyBased =
         let shadowFragUniform = VulkanBuffer.create Uniform sizeof<ShadowFragStruct> context
 
         // create set 1 uniform buffers
+        let morphTargetUniform = VulkanBuffer.create Uniform MorphTargetsUniformSize context
         let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
@@ -4538,13 +4632,16 @@ module PhysicallyBased =
                     [|Pipeline.descriptor 0 UniformBuffer VertexStage 1
                       Pipeline.descriptor 1 UniformBuffer FragmentStage 1|]
                   Pipeline.descriptorSet<int>
-                    [|Pipeline.descriptor 0 UniformBuffer VertexStage 1|]|]
+                    [|Pipeline.descriptor 0 StorageBuffer VertexStage 1 // morphTargetOffsets
+                      Pipeline.descriptor 1 UniformBuffer VertexStage 1 // morphTargets
+                      Pipeline.descriptor 2 UniformBuffer VertexStage 1|]|] // bones
                 [||] colorAttachmentFormats (Some depthAttachmentFormat)
-                [|shadowVertUniform; boneUniform; shadowFragUniform|]
+                [|shadowVertUniform; morphTargetUniform; boneUniform; shadowFragUniform|]
 
         // make PhysicallyBasedDepthPipeline
         let physicallyBasedDepthPipeline =
             { ShadowVertUniform = shadowVertUniform
+              MorphTargetUniform = morphTargetUniform
               BoneUniform = boneUniform
               ShadowFragUniform = shadowFragUniform
               Pipeline = pipeline }
@@ -4560,6 +4657,7 @@ module PhysicallyBased =
         let shadowFragUniform = VulkanBuffer.create Uniform sizeof<ShadowFragStruct> context
 
         // create set 1 uniform buffers
+        let morphTargetUniform = VulkanBuffer.create Uniform MorphTargetsUniformSize context
         let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
@@ -4578,10 +4676,11 @@ module PhysicallyBased =
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1|]|] // materialRepeatSampler
                 [||] colorAttachmentFormats (Some depthAttachmentFormat)
-                [|shadowVertUniform; boneUniform; shadowFragUniform|]
+                [|shadowVertUniform; morphTargetUniform; boneUniform; shadowFragUniform|]
 
         // make PhysicallyBasedShadowPipeline
         { ShadowVertUniform = shadowVertUniform
+          MorphTargetUniform = morphTargetUniform
           BoneUniform = boneUniform
           ShadowFragUniform = shadowFragUniform
           Pipeline = pipeline }
@@ -4646,6 +4745,7 @@ module PhysicallyBased =
     /// Draw a batch of physically-based deferred shadow surfaces.
     let drawPhysicallyBasedShadowSurfaces
         (cubeMapFace : bool)
+        (morphTargetWeights : single array)
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
@@ -4674,9 +4774,14 @@ module PhysicallyBased =
                         Pipeline.specifyDescriptorSet 1 0 pipeline.Pipeline ignore
                     else
                         Pipeline.specifyDescriptorSet 1 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+                            match geometry.MorphTargetsOpt with
+                            | ValueSome morphTargets -> Pipeline.writeDescriptorStorageVkBuffer 0 0 morphTargets.OffsetBuffer.VkBuffer vkSet
+                            | ValueNone -> ()
+                            uploadMorphTargets morphTargetWeights geometry pipeline.MorphTargetUniform context
+                            Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.MorphTargetUniform vkSet
                             use bonesPin = new ArrayPin<_> (bones)
                             VulkanBuffer.uploadData sizeof<Matrix4x4> (min bones.Length Constants.Render.BonesMax) bonesPin.NativeInt pipeline.BoneUniform context
-                            Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.BoneUniform vkSet
+                            Pipeline.writeDescriptorUniformBuffer 2 0 pipeline.BoneUniform vkSet
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
@@ -4798,6 +4903,7 @@ module PhysicallyBased =
         let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
 
         // create set 2 uniform buffers
+        let morphTargetUniform = VulkanBuffer.create Uniform MorphTargetsUniformSize context
         let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
         let lightMapsUniform = VulkanBuffer.create Uniform (lightMapsMax * sizeof<LightMapStruct>) context
         let lighting3Uniform = VulkanBuffer.create Uniform sizeof<Lighting3d3Struct> context
@@ -4840,17 +4946,19 @@ module PhysicallyBased =
 
                   // descriptor set 2: dynamic
                   Pipeline.descriptorSet<int>
-                    [|Pipeline.descriptor 0 UniformBuffer VertexStage 1 // bone
-                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // lightMap
-                      Pipeline.descriptor 2 UniformBuffer FragmentStage 1 // lighting3
-                      Pipeline.descriptor 3 UniformBuffer FragmentStage 1 // lights
-                      Pipeline.descriptor 4 UniformBuffer FragmentStage 1 // shadowMatrices
-                      Pipeline.descriptor 5 SampledImage FragmentStage lightMapsMax // irradianceMaps
-                      Pipeline.descriptor 6 SampledImage FragmentStage lightMapsMax // environmentFilterMaps
-                      Pipeline.descriptor 7 SampledImage FragmentStage 1 // shadowTextures
-                      Pipeline.descriptor 8 SampledImage FragmentStage 1 // shadowMaps
-                      Pipeline.descriptor 9 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
-                      Pipeline.descriptor 10 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
+                    [|Pipeline.descriptor 0 StorageBuffer VertexStage 1 // morphTargetOffsets
+                      Pipeline.descriptor 1 UniformBuffer VertexStage 1 // morphTargets
+                      Pipeline.descriptor 2 UniformBuffer VertexStage 1 // bone
+                      Pipeline.descriptor 3 UniformBuffer FragmentStage 1 // lightMap
+                      Pipeline.descriptor 4 UniformBuffer FragmentStage 1 // lighting3
+                      Pipeline.descriptor 5 UniformBuffer FragmentStage 1 // lights
+                      Pipeline.descriptor 6 UniformBuffer FragmentStage 1 // shadowMatrices
+                      Pipeline.descriptor 7 SampledImage FragmentStage lightMapsMax // irradianceMaps
+                      Pipeline.descriptor 8 SampledImage FragmentStage lightMapsMax // environmentFilterMaps
+                      Pipeline.descriptor 9 SampledImage FragmentStage 1 // shadowTextures
+                      Pipeline.descriptor 10 SampledImage FragmentStage 1 // shadowMaps
+                      Pipeline.descriptor 11 SampledImage FragmentStage Constants.Render.ShadowCascadesMax // shadowCascades
+                      Pipeline.descriptor 12 SampledImage FragmentStage Constants.Render.ShadowCascadesMax|] // shadowVistas
 
                   // descriptor set 3: samplers
                   Pipeline.descriptorSet<Unit>
@@ -4864,6 +4972,7 @@ module PhysicallyBased =
                 [||] colorAttachmentFormats (Some depthAttachmentFormat)
                 [|eyeUniform
                   lightingUniform
+                  morphTargetUniform
                   boneUniform
                   lightMapsUniform
                   lighting3Uniform
@@ -4874,6 +4983,7 @@ module PhysicallyBased =
         let physicallyBasedPipeline =
             { Eye3dUniform = eyeUniform
               Lighting3dUniform = lightingUniform
+              MorphTargetUniform = morphTargetUniform
               BoneUniform = boneUniform
               LightMapUniform = lightMapsUniform
               Lighting3d3Uniform = lighting3Uniform
@@ -4937,6 +5047,7 @@ module PhysicallyBased =
 
     /// Draw a batch of physically-based deferred surfaces.
     let drawPhysicallyBasedDeferredSurfaces
+        (morphTargetWeights : single array)
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
@@ -4984,9 +5095,14 @@ module PhysicallyBased =
                         Pipeline.specifyDescriptorSet 2 0 pipeline.Pipeline ignore
                     else
                         Pipeline.specifyDescriptorSet 2 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+                            match geometry.MorphTargetsOpt with
+                            | ValueSome morphTargets -> Pipeline.writeDescriptorStorageVkBuffer 0 0 morphTargets.OffsetBuffer.VkBuffer vkSet
+                            | ValueNone -> ()
+                            uploadMorphTargets morphTargetWeights geometry pipeline.MorphTargetUniform context
+                            Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.MorphTargetUniform vkSet
                             use bonesPin = new ArrayPin<_> (bones)
                             VulkanBuffer.uploadData sizeof<Matrix4x4> (min bones.Length Constants.Render.BonesMax) bonesPin.NativeInt pipeline.BoneUniform context
-                            Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.BoneUniform vkSet
+                            Pipeline.writeDescriptorUniformBuffer 2 0 pipeline.BoneUniform vkSet
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
@@ -7708,6 +7824,7 @@ module PhysicallyBased =
     /// TODO: P1: consider altering the representation of incoming light maps and lights data so that each can be
     /// uploaded with a single driver call.
     let drawPhysicallyBasedForwardSurfaces
+        (morphTargetWeights : single array)
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
@@ -7781,12 +7898,17 @@ module PhysicallyBased =
             // draw calls.
             let mutable dynamicDescriptorSet = Pipeline.specifyDescriptorSet 2 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
 
-                // specify bones when animated
+                // specify morph targets and bones when animated
                 if bones.Length > 0 then
+                    match geometry.MorphTargetsOpt with
+                    | ValueSome morphTargets -> Pipeline.writeDescriptorStorageVkBuffer 0 0 morphTargets.OffsetBuffer.VkBuffer vkSet
+                    | ValueNone -> ()
+                    uploadMorphTargets morphTargetWeights geometry pipeline.MorphTargetUniform context
+                    Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.MorphTargetUniform vkSet
                     use bonesPin = new ArrayPin<_> (bones)
                     let bonesCount = min bones.Length Constants.Render.BonesMax
                     VulkanBuffer.uploadData sizeof<Matrix4x4> bonesCount bonesPin.NativeInt pipeline.BoneUniform context
-                    Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.BoneUniform vkSet
+                    Pipeline.writeDescriptorUniformBuffer 2 0 pipeline.BoneUniform vkSet
 
                 // specify light maps
                 let mutable lightMap = LightMapStruct ()
@@ -7801,7 +7923,7 @@ module PhysicallyBased =
                     else lightMap <- Unchecked.defaultof<_>
                     VulkanBuffer.writeSubdata (i * sizeof<LightMapStruct>) 0 sizeof<LightMapStruct> 1 (NativePtr.toNativeInt lightMapPtr) pipeline.LightMapUniform context
                 VulkanBuffer.flushSubdata 0 0 sizeof<LightMapStruct> Constants.Render.LightMapsMaxForward pipeline.LightMapUniform context
-                Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.LightMapUniform vkSet
+                Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.LightMapUniform vkSet
 
                 // specify lighting 3
                 let mutable lighting3 = Lighting3d3Struct ()
@@ -7809,7 +7931,7 @@ module PhysicallyBased =
                 lighting3.lightMapSingletonBlendMargin <- lightMapSingletonBlendMargin
                 lighting3.lightsCount <- lightsCount
                 VulkanBuffer.uploadValue lighting3 pipeline.Lighting3d3Uniform context
-                Pipeline.writeDescriptorUniformBuffer 2 0 pipeline.Lighting3d3Uniform vkSet
+                Pipeline.writeDescriptorUniformBuffer 4 0 pipeline.Lighting3d3Uniform vkSet
 
                 // specify lights
                 let mutable light = Light3dStruct ()
@@ -7833,21 +7955,21 @@ module PhysicallyBased =
                     else light <- Unchecked.defaultof<_>
                     VulkanBuffer.writeSubdata (i * sizeof<Light3dStruct>) 0 sizeof<Light3dStruct> 1 (NativePtr.toNativeInt lightPtr) pipeline.LightUniform context
                 VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> Constants.Render.LightsMaxForward pipeline.LightUniform context
-                Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.LightUniform vkSet
+                Pipeline.writeDescriptorUniformBuffer 5 0 pipeline.LightUniform vkSet
 
                 // specify shadow matrices
                 use shadowMatricesPin = new ArrayPin<_> (shadowMatrices)
                 let shadowMatricesCount = min shadowMatrices.Length Constants.Render.ShadowMatricesMax
                 VulkanBuffer.uploadData sizeof<Matrix4x4> shadowMatricesCount shadowMatricesPin.NativeInt pipeline.ShadowMatrixUniform context
-                Pipeline.writeDescriptorUniformBuffer 4 0 pipeline.ShadowMatrixUniform vkSet
+                Pipeline.writeDescriptorUniformBuffer 6 0 pipeline.ShadowMatrixUniform vkSet
 
                 // specify dynamic environment textures
-                Pipeline.writeDescriptorSampledTextures 5 0 (Array.tryTake Constants.Render.LightMapsMaxForward irradianceMaps) vkSet
-                Pipeline.writeDescriptorSampledTextures 6 0 (Array.tryTake Constants.Render.LightMapsMaxForward environmentFilterMaps) vkSet
-                Pipeline.writeDescriptorSampledTexture 7 0 shadowTextureArray vkSet
-                Pipeline.writeDescriptorSampledTexture 8 0 shadowMapArray vkSet
-                Pipeline.writeDescriptorSampledTextures 9 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
-                Pipeline.writeDescriptorSampledTextures 10 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
+                Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake Constants.Render.LightMapsMaxForward irradianceMaps) vkSet
+                Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.LightMapsMaxForward environmentFilterMaps) vkSet
+                Pipeline.writeDescriptorSampledTexture 9 0 shadowTextureArray vkSet
+                Pipeline.writeDescriptorSampledTexture 10 0 shadowMapArray vkSet
+                Pipeline.writeDescriptorSampledTextures 11 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
+                Pipeline.writeDescriptorSampledTextures 12 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowVistas) vkSet
 
             // set up pipeline
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)

@@ -150,16 +150,16 @@ layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
 layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
 layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
 
-layout(set = 2, binding = 1) uniform LightMapsUniform { LightMapStruct lightMaps[LIGHT_MAPS_MAX]; };
-layout(set = 2, binding = 2) uniform Lighting3d3Uniform { Lighting3d3Struct lighting3; };
-layout(set = 2, binding = 3) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
-layout(set = 2, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
-layout(set = 2, binding = 5) uniform texture2D irradianceMaps[LIGHT_MAPS_MAX];
-layout(set = 2, binding = 6) uniform textureCube environmentFilterMaps[LIGHT_MAPS_MAX];
-layout(set = 2, binding = 7) uniform texture2DArray shadowTextures;
-layout(set = 2, binding = 8) uniform textureCubeArray shadowMaps;
-layout(set = 2, binding = 9) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
-layout(set = 2, binding = 10) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
+layout(set = 2, binding = 3) uniform LightMapsUniform { LightMapStruct lightMaps[LIGHT_MAPS_MAX]; };
+layout(set = 2, binding = 4) uniform Lighting3d3Uniform { Lighting3d3Struct lighting3; };
+layout(set = 2, binding = 5) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
+layout(set = 2, binding = 6) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
+layout(set = 2, binding = 7) uniform texture2D irradianceMaps[LIGHT_MAPS_MAX];
+layout(set = 2, binding = 8) uniform textureCube environmentFilterMaps[LIGHT_MAPS_MAX];
+layout(set = 2, binding = 9) uniform texture2DArray shadowTextures;
+layout(set = 2, binding = 10) uniform textureCubeArray shadowMaps;
+layout(set = 2, binding = 11) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
+layout(set = 2, binding = 12) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
 
 layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 3, binding = 1) uniform sampler filteredSampler;

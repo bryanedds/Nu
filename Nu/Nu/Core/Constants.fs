@@ -256,6 +256,7 @@ module Render =
     let [<Literal>] BillboardMessagesPrealloc = 256
     let [<Literal>] StaticModelMessagesPrealloc = 256
     let [<Literal>] StaticModelSurfaceMessagesPrealloc = 256
+    let [<Literal>] MorphTargetsActiveMax = 8 // NOTE: update MORPH_TARGETS_ACTIVE_MAX in shaders when changing this!
     let [<Literal>] BonesMax = 128 // NOTE: remember to update BONES_MAX in shaders when changing this!
     let [<Literal>] AnimatedModelTicksPerSecondDefault = 30.0 // for animations whose files don't give their ticks per second
     let [<Literal>] AnimatedModelMessagesPrealloc = 128

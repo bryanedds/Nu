@@ -4220,6 +4220,12 @@ module AnimatedModelFacetExtensions =
         member this.GetDualRenderedSurfaces world : Map<int, MaterialProperties option> = this.Get (nameof this.DualRenderedSurfaces) world
         member this.SetDualRenderedSurfaces (value : Map<int, MaterialProperties option>) world = this.Set (nameof this.DualRenderedSurfaces) value world
         member this.DualRenderedSurfaces = lens (nameof this.DualRenderedSurfaces) this this.GetDualRenderedSurfaces this.SetDualRenderedSurfaces
+        member this.GetMorphTargetWeightOverrides world : Map<string, single> = this.Get (nameof this.MorphTargetWeightOverrides) world
+        member this.SetMorphTargetWeightOverrides (value : Map<string, single>) world = this.Set (nameof this.MorphTargetWeightOverrides) value world
+        member this.MorphTargetWeightOverrides = lens (nameof this.MorphTargetWeightOverrides) this this.GetMorphTargetWeightOverrides this.SetMorphTargetWeightOverrides
+        member this.GetMorphTargetWeightsOpt world : single array array option = this.Get (nameof this.MorphTargetWeightsOpt) world
+        member this.SetMorphTargetWeightsOpt (value : single array array option) world = this.Set (nameof this.MorphTargetWeightsOpt) value world
+        member this.MorphTargetWeightsOpt = lens (nameof this.MorphTargetWeightsOpt) this this.GetMorphTargetWeightsOpt this.SetMorphTargetWeightsOpt
         member this.GetBoneIdsOpt world : Dictionary<string, int> option = this.Get (nameof this.BoneIdsOpt) world
         member this.SetBoneIdsOpt (value : Dictionary<string, int> option) world = this.Set (nameof this.BoneIdsOpt) value world
         member this.BoneIdsOpt = lens (nameof this.BoneIdsOpt) this this.GetBoneIdsOpt this.SetBoneIdsOpt
@@ -4232,6 +4238,13 @@ module AnimatedModelFacetExtensions =
         member this.GetUseJobGraph world : bool = this.Get (nameof this.UseJobGraph) world
         member this.SetUseJobGraph (value : bool) world = this.Set (nameof this.UseJobGraph) value world
         member this.UseJobGraph = lens (nameof this.UseJobGraph) this this.GetUseJobGraph this.SetUseJobGraph
+
+        /// Set the morph target weights via a fast path.
+        /// OPTIMIZATION: like SetBoneTransformsFast, this sets the property without comparison or events.
+        member this.SetMorphTargetWeightsFast (morphTargetWeights : single array array) world =
+            let entityState = World.getEntityState this world
+            let entityState = EntityState.setProperty (nameof Entity.MorphTargetWeightsOpt) { PropertyType = typeof<single array array option>; PropertyValue = Some morphTargetWeights } entityState
+            World.setEntityState entityState this world
 
         /// Set the bone transforms via a fast path.
         /// OPTIMIZATION: this function sets these properties without comparison or events. Unfortunately, F# forces
@@ -4264,6 +4277,12 @@ module AnimatedModelFacetExtensions =
                 Some transform
             | (_, _) -> None
 
+        /// Attempt to compute the morph target weights of each mesh using the given time, animation data and overrides.
+        member this.TryComputeMorphTargetWeights time animations overrides (sceneOpt : Assimp.Scene option) =
+            match sceneOpt with
+            | Some scene -> Some (scene.ComputeMorphTargetWeights (time, animations, overrides))
+            | None -> None
+
         /// Attempt to compute the bone transforms (and related data) using the given time and animation data.
         member this.TryComputeBoneTransforms time animations (sceneOpt : Assimp.Scene option) =
             match sceneOpt with
@@ -4271,6 +4290,18 @@ module AnimatedModelFacetExtensions =
                 let (boneIds, boneOffsets, boneTransforms) = scene.ComputeBoneTransforms (time, animations, scene.Meshes[0])
                 Some (boneIds, boneOffsets, boneTransforms)
             | Some _ | None -> None
+
+        /// Compute the entity's morph target weights from its animations at its current time (scaled or unscaled per
+        /// TimeScaled) and its overrides and set them, doing nothing when its animated model isn't loaded.
+        member this.AnimateMorphTargets (world : World) =
+            let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let animations = this.GetAnimations world
+            let overrides = this.GetMorphTargetWeightOverrides world
+            let animatedModel = this.GetAnimatedModel world
+            let sceneOpt = match Metadata.tryGetAnimatedModelMetadata animatedModel with ValueSome model -> model.SceneOpt | ValueNone -> None
+            match this.TryComputeMorphTargetWeights gameTime animations overrides sceneOpt with
+            | Some morphTargetWeights -> this.SetMorphTargetWeightsFast morphTargetWeights world
+            | None -> ()
 
         /// Compute the entity's bone transforms from its animations at its current time (scaled or unscaled per
         /// TimeScaled) and set them, doing nothing when its animated model isn't loaded or has no meshes.
@@ -4287,20 +4318,24 @@ module AnimatedModelFacetExtensions =
 type AnimatedModelFacet () =
     inherit Facet (false, false, false)
 
+    static let animate (entity : Entity) world =
+        entity.AnimateMorphTargets world
+        entity.AnimateBones world
+
     static let handleAnimationsChange (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
         let disabled = not (entity.GetEnabled world)
         let notUpdated = entity.GetStatic world && not (entity.GetAlwaysUpdate world) // so the world doesn't update it
         let notUpdating = world.TimeHalted || notUpdated || disabled
-        if notUpdating then entity.AnimateBones world
+        if notUpdating then animate entity world
         Cascade
 
     static let handleAnimatedModelChange (evt : Event<ChangeData, Entity>) (world : World) =
-        evt.Subscriber.AnimateBones world
+        animate evt.Subscriber world
         Cascade
 
     static let handleAssetsReload (evt : Event<unit, Entity>) (world : World) =
-        evt.Subscriber.AnimateBones world
+        animate evt.Subscriber world
         Cascade
 
     static member Properties =
@@ -4313,14 +4348,17 @@ type AnimatedModelFacet () =
          define Entity.SubsortOffsets Map.empty
          define Entity.DualRenderedSurfaces Map.empty
          define Entity.RenderStyle Deferred
+         define Entity.MorphTargetWeightOverrides Map.empty
+         nonPersistent Entity.MorphTargetWeightsOpt None
          nonPersistent Entity.BoneIdsOpt None
          nonPersistent Entity.BoneOffsetsOpt None
          nonPersistent Entity.BoneTransformsOpt None
          define Entity.UseJobGraph true]
 
     override this.Register (entity, world) =
-        entity.AnimateBones world
+        animate entity world
         World.sense (nameof handleAnimationsChange) (entity.ChangeEvent (nameof entity.Animations)) entity (nameof AnimatedModelFacet) world
+        World.sense (nameof handleAnimationsChange) (entity.ChangeEvent (nameof entity.MorphTargetWeightOverrides)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAnimatedModelChange) (entity.ChangeEvent (nameof entity.AnimatedModel)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof AnimatedModelFacet) world
 
@@ -4328,20 +4366,30 @@ type AnimatedModelFacet () =
         if entity.GetEnabled world then
             let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
             let animations = entity.GetAnimations world
+            let overrides = entity.GetMorphTargetWeightOverrides world
             let animatedModel = entity.GetAnimatedModel world
             let sceneOpt = match Metadata.tryGetAnimatedModelMetadata animatedModel with ValueSome model -> model.SceneOpt | ValueNone -> None
+            let compute () =
+                (entity.TryComputeMorphTargetWeights gameTime animations overrides sceneOpt,
+                 entity.TryComputeBoneTransforms gameTime animations sceneOpt)
             let resultOpt =
                 if entity.GetUseJobGraph world then
                     let resultOpt =
                         match World.tryAwaitJob (world.DateTime + TimeSpan.FromSeconds 0.001) (entity, nameof AnimatedModelFacet) world with
-                        | Some (JobCompletion (_, _, (:? ((Dictionary<string, int> * Matrix4x4 array * Matrix4x4 array) option) as boneOffsetsAndTransformsOpt))) -> boneOffsetsAndTransformsOpt
+                        | Some (JobCompletion (_, _, (:? (single array array option * (Dictionary<string, int> * Matrix4x4 array * Matrix4x4 array) option) as result))) -> Some result
                         | _ -> None
-                    let job = Job.make (entity, nameof AnimatedModelFacet) (fun () -> entity.TryComputeBoneTransforms gameTime animations sceneOpt)
+                    let job = Job.make (entity, nameof AnimatedModelFacet) (fun () -> box (compute ()))
                     World.enqueueJob 1.0f job world
                     resultOpt
-                else entity.TryComputeBoneTransforms gameTime animations sceneOpt
+                else Some (compute ())
             match resultOpt with
-            | Some (boneIds, boneOffsets, boneTransforms) -> entity.SetBoneTransformsFast boneIds boneOffsets boneTransforms world
+            | Some (morphTargetWeightsOpt, boneTransformsOpt) ->
+                match morphTargetWeightsOpt with
+                | Some morphTargetWeights -> entity.SetMorphTargetWeightsFast morphTargetWeights world
+                | None -> ()
+                match boneTransformsOpt with
+                | Some (boneIds, boneOffsets, boneTransforms) -> entity.SetBoneTransformsFast boneIds boneOffsets boneTransforms world
+                | None -> ()
             | None -> ()
         else
             let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
@@ -4369,8 +4417,10 @@ type AnimatedModelFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
+            let morphTargetWeights = Option.defaultValue Array.empty (entity.GetMorphTargetWeightsOpt world)
             match entity.GetBoneTransformsOpt world with
-            | Some boneTransforms -> World.renderAnimatedModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
+            | Some boneTransforms ->
+                World.renderAnimatedModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, morphTargetWeights, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
             | None -> ()
 
     override this.GetAttributesInferred (entity, world) =

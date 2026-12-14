@@ -665,6 +665,7 @@ type CachedAnimatedModelMessage =
       mutable CachedAnimatedModelInsetOpt : Box2 voption
       mutable CachedAnimatedModelMaterial : Material
       mutable CachedAnimatedModelMaterialProperties : MaterialProperties
+      mutable CachedAnimatedModelMorphTargetWeights : single array array
       mutable CachedAnimatedModelBoneTransforms : Matrix4x4 array
       mutable CachedAnimatedModel : AnimatedModel AssetTag
       mutable CachedAnimatedModelSubsortOffsets : Map<int, single>
@@ -681,6 +682,7 @@ type CachedAnimatedModelSurfaceMessage =
       mutable CachedAnimatedModelSurfaceInsetOpt : Box2 voption
       mutable CachedAnimatedModelSurfaceMaterial : Material
       mutable CachedAnimatedModelSurfaceMaterialProperties : MaterialProperties
+      mutable CachedAnimatedModelSurfaceMorphTargetWeights : single array array
       mutable CachedAnimatedModelSurfaceBoneTransforms : Matrix4x4 array
       mutable CachedAnimatedModelSurfaceModel : AnimatedModel AssetTag
       mutable CachedAnimatedModelSurfaceIndex : int
@@ -1006,6 +1008,7 @@ type RenderAnimatedModelSurface =
       InsetOpt : Box2 option
       Material : Material
       MaterialProperties : MaterialProperties
+      MorphTargetWeights : single array array // by mesh, then by morph target
       BoneTransforms : Matrix4x4 array
       AnimatedModel : AnimatedModel AssetTag
       SurfaceIndex : int
@@ -1022,6 +1025,7 @@ type RenderAnimatedModel =
       InsetOpt : Box2 option
       Material : Material
       MaterialProperties : MaterialProperties
+      MorphTargetWeights : single array array // by mesh, then by morph target
       BoneTransforms : Matrix4x4 array
       AnimatedModel : AnimatedModel AssetTag
       SubsortOffsets : Map<int, single>
@@ -1031,7 +1035,8 @@ type RenderAnimatedModel =
 
 /// Describes how to render multiple animated models with shared attributes.
 type RenderAnimatedModels =
-    { BoneTransforms : Matrix4x4 array
+    { MorphTargetWeights : single array array // by mesh, then by morph target
+      BoneTransforms : Matrix4x4 array
       AnimatedModels : (Matrix4x4 * bool * bool * Presence * Box2 option * Material * MaterialProperties) SList
       AnimatedModel : AnimatedModel AssetTag
       SubsortOffsets : Map<int, single>
@@ -1557,19 +1562,26 @@ type private SortableLight =
 
 /// Enables efficient comparison of animated model surfaces.
 type [<CustomEquality; NoComparison; Struct>] private AnimatedModelSurfaceKey =
-    { BoneTransforms : Matrix4x4 array
+    { MorphTargetWeights : single array
+      BoneTransforms : Matrix4x4 array
       AnimatedSurface : PhysicallyBasedSurface }
 
     static member hash amsKey =
         let mutable hashCode = 0
+        for i in 0 .. dec amsKey.MorphTargetWeights.Length do hashCode <- hashCode ^^^ amsKey.MorphTargetWeights[i].GetHashCode ()
         for i in 0 .. dec amsKey.BoneTransforms.Length do hashCode <- hashCode ^^^ amsKey.BoneTransforms[i].GetHashCode ()
         hashCode <- hashCode ^^^ PhysicallyBasedSurface.hash amsKey.AnimatedSurface
         hashCode
 
     static member equals left right =
-        if left.BoneTransforms.Length = right.BoneTransforms.Length then
+        if  left.MorphTargetWeights.Length = right.MorphTargetWeights.Length &&
+            left.BoneTransforms.Length = right.BoneTransforms.Length then
             let mutable equal = true
             let mutable i = 0
+            while i < left.MorphTargetWeights.Length && equal do
+                equal <- left.MorphTargetWeights[i] = right.MorphTargetWeights[i]
+                i <- inc i
+            i <- 0
             while i < left.BoneTransforms.Length && equal do
                 equal <- left.BoneTransforms[i] = right.BoneTransforms[i]
                 i <- inc i
@@ -1610,8 +1622,8 @@ type [<ReferenceEquality>] private RenderTasks =
       DeferredFoliage : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * MaterialProperties voption * StaticModelSurfacePreBatchItem array)>>
       DeferredAnimated : Dictionary<string, Dictionary<AnimatedModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
       DeferredTerrains : Dictionary<string, struct (TerrainDescriptor * TerrainPatchDescriptor * PhysicallyBasedGeometry) List>
-      Forward : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface) List
-      ForwardSorted : struct (Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface) List
+      Forward : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface) List
+      ForwardSorted : struct (Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface) List
       DeferredStaticRemovals : struct (string * PhysicallyBasedSurface) List
       DeferredStaticClippedRemovals : struct (string * PhysicallyBasedSurface) List
       DeferredAnimatedRemovals : struct (string * AnimatedModelSurfaceKey) List
@@ -1873,9 +1885,10 @@ type [<ReferenceEquality>] private RenderTasks =
             let forwardCached =
                 renderTasks.Forward.Count = renderTasksCached.Forward.Count &&
                 (renderTasks.Forward, renderTasksCached.Forward)
-                ||> Seq.forall2 (fun struct (_, _, m, cs, _, _, _, bo, s) struct (_, _, mCached, csCached, _, _, _, boCached, sCached) ->
+                ||> Seq.forall2 (fun struct (_, _, m, cs, _, _, _, mw, bo, s) struct (_, _, mCached, csCached, _, _, _, mwCached, boCached, sCached) ->
                     m = mCached &&
                     cs = csCached &&
+                    mw = mwCached &&
                     bo = boCached && // TODO: P1: optimize?
                     PhysicallyBasedSurfaceFns.equals s sCached)
 
@@ -1962,8 +1975,9 @@ type [<ReferenceEquality>] private RenderTasks =
 
         // hash forward instances
         let mutable hash = 8L
-        for struct (_, _, model, castShadow, _, _, _, boneTransformsOpt, surface) in renderTasks.Forward do
+        for struct (_, _, model, castShadow, _, _, _, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.Forward do
             hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+            for morphTargetWeight in morphTargetWeights do hash <- combine hash (morphTargetWeight.GetHashCode ())
             match boneTransformsOpt with
             | ValueSome boneTransforms -> for boneTransform in boneTransforms do hash <- combine hash (boneTransform.GetHashCode ())
             | ValueNone -> ()
@@ -2184,8 +2198,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable Eye3dPixelsPerMeter : single // pixels a meter spans one meter in front of the top-level eye
           mutable UserDefinedStaticModelFields : single array
           UserDefinedStaticModelsToDestroy : StaticModel AssetTag SList
-          ForwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>
-          ForwardSurfacesSortBuffer : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int) List
+          ForwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>
+          ForwardSurfacesSortBuffer : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int) List
           RenderPackages : Packages<RenderAsset, AssetClient>
           mutable RenderPasses : OrderedDictionary<RenderPass, RenderTasks> // render passes are ordered since shadow passes must be processed in the order they were received
           mutable RenderPasses2 : OrderedDictionary<RenderPass, RenderTasks>
@@ -3538,12 +3552,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     
     static member private sortForwardSurfaces
         eyeCenter
-        (surfaces : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface) List)
-        (forwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>)
-        (forwardSurfacesSortBuffer : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int) List) =
+        (surfaces : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface) List)
+        (forwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>)
+        (forwardSurfacesSortBuffer : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int) List) =
         for i in 0 .. dec surfaces.Count do
-            let struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) = surfaces[i]
-            forwardSurfacesSortBuffer.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface, (model.Translation - eyeCenter).MagnitudeSquared, i)
+            let struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) = surfaces[i]
+            forwardSurfacesSortBuffer.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface, (model.Translation - eyeCenter).MagnitudeSquared, i)
         forwardSurfacesSortBuffer.Sort forwardSurfacesComparer
         forwardSurfacesSortBuffer
 
@@ -3672,7 +3686,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
                     else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
             | ForwardRenderType (subsort, sort) ->
-                renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, ValueNone, billboardSurface)
+                renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, billboardSurface)
 
         | _ ->
             
@@ -3746,7 +3760,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
                     else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
             | ForwardRenderType (subsort, sort) ->
-                renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, ValueNone, billboardSurface)
+                renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, billboardSurface)
 
     static member private categorizeStaticModelSurface
         (model : Matrix4x4 inref,
@@ -3809,7 +3823,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 then renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
                 else item.Add (surface, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
         | ForwardRenderType (subsort, sort) ->
-            renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, ValueNone, surface)
+            renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, surface)
 
     static member private categorizeStaticModelSurfaceByIndex
         (frustumInterior : Frustum,
@@ -3910,7 +3924,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             let shouldRender =
                                 shouldRender && VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds
                             if shouldRender then
-                                renderTasks.Forward.Add struct (subsort, sort, item.ModelMatrix, item.CastShadow, item.Presence, item.Inset, item.MaterialProperties, ValueNone, surface)
+                                renderTasks.Forward.Add struct (subsort, sort, item.ModelMatrix, item.CastShadow, item.Presence, item.Inset, item.MaterialProperties, Array.empty, ValueNone, surface)
             | _ -> ()
         | ValueNone -> ()
 
@@ -4016,6 +4030,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | _ -> Log.infoOnce ("Cannot render static model with a non-static model asset for '" + scstring staticModel + "'.")
         | ValueNone -> Log.infoOnce ("Cannot render static model due to unloadable asset(s) for '" + scstring staticModel + "'.")
 
+    /// Get the morph target weights that apply to an animated surface, those of the mesh its geometry came from.
+    static member private getSurfaceMorphTargetWeights (morphTargetWeights : single array array) (surface : PhysicallyBasedSurface) =
+        match surface.PhysicallyBasedGeometry.MorphTargetsOpt with
+        | ValueSome morphTargets when morphTargets.MeshIndex < morphTargetWeights.Length -> morphTargetWeights[morphTargets.MeshIndex]
+        | ValueSome _ | ValueNone -> Array.empty
+
     static member private categorizeAnimatedModelSurface
         (model : Matrix4x4 inref,
          castShadow : bool,
@@ -4024,6 +4044,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
          insetOpt : Box2 voption inref,
          material : Material,
          properties : MaterialProperties,
+         morphTargetWeights : single array array,
          boneTransforms : Matrix4x4 array,
          animatedModel : AnimatedModel AssetTag,
          surfaceIndex : int,
@@ -4057,6 +4078,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
                 let surface = { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
 
+                // find the morph target weights of the surface's mesh
+                let surfaceMorphTargetWeights = VulkanRenderer3d.getSurfaceMorphTargetWeights morphTargetWeights surface
+
                 // deferred render animated surface when needed
                 if renderType = DeferredRenderType || dualRendering then
                     let item =
@@ -4066,7 +4090,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             let item = dictPlus AnimatedModelSurfaceKey.comparer []
                             renderTasks.DeferredAnimated.Add (surface.SurfaceMaterial.PipelineName, item)
                             item
-                    let animatedModelSurfaceKey = { BoneTransforms = boneTransforms; AnimatedSurface = surface }
+                    let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                     match item.TryGetValue animatedModelSurfaceKey with
                     | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
                     | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
@@ -4084,7 +4108,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         else ValueNone
                 match settingsOpt with
                 | ValueSome struct (subsort, sort, surface) ->
-                    renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, ValueSome boneTransforms, surface)
+                    renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, surfaceMorphTargetWeights, ValueSome boneTransforms, surface)
                 | ValueNone -> ()
 
             // unable to render
@@ -4099,6 +4123,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
          insetOpt : Box2 voption inref,
          material : Material,
          properties : MaterialProperties,
+         morphTargetWeights : single array array,
          boneTransforms : Matrix4x4 array,
          animatedModel : AnimatedModel AssetTag,
          subsortOffsets : Map<int, single>,
@@ -4144,6 +4169,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         | (true, propertiesOpt) -> (true, Option.defaultValue properties propertiesOpt)
                         | (false, _) -> (false, properties)
 
+                    // find the morph target weights of the surface's mesh
+                    let surfaceMorphTargetWeights = VulkanRenderer3d.getSurfaceMorphTargetWeights morphTargetWeights surface
+
                     // deferred render animated surface when needed
                     if renderType = DeferredRenderType || dualRendering then
                         let item =
@@ -4153,7 +4181,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 let item = dictPlus AnimatedModelSurfaceKey.comparer []
                                 renderTasks.DeferredAnimated.Add (surface.SurfaceMaterial.PipelineName, item)
                                 item
-                        let animatedModelSurfaceKey = { BoneTransforms = boneTransforms; AnimatedSurface = surface }
+                        let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                         match item.TryGetValue animatedModelSurfaceKey with
                         | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
                         | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
@@ -4176,7 +4204,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             else ValueNone
                     match settingsOpt with
                     | ValueSome struct (subsort, sort, surface) ->
-                        renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, ValueSome boneTransforms, surface)
+                        renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, surfaceMorphTargetWeights, ValueSome boneTransforms, surface)
                     | ValueNone -> ()
 
             // unable to render
@@ -4185,6 +4213,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private categorizeAnimatedModels
         (animatedModels : (Matrix4x4 * bool * bool * Presence * Box2 option * Material * MaterialProperties) SList,
+         morphTargetWeights : single array array,
          boneTransforms : Matrix4x4 array,
          animatedModel : AnimatedModel AssetTag,
          subsortOffsets : Map<int, single>,
@@ -4230,6 +4259,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             | (true, propertiesOpt) -> (true, Option.defaultValue properties propertiesOpt)
                             | (false, _) -> (false, properties)
 
+                        // find the morph target weights of the surface's mesh
+                        let surfaceMorphTargetWeights = VulkanRenderer3d.getSurfaceMorphTargetWeights morphTargetWeights surface
+
                         // deferred render animated surface when needed
                         if renderType = DeferredRenderType then
                             let item =
@@ -4239,7 +4271,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                     let item = dictPlus AnimatedModelSurfaceKey.comparer []
                                     renderTasks.DeferredAnimated.Add (surface.SurfaceMaterial.PipelineName, item)
                                     item
-                            let animatedModelSurfaceKey = { BoneTransforms = boneTransforms; AnimatedSurface = surface }
+                            let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                             match item.TryGetValue animatedModelSurfaceKey with
                             | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
                             | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
@@ -4262,7 +4294,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 else ValueNone
                         match settingsOpt with
                         | ValueSome struct (subsort, sort, surface) ->
-                            renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, ValueSome boneTransforms, surface)
+                            renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, surfaceMorphTargetWeights, ValueSome boneTransforms, surface)
                         | ValueNone -> ()
 
             // unable to render
@@ -4565,20 +4597,20 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | RenderAnimatedModelSurface rams ->
                 let insetOpt = Option.toValueOption rams.InsetOpt
                 let renderTasks = VulkanRenderer3d.getRenderTasks rams.RenderPass renderer
-                VulkanRenderer3d.categorizeAnimatedModelSurface (&rams.ModelMatrix, rams.CastShadow, rams.Static, rams.Presence, &insetOpt, rams.Material, rams.MaterialProperties, rams.BoneTransforms, rams.AnimatedModel, rams.SurfaceIndex, rams.DualRendered, rams.RenderType, renderTasks, renderer)
+                VulkanRenderer3d.categorizeAnimatedModelSurface (&rams.ModelMatrix, rams.CastShadow, rams.Static, rams.Presence, &insetOpt, rams.Material, rams.MaterialProperties, rams.MorphTargetWeights, rams.BoneTransforms, rams.AnimatedModel, rams.SurfaceIndex, rams.DualRendered, rams.RenderType, renderTasks, renderer)
             | RenderAnimatedModel ram ->
                 let insetOpt = Option.toValueOption ram.InsetOpt
                 let renderTasks = VulkanRenderer3d.getRenderTasks ram.RenderPass renderer
-                VulkanRenderer3d.categorizeAnimatedModel (&ram.ModelMatrix, ram.CastShadow, ram.Static, ram.Presence, &insetOpt, ram.Material, ram.MaterialProperties, ram.BoneTransforms, ram.AnimatedModel, ram.SubsortOffsets, ram.DualRenderedSurfaces, ram.RenderType, renderTasks, renderer)
+                VulkanRenderer3d.categorizeAnimatedModel (&ram.ModelMatrix, ram.CastShadow, ram.Static, ram.Presence, &insetOpt, ram.Material, ram.MaterialProperties, ram.MorphTargetWeights, ram.BoneTransforms, ram.AnimatedModel, ram.SubsortOffsets, ram.DualRenderedSurfaces, ram.RenderType, renderTasks, renderer)
             | RenderAnimatedModels rams ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks rams.RenderPass renderer
-                VulkanRenderer3d.categorizeAnimatedModels (rams.AnimatedModels, rams.BoneTransforms, rams.AnimatedModel, rams.SubsortOffsets, rams.DualRenderedSurfaces, rams.RenderType, renderTasks, renderer)
+                VulkanRenderer3d.categorizeAnimatedModels (rams.AnimatedModels, rams.MorphTargetWeights, rams.BoneTransforms, rams.AnimatedModel, rams.SubsortOffsets, rams.DualRenderedSurfaces, rams.RenderType, renderTasks, renderer)
             | RenderCachedAnimatedModel cam ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks cam.CachedAnimatedModelRenderPass renderer
-                VulkanRenderer3d.categorizeAnimatedModel (&cam.CachedAnimatedModelMatrix, cam.CachedAnimatedModelCastShadow, cam.CachedAnimatedModelStatic, cam.CachedAnimatedModelPresence, &cam.CachedAnimatedModelInsetOpt, cam.CachedAnimatedModelMaterial, cam.CachedAnimatedModelMaterialProperties, cam.CachedAnimatedModelBoneTransforms, cam.CachedAnimatedModel, cam.CachedAnimatedModelSubsortOffsets, cam.CachedAnimatedModelDualRenderedSurfaces, cam.CachedAnimatedModelRenderType, renderTasks, renderer)
+                VulkanRenderer3d.categorizeAnimatedModel (&cam.CachedAnimatedModelMatrix, cam.CachedAnimatedModelCastShadow, cam.CachedAnimatedModelStatic, cam.CachedAnimatedModelPresence, &cam.CachedAnimatedModelInsetOpt, cam.CachedAnimatedModelMaterial, cam.CachedAnimatedModelMaterialProperties, cam.CachedAnimatedModelMorphTargetWeights, cam.CachedAnimatedModelBoneTransforms, cam.CachedAnimatedModel, cam.CachedAnimatedModelSubsortOffsets, cam.CachedAnimatedModelDualRenderedSurfaces, cam.CachedAnimatedModelRenderType, renderTasks, renderer)
             | RenderCachedAnimatedModelSurface cams ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks cams.CachedAnimatedModelSurfaceRenderPass renderer
-                VulkanRenderer3d.categorizeAnimatedModelSurface (&cams.CachedAnimatedModelSurfaceMatrix, cams.CachedAnimatedModelSurfaceCastShadow, cams.CachedAnimatedModelSurfaceStatic, cams.CachedAnimatedModelSurfacePresence, &cams.CachedAnimatedModelSurfaceInsetOpt, cams.CachedAnimatedModelSurfaceMaterial, cams.CachedAnimatedModelSurfaceMaterialProperties, cams.CachedAnimatedModelSurfaceBoneTransforms, cams.CachedAnimatedModelSurfaceModel, cams.CachedAnimatedModelSurfaceIndex, cams.CachedAnimatedModelSurfaceDualRendering, cams.CachedAnimatedModelSurfaceRenderType, renderTasks, renderer)
+                VulkanRenderer3d.categorizeAnimatedModelSurface (&cams.CachedAnimatedModelSurfaceMatrix, cams.CachedAnimatedModelSurfaceCastShadow, cams.CachedAnimatedModelSurfaceStatic, cams.CachedAnimatedModelSurfacePresence, &cams.CachedAnimatedModelSurfaceInsetOpt, cams.CachedAnimatedModelSurfaceMaterial, cams.CachedAnimatedModelSurfaceMaterialProperties, cams.CachedAnimatedModelSurfaceMorphTargetWeights, cams.CachedAnimatedModelSurfaceBoneTransforms, cams.CachedAnimatedModelSurfaceModel, cams.CachedAnimatedModelSurfaceIndex, cams.CachedAnimatedModelSurfaceDualRendering, cams.CachedAnimatedModelSurfaceRenderType, renderTasks, renderer)
             | RenderTerrain rt ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks rt.RenderPass renderer
                 VulkanRenderer3d.categorizeTerrain (frustumInterior, frustumExterior, rt.Visible, rt.TerrainDescriptor, rt.RenderPass, renderTasks, renderer)
@@ -4649,7 +4681,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent ditherOrigin renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedShadowSurfaces
-        cubeMapFace bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        cubeMapFace morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
         uniformsDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
@@ -4665,14 +4697,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedShadowSurfaces
-            cubeMapFace bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            cubeMapFace morphTargetWeights bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             uniformsDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
     static member private renderPhysicallyBasedShadowSurfacePreBatch
-        obstruction shadowLightType (shadowFrustum : Frustum) bones (parameters : StaticModelSurfacePreBatchItem array) (surface : PhysicallyBasedSurface)
+        obstruction shadowLightType (shadowFrustum : Frustum) morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array) (surface : PhysicallyBasedSurface)
         uniformsDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
@@ -4697,7 +4729,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw shadow surfaces
         PhysicallyBased.drawPhysicallyBasedShadowSurfaces
-            shadowLightType.ShadowsUseCubeMap bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            shadowLightType.ShadowsUseCubeMap morphTargetWeights bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             uniformsDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -4756,7 +4788,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             eyeCenter view projection materialSamplers loadOperation colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedDeferredSurfaces
-        bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
                                                                       
         // ensure we have a large enough instance fields array
@@ -4832,14 +4864,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            morphTargetWeights bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
     static member private renderPhysicallyBasedDeferredSurfacePreBatch
-        frustumInterior frustumExterior renderPass bones (parameters : StaticModelSurfacePreBatchItem array)
+        frustumInterior frustumExterior renderPass morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array)
         (propertiesOverride : MaterialProperties voption) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
@@ -5017,7 +5049,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            morphTargetWeights bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -5036,7 +5068,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context
 
     static member private renderPhysicallyBasedForwardSurfaces
-        bonesArrays (parameters : struct (Matrix4x4 * Presence * Box2 * MaterialProperties) SList)
+        morphTargetWeights bonesArrays (parameters : struct (Matrix4x4 * Presence * Box2 * MaterialProperties) SList)
         irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
         lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
         (surface : PhysicallyBasedSurface) uniformsDescriptorSet samplersDescriptorSet pipeline renderer =
@@ -5114,7 +5146,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw forward surfaces
         PhysicallyBased.drawPhysicallyBasedForwardSurfaces
-            bonesArrays parameters.Length renderer.InstanceFields
+            morphTargetWeights bonesArrays parameters.Length renderer.InstanceFields
             irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
             lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
             surface.SurfaceMaterial surface.PhysicallyBasedGeometry uniformsDescriptorSet samplersDescriptorSet pipeline renderer.VulkanContext
@@ -5273,7 +5305,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw water
         PhysicallyBased.drawPhysicallyBasedForwardSurfaces
-            [||] patches.Count fields
+            [||] [||] patches.Count fields
             irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
             lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
             material renderer.WaterGeometry uniformsDescriptorSet samplersDescriptorSet pipeline renderer.VulkanContext
@@ -5683,27 +5715,27 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for item in renderTasks.DeferredStatic.Values do
             for entry in item do
                 if entry.Value.Count > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
         
         // deferred render static surface pre-batches shadows
         for item in renderTasks.DeferredStaticPreBatches.Values do
             for entry in item do
                 let struct (surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
 
         // deferred render static surface clipped shadows (TODO: consider implementing clipped shadow rendering.)
         for item in renderTasks.DeferredStaticClipped.Values do
             for entry in item do
                 if entry.Value.Count > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
 
         // deferred render static surface pre-batches clipped shadows (TODO: consider implementing clipped shadow rendering.)
         for item in renderTasks.DeferredStaticClippedPreBatches.Values do
             for entry in item do
                 let struct (surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
 
         // deferred render foliage shadows with the foliage shadow pipelines so that they cross-fade their levels of
         // detail as the foliage does, impostors with their own
@@ -5728,17 +5760,17 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let parameters = entry.Value
                 if parameters.Count > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
-                        lightType.ShadowsUseCubeMap surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface animatedDescriptorSet shadowAnimatedPipeline renderer
+                        lightType.ShadowsUseCubeMap surfaceKey.MorphTargetWeights surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface animatedDescriptorSet shadowAnimatedPipeline renderer
 
         // forward render (static and animated) surface shadows
-        for struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.ForwardSorted do
+        for struct (model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.ForwardSorted do
             if castShadow then
                 let (boneTransforms, forwardPipeline, forwardDescriptorSet) =
                     match boneTransformsOpt with
                     | ValueNone -> ([||], shadowStaticPipeline, uniformsDescriptorSet)
                     | ValueSome boneTransforms -> (boneTransforms, shadowAnimatedPipeline, animatedDescriptorSet)
                 VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
-                    lightType.ShadowsUseCubeMap boneTransforms (List ([struct (model, castShadow, false, presence, texCoordsOffset, properties)]))
+                    lightType.ShadowsUseCubeMap morphTargetWeights boneTransforms (List ([struct (model, castShadow, false, presence, texCoordsOffset, properties)]))
                     surface forwardDescriptorSet forwardPipeline renderer
 
         // end rendering the shadow
@@ -5765,8 +5797,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // send forward surfaces directly to sorted buffer since no sorting is needed for shadows, clearing it first
         // since kept casters draw again
         renderTasks.ForwardSorted.Clear ()
-        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
-            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
+        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.Forward do
+            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface)
 
         // actually render shadow
         VulkanRenderer3d.renderShadow obstruction eye3dCenter lightOrigin lightView lightProjection lightFrustum lightType lightCutoff renderer.LightingConfig.LightShadowExponents.X shadowResolution colorAttachment depthAttachment renderTasks renderer
@@ -5787,8 +5819,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // send forward surfaces directly to sorted buffer since no sorting is needed for shadows, clearing it first
         // since kept casters draw again
         renderTasks.ForwardSorted.Clear ()
-        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
-            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
+        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.Forward do
+            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface)
 
         // actually render to shadow cube map face
         VulkanRenderer3d.renderShadow false eye3dCenter lightOrigin shadowView shadowProjection shadowFrustum (PointLight (0.0f, None)) lightCutoff renderer.LightingConfig.LightShadowExponents.X shadowResolution colorAttachment depthAttachment renderTasks renderer
@@ -5808,8 +5840,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         renderer =
 
         // send forward surfaces directly to sorted buffer since no sorting is needed for shadows
-        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
-            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
+        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.Forward do
+            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface)
 
         // make the shadow cascade's layer and depth attachment writable
         let commandBuffer = renderer.VulkanContext.RenderCommandBuffer
@@ -5921,8 +5953,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         renderer =
 
         // send forward surfaces directly to sorted buffer since no sorting is needed for shadows
-        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.Forward do
-            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
+        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.Forward do
+            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface)
 
         // actually render to vista shadow with its own exponent since it spans a far greater depth than cascades, taking
         // its origin at its terrain's center in place of the eye for what's drawn by distance (such as terrain levels of
@@ -6722,7 +6754,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match renderTasks.DeferredStatic.TryGetValue pipelineName with
             | (true, item) ->
                 for entry in item do
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // render deferred static surface pre-batches
@@ -6730,7 +6762,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (true, item) ->
                 for entry in item do
                     let struct (surface, preBatch) = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred static surface rendering
@@ -6765,7 +6797,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match renderTasks.DeferredStaticClipped.TryGetValue pipelineName with
             | (true, item) ->
                 for entry in item do
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
         
             // render deferred static surface clipped pre-batches
@@ -6773,7 +6805,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (true, item) ->
                 for entry in item do
                     let struct (surface, preBatch) = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred static surface clipped rendering
@@ -6814,7 +6846,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (true, item) ->
                 for entry in item do
                     let struct (surface, propertiesOverride, preBatch) = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred foliage rendering
@@ -6846,7 +6878,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let surfaceKey = entry.Key
                 let parameters = entry.Value
                 VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces
-                    surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface
+                    surfaceKey.MorphTargetWeights surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface
                     eyeDescriptorSet samplerDescriptorSet pipeline renderer
 
             // end deferred animated rendering
@@ -7339,12 +7371,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // sort forward surfaces from far to near
         let forwardSurfacesSortBuffer = VulkanRenderer3d.sortForwardSurfaces eyeCenter renderTasks.Forward renderer.ForwardSurfacesComparer renderer.ForwardSurfacesSortBuffer
-        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface, _, _) in forwardSurfacesSortBuffer do
-            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, boneTransformsOpt, surface)
+        for struct (_, _, model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface, _, _) in forwardSurfacesSortBuffer do
+            renderTasks.ForwardSorted.Add struct (model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface)
         forwardSurfacesSortBuffer.Clear ()
 
         // render forward (static and animated) surfaces to depth and composition attachments
-        for (model, _, presence, texCoordsOffset, properties, boneTransformsOpt, surface) in renderTasks.ForwardSorted do
+        for (model, _, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.ForwardSorted do
             let pipeline =
                 if boneTransformsOpt.IsNone then
                     match renderer.PhysicallyBasedPipelines.UserDefinedForwardStaticPipelines.TryGetValue surface.SurfaceMaterial.PipelineName with
@@ -7365,7 +7397,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let bonesArray =
                 ValueOption.defaultValue [||] boneTransformsOpt
             VulkanRenderer3d.renderPhysicallyBasedForwardSurfaces
-                bonesArray (SList.singleton (model, presence, texCoordsOffset, properties))
+                morphTargetWeights bonesArray (SList.singleton (model, presence, texCoordsOffset, properties))
                 lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 surface uniformsDescriptorSet samplersDescriptorSet pipeline renderer
@@ -8117,8 +8149,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         
         // create forward surfaces comparer
         let forwardSurfacesComparer =
-            { new IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)> with
-                member this.Compare ((subsort, sort, _, _, _, _, _, _, _, distanceSquared, order), (subsort2, sort2, _, _, _, _, _, _, _, distanceSquared2, order2)) =
+            { new IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)> with
+                member this.Compare ((subsort, sort, _, _, _, _, _, _, _, _, distanceSquared, order), (subsort2, sort2, _, _, _, _, _, _, _, _, distanceSquared2, order2)) =
                     let sc = sort.CompareTo sort2
                     if sc <> 0 then sc
                     else

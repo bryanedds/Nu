@@ -85,6 +85,24 @@ module Assimp =
              m.A3, m.B3, m.C3, m.D3,
              m.A4, m.B4, m.C4, m.D4)
 
+    let internal ComputeMorphTargetKeyFrameIndex (animationTime : double, keys : Assimp.MeshMorphKey array) =
+        let last = dec keys.Length
+        let mutable low = 0
+        let mutable high = last
+        let mutable found = false
+        let mutable i = 0
+        while low <= high && not found do
+            let mid = (low + high) / 2
+            if mid < last then
+                let midTime = keys[inc mid].Time
+                if animationTime < midTime then high <- mid - 1
+                elif animationTime > midTime then low <- mid + 1
+                else found <- true; i <- mid
+            else found <- true; i <- last
+        if not found then
+            i <- if animationTime < keys[inc low].Time then low else dec low
+        i
+
     let internal ComputePositionKeyFrameIndex (animationTime : double, keys : Assimp.VectorKey array) =
         let last = dec keys.Length
         let mutable low = 0
@@ -154,6 +172,21 @@ module Assimp =
         then (animationTime - keyTime) / deltaTime |> max 0.0 |> min 1.0
         else 0.0
 
+    /// Interpolate the weights of the morph targets that the given keys animate into the given weights.
+    let internal InterpolateMorphTargetWeights (animationTime : double, duration : double, wrap : bool, morphKeys : Assimp.MeshMorphKey array, weights : single array) =
+        let morphIndex = if morphKeys.Length <> 1 then ComputeMorphTargetKeyFrameIndex (animationTime, morphKeys) else 0
+        let morphIndexNext = if morphKeys.Length <> 1 then ComputeKeyFrameIndexNext (morphIndex, morphKeys.Length, wrap) else 0
+        let morphKey = morphKeys[morphIndex]
+        let morphKeyNext = morphKeys[morphIndexNext]
+        let factor = ComputeKeyFrameProgress (animationTime, morphKey.Time, morphKeyNext.Time, duration)
+        Array.fill weights 0 weights.Length 0.0f
+        for i in 0 .. dec morphKey.Values.Count do
+            let target = int morphKey.Values[i]
+            if target < weights.Length then weights[target] <- single (double morphKey.Weights[i] * (1.0 - factor))
+        for i in 0 .. dec morphKeyNext.Values.Count do
+            let target = int morphKeyNext.Values[i]
+            if target < weights.Length then weights[target] <- weights[target] + single (double morphKeyNext.Weights[i] * factor)
+
     let internal InterpolatePosition (animationTime : double, duration : double, wrap : bool, positionKeys : Assimp.VectorKey array) =
         if positionKeys.Length <> 1 then
             let positionIndex = ComputePositionKeyFrameIndex (animationTime, positionKeys)
@@ -220,6 +253,18 @@ module AssimpExtensions =
             { BoneOffset = offset
               BoneTransform = Unchecked.defaultof<_> }
 
+    type [<NoEquality; NoComparison; Struct>] private MorphTargetChannel =
+        { MeshIndices : int array // the meshes whose morph target weights the channel animates
+          MorphKeys : Assimp.MeshMorphKey array
+          TicksPerSecond : double // the rate of its animation's key times
+          Duration : double } // the duration of its animation, in ticks
+
+        static member make meshIndices morphKeys ticksPerSecond duration =
+            { MeshIndices = meshIndices
+              MorphKeys = morphKeys
+              TicksPerSecond = ticksPerSecond
+              Duration = duration }
+
     type [<NoEquality; NoComparison; Struct>] private AnimationChannel =
         { TranslationKeys : Assimp.VectorKey array
           RotationKeys : Assimp.QuaternionKey array
@@ -276,6 +321,9 @@ module AssimpExtensions =
               Rotation = rotation
               Scaling = scaling
               Weight = weight }
+
+    let private MorphTargetChannelsCached =
+        ConcurrentDictionary<_, _> HashIdentity.Reference
 
     let private AnimationChannelsCached =
         ConcurrentDictionary<_, _> HashIdentity.Reference
@@ -720,13 +768,10 @@ module AssimpExtensions =
                 let mesh = this.Meshes[i]
                 let m_colorsField = (getType mesh).GetField ("m_colors", BindingFlags.Instance ||| BindingFlags.NonPublic)
                 m_colorsField.SetValue (mesh, Array.empty<Assimp.Color4D List>)
+                // NOTE: morph targets keep their positions, normals and tangents.
                 for attachment in mesh.MeshAnimationAttachments do
-                    let m_verticesField = (getType attachment).GetField ("m_vertices", BindingFlags.Instance ||| BindingFlags.NonPublic)
-                    m_verticesField.SetValue (attachment, List<Assimp.Vector3D> ())
                     let m_texCoordsField = (getType attachment).GetField ("m_texCoords", BindingFlags.Instance ||| BindingFlags.NonPublic)
                     m_texCoordsField.SetValue (attachment, Array.empty<Assimp.Vector3D List>)
-                    let m_normalsField = (getType attachment).GetField ("m_normals", BindingFlags.Instance ||| BindingFlags.NonPublic)
-                    m_normalsField.SetValue (attachment, List<Assimp.Vector3D> ())
                     let m_colorsField = (getType attachment).GetField ("m_colors", BindingFlags.Instance ||| BindingFlags.NonPublic)
                     m_colorsField.SetValue (attachment, Array.empty<Assimp.Color4D List>)
 
@@ -745,6 +790,93 @@ module AssimpExtensions =
                         | None -> ()]
                 List.tryHead nodes
 
+        /// Compute the ticks into its channel that an animation has played at the given time, if it's still playing.
+        static member private TryComputeAnimationTicks (time : double, animation : Animation, ticksPerSecond : double, duration : double) =
+            let localTime = max 0.0 (time - animation.StartTime.Seconds)
+            let playing = match animation.LifeTimeOpt with Some lifeTime -> localTime < lifeTime.Seconds | None -> true
+            if playing then
+                let localTicks = localTime * double animation.Rate * ticksPerSecond
+                let localTicksPlayed =
+                    if duration > 0.0 then
+                        match animation.Playback with
+                        | Once -> min localTicks duration // hold the last pose once played through
+                        | Loop -> localTicks % duration
+                        | Bounce ->
+                            let remainingTicks = localTicks % duration
+                            if int (localTicks / duration) % 2 = 1
+                            then duration - remainingTicks
+                            else remainingTicks
+                    else 0.0
+                ValueSome localTicksPlayed
+            else ValueNone
+
+        /// Compute the weights of each mesh's morph targets, by mesh and then by morph target, as the given animations
+        /// drive them, then as the given overrides replace them by morph target name. A morph target that no animation
+        /// drives keeps its default weight, and a scene without morph targets gets no weights at all.
+        /// Thread-safe.
+        member this.ComputeMorphTargetWeights (time : GameTime, animations : Animation array, overrides : Map<string, single>) =
+
+            // early-out when no mesh has morph targets
+            if Seq.forall (fun (mesh : Assimp.Mesh) -> mesh.MeshAnimationAttachmentCount = 0) this.Meshes then Array.empty
+            else
+
+                // pre-compute morph target channels, each finding its meshes through the node of its name or else by
+                // mesh name
+                let mutable morphTargetChannels = Unchecked.defaultof<_>
+                if not (MorphTargetChannelsCached.TryGetValue (this, &morphTargetChannels)) then
+                    morphTargetChannels <- dictPlus StringComparer.Ordinal []
+                    for animation in this.Animations do
+                        let ticksPerSecond =
+                            if animation.TicksPerSecond > 0.0
+                            then animation.TicksPerSecond
+                            else Constants.Render.AnimatedModelTicksPerSecondDefault
+                        let channels =
+                            [|for channel in animation.MeshMorphAnimationChannels do
+                                let morphKeys = Array.ofSeq channel.MeshMorphKeys
+                                if morphKeys.Length > 0 then
+                                    let meshIndices =
+                                        match this.RootNode.FindNode channel.Name with
+                                        | null -> [|for i in 0 .. dec this.Meshes.Count do if this.Meshes[i].Name = channel.Name then i|]
+                                        | node -> Array.ofSeq node.MeshIndices
+                                    let duration =
+                                        if animation.DurationInTicks > 0.0
+                                        then animation.DurationInTicks
+                                        else morphKeys[dec morphKeys.Length].Time
+                                    yield (channel.Name, MorphTargetChannel.make meshIndices morphKeys ticksPerSecond duration)|]
+                        morphTargetChannels[animation.Name] <- channels
+                    MorphTargetChannelsCached[this] <- morphTargetChannels
+
+                // accumulate the weights the animations drive, by each animation's weight
+                let weightses = Array.init this.Meshes.Count (fun i -> Array.zeroCreate<single> this.Meshes[i].MeshAnimationAttachmentCount)
+                let weightsAccumulated = Array.zeroCreate<single> this.Meshes.Count
+                for animation in animations do
+                    let mutable channels = Unchecked.defaultof<_>
+                    if morphTargetChannels.TryGetValue (animation.Name, &channels) then
+                        for (nodeName, channel) in channels do
+                            if (match animation.BoneFilterOpt with Some boneFilter -> boneFilter.Contains nodeName | None -> true) then
+                                match Assimp.Scene.TryComputeAnimationTicks (time.Seconds, animation, channel.TicksPerSecond, channel.Duration) with
+                                | ValueSome localTicksPlayed ->
+                                    for meshIndex in channel.MeshIndices do
+                                        let weights = weightses[meshIndex]
+                                        let channelWeights = Array.zeroCreate<single> weights.Length
+                                        Assimp.InterpolateMorphTargetWeights (localTicksPlayed, channel.Duration, animation.Playback.IsLoop, channel.MorphKeys, channelWeights)
+                                        for i in 0 .. dec weights.Length do weights[i] <- weights[i] + channelWeights[i] * animation.Weight
+                                        weightsAccumulated[meshIndex] <- weightsAccumulated[meshIndex] + animation.Weight
+                                | ValueNone -> ()
+
+                // normalize the driven weights, default the undriven ones, then apply the overrides
+                for meshIndex in 0 .. dec this.Meshes.Count do
+                    let mesh = this.Meshes[meshIndex]
+                    let weights = weightses[meshIndex]
+                    let weightAccumulated = weightsAccumulated[meshIndex]
+                    for i in 0 .. dec weights.Length do
+                        let morphTarget = mesh.MeshAnimationAttachments[i]
+                        weights[i] <-
+                            match overrides.TryGetValue morphTarget.Name with
+                            | (true, weight) -> weight
+                            | (false, _) -> if weightAccumulated > 0.0f then weights[i] / weightAccumulated else morphTarget.Weight
+                weightses
+
         static member private UpdateBoneTransforms
             (time : double,
              boneIds : Dictionary<string, int>,
@@ -760,33 +892,19 @@ module AssimpExtensions =
             let mutable nodeTransform = node.Transform // NOTE: if the node is animated, its transform is replaced by that animation entirely.
             let decompositions = List ()
             for animation in animations do
-                let animationStartTime = animation.StartTime.Seconds
-                let animationLifeTimeOpt = Option.map (fun (lifeTime : GameTime) -> lifeTime.Seconds) animation.LifeTimeOpt
-                let animationRate = double animation.Rate
                 let mutable animationChannel = Unchecked.defaultof<_>
-                if animationChannels.TryGetValue (AnimationChannelKey.make animation.Name node.Name, &animationChannel) then
-                    let localTime = max 0.0 (time - animationStartTime)
-                    if  (match animationLifeTimeOpt with Some lifeTime -> localTime < lifeTime | None -> true) &&
-                        (match animation.BoneFilterOpt with Some boneFilter -> boneFilter.Contains node.Name | None -> true) then
-                        let duration = animationChannel.Duration
-                        let localTicks = localTime * animationRate * animationChannel.TicksPerSecond
-                        let localTicksPlayed =
-                            if duration > 0.0 then
-                                match animation.Playback with
-                                | Once -> min localTicks duration // hold the last pose once played through
-                                | Loop -> localTicks % duration
-                                | Bounce ->
-                                    let remainingTicks = localTicks % duration
-                                    if int (localTicks / duration) % 2 = 1
-                                    then duration - remainingTicks
-                                    else remainingTicks
-                            else 0.0
+                if  animationChannels.TryGetValue (AnimationChannelKey.make animation.Name node.Name, &animationChannel) &&
+                    (match animation.BoneFilterOpt with Some boneFilter -> boneFilter.Contains node.Name | None -> true) then
+                    let duration = animationChannel.Duration
+                    match Assimp.Scene.TryComputeAnimationTicks (time, animation, animationChannel.TicksPerSecond, duration) with
+                    | ValueSome localTicksPlayed ->
                         // only a loop interpolates past its last key back to its first
                         let wrap = animation.Playback.IsLoop
                         let translation = Assimp.InterpolatePosition (localTicksPlayed, duration, wrap, animationChannel.TranslationKeys)
                         let rotation = Assimp.InterpolateRotation (localTicksPlayed, duration, wrap, animationChannel.RotationKeys)
                         let scaling = Assimp.InterpolateScaling (localTicksPlayed, duration, wrap, animationChannel.ScalingKeys)
                         decompositions.Add (AnimationDecomposition.make translation rotation scaling animation.Weight)
+                    | ValueNone -> ()
 
             // compute local transform from said decompositions
             // TODO: consider using the more accurate approach discussed here -

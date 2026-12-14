@@ -94,10 +94,10 @@ type RendererProcess =
         abstract RenderStaticModelSurfaceFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * StaticModel AssetTag * int * RenderType * RenderPass -> unit
 
         /// Potential fast-path for rendering animated models.
-        abstract RenderAnimatedModelFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * Matrix4x4 array * AnimatedModel AssetTag * Map<int, single> * Map<int, MaterialProperties option> * RenderType * RenderPass -> unit
+        abstract RenderAnimatedModelFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * single array array * Matrix4x4 array * AnimatedModel AssetTag * Map<int, single> * Map<int, MaterialProperties option> * RenderType * RenderPass -> unit
 
         /// Potential fast-path for rendering animated model surfaces.
-        abstract RenderAnimatedModelSurfaceFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * Matrix4x4 array * AnimatedModel AssetTag * int * bool * RenderType * RenderPass -> unit
+        abstract RenderAnimatedModelSurfaceFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * single array array * Matrix4x4 array * AnimatedModel AssetTag * int * bool * RenderType * RenderPass -> unit
 
         /// Enqueue a 2d rendering message.
         abstract EnqueueMessage2d : RenderMessage2d -> unit
@@ -135,8 +135,8 @@ type RendererStub () =
         member rendererProcess.RenderBillboardFast (_, _, _, _, _, _, _, _, _, _, _, _) = ()
         member rendererProcess.RenderStaticModelFast (_, _, _, _, _, _, _, _, _, _) = ()
         member rendererProcess.RenderStaticModelSurfaceFast (_, _, _, _, _, _, _, _, _, _, _) = ()
-        member rendererProcess.RenderAnimatedModelFast (_, _, _, _, _, _, _, _, _, _, _, _, _) = ()
-        member rendererProcess.RenderAnimatedModelSurfaceFast (_, _, _, _, _, _, _, _, _, _, _, _, _) = ()
+        member rendererProcess.RenderAnimatedModelFast (_, _, _, _, _, _, _, _, _, _, _, _, _, _) = ()
+        member rendererProcess.RenderAnimatedModelSurfaceFast (_, _, _, _, _, _, _, _, _, _, _, _, _, _) = ()
         member rendererProcess.EnqueueMessage2d _ = ()
         member rendererProcess.RenderLayeredSpriteFast (_, _, _, _, _, _, _, _, _, _, _, _, _, _) = ()
         member rendererProcess.EnqueueMessageImGui _ = ()
@@ -267,14 +267,14 @@ type RendererInline (windowProperties) =
             | Some _ -> messages3d.Add (RenderStaticModelSurface { ModelMatrix = modelMatrix; CastShadow = castShadow; Static = static_; Presence = presence; InsetOpt = Option.ofValueOption insetOpt; Material = material; MaterialProperties = materialProperties; StaticModel = staticModel; SurfaceIndex = surfaceIndex; RenderType = renderType; RenderPass = renderPass })
             | None -> raise (InvalidOperationException "Renderers are not yet or are no longer valid.")
 
-        member ri.RenderAnimatedModelFast (modelMatrix, castShadow, static_, presence, insetOpt, material, materialProperties, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass) =
+        member ri.RenderAnimatedModelFast (modelMatrix, castShadow, static_, presence, insetOpt, material, materialProperties, morphTargetWeights, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass) =
             match dependenciesOpt with
-            | Some _ -> messages3d.Add (RenderAnimatedModel { ModelMatrix = modelMatrix; CastShadow = castShadow; Static = static_; Presence = presence; InsetOpt = Option.ofValueOption insetOpt; Material = material; MaterialProperties = materialProperties; BoneTransforms = boneTransforms; AnimatedModel = animatedModel; SubsortOffsets = subsortOffsets; DualRenderedSurfaces = dualRenderedSurfaces; RenderType = renderType; RenderPass = renderPass })
+            | Some _ -> messages3d.Add (RenderAnimatedModel { ModelMatrix = modelMatrix; CastShadow = castShadow; Static = static_; Presence = presence; InsetOpt = Option.ofValueOption insetOpt; Material = material; MaterialProperties = materialProperties; MorphTargetWeights = morphTargetWeights; BoneTransforms = boneTransforms; AnimatedModel = animatedModel; SubsortOffsets = subsortOffsets; DualRenderedSurfaces = dualRenderedSurfaces; RenderType = renderType; RenderPass = renderPass })
             | None -> raise (InvalidOperationException "Renderers are not yet or are no longer valid.")
 
-        member ri.RenderAnimatedModelSurfaceFast (modelMatrix, castShadow, static_, presence, insetOpt, material, materialProperties, boneTransforms, animatedModel, surfaceIndex, dualRendering, renderType, renderPass) =
+        member ri.RenderAnimatedModelSurfaceFast (modelMatrix, castShadow, static_, presence, insetOpt, material, materialProperties, morphTargetWeights, boneTransforms, animatedModel, surfaceIndex, dualRendering, renderType, renderPass) =
             match dependenciesOpt with
-            | Some _ -> messages3d.Add (RenderAnimatedModelSurface { ModelMatrix = modelMatrix; CastShadow = castShadow; Static = static_; Presence = presence; InsetOpt = Option.ofValueOption insetOpt; Material = material; MaterialProperties = materialProperties; BoneTransforms = boneTransforms; AnimatedModel = animatedModel; SurfaceIndex = surfaceIndex; DualRendered = dualRendering; RenderType = renderType; RenderPass = renderPass })
+            | Some _ -> messages3d.Add (RenderAnimatedModelSurface { ModelMatrix = modelMatrix; CastShadow = castShadow; Static = static_; Presence = presence; InsetOpt = Option.ofValueOption insetOpt; Material = material; MaterialProperties = materialProperties; MorphTargetWeights = morphTargetWeights; BoneTransforms = boneTransforms; AnimatedModel = animatedModel; SurfaceIndex = surfaceIndex; DualRendered = dualRendering; RenderType = renderType; RenderPass = renderPass })
             | None -> raise (InvalidOperationException "Renderers are not yet or are no longer valid.")
 
         member ri.EnqueueMessage2d message =
@@ -509,6 +509,7 @@ type RendererThread (windowProperties) =
                           CachedAnimatedModelInsetOpt = Unchecked.defaultof<_>
                           CachedAnimatedModelMaterial = Unchecked.defaultof<_>
                           CachedAnimatedModelMaterialProperties = Unchecked.defaultof<_>
+                          CachedAnimatedModelMorphTargetWeights = Unchecked.defaultof<_>
                           CachedAnimatedModelBoneTransforms = Unchecked.defaultof<_>
                           CachedAnimatedModel = Unchecked.defaultof<_>
                           CachedAnimatedModelSubsortOffsets = Unchecked.defaultof<_>
@@ -533,6 +534,7 @@ type RendererThread (windowProperties) =
                           CachedAnimatedModelSurfaceInsetOpt = Unchecked.defaultof<_>
                           CachedAnimatedModelSurfaceMaterial = Unchecked.defaultof<_>
                           CachedAnimatedModelSurfaceMaterialProperties = Unchecked.defaultof<_>
+                          CachedAnimatedModelSurfaceMorphTargetWeights = Unchecked.defaultof<_>
                           CachedAnimatedModelSurfaceBoneTransforms = Unchecked.defaultof<_>
                           CachedAnimatedModelSurfaceModel = Unchecked.defaultof<_>
                           CachedAnimatedModelSurfaceIndex = Unchecked.defaultof<_>
@@ -826,6 +828,7 @@ type RendererThread (windowProperties) =
                     cachedMessage.CachedAnimatedModelInsetOpt <- ValueOption.ofOption ram.InsetOpt
                     cachedMessage.CachedAnimatedModelMaterial <- ram.Material
                     cachedMessage.CachedAnimatedModelMaterialProperties <- ram.MaterialProperties
+                    cachedMessage.CachedAnimatedModelMorphTargetWeights <- ram.MorphTargetWeights
                     cachedMessage.CachedAnimatedModelBoneTransforms <- ram.BoneTransforms
                     cachedMessage.CachedAnimatedModel <- ram.AnimatedModel
                     cachedMessage.CachedAnimatedModelSubsortOffsets <- ram.SubsortOffsets
@@ -845,6 +848,7 @@ type RendererThread (windowProperties) =
                     cachedMessage.CachedAnimatedModelSurfaceInsetOpt <- ValueOption.ofOption rams.InsetOpt
                     cachedMessage.CachedAnimatedModelSurfaceMaterial <- rams.Material
                     cachedMessage.CachedAnimatedModelSurfaceMaterialProperties <- rams.MaterialProperties
+                    cachedMessage.CachedAnimatedModelSurfaceMorphTargetWeights <- rams.MorphTargetWeights
                     cachedMessage.CachedAnimatedModelSurfaceBoneTransforms <- rams.BoneTransforms
                     cachedMessage.CachedAnimatedModelSurfaceModel <- rams.AnimatedModel
                     cachedMessage.CachedAnimatedModelSurfaceIndex <- rams.SurfaceIndex
@@ -912,7 +916,7 @@ type RendererThread (windowProperties) =
                 messageBuffers3d[messageBufferIndex].Add cachedStaticModelSurfaceMessage
             | _ -> failwithumf ()
 
-        member rt.RenderAnimatedModelFast (modelMatrix, castShadow, static_, presence, insetOpt, material, properties, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass) =
+        member rt.RenderAnimatedModelFast (modelMatrix, castShadow, static_, presence, insetOpt, material, properties, morphTargetWeights, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass) =
             if Option.isNone threadOpt then raise (InvalidOperationException "Renderer process not yet started or already terminated.")
             let cachedAnimatedModelMessage = allocAnimatedModelMessage ()
             match cachedAnimatedModelMessage with
@@ -924,6 +928,7 @@ type RendererThread (windowProperties) =
                 cachedMessage.CachedAnimatedModelInsetOpt <- insetOpt
                 cachedMessage.CachedAnimatedModelMaterial <- material
                 cachedMessage.CachedAnimatedModelMaterialProperties <- properties
+                cachedMessage.CachedAnimatedModelMorphTargetWeights <- morphTargetWeights
                 cachedMessage.CachedAnimatedModelBoneTransforms <- boneTransforms
                 cachedMessage.CachedAnimatedModel <- animatedModel
                 cachedMessage.CachedAnimatedModelSubsortOffsets <- subsortOffsets
@@ -933,7 +938,7 @@ type RendererThread (windowProperties) =
                 messageBuffers3d[messageBufferIndex].Add cachedAnimatedModelMessage
             | _ -> failwithumf ()
 
-        member rt.RenderAnimatedModelSurfaceFast (modelMatrix, castShadow, static_, presence, insetOpt, material, properties, boneTransforms, animatedModel, surfaceIndex, dualRendering, renderType, renderPass) =
+        member rt.RenderAnimatedModelSurfaceFast (modelMatrix, castShadow, static_, presence, insetOpt, material, properties, morphTargetWeights, boneTransforms, animatedModel, surfaceIndex, dualRendering, renderType, renderPass) =
             if Option.isNone threadOpt then raise (InvalidOperationException "Renderer process not yet started or already terminated.")
             let cachedAnimatedModelSurfaceMessage = allocAnimatedModelSurfaceMessage ()
             match cachedAnimatedModelSurfaceMessage with
@@ -945,6 +950,7 @@ type RendererThread (windowProperties) =
                 cachedMessage.CachedAnimatedModelSurfaceInsetOpt <- insetOpt
                 cachedMessage.CachedAnimatedModelSurfaceMaterial <- material
                 cachedMessage.CachedAnimatedModelSurfaceMaterialProperties <- properties
+                cachedMessage.CachedAnimatedModelSurfaceMorphTargetWeights <- morphTargetWeights
                 cachedMessage.CachedAnimatedModelSurfaceBoneTransforms <- boneTransforms
                 cachedMessage.CachedAnimatedModelSurfaceModel <- animatedModel
                 cachedMessage.CachedAnimatedModelSurfaceIndex <- surfaceIndex
