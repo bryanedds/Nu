@@ -34,6 +34,16 @@ module WorldInputModule =
                 MouseState.getPositionSdl () * pixelDensity - margin
             | None -> v2Zero
 
+        /// Set the position of the mouse.
+        static member setMousePosition (position : Vector2) (world : World) =
+            match World.tryGetWindowPixelDensity world with
+            | Some pixelDensity ->
+                let viewport = world.WindowViewport
+                let offset = viewport.Bounds.Min
+                let margin = v2 (single offset.X) (single offset.Y)
+                AmbientState.trySetMousePosition ((position + margin) / pixelDensity) world.AmbientState
+            | None -> ()
+
         /// Get the 2d inset position of the mouse.
         static member getMousePosition2dInset (world : World) =
             let viewport = world.WindowViewport

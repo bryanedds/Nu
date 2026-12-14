@@ -137,6 +137,10 @@ module internal MouseState =
         SDL3.SDL_GetMouseState (&&x, &&y) |> ignore<SDL_MouseButtonFlags>
         v2 x y
 
+    /// Set the position of the mouse within the given window in SDL terms (IE, not accounting for pixel density).
+    let internal setPositionSdl (window : SDL_Window nativeptr) (position : Vector2) =
+        SDL3.SDL_WarpMouseInWindow (window, position.X, position.Y)
+
     /// Get the scroll of the mouse.
     let internal getScroll () =
         MouseScrollStateCurrent
