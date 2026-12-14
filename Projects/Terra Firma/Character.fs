@@ -85,7 +85,7 @@ module CharacterExtensions =
 type CharacterDispatcher () =
     inherit Entity3dDispatcherImSim (true, false, false)
 
-    static let computeTraversalAnimations (entity : Entity) world =
+    static let computeTraversalAnimation (entity : Entity) world =
         match entity.GetActionState world with
         | NormalState ->
             let rotation = entity.GetRotationInterpolated world
@@ -97,31 +97,30 @@ type CharacterDispatcher () =
             let leftness = linearVelocity.Dot -rotation.Right
             let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
             let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
-            let animations =
-                [Animation.make 0L None "Idle" Loop 1.0f 1.0f None]
-            let animations =
-                if forwardness >= 0.01f then Animation.make 0L None "WalkForward" Loop 1.0f forwardness None :: animations
-                elif backness >= 0.01f then Animation.make 0L None "WalkBack" Loop 1.0f backness None :: animations
-                else animations
-            let animations =
-                if rightness >= 0.01f then Animation.make 0L None "WalkRight" Loop 1.0f rightness None :: animations
-                elif leftness >= 0.01f then Animation.make 0L None "WalkLeft" Loop 1.0f leftness None :: animations
-                else animations
-            let animations =
-                if turnRightness >= 0.01f then Animation.make 0L None "TurnRight" Loop 1.0f turnRightness None :: animations
-                elif turnLeftness >= 0.01f then Animation.make 0L None "TurnLeft" Loop 1.0f turnLeftness None :: animations
-                else animations
-            Array.ofList animations
-        | _ -> [||]
+            let walking =
+                Animation.makeMix
+                    [|(forwardness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkForward" Loop)
+                      (backness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkBack" Loop)
+                      (rightness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkRight" Loop)
+                      (leftness, Animation.makeClip 0L None 1.0f (Some "Walk") "WalkLeft" Loop)|]
+            let walkness = abs forwardness + abs rightness
+            let traversal =
+                if walkness >= 0.01f
+                then Animation.makeLayer (Animation.loop 0L None "Idle") walking None None OverrideBlend walkness
+                else Animation.loop 0L None "Idle"
+            if turnRightness >= 0.01f then Animation.makeLayer traversal (Animation.loop 0L None "TurnRight") None None OverrideBlend turnRightness
+            elif turnLeftness >= 0.01f then Animation.makeLayer traversal (Animation.loop 0L None "TurnLeft") None None OverrideBlend turnLeftness
+            else traversal
+        | _ -> Animation.defaultAnimation
 
     /// Whether a mark in an action's local time was passed this frame - never while scaled time is held.
     static let passed (mark : GameTime) (localTime : GameTime) (world : World) =
         localTime >= mark && localTime - world.ScaledDelta < mark
 
-    static let tryComputeActionAnimation animations (entity : Entity) world =
+    static let tryComputeActionAnimation animation (entity : Entity) world =
         match entity.GetActionState world with
         | NormalState ->
-            (true, animations)
+            (true, animation)
         | AttackState attack ->
             let localTime = world.ScaledTime - attack.AttackTime
             if passed (UpdateTime 7L) localTime world then World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.SlashSound world
@@ -131,15 +130,15 @@ type CharacterDispatcher () =
                 then (attack.AttackTime, "AttackVertical")
                 else (attack.AttackTime + UpdateTime 55L, "AttackHorizontal")
             let animation = Animation.once animationTime None animationName
-            (true, [|animation|])
+            (true, animation)
         | InjuryState injury ->
             let animation = Animation.once injury.InjuryTime None "WalkBack"
-            (true, [|animation|])
+            (true, animation)
         | WoundState wound ->
             let localTime = world.ScaledTime - wound.WoundTime
             let visible = localTime.Updates / 5L % 2L <> 0L
             let animation = Animation.loop wound.WoundTime None "WalkBack"
-            (visible, [|animation|])
+            (visible, animation)
 
     static let processEnemyInput (playerPosition : Vector3) (entity : Entity) world =
 
@@ -302,8 +301,8 @@ type CharacterDispatcher () =
             | Enemy -> { Material.empty with AlbedoImageOpt = ValueSome (asset Assets.Gameplay.PackageName "AmmoBox_Albedo") }
             | Player -> Material.empty
         let properties = { MaterialProperties.empty with ScatterTypeOpt = ValueSome SkinScatter }
-        let animations = computeTraversalAnimations entity world
-        let (visible, animations) = tryComputeActionAnimation animations entity world
+        let animation = computeTraversalAnimation entity world
+        let (visible, animation) = tryComputeActionAnimation animation entity world
         World.doEntity<AnimatedModelDispatcher> Constants.Gameplay.CharacterAnimatedModelName
             [Entity.Position @= entity.GetPositionInterpolated world
              Entity.Rotation @= entity.GetRotationInterpolated world
@@ -314,7 +313,7 @@ type CharacterDispatcher () =
              Entity.Pickable .= false
              Entity.Material .= material
              Entity.MaterialProperties .= properties
-             Entity.Animations @= animations
+             Entity.Animation @= animation
              Entity.AnimatedModel .= Assets.Gameplay.JoanModel] world
         let animatedModel = world.DeclaredEntity
 

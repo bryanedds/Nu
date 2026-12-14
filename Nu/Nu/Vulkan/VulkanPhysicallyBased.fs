@@ -573,8 +573,7 @@ type PhysicallyBasedMaterialProperties =
 /// Describes the morph targets of some physically-based animated geometry that are loaded into VRAM, as each vertex's
 /// offsets of position, normal and tangent toward each target.
 type PhysicallyBasedMorphTargets =
-    { MeshIndex : int // the scene mesh whose morph target weights apply
-      TargetCount : int
+    { TargetCount : int // zero for geometry of a mesh that doesn't share the morph targets of its model's first mesh
       OffsetBuffer : VulkanBuffer }
 
 /// Describes some physically-based geometry that's loaded into VRAM.
@@ -2389,7 +2388,7 @@ module PhysicallyBased =
         | (vertexData, indexData, bounds) -> createPhysicallyBasedStaticGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
 
     /// Create physically-based animated geometry from a mesh.
-    let createPhysicallyBasedAnimatedGeometry primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds meshIndex morphTargetCount (morphTargetOffsetData : single array) contextOpt =
+    let createPhysicallyBasedAnimatedGeometry primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds morphTargetCount (morphTargetOffsetData : single array) contextOpt =
 
         // make buffers
         let (vertices, indices, vertexBuffer, instanceBuffer, indexBuffer, morphTargetsOpt) =
@@ -2411,7 +2410,7 @@ module PhysicallyBased =
                 // create morph target offset buffer, read by shaders as a storage buffer
                 let morphTargetOffsetBuffer = VulkanBuffer.create Storage (morphTargetOffsetData.Length * sizeof<single>) context
                 VulkanBuffer.uploadArray morphTargetOffsetData morphTargetOffsetBuffer context
-                let morphTargets = { MeshIndex = meshIndex; TargetCount = morphTargetCount; OffsetBuffer = morphTargetOffsetBuffer }
+                let morphTargets = { TargetCount = morphTargetCount; OffsetBuffer = morphTargetOffsetBuffer }
 
                 // fin
                 ([||], [||], vertexBuffer, instanceBuffer, indexBuffer, ValueSome morphTargets)
@@ -2450,11 +2449,14 @@ module PhysicallyBased =
         geometry
 
     /// Create physically-based animated geometry from an assimp mesh.
-    let createPhysicallyBasedAnimatedGeometryFromMesh indexData meshIndex (mesh : Assimp.Mesh) contextOpt =
+    let createPhysicallyBasedAnimatedGeometryFromMesh indexData sharesMorphTargets (mesh : Assimp.Mesh) contextOpt =
         let (vertexData, indexData, bounds) = createPhysicallyBasedAnimatedMesh indexData mesh
-        let (morphTargetCount, morphTargetOffsetData) = createPhysicallyBasedMorphTargetOffsets mesh
+        let (morphTargetCount, morphTargetOffsetData) =
+            if sharesMorphTargets // NOTE: only meshes sharing the morph targets of the model's first mesh animate them.
+            then createPhysicallyBasedMorphTargetOffsets mesh
+            else (0, Array.zeroCreate<single> 12) // one offset at least to bind
         createPhysicallyBasedAnimatedGeometry
-            VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds meshIndex morphTargetCount morphTargetOffsetData contextOpt
+            VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds morphTargetCount morphTargetOffsetData contextOpt
 
     /// Create physically-based static geometries from an assimp scene.
     /// OPTIMIZATION: duplicate geometry is detected and deduplicated here, which does have some run-time cost.
@@ -2494,7 +2496,7 @@ module PhysicallyBased =
             let indexDataEntry = scene.Metadata["IndexData" + string i]
             let indexData = indexDataEntry.Data :?> int array
             let mesh = scene.Meshes[i]
-            let geometry = createPhysicallyBasedAnimatedGeometryFromMesh indexData i mesh contextOpt
+            let geometry = createPhysicallyBasedAnimatedGeometryFromMesh indexData (scene.SharesMorphTargets i) mesh contextOpt
             geometries.Add geometry
         geometries
 

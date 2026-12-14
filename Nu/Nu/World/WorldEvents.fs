@@ -228,6 +228,12 @@ module Events =
     /// Raised when a fluid emitter updates.
     let FluidEmitterEvent = stoa<FluidEmitterMessage> "FluidEmitter/Event"
 
+    /// Raised when an animated model's bones have been animated, so that handlers may adjust them (such as for IK).
+    let BonesAnimatedEvent = stoa<unit> "BonesAnimated/Event"
+
+    /// Raised when a clip of an animated model's animation raises one of its clip notifications.
+    let ClipNotifiedEvent = stoa<ClipNotificationData> "ClipNotified/Event"
+
     /// Raised when a weather entity's lightning strikes.
     let LightningStrikeEvent = stoa<LightningStrikeData> "LightningStrike/Event"
 

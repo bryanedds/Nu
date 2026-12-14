@@ -94,10 +94,10 @@ type RendererProcess =
         abstract RenderStaticModelSurfaceFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * StaticModel AssetTag * int * RenderType * RenderPass -> unit
 
         /// Potential fast-path for rendering animated models.
-        abstract RenderAnimatedModelFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * single array array * Matrix4x4 array * AnimatedModel AssetTag * Map<int, single> * Map<int, MaterialProperties option> * RenderType * RenderPass -> unit
+        abstract RenderAnimatedModelFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * single array * Matrix4x4 array * AnimatedModel AssetTag * Map<int, single> * Map<int, MaterialProperties option> * RenderType * RenderPass -> unit
 
         /// Potential fast-path for rendering animated model surfaces.
-        abstract RenderAnimatedModelSurfaceFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * single array array * Matrix4x4 array * AnimatedModel AssetTag * int * bool * RenderType * RenderPass -> unit
+        abstract RenderAnimatedModelSurfaceFast : Matrix4x4 inref * bool * bool * Presence * Box2 voption * Material * MaterialProperties * single array * Matrix4x4 array * AnimatedModel AssetTag * int * bool * RenderType * RenderPass -> unit
 
         /// Enqueue a 2d rendering message.
         abstract EnqueueMessage2d : RenderMessage2d -> unit

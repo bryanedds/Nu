@@ -22,6 +22,7 @@
 		<Compile Include="WorldTests.fs" />
 		<Compile Include="NamedSubscriptionTests.fs" />
 		<Compile Include="TraversalInterpolatedFacetTests.fs" />
+		<Compile Include="AnimationTests.fs" />
         <None Include="AssetGraph.nuag" />
         <None Include="Overlayer.nuol" />
 		<None Include="App.config" />

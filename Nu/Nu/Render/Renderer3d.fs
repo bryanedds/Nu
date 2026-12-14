@@ -665,7 +665,7 @@ type CachedAnimatedModelMessage =
       mutable CachedAnimatedModelInsetOpt : Box2 voption
       mutable CachedAnimatedModelMaterial : Material
       mutable CachedAnimatedModelMaterialProperties : MaterialProperties
-      mutable CachedAnimatedModelMorphTargetWeights : single array array
+      mutable CachedAnimatedModelMorphTargetWeights : single array
       mutable CachedAnimatedModelBoneTransforms : Matrix4x4 array
       mutable CachedAnimatedModel : AnimatedModel AssetTag
       mutable CachedAnimatedModelSubsortOffsets : Map<int, single>
@@ -682,7 +682,7 @@ type CachedAnimatedModelSurfaceMessage =
       mutable CachedAnimatedModelSurfaceInsetOpt : Box2 voption
       mutable CachedAnimatedModelSurfaceMaterial : Material
       mutable CachedAnimatedModelSurfaceMaterialProperties : MaterialProperties
-      mutable CachedAnimatedModelSurfaceMorphTargetWeights : single array array
+      mutable CachedAnimatedModelSurfaceMorphTargetWeights : single array
       mutable CachedAnimatedModelSurfaceBoneTransforms : Matrix4x4 array
       mutable CachedAnimatedModelSurfaceModel : AnimatedModel AssetTag
       mutable CachedAnimatedModelSurfaceIndex : int
@@ -1008,7 +1008,7 @@ type RenderAnimatedModelSurface =
       InsetOpt : Box2 option
       Material : Material
       MaterialProperties : MaterialProperties
-      MorphTargetWeights : single array array // by mesh, then by morph target
+      MorphTargetWeights : single array
       BoneTransforms : Matrix4x4 array
       AnimatedModel : AnimatedModel AssetTag
       SurfaceIndex : int
@@ -1025,7 +1025,7 @@ type RenderAnimatedModel =
       InsetOpt : Box2 option
       Material : Material
       MaterialProperties : MaterialProperties
-      MorphTargetWeights : single array array // by mesh, then by morph target
+      MorphTargetWeights : single array
       BoneTransforms : Matrix4x4 array
       AnimatedModel : AnimatedModel AssetTag
       SubsortOffsets : Map<int, single>
@@ -1035,7 +1035,7 @@ type RenderAnimatedModel =
 
 /// Describes how to render multiple animated models with shared attributes.
 type RenderAnimatedModels =
-    { MorphTargetWeights : single array array // by mesh, then by morph target
+    { MorphTargetWeights : single array
       BoneTransforms : Matrix4x4 array
       AnimatedModels : (Matrix4x4 * bool * bool * Presence * Box2 option * Material * MaterialProperties) SList
       AnimatedModel : AnimatedModel AssetTag
@@ -4030,10 +4030,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | _ -> Log.infoOnce ("Cannot render static model with a non-static model asset for '" + scstring staticModel + "'.")
         | ValueNone -> Log.infoOnce ("Cannot render static model due to unloadable asset(s) for '" + scstring staticModel + "'.")
 
-    /// Get the morph target weights that apply to an animated surface, those of the mesh its geometry came from.
-    static member private getSurfaceMorphTargetWeights (morphTargetWeights : single array array) (surface : PhysicallyBasedSurface) =
+    /// Get the morph target weights that apply to an animated surface, being none unless its geometry has morph
+    /// targets (only that of meshes sharing the morph targets of the model's first mesh does).
+    static member private getSurfaceMorphTargetWeights (morphTargetWeights : single array) (surface : PhysicallyBasedSurface) =
         match surface.PhysicallyBasedGeometry.MorphTargetsOpt with
-        | ValueSome morphTargets when morphTargets.MeshIndex < morphTargetWeights.Length -> morphTargetWeights[morphTargets.MeshIndex]
+        | ValueSome morphTargets when morphTargets.TargetCount > 0 -> morphTargetWeights
         | ValueSome _ | ValueNone -> Array.empty
 
     static member private categorizeAnimatedModelSurface
@@ -4044,7 +4045,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
          insetOpt : Box2 voption inref,
          material : Material,
          properties : MaterialProperties,
-         morphTargetWeights : single array array,
+         morphTargetWeights : single array,
          boneTransforms : Matrix4x4 array,
          animatedModel : AnimatedModel AssetTag,
          surfaceIndex : int,
@@ -4123,7 +4124,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
          insetOpt : Box2 voption inref,
          material : Material,
          properties : MaterialProperties,
-         morphTargetWeights : single array array,
+         morphTargetWeights : single array,
          boneTransforms : Matrix4x4 array,
          animatedModel : AnimatedModel AssetTag,
          subsortOffsets : Map<int, single>,
@@ -4213,7 +4214,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private categorizeAnimatedModels
         (animatedModels : (Matrix4x4 * bool * bool * Presence * Box2 option * Material * MaterialProperties) SList,
-         morphTargetWeights : single array array,
+         morphTargetWeights : single array,
          boneTransforms : Matrix4x4 array,
          animatedModel : AnimatedModel AssetTag,
          subsortOffsets : Map<int, single>,
