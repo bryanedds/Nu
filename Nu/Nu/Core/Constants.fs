@@ -65,7 +65,9 @@ module Vulkan =
 module ImGui =
 
     let [<Uniform>] mutable ImGuiFontSize = match ConfigurationManager.AppSettings["ImGuiFontSize"] with null -> 13.0f | value -> scvalue value
-
+    let [<Literal>] LabelWidthEms = 17.0f // how many font heights property labels take, left of their values.
+    let [<Literal>] LabelWidthMinEms = 7.0f // how many font heights a nested label keeps, pushing its value right.
+    let [<Literal>] ValueWidthMinEms = 11.0f // how many font heights values keep, narrowing labels in narrow windows.
 [<RequireQualifiedAccess>]
 module Engine =
 

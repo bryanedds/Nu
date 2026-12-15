@@ -4108,7 +4108,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
     let private imGuiEditEntityAppliedTypes (entity : Entity) world =
         let dispatcherNameCurrent = getTypeName (entity.GetDispatcher world)
-        if ImGui.BeginCombo ("Dispatcher Name", dispatcherNameCurrent, ImGuiComboFlags.HeightRegular) then
+        if ImGui.BeginCombo (ImGui.LabelLeft "Dispatcher Name", dispatcherNameCurrent, ImGuiComboFlags.HeightRegular) then
             let dispatcherNames = (World.getEntityDispatchers world).Keys
             let dispatcherNamePicked = tryPickName dispatcherNames
             for dispatcherName in dispatcherNames do
@@ -4127,7 +4127,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         for i in 0 .. facetNamesValue.Count do
             let last = i = facetNamesValue.Count
             let mutable facetName = if not last then Seq.item i facetNamesValue else facetNameEmpty
-            if ImGui.BeginCombo ("Facet Name " + string i, facetName, ImGuiComboFlags.HeightRegular) then
+            if ImGui.BeginCombo (ImGui.LabelLeft ("Facet Name " + string i), facetName, ImGuiComboFlags.HeightRegular) then
                 let facetNameSelectablePicked = tryPickName facetNamesSelectable
                 for facetNameSelectable in facetNamesSelectable do
                     if ImGui.Selectable (facetNameSelectable, (facetName = NewEntityDispatcherName)) then
@@ -4216,34 +4216,38 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             match simulant with
                             | :? Game as game ->
                                 let mutable name = game.Name
-                                ImGui.InputText ("Name", &name, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
-                                ImGui.SameLine ()
-                                ImGui.Text ("(" + string (game.GetId world) + ")")
+                                ImGui.LabelLeftText "Name"
+                                ImGui.SetNextItemWidth (0.0f - ImGui.GetStyle().ItemSpacing.X)
+                                ImGui.InputText ("##name", &name, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
                             | :? Screen as screen ->
                                 let mutable name = screen.Name
-                                ImGui.InputText ("Name", &name, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
-                                ImGui.SameLine ()
-                                ImGui.Text ("(" + string (screen.GetId world) + ")")
+                                ImGui.LabelLeftText "Name"
+                                ImGui.SetNextItemWidth (0.0f - ImGui.GetStyle().ItemSpacing.X)
+                                ImGui.InputText ("##name", &name, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
                             | :? Group as group ->
                                 let mutable name = group.Name
+                                let renamable = group.GetProtection world = Unprotected
+                                let style = ImGui.GetStyle ()
+                                let renameWidth = if renamable then (ImGui.CalcTextSize "R").X + style.FramePadding.X * 2.0f + style.ItemSpacing.X else 0.0f
+                                ImGui.LabelLeftText "Name"
+                                ImGui.SetNextItemWidth (0.0f - style.ItemSpacing.X - renameWidth)
                                 ImGui.InputText ("##name", &name, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
-                                ImGui.SameLine ()
-                                if group.GetProtection world = Unprotected then
-                                    if ImGui.Button "Rename" then
+                                if renamable then
+                                    ImGui.SameLine ()
+                                    if ImGui.Button "R" then
                                         ShowRenameGroupDialog <- true
-                                else ImGui.Text "Name"
-                                ImGui.SameLine ()
-                                ImGui.Text ("(" + string (group.GetId world) + ")")
                             | :? Entity as entity ->
                                 let mutable name = entity.Name
+                                let renamable = entity.GetProtection world = Unprotected
+                                let style = ImGui.GetStyle ()
+                                let renameWidth = if renamable then (ImGui.CalcTextSize "R").X + style.FramePadding.X * 2.0f + style.ItemSpacing.X else 0.0f
+                                ImGui.LabelLeftText "Name"
+                                ImGui.SetNextItemWidth (0.0f - style.ItemSpacing.X - renameWidth)
                                 ImGui.InputText ("##name", &name, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
-                                ImGui.SameLine ()
-                                if entity.GetProtection world = Unprotected then
-                                    if ImGui.Button "Rename" then
+                                if renamable then
+                                    ImGui.SameLine ()
+                                    if ImGui.Button "R" then
                                         ShowRenameEntityDialog <- true
-                                else ImGui.Text "Name"
-                                ImGui.SameLine ()
-                                ImGui.Text ("(" + string (entity.GetId world) + ")")
                             | _ -> ()
                             if ImGui.IsItemFocused () then focusPropertyOpt None world
                         | Constants.Engine.ModelPropertyName ->
@@ -4296,13 +4300,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 match simulant with
                 | :? Game as game ->
                     let mutable dispatcherNameCurrent = getTypeName (game.GetDispatcher world)
-                    ImGui.InputText (Constants.Engine.DispatcherNamePropertyName, &dispatcherNameCurrent, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
+                    ImGui.InputText (ImGui.LabelLeft Constants.Engine.DispatcherNamePropertyName, &dispatcherNameCurrent, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
                 | :? Screen as screen ->
                     let mutable dispatcherNameCurrent = getTypeName (screen.GetDispatcher world)
-                    ImGui.InputText (Constants.Engine.DispatcherNamePropertyName, &dispatcherNameCurrent, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
+                    ImGui.InputText (ImGui.LabelLeft Constants.Engine.DispatcherNamePropertyName, &dispatcherNameCurrent, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
                 | :? Group as group ->
                     let mutable dispatcherNameCurrent = getTypeName (group.GetDispatcher world)
-                    ImGui.InputText (Constants.Engine.DispatcherNamePropertyName, &dispatcherNameCurrent, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
+                    ImGui.InputText (ImGui.LabelLeft Constants.Engine.DispatcherNamePropertyName, &dispatcherNameCurrent, 4096u, ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
                 | :? Entity as entity ->
                     imGuiEditEntityAppliedTypes entity world
                 | _ ->
@@ -5490,7 +5494,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
             let mutable traceEvents = world |> World.getEventTracerOpt |> Option.isSome
-            if ImGui.Checkbox ("Trace Events", &traceEvents) then
+            if ImGui.Checkbox (ImGui.LabelLeft "Trace Events", &traceEvents) then
                 World.setEventTracerOpt (if traceEvents then Some (Log.custom "Event") else None) world
             let eventFilter = World.getEventFilter world
             let prettyPrinter = (SyntaxAttribute.defaultValue typeof<EventFilter>).PrettyPrinter
@@ -5505,16 +5509,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let windowName = "Audio Player"
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
-            ImGui.Text "Master Sound Volume"
             let mutable masterSoundVolume = World.getMasterSoundVolume world
-            if ImGui.SliderFloat ("##masterSoundVolume", &masterSoundVolume, 0.0f, 1.0f) then World.setMasterSoundVolume masterSoundVolume world
-            ImGui.SameLine ()
-            ImGui.Text (string masterSoundVolume)
-            ImGui.Text "Master Song Volume"
+            if ImGui.SliderFloat (ImGui.LabelLeft "Master Sound Volume", &masterSoundVolume, 0.0f, 1.0f) then World.setMasterSoundVolume masterSoundVolume world
             let mutable masterSongVolume = World.getMasterSongVolume world
-            if ImGui.SliderFloat ("##masterSongVolume", &masterSongVolume, 0.0f, 1.0f) then World.setMasterSongVolume masterSongVolume world
-            ImGui.SameLine ()
-            ImGui.Text (string masterSongVolume)
+            if ImGui.SliderFloat (ImGui.LabelLeft "Master Song Volume", &masterSongVolume, 0.0f, 1.0f) then World.setMasterSongVolume masterSongVolume world
         ImGui.End ()
 
     let private imGuiRendererWindow world =
@@ -5550,33 +5548,33 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let mutable fxaaReduceMinDivisor = renderer3dConfig.FxaaReduceMinDivisor
             let mutable fxaaReduceMulDivisor = renderer3dConfig.FxaaReduceMulDivisor
             let mutable chromaticAberrationEnabled = renderer3dConfig.ChromaticAberrationEnabled
-            renderer3dEdited <- ImGui.Checkbox ("Sky Box Enabled", &skyBoxEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Light Mapping Enabled", &lightMappingEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Light Shadowing Enabled", &lightShadowingEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Light Shadow Vista Enabled", &lightShadowVistaEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Decals Enabled", &decalsEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Sss Enabled", &sssEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Ssao Enabled", &ssaoEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.SliderInt ("Ssao Sample Count", &ssaoSampleCount, 0, Constants.Render.SsaoSampleCountMax) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Ssgi Enabled", &ssgiEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.SliderInt ("Ssgi Sample Count", &ssgiSampleCount, 0, Constants.Render.SsgiSampleCountMax) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Ssvf Enabled", &ssvfEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Ssrl Enabled", &ssrlEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Ssrr Enabled", &ssrrEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Bloom Enabled", &bloomEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Depth Of Field Enabled", &depthOfFieldEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Auto Exposure Enabled", &autoExposureEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Smaa Enabled", &smaaEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.Combo ("Smaa Edge Detection", &smaaEdgeDetection, SmaaEdgeDetection.Names, SmaaEdgeDetection.Names.Length) || renderer3dEdited
-            renderer3dEdited <- ImGui.SliderFloat ("Smaa Threshold", &smaaThreshold, 0.0f, 0.5f) || renderer3dEdited
-            renderer3dEdited <- ImGui.SliderInt ("Smaa Search Steps", &smaaSearchSteps, 0, 112) || renderer3dEdited
-            renderer3dEdited <- ImGui.SliderInt ("Smaa Search Steps Diagonal", &smaaSearchStepsDiagonal, 0, 20) || renderer3dEdited
-            renderer3dEdited <- ImGui.SliderFloat ("Smaa Corner Rounding", &smaaCornerRounding, 0.0f, 1.0f) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Fxaa Enabled", &fxaaEnabled) || renderer3dEdited
-            renderer3dEdited <- ImGui.InputFloat ("Fxaa Span Max", &fxaaSpanMax) || renderer3dEdited
-            renderer3dEdited <- ImGui.InputFloat ("Fxaa Reduce Min Divisor", &fxaaReduceMinDivisor) || renderer3dEdited
-            renderer3dEdited <- ImGui.InputFloat ("Fxaa Reduce Mul Divisor", &fxaaReduceMulDivisor) || renderer3dEdited
-            renderer3dEdited <- ImGui.Checkbox ("Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Sky Box Enabled", &skyBoxEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Mapping Enabled", &lightMappingEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Shadowing Enabled", &lightShadowingEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Shadow Vista Enabled", &lightShadowVistaEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Decals Enabled", &decalsEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Sss Enabled", &sssEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssao Enabled", &ssaoEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssao Sample Count", &ssaoSampleCount, 0, Constants.Render.SsaoSampleCountMax) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssgi Enabled", &ssgiEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssgi Sample Count", &ssgiSampleCount, 0, Constants.Render.SsgiSampleCountMax) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssvf Enabled", &ssvfEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssrl Enabled", &ssrlEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssrr Enabled", &ssrrEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Bloom Enabled", &bloomEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Depth Of Field Enabled", &depthOfFieldEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Auto Exposure Enabled", &autoExposureEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Smaa Enabled", &smaaEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Combo (ImGui.LabelLeft "Smaa Edge Detection", &smaaEdgeDetection, SmaaEdgeDetection.Names, SmaaEdgeDetection.Names.Length) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Smaa Threshold", &smaaThreshold, 0.0f, 0.5f) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Smaa Search Steps", &smaaSearchSteps, 0, 112) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Smaa Search Steps Diagonal", &smaaSearchStepsDiagonal, 0, 20) || renderer3dEdited
+            renderer3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Smaa Corner Rounding", &smaaCornerRounding, 0.0f, 1.0f) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Fxaa Enabled", &fxaaEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fxaa Span Max", &fxaaSpanMax) || renderer3dEdited
+            renderer3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fxaa Reduce Min Divisor", &fxaaReduceMinDivisor) || renderer3dEdited
+            renderer3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fxaa Reduce Mul Divisor", &fxaaReduceMulDivisor) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
             if renderer3dEdited then
                 let renderer3dConfig =
                     { SkyBoxEnabled = skyBoxEnabled
@@ -5663,16 +5661,16 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     ImGui.EndTooltip ()
                 let mutable port = settings.Port
                 ImGui.BeginDisabled (GaiaMcp.getRunning ())
-                if ImGui.InputInt ("Port", &port) && port > 0 && port < 65536 then
+                if ImGui.InputInt (ImGui.LabelLeft "Port", &port) && port > 0 && port < 65536 then
                     GaiaMcp.setSettings { settings with Port = port }
                 ImGui.EndDisabled ()
                 let mutable autoStart = settings.AutoStart
-                if ImGui.Checkbox ("Auto Start", &autoStart) then GaiaMcp.setSettings { settings with AutoStart = autoStart }
+                if ImGui.Checkbox (ImGui.LabelLeft "Auto Start", &autoStart) then GaiaMcp.setSettings { settings with AutoStart = autoStart }
                 if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                     ImGui.Text "Start the server whenever Gaia starts."
                     ImGui.EndTooltip ()
                 if not (ImGui.IsItemActive ()) && String.IsNullOrEmpty McpAllowedOriginsStr then McpAllowedOriginsStr <- String.join " " settings.AllowedOrigins
-                if ImGui.InputTextWithHint ("Allowed Origins", "[origins beyond loopback, space-separated]", &McpAllowedOriginsStr, 4096u, ImGuiInputTextFlags.EnterReturnsTrue) then
+                if ImGui.InputTextWithHint (ImGui.LabelLeft "Allowed Origins", "[origins beyond loopback, space-separated]", &McpAllowedOriginsStr, 4096u, ImGuiInputTextFlags.EnterReturnsTrue) then
                     let allowedOrigins = McpAllowedOriginsStr.Split (' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
                     GaiaMcp.setSettings { settings with AllowedOrigins = allowedOrigins }
 
@@ -6018,21 +6016,17 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ImGui.SetNextItemWidth 50.0f
             ImGui.DragFloat ("##s", &s, 0.01f, 0.0f, Single.MaxValue, "%2.2f") |> ignore<bool>
             if Snaps2dSelected then Snaps2d <- (p, d, s) else Snaps3d <- (p, d, s)
-            ImGui.Text "Creation Elevation (2d)"
-            ImGui.DragFloat ("##newEntityElevation", &NewEntityElevation, SnapDrag, Single.MinValue, Single.MaxValue, "%2.2f") |> ignore<bool>
-            ImGui.Text "Creation Distance (3d)"
-            ImGui.DragFloat ("##newEntityDistance", &NewEntityDistance, SnapDrag, 0.5f, Single.MaxValue, "%2.2f") |> ignore<bool>
+            ImGui.DragFloat (ImGui.LabelLeft "Creation Elevation (2d)##newEntityElevation", &NewEntityElevation, SnapDrag, Single.MinValue, Single.MaxValue, "%2.2f") |> ignore<bool>
+            ImGui.DragFloat (ImGui.LabelLeft "Creation Distance (3d)##newEntityDistance", &NewEntityDistance, SnapDrag, 0.5f, Single.MaxValue, "%2.2f") |> ignore<bool>
             ImGui.Text "Debug"
-            ImGui.Checkbox ("Physics Debug Rendering (2d)", &PhysicsDebugRendering2d) |> ignore<bool>
-            ImGui.Checkbox ("Physics Debug Rendering (3d)", &PhysicsDebugRendering3d) |> ignore<bool>
+            ImGui.Checkbox (ImGui.LabelLeft "Physics Debug (2d)", &PhysicsDebugRendering2d) |> ignore<bool>
+            ImGui.Checkbox (ImGui.LabelLeft "Physics Debug (3d)", &PhysicsDebugRendering3d) |> ignore<bool>
             if PhysicsDebugRendering3d then
                 ImGui.Indent ()
-                ImGui.Text "Distance"
-                ImGui.SameLine ()
-                ImGui.DragFloat ("##physicsDebugRenderingDistance3d", &PhysicsDebugRenderingDistance3d, SnapDrag, 1.0f, Single.MaxValue, "%2.2f") |> ignore<bool>
-                ImGui.Checkbox ("Height Maps", &PhysicsDebugRenderingHeightMaps3d) |> ignore<bool>
+                ImGui.DragFloat (ImGui.LabelLeft "Distance##physicsDebugRenderingDistance3d", &PhysicsDebugRenderingDistance3d, SnapDrag, 1.0f, Single.MaxValue, "%2.2f") |> ignore<bool>
+                ImGui.Checkbox (ImGui.LabelLeft "Height Maps", &PhysicsDebugRenderingHeightMaps3d) |> ignore<bool>
                 ImGui.Unindent ()
-            ImGui.Checkbox ("ImGui Debug Window", &ImGuiDebugWindow) |> ignore<bool>
+            ImGui.Checkbox (ImGui.LabelLeft "ImGui Debug Window", &ImGuiDebugWindow) |> ignore<bool>
         ImGui.End ()
 
     let private imGuiAssetViewerWindow world =

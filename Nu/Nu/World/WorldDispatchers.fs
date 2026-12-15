@@ -1004,7 +1004,7 @@ type EnvironmentDispatcher () =
         | AppendProperties append ->
 
             // apply a preset as the target
-            if ImGui.BeginCombo ("Apply Weather Preset", "Select...", ImGuiComboFlags.HeightRegular) then
+            if ImGui.BeginCombo (ImGui.LabelLeft "Apply Weather Preset", "Select...", ImGuiComboFlags.HeightRegular) then
                 for (presetName, preset) in WeatherState.presets do
                     if ImGui.Selectable presetName then
                         append.EditContext.Snapshot (ChangeProperty (None, nameof Entity.WeatherTarget)) world

@@ -293,7 +293,7 @@ type BlockMapDispatcher () =
 
                 // edit plane
                 let editPlaneName = scstringMemo blockMap.EditPlane
-                if ImGui.BeginCombo ("Block Plane", editPlaneName) then
+                if ImGui.BeginCombo (ImGui.LabelLeft "Block Plane", editPlaneName) then
                     let editPlaneNames = Seq.cast<string> (Reflection.getUnionCases typeof<EditPlane>).Keys
                     for name in editPlaneNames do
                         if ImGui.Selectable (name, (name = editPlaneName)) then
@@ -302,7 +302,7 @@ type BlockMapDispatcher () =
 
                 // edit visible layers
                 let mutable layersVisible = blockMap.LayersVisible
-                if ImGui.SliderInt ("Layers Visible", &layersVisible, 0, blockMap.Chunk.BoundsI.Size.Y) then
+                if ImGui.SliderInt (ImGui.LabelLeft "Layers Visible", &layersVisible, 0, blockMap.Chunk.BoundsI.Size.Y) then
                     blockMap <- BlockMap.setLayersVisible layersVisible blockMap
 
                 // actions
@@ -418,7 +418,7 @@ type BlockMapDispatcher () =
                         ImGui.Indent ()
                         ImGui.Text processor.ProcessorName
                         let mutable processFnName = processor.ProcessFnName
-                        if ImGui.InputText ("Process Fn Name##" + processor.ProcessorName, &processFnName, 4096u) then
+                        if ImGui.InputText (ImGui.LabelLeft ("Process Fn Name##" + processor.ProcessorName), &processFnName, 4096u) then
                             let processor = { processor with ProcessFnName = processFnName }
                             let pass = Pass.replaceProcessor processor pass
                             blockMap <- BlockMap.addPass passName pass blockMap

@@ -327,7 +327,7 @@ module WorldImGui =
             let case = cases[tag]
             let mutable caseNameEdited = false
             let mutable caseName = case.Name
-            if ImGui.BeginCombo (name, caseName) then
+            if ImGui.BeginCombo (ImGui.LabelLeft name, caseName) then
                 for case' in cases do
                     let caseName' = case'.Name
                     if ImGui.Selectable (caseName', (caseName' = caseName)) then
@@ -351,7 +351,7 @@ module WorldImGui =
                 if Array.exists (fun (case : UnionCaseInfo) -> case.GetFields().Length <> 0) cases then
                     failwith "ImGui editing of simple unions only supports fieldless cases."
                 let names = cases |> Array.map _.Name
-                if ImGui.Combo (name, &index, names, names.Length)
+                if ImGui.Combo (ImGui.LabelLeft name, &index, names, names.Length)
                 then (true, FSharpValue.MakeUnion (cases[index], null) :?> 'a)
                 else (false, value)
             if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -416,7 +416,7 @@ module WorldImGui =
             let editTransformOpt (transformOpt : Affine option) =
                 let mutable transformEnabled = transformOpt.IsSome
                 let transformOpt =
-                    if ImGui.Checkbox ("Transform", &transformEnabled) then
+                    if ImGui.Checkbox (ImGui.LabelLeft "Transform", &transformEnabled) then
                         edited.Value <- true
                         if transformEnabled then Some Affine.Identity else None
                     else transformOpt
@@ -427,11 +427,11 @@ module WorldImGui =
                     let mutable translation = transform.Translation
                     let mutable degrees = Math.RadiansToDegrees3d transform.Rotation.RollPitchYaw
                     let mutable scale = transform.Scale
-                    let translationEdited = ImGui.DragFloat3 ("Translation", &translation, context.SnapDrag)
+                    let translationEdited = ImGui.DragFloat3 (ImGui.LabelLeft "Translation", &translation, context.SnapDrag)
                     if ImGui.IsItemFocused () then context.FocusProperty ()
-                    let degreesEdited = ImGui.DragFloat3 ("Degrees", &degrees, context.SnapDrag)
+                    let degreesEdited = ImGui.DragFloat3 (ImGui.LabelLeft "Degrees", &degrees, context.SnapDrag)
                     if ImGui.IsItemFocused () then context.FocusProperty ()
-                    let scaleEdited = ImGui.DragFloat3 ("Scale", &scale, context.SnapDrag)
+                    let scaleEdited = ImGui.DragFloat3 (ImGui.LabelLeft "Scale", &scale, context.SnapDrag)
                     if ImGui.IsItemFocused () then context.FocusProperty ()
                     ImGui.Unindent ()
                     if translationEdited || degreesEdited || scaleEdited then
@@ -446,7 +446,7 @@ module WorldImGui =
             let editPropertiesOpt (propertiesOpt : BodyShapeProperties option) =
                 let mutable propertiesEnabled = propertiesOpt.IsSome
                 let propertiesOpt =
-                    if ImGui.Checkbox ("Properties", &propertiesEnabled) then
+                    if ImGui.Checkbox (ImGui.LabelLeft "Properties", &propertiesEnabled) then
                         edited.Value <- true
                         if propertiesEnabled then Some BodyShapeProperties.empty else None
                     else propertiesOpt
@@ -546,7 +546,7 @@ module WorldImGui =
                         let (unionCaseInfo, _) = FSharpValue.GetUnionFields (value, ty)
                         let mutable tag = unionCaseInfo.Tag
                         let (edited2, value) =
-                            if ImGui.Combo (name, &tag, caseNames, caseNames.Length)
+                            if ImGui.Combo (ImGui.LabelLeft name, &tag, caseNames, caseNames.Length)
                             then (true, FSharpValue.MakeUnion (cases[tag], [||]))
                             else (false, value)
                         if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -589,6 +589,7 @@ module WorldImGui =
                     let cases = FSharpType.GetUnionCases ty // None or ValueNone, then Some or ValueSome
                     let makeSome (contents : obj) = FSharpValue.MakeUnion (cases[1], [|contents|])
                     let mutable isSome = (fst (FSharpValue.GetUnionFields (value, ty))).Tag = 1
+                    ImGui.LabelLeftText name
                     let (edited2, value) =
                         if ImGui.Checkbox ("##" + name, &isSome) then
                             if isSome then
@@ -599,21 +600,23 @@ module WorldImGui =
                         else (false, value)
                     if ImGui.IsItemFocused () then context.FocusProperty ()
                     if isSome then
-                        ImGui.SameLine ()
                         ImGui.PushID name
                         let contents = (snd (FSharpValue.GetUnionFields (value, ty)))[0]
                         let contentsType = ty.GenericTypeArguments[0]
                         let (promoted, edited3, contents) =
                             if  not (contentsType.IsDefined (typeof<TypeConverterAttribute>, true)) &&
                                 (FSharpType.IsRecord contentsType || FSharpType.isRecordAbstract contentsType) then
-                                World.imGuiEditPropertyRecord true name contentsType contents context world
-                            else World.imGuiEditProperty name contentsType contents context world
+                                ImGui.Indent () // NOTE: a record's fields go on the rows below, under its label.
+                                let result = World.imGuiEditPropertyRecord false name contentsType contents context world
+                                ImGui.Unindent ()
+                                result
+                            else
+                                ImGui.SameLine ()
+                                ImGui.SetNextItemWidth -1.0f
+                                World.imGuiEditProperty ("##" + name) contentsType contents context world
                         ImGui.PopID ()
                         (promoted, edited || edited2 || edited3, makeSome contents)
-                    else
-                        ImGui.SameLine ()
-                        ImGui.Text name
-                        (false, edited || edited2, value)
+                    else (false, edited || edited2, value)
                 elif (ty.IsArray && ty.GetArrayRank () = 1 ||
                       ty.IsGenericType &&
                       (ty.IsDefined (typeof<DefaultValueAttribute>, true) && typeof<IEnumerable>.IsAssignableFrom ty && ty.GenericTypeArguments.Length = 1 ||
@@ -739,6 +742,8 @@ module WorldImGui =
                 elif ty.IsGenericType && ty.GetGenericTypeDefinition () = typedefof<_ AssetTag> then
                     let converter = SymbolicConverter (false, None, ty, context.ToSymbolMemo, context.OfSymbolMemo)                        
                     let mutable valueStr = converter.ConvertToString value
+                    ImGui.LabelLeftText name
+                    ImGui.SetNextItemWidth (-19.0f - ImGui.GetStyle().ItemSpacing.X) // NOTE: leaves room for the pick button.
                     let (edited2, value) =
                         if ImGui.InputText ("##text" + name, &valueStr, 4096u) then
                             try (true, converter.ConvertFromString valueStr)
@@ -766,8 +771,6 @@ module WorldImGui =
                     if ImGui.Button ("V", v2Dup 19.0f) then context.SearchAssetViewer ()
                     if ImGui.IsItemFocused () then context.FocusProperty ()
                     ImGui.PopID ()
-                    ImGui.SameLine ()
-                    ImGui.Text name
                     (false, edited || edited2 || edited3, value)
                 else
                     let converter = SymbolicConverter (false, None, ty, context.ToSymbolMemo, context.OfSymbolMemo)                        
@@ -778,7 +781,7 @@ module WorldImGui =
                     let (edited2, value) =
                         if lines = 1 then
                             let mutable valueStr = valueStr
-                            if ImGui.InputText (name, &valueStr, 131072u) then
+                            if ImGui.InputText (ImGui.LabelLeft name, &valueStr, 131072u) then
                                 try (true, converter.ConvertFromString valueStr)
                                 with _ -> (false, value)
                             else (false, value)
@@ -797,32 +800,32 @@ module WorldImGui =
         /// Edit a value via ImGui, also automatically promoting user-defined types for code-reloading.
         static member imGuiEditProperty (name : string) (ty : Type) (value : obj) (context : EditContext) world : bool * bool * obj =
             match value with
-            | :? bool as b -> let mutable b = b in (false, ImGui.Checkbox (name, &b), b :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? int8 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), int8 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? uint8 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), uint8 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? int16 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), int16 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? uint16 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), uint16 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? int32 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), int32 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? uint32 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), uint32 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? int64 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), int64 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? uint64 as i -> let mutable i = int32 i in (false, ImGui.DragInt (name, &i), uint64 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? single as f -> let mutable f = single f in (false, ImGui.DragFloat (name, &f, context.SnapDrag), single f :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? double as f -> let mutable f = single f in (false, ImGui.DragFloat (name, &f, context.SnapDrag), double f :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? Vector2 as v -> let mutable v = v in (false, ImGui.DragFloat2 (name, &v, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? Vector3 as v -> let mutable v = v in (false, ImGui.DragFloat3 (name, &v, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? Vector4 as v -> let mutable v = v in (false, ImGui.DragFloat4 (name, &v, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? Vector2i as v -> let mutable v = v in (false, ImGui.DragInt2 (name, &v.X, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? Vector3i as v -> let mutable v = v in (false, ImGui.DragInt3 (name, &v.X, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
-            | :? Vector4i as v -> let mutable v = v in (false, ImGui.DragInt4 (name, &v.X, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? bool as b -> let mutable b = b in (false, ImGui.Checkbox (ImGui.LabelLeft name, &b), b :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? int8 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), int8 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? uint8 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), uint8 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? int16 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), int16 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? uint16 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), uint16 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? int32 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), int32 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? uint32 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), uint32 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? int64 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), int64 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? uint64 as i -> let mutable i = int32 i in (false, ImGui.DragInt (ImGui.LabelLeft name, &i), uint64 i :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? single as f -> let mutable f = single f in (false, ImGui.DragFloat (ImGui.LabelLeft name, &f, context.SnapDrag), single f :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? double as f -> let mutable f = single f in (false, ImGui.DragFloat (ImGui.LabelLeft name, &f, context.SnapDrag), double f :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? Vector2 as v -> let mutable v = v in (false, ImGui.DragFloat2 (ImGui.LabelLeft name, &v, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? Vector3 as v -> let mutable v = v in (false, ImGui.DragFloat3 (ImGui.LabelLeft name, &v, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? Vector4 as v -> let mutable v = v in (false, ImGui.DragFloat4 (ImGui.LabelLeft name, &v, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? Vector2i as v -> let mutable v = v in (false, ImGui.DragInt2 (ImGui.LabelLeft name, &v.X, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? Vector3i as v -> let mutable v = v in (false, ImGui.DragInt3 (ImGui.LabelLeft name, &v.X, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
+            | :? Vector4i as v -> let mutable v = v in (false, ImGui.DragInt4 (ImGui.LabelLeft name, &v.X, context.SnapDrag), v :> obj) |> fun result -> (if ImGui.IsItemFocused () then context.FocusProperty ()); result
             | :? Box2 as b ->
                 ImGui.Text name
                 ImGui.PushID name
                 ImGui.Indent ()
                 let mutable min = v2 b.Min.X b.Min.Y
                 let mutable size = v2 b.Size.X b.Size.Y
-                let minEdited = ImGui.DragFloat2 (nameof b.Min, &min, context.SnapDrag)
+                let minEdited = ImGui.DragFloat2 (ImGui.LabelLeft (nameof b.Min), &min, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
-                let sizeEdited = ImGui.DragFloat2 (nameof b.Size, &size, context.SnapDrag)
+                let sizeEdited = ImGui.DragFloat2 (ImGui.LabelLeft (nameof b.Size), &size, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.Unindent ()
                 ImGui.PopID ()
@@ -833,9 +836,9 @@ module WorldImGui =
                 ImGui.Indent ()
                 let mutable min = v3 b.Min.X b.Min.Y b.Min.Z
                 let mutable size = v3 b.Size.X b.Size.Y b.Size.Z
-                let minEdited = ImGui.DragFloat3 (nameof b.Min, &min, context.SnapDrag)
+                let minEdited = ImGui.DragFloat3 (ImGui.LabelLeft (nameof b.Min), &min, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
-                let sizeEdited = ImGui.DragFloat3 (nameof b.Size, &size, context.SnapDrag)
+                let sizeEdited = ImGui.DragFloat3 (ImGui.LabelLeft (nameof b.Size), &size, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.Unindent ()
                 ImGui.PopID ()
@@ -846,9 +849,9 @@ module WorldImGui =
                 ImGui.Indent ()
                 let mutable min = v2i b.Min.X b.Min.Y
                 let mutable size = v2i b.Size.X b.Size.Y
-                let minEdited = ImGui.DragInt2 (nameof b.Min, &min.X, context.SnapDrag)
+                let minEdited = ImGui.DragInt2 (ImGui.LabelLeft (nameof b.Min), &min.X, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
-                let sizeEdited = ImGui.DragInt2 (nameof b.Size, &size.X, context.SnapDrag)
+                let sizeEdited = ImGui.DragInt2 (ImGui.LabelLeft (nameof b.Size), &size.X, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.Unindent ()
                 ImGui.PopID ()
@@ -859,24 +862,24 @@ module WorldImGui =
                 ImGui.Indent ()
                 let mutable min = v3i b.Min.X b.Min.Y b.Min.Z
                 let mutable size = v3i b.Size.X b.Size.Y b.Size.Z
-                let minEdited = ImGui.DragInt3 (nameof b.Min, &min.X, context.SnapDrag)
+                let minEdited = ImGui.DragInt3 (ImGui.LabelLeft (nameof b.Min), &min.X, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
-                let sizeEdited = ImGui.DragInt3 (nameof b.Size, &size.X, context.SnapDrag)
+                let sizeEdited = ImGui.DragInt3 (ImGui.LabelLeft (nameof b.Size), &size.X, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 ImGui.Unindent ()
                 ImGui.PopID ()
                 (false, minEdited || sizeEdited, box3i min size :> obj)
             | :? Quaternion as q ->
                 let mutable v = v4 q.X q.Y q.Z q.W
-                let result = (false, ImGui.DragFloat4 (name, &v, context.SnapDrag), quat v.X v.Y v.Z v.W :> obj)
+                let result = (false, ImGui.DragFloat4 (ImGui.LabelLeft name, &v, context.SnapDrag), quat v.X v.Y v.Z v.W :> obj)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 result
             | :? Frustum as frustum ->
                 let mutable frustumStr = string frustum
-                (false, ImGui.InputText (name, &frustumStr, 4096u, ImGuiInputTextFlags.ReadOnly), frustum :> obj)
+                (false, ImGui.InputText (ImGui.LabelLeft name, &frustumStr, 4096u, ImGuiInputTextFlags.ReadOnly), frustum :> obj)
             | :? Color as c ->
                 let mutable v = v4 c.R c.G c.B c.A
-                let result = (false, ImGui.ColorEdit4 (name, &v), color v.X v.Y v.Z v.W :> obj)
+                let result = (false, ImGui.ColorEdit4 (ImGui.LabelLeft name, &v), color v.X v.Y v.Z v.W :> obj)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 result
             | :? Transition as transition ->
@@ -886,7 +889,7 @@ module WorldImGui =
             | :? RenderStyle as style ->
                 let mutable index = match style with Deferred -> 0 | Forward _ -> 1
                 let (edited, style) =
-                    if ImGui.Combo (name, &index, [|nameof Deferred; nameof Forward|], 2)
+                    if ImGui.Combo (ImGui.LabelLeft name, &index, [|nameof Deferred; nameof Forward|], 2)
                     then (true, match index with 0 -> Deferred | 1 -> Forward (0.0f, 0.0f) | _ -> failwithumf ())
                     else (false, style)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -899,9 +902,9 @@ module WorldImGui =
                         | Forward (subsort, sort) ->
                             let mutable (subsort, sort) = (subsort, sort)
                             ImGui.Indent ()
-                            let subsortEdited = ImGui.DragFloat ("Subsort via " + name, &subsort, context.SnapDrag)
+                            let subsortEdited = ImGui.DragFloat (ImGui.LabelLeft ("Subsort via " + name), &subsort, context.SnapDrag)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
-                            let sortEdited = ImGui.DragFloat ("Sort via " + name, &sort, context.SnapDrag)
+                            let sortEdited = ImGui.DragFloat (ImGui.LabelLeft ("Sort via " + name), &sort, context.SnapDrag)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
                             ImGui.Unindent ()
                             (edited || subsortEdited || sortEdited, Forward (subsort, sort))
@@ -911,7 +914,7 @@ module WorldImGui =
                 let mutable index = light.Enumerate
                 let (edited, light) =
                     let names = LightType.Names
-                    if ImGui.Combo (name, &index, names, names.Length)
+                    if ImGui.Combo (ImGui.LabelLeft name, &index, names, names.Length)
                     then (true, LightType.makeFromEnumeration index)
                     else (false, light)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -922,17 +925,17 @@ module WorldImGui =
                         | PointLight (radius, conesOpt) ->
                             let mutable radius = radius
                             ImGui.Indent ()
-                            let radiusEdited = ImGui.DragFloat ("Radius via " + name, &radius, context.SnapDrag)
+                            let radiusEdited = ImGui.DragFloat (ImGui.LabelLeft ("Radius via " + name), &radius, context.SnapDrag)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
                             let mutable conesEnabled = conesOpt.IsSome
-                            let conesEnabledEdited = ImGui.Checkbox ("Cones via " + name, &conesEnabled)
+                            let conesEnabledEdited = ImGui.Checkbox (ImGui.LabelLeft ("Cones via " + name), &conesEnabled)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
                             let (conesEdited, conesOpt) =
                                 if conesEnabled then
                                     let mutable (innerCone, outerCone) = Option.defaultValue (0.9f, 1.0f) conesOpt
-                                    let innerConeEdited = ImGui.DragFloat ("InnerCone via " + name, &innerCone, context.SnapDrag)
+                                    let innerConeEdited = ImGui.DragFloat (ImGui.LabelLeft ("InnerCone via " + name), &innerCone, context.SnapDrag)
                                     if ImGui.IsItemFocused () then context.FocusProperty ()
-                                    let outerConeEdited = ImGui.DragFloat ("OuterCone via " + name, &outerCone, context.SnapDrag)
+                                    let outerConeEdited = ImGui.DragFloat (ImGui.LabelLeft ("OuterCone via " + name), &outerCone, context.SnapDrag)
                                     if ImGui.IsItemFocused () then context.FocusProperty ()
                                     (innerConeEdited || outerConeEdited, Some (innerCone, outerCone))
                                 else (false, None)
@@ -944,11 +947,11 @@ module WorldImGui =
                         | SpotLight (radius, innerCone, outerCone) ->
                             let mutable (radius, innerCone, outerCone) = (radius, innerCone, outerCone)
                             ImGui.Indent ()
-                            let radiusEdited = ImGui.DragFloat ("Radius via " + name, &radius, context.SnapDrag)
+                            let radiusEdited = ImGui.DragFloat (ImGui.LabelLeft ("Radius via " + name), &radius, context.SnapDrag)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
-                            let innerConeEdited = ImGui.DragFloat ("InnerCone via " + name, &innerCone, context.SnapDrag)
+                            let innerConeEdited = ImGui.DragFloat (ImGui.LabelLeft ("InnerCone via " + name), &innerCone, context.SnapDrag)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
-                            let outerConeEdited = ImGui.DragFloat ("OuterCone via " + name, &outerCone, context.SnapDrag)
+                            let outerConeEdited = ImGui.DragFloat (ImGui.LabelLeft ("OuterCone via " + name), &outerCone, context.SnapDrag)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
                             ImGui.Unindent ()
                             (edited || radiusEdited || innerConeEdited || outerConeEdited, SpotLight (radius, innerCone, outerCone))
@@ -958,7 +961,7 @@ module WorldImGui =
                         | DirectionalLight offsetForwardScalar ->
                             let mutable offsetForwardScalar = offsetForwardScalar
                             ImGui.Indent ()
-                            let forwardOffsetScalarEdited = ImGui.DragFloat ("Forward Offset Scalar via " + name, &offsetForwardScalar, context.SnapDrag)
+                            let forwardOffsetScalarEdited = ImGui.DragFloat (ImGui.LabelLeft ("Forward Offset Scalar via " + name), &offsetForwardScalar, context.SnapDrag)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
                             ImGui.Unindent ()
                             (edited || forwardOffsetScalarEdited, DirectionalLight offsetForwardScalar)
@@ -971,12 +974,15 @@ module WorldImGui =
                 (false, edited, light :> obj)
             | :? Substance as substance ->
                 let mutable scalar = match substance with Mass m -> m | Density d -> d
+                ImGui.LabelLeftText name
+                ImGui.SetNextItemWidth (ImGui.GetContentRegionAvail().X * 0.5f)
                 let edited = ImGui.DragFloat ("##scalar via " + name, &scalar, context.SnapDrag)
                 if ImGui.IsItemFocused () then context.FocusProperty ()
                 let mutable index = match substance with Mass _ -> 0 | Density _ -> 1
                 ImGui.SameLine ()
+                ImGui.SetNextItemWidth -1.0f
                 let (edited, substance) =
-                    if ImGui.Combo (name, &index, [|nameof Mass; nameof Density|], 2) || edited then
+                    if ImGui.Combo ("##" + name, &index, [|nameof Mass; nameof Density|], 2) || edited then
                         let substance = match index with 0 -> Mass scalar | 1 -> Density scalar | _ -> failwithumf ()
                         (true, substance :> obj)
                     else (false, substance :> obj)
@@ -1027,7 +1033,7 @@ module WorldImGui =
                             | Some clipNames ->
                                 let mutable clipName = clipName
                                 let mutable clipNameEdited = false
-                                if ImGui.BeginCombo ("Name", clipName) then
+                                if ImGui.BeginCombo (ImGui.LabelLeft "Name", clipName) then
                                     for clipName' in clipNames do
                                         if String.notEmpty clipName' && ImGui.Selectable (clipName', (clipName' = clipName)) then
                                             if clipName <> clipName' then
@@ -1144,7 +1150,7 @@ module WorldImGui =
                                         ImGui.PushID name
                                         let mutable value = field
                                         let mutable valueStr = scstring value
-                                        let valueEdited = ImGui.InputText (imageNames[index], &valueStr, 4096u)
+                                        let valueEdited = ImGui.InputText (ImGui.LabelLeft (imageNames[index]), &valueStr, 4096u)
                                         if ImGui.IsItemFocused () then context.FocusProperty ()
                                         ImGui.PopID ()
                                         try let value = scvalue<Image AssetTag> valueStr
@@ -1180,7 +1186,7 @@ module WorldImGui =
                                     if index < settingNames.Length then
                                         ImGui.PushID name
                                         let mutable value = field :?> single
-                                        let valueEdited = ImGui.DragFloat (settingNames[index], &value, context.SnapDrag)
+                                        let valueEdited = ImGui.DragFloat (ImGui.LabelLeft (settingNames[index]), &value, context.SnapDrag)
                                         if ImGui.IsItemFocused () then context.FocusProperty ()
                                         ImGui.PopID ()
                                         Some (valueEdited, value :> obj)
@@ -1219,6 +1225,7 @@ module WorldImGui =
                                     if index < settingNames.Length then
                                         let mutable valueOpt = field :?> single option
                                         let mutable isSome = valueOpt.IsSome
+                                        ImGui.LabelLeftText settingNames[index]
                                         let isSomeEdited = ImGui.Checkbox ("##" + settingNames[index], &isSome)
                                         if ImGui.IsItemFocused () then context.FocusProperty ()
                                         if isSomeEdited then
@@ -1228,16 +1235,14 @@ module WorldImGui =
                                         match valueOpt with
                                         | Some value ->
                                             ImGui.SameLine ()
+                                            ImGui.SetNextItemWidth -1.0f
                                             ImGui.PushID name
                                             let mutable value = value
-                                            let valueEdited = ImGui.DragFloat (settingNames[index], &value, context.SnapDrag)
+                                            let valueEdited = ImGui.DragFloat ("##" + settingNames[index], &value, context.SnapDrag)
                                             if ImGui.IsItemFocused () then context.FocusProperty ()
                                             ImGui.PopID ()
                                             Some (isSomeEdited || valueEdited, Some value :> obj)
-                                        | None ->
-                                            ImGui.SameLine ()
-                                            ImGui.Text settingNames[index]
-                                            Some (isSomeEdited, valueOpt :> obj)
+                                        | None -> Some (isSomeEdited, valueOpt :> obj)
                                     else Some (false, field)
                                 | (false, _) -> Some (false, field)
                             | None -> Some (false, field)
@@ -1295,7 +1300,7 @@ module WorldImGui =
                         let pipelineNames =
                             seq { Constants.Render.PipelineNameDefault
                                   for kvp in descriptors do if kvp.Value.Pipeline3dType = TerrainPipeline then kvp.Key }
-                        if ImGui.BeginCombo (fieldInfo.Name, pipelineName) then
+                        if ImGui.BeginCombo (ImGui.LabelLeft (fieldInfo.Name), pipelineName) then
                             for pipelineName' in pipelineNames do
                                 if String.notEmpty pipelineName' && ImGui.Selectable (pipelineName', (pipelineName' = pipelineName)) then
                                     if pipelineName <> pipelineName' then
@@ -1382,6 +1387,7 @@ module WorldImGui =
                 let editImageOpt (imageName : string) (imageDefault : Image AssetTag) (field : obj) =
                     let mutable valueOpt = field :?> Image AssetTag voption
                     let mutable isSome = valueOpt.IsSome
+                    ImGui.LabelLeftText imageName
                     let isSomeEdited = ImGui.Checkbox ("##" + imageName, &isSome)
                     if ImGui.IsItemFocused () then context.FocusProperty ()
                     if isSomeEdited then
@@ -1391,19 +1397,17 @@ module WorldImGui =
                     match valueOpt with
                     | ValueSome value ->
                         ImGui.SameLine ()
+                        ImGui.SetNextItemWidth -1.0f
                         ImGui.PushID name
                         let mutable value = value
                         let mutable valueStr = scstring value
-                        let valueEdited = ImGui.InputText (imageName, &valueStr, 4096u)
+                        let valueEdited = ImGui.InputText ("##" + imageName, &valueStr, 4096u)
                         if ImGui.IsItemFocused () then context.FocusProperty ()
                         ImGui.PopID ()
                         try let value = scvalue<Image AssetTag> valueStr
                             (isSomeEdited || valueEdited, ValueSome value :> obj)
                         with _ -> (false, field)
-                    | ValueNone ->
-                        ImGui.SameLine ()
-                        ImGui.Text imageName
-                        (isSomeEdited, valueOpt :> obj)
+                    | ValueNone -> (isSomeEdited, valueOpt :> obj)
                 let tryReplaceImageOpt (fieldInfo : PropertyInfo) (field : obj) =
                     match Seq.tryExactlyOne context.SelectedEntities with
                     | Some selectedEntity ->
@@ -1480,6 +1484,7 @@ module WorldImGui =
                         elif fieldInfo.Name = nameof material.PipelineNameOpt then
                             let mutable pipelineNameOpt = field :?> string voption
                             let mutable isSome = pipelineNameOpt.IsSome
+                            ImGui.LabelLeftText fieldInfo.Name
                             let isSomeEdited = ImGui.Checkbox ("##" + fieldInfo.Name, &isSome)
                             if ImGui.IsItemFocused () then context.FocusProperty ()
                             if isSomeEdited then
@@ -1489,11 +1494,12 @@ module WorldImGui =
                             match pipelineNameOpt with
                             | ValueSome pipelineName ->
                                 ImGui.SameLine ()
+                                ImGui.SetNextItemWidth -1.0f
                                 ImGui.PushID name
                                 let descriptors = World.getUserDefinedPipeline3dDescriptors world
                                 let pipelineNames = seq { Constants.Render.PipelineNameDefault; yield! descriptors.Keys }
                                 let mutable pipelineNameEdited = false
-                                if ImGui.BeginCombo (name, pipelineName) then
+                                if ImGui.BeginCombo ("##" + fieldInfo.Name, pipelineName) then
                                     for pipelineName' in pipelineNames do
                                         if String.notEmpty pipelineName' && ImGui.Selectable (pipelineName', (pipelineName' = pipelineName)) then
                                             if pipelineName <> pipelineName' then
@@ -1503,10 +1509,7 @@ module WorldImGui =
                                 if ImGui.IsItemFocused () then context.FocusProperty ()
                                 ImGui.PopID ()
                                 Some (isSomeEdited || pipelineNameEdited, pipelineNameOpt :> obj)
-                            | ValueNone ->
-                                ImGui.SameLine ()
-                                ImGui.Text name
-                                Some (isSomeEdited, pipelineNameOpt :> obj)
+                            | ValueNone -> Some (isSomeEdited, pipelineNameOpt :> obj)
                         else None
                     | None -> None
                 World.imGuiEditPropertyRecordPlus tryReplaceImageOpt false name (typeof<Material>) material context world
@@ -1514,6 +1517,7 @@ module WorldImGui =
                 let editSettingOpt (settingName : string) (field : obj) =
                     let mutable valueOpt = field :?> single voption
                     let mutable isSome = valueOpt.IsSome
+                    ImGui.LabelLeftText settingName
                     let isSomeEdited = ImGui.Checkbox ("##" + settingName, &isSome)
                     if ImGui.IsItemFocused () then context.FocusProperty ()
                     if isSomeEdited then
@@ -1523,16 +1527,14 @@ module WorldImGui =
                     match valueOpt with
                     | ValueSome value ->
                         ImGui.SameLine ()
+                        ImGui.SetNextItemWidth -1.0f
                         ImGui.PushID name
                         let mutable value = value
-                        let valueEdited = ImGui.DragFloat (settingName, &value, context.SnapDrag)
+                        let valueEdited = ImGui.DragFloat ("##" + settingName, &value, context.SnapDrag)
                         if ImGui.IsItemFocused () then context.FocusProperty ()
                         ImGui.PopID ()
                         (isSomeEdited || valueEdited, ValueSome value :> obj)
-                    | ValueNone ->
-                        ImGui.SameLine ()
-                        ImGui.Text settingName
-                        (isSomeEdited, valueOpt :> obj)
+                    | ValueNone -> (isSomeEdited, valueOpt :> obj)
                 let tryReplaceSettingOpt (fieldInfo : PropertyInfo) (field : obj) =
                     match Seq.tryExactlyOne context.SelectedEntities with
                     | Some selectedEntity ->
@@ -1628,31 +1630,31 @@ module WorldImGui =
                 let mutable skyBrightness = atmosphereProperties.SkyBrightness
                 let mutable starBrightness = atmosphereProperties.StarBrightness
                 let mutable starDensity = atmosphereProperties.StarDensity
-                atmosphereEdited <- ImGui.SliderFloat ("Aerial Perspective Scalar", &aerialPerspectiveScalar, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Atmosphere Height", &atmosphereHeight, 1000.0f, 200000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Altitude Bottom", &cloudAltitudeBottom, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Altitude Top", &cloudAltitudeTop, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Ambient Scalar", &cloudAmbientScalar, 0.0f, 4.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Density", &cloudDensity, 0.0f, 0.128f, "%.4f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Diffusion Scalar", &cloudDiffusionScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Ground Bounce Scalar", &cloudGroundBounceScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Cloud Scale", &cloudScale, 100.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.Checkbox ("Clouds Enabled", &cloudsEnabled) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.ColorEdit4 ("Ground Albedo", &groundAlbedo) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Ground Altitude", &groundAltitude, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Mie Absorption Per Km", &mieAbsorptionPerKm, 0.0f, 0.1f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Mie Asymmetry", &mieAsymmetry, 0.0f, 0.99f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Mie Scale Height", &mieScaleHeight, 100.0f, 10000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Mie Scattering Per Km", &mieScatteringPerKm, 0.0f, 0.1f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat3 ("Ozone Absorption Per Km", &ozoneAbsorptionPerKm, 0.0f, 0.01f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Ozone Center Altitude", &ozoneCenterAltitude, 0.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Ozone Width", &ozoneWidth, 0.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.InputFloat ("Planet Radius", &planetRadius, 10000.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Rayleigh Scale Height", &rayleighScaleHeight, 100.0f, 32000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat3 ("Rayleigh Scattering Per Km", &rayleighScatteringPerKm, 0.0f, 0.1f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Sky Brightness", &skyBrightness, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Star Brightness", &starBrightness, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat ("Star Density", &starDensity, 0.0f, 0.2f, "%.3f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Aerial Perspective Scalar", &aerialPerspectiveScalar, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Atmosphere Height", &atmosphereHeight, 1000.0f, 200000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Altitude Bottom", &cloudAltitudeBottom, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Altitude Top", &cloudAltitudeTop, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ambient Scalar", &cloudAmbientScalar, 0.0f, 4.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Density", &cloudDensity, 0.0f, 0.128f, "%.4f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Scalar", &cloudDiffusionScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ground Bounce Scalar", &cloudGroundBounceScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Scale", &cloudScale, 100.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.Checkbox (ImGui.LabelLeft "Clouds Enabled", &cloudsEnabled) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Ground Albedo", &groundAlbedo) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ground Altitude", &groundAltitude, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Mie Absorption Per Km", &mieAbsorptionPerKm, 0.0f, 0.1f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Mie Asymmetry", &mieAsymmetry, 0.0f, 0.99f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Mie Scale Height", &mieScaleHeight, 100.0f, 10000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Mie Scattering Per Km", &mieScatteringPerKm, 0.0f, 0.1f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Ozone Absorption Per Km", &ozoneAbsorptionPerKm, 0.0f, 0.01f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ozone Center Altitude", &ozoneCenterAltitude, 0.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ozone Width", &ozoneWidth, 0.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.InputFloat (ImGui.LabelLeft "Planet Radius", &planetRadius, 10000.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Rayleigh Scale Height", &rayleighScaleHeight, 100.0f, 32000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Rayleigh Scattering Per Km", &rayleighScatteringPerKm, 0.0f, 0.1f, "%.6f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Brightness", &skyBrightness, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Star Brightness", &starBrightness, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Star Density", &starDensity, 0.0f, 0.2f, "%.3f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if atmosphereEdited then
                     let atmosphereProperties =
                         { AerialPerspectiveScalar = aerialPerspectiveScalar
@@ -1710,34 +1712,34 @@ module WorldImGui =
                 let mutable windStrength = weatherState.WindStrength
                 let mutable windVelocity = weatherState.WindVelocity
                 if ImGui.TreeNode name then
-                    weatherEdited <- ImGui.SliderFloat ("Cloud Coverage", &cloudCoverage, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Cloud Diffusion", &cloudDiffusion, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Cloud Evolution", &cloudEvolution, 0.0f, 4.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.ColorEdit4 ("Fog Color", &fogColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Coverage", &cloudCoverage, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion", &cloudDiffusion, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Evolution", &cloudEvolution, 0.0f, 4.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Fog Color", &fogColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if fogType <> LinearFog.Enumerate then
-                        weatherEdited <- ImGui.SliderFloat ("Fog Density", &fogDensity, 0.0f, 0.1f, "%.4f") || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Density", &fogDensity, 0.0f, 0.1f, "%.4f") || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if fogType = LinearFog.Enumerate then
-                        weatherEdited <- ImGui.InputFloat ("Fog Finish", &fogFinish, 1.0f, 10.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        weatherEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fog Finish", &fogFinish, 1.0f, 10.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if fogType = LinearFog.Enumerate then
-                        weatherEdited <- ImGui.InputFloat ("Fog Start", &fogStart, 1.0f, 10.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.InputFloat ("Fog Thickness", &fogThickness, 1.0f, 10.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.Combo ("Fog Type", &fogType, FogType.Names, FogType.Names.Length) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Fog Variance", &fogVariance, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Fog Variance Scale", &fogVarianceScale, 1.0f, 512.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Lightning Frequency", &lightningFrequency, 0.0f, 20.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Rain", &rain, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Sky Box Ambient Brightness", &skyBoxAmbientBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.ColorEdit4 ("Sky Box Ambient Color", &skyBoxAmbientColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Sky Box Brightness", &skyBoxBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.ColorEdit4 ("Sky Box Color", &skyBoxColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Snow", &snow, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Snow Cover", &snowCover, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Ssvf Intensity", &ssvfIntensity, 0.0f, 5.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Wave Choppiness", &waveChoppiness, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Wave Height", &waveHeight, 0.0f, 8.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Wetness", &wetness, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat ("Wind Strength", &windStrength, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat2 ("Wind Velocity", &windVelocity, -32.0f, 32.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        weatherEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fog Start", &fogStart, 1.0f, 10.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fog Thickness", &fogThickness, 1.0f, 10.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.Combo (ImGui.LabelLeft "Fog Type", &fogType, FogType.Names, FogType.Names.Length) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Variance", &fogVariance, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Variance Scale", &fogVarianceScale, 1.0f, 512.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Lightning Frequency", &lightningFrequency, 0.0f, 20.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Rain", &rain, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Ambient Brightness", &skyBoxAmbientBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Sky Box Ambient Color", &skyBoxAmbientColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Brightness", &skyBoxBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Sky Box Color", &skyBoxColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Snow", &snow, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Snow Cover", &snowCover, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssvf Intensity", &ssvfIntensity, 0.0f, 5.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Wave Choppiness", &waveChoppiness, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Wave Height", &waveHeight, 0.0f, 8.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Wetness", &wetness, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Wind Strength", &windStrength, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat2 (ImGui.LabelLeft "Wind Velocity", &windVelocity, -32.0f, 32.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     ImGui.TreePop ()
                 if weatherEdited then
                     let weatherState =
@@ -1976,21 +1978,23 @@ module WorldImGui =
                 let mutable chromaticAberrationChannelOffsets = lighting3dConfig.ChromaticAberrationChannelOffsets
                 let mutable chromaticAberrationFocalPoint = lighting3dConfig.ChromaticAberrationFocalPoint
                 if ImGui.CollapsingHeader "Light and Shadows" then
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Cutoff Margin", &lightCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Ambient Boost Cutoff", &lightAmbientBoostCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Ambient Boost Scalar", &lightAmbientBoostScalar, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderInt ("Light Shadow Samples", &lightShadowSamples, 0, 5) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Bias", &lightShadowBias, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Sample Scalar", &lightShadowSampleScalar, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat4 ("Light Shadow Exponents", &lightShadowExponents, 0.0f, 88.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Checkbox ("Light Shadow Vista Enabled", &lightShadowVistaEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Radius", &lightShadowRadius, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Shadow Density", &lightShadowDensity, 0.0f, 32.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Map Singleton Blend Margin", &lightMapSingletonBlendMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Cutoff Margin", &lightCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Ambient Boost Cutoff", &lightAmbientBoostCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Ambient Boost Scalar", &lightAmbientBoostScalar, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Light Shadow Samples", &lightShadowSamples, 0, 5) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Shadow Bias", &lightShadowBias, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Shadow Sample Scalar", &lightShadowSampleScalar, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat4 (ImGui.LabelLeft "Light Shadow Exponents", &lightShadowExponents, 0.0f, 88.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Shadow Vista Enabled", &lightShadowVistaEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Shadow Radius", &lightShadowRadius, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Shadow Density", &lightShadowDensity, 0.0f, 32.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Map Singleton Blend Margin", &lightMapSingletonBlendMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Exposure / Tone Mapping" then
-                    lighting3dEdited <- ImGui.SliderFloat ("Light Exposure", &lightExposure, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Checkbox ("Auto Exposure Enabled", &autoExposureEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Strength", &autoExposureStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Exposure", &lightExposure, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Auto Exposure Enabled", &autoExposureEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Strength", &autoExposureStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    ImGui.LabelLeftText "Auto Exposure Reference"
+                    ImGui.SetNextItemWidth (-19.0f - ImGui.GetStyle().ItemSpacing.X) // NOTE: leaves room for the capture button.
                     lighting3dEdited <- ImGui.SliderFloat ("##autoExposureReference", &autoExposureReference, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     ImGui.SameLine ()
                     ImGui.PushID "##captureAutoExposureReference"
@@ -2006,117 +2010,115 @@ module WorldImGui =
                         ImGui.Text "Set the reference to the current luminance, so this view keeps its look."
                         ImGui.Text "Available while auto-exposure is running."
                         ImGui.EndTooltip ()
-                    ImGui.SameLine ()
-                    ImGui.Text "Auto Exposure Reference"
-                    lighting3dEdited <- ImGui.Checkbox ("Auto Exposure Center Weighted", &autoExposureCenterWeighted) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Min", &autoExposurePercentileMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Percentile Max", &autoExposurePercentileMax, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Scalar Min", &autoExposureScalarMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Scalar Max", &autoExposureScalarMax, 1.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Light Adaptation Speed", &autoExposureLightAdaptationSpeed, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Auto Exposure Dark Adaptation Speed", &autoExposureDarkAdaptationSpeed, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Combo ("Tone Map Type", &toneMapType, ToneMapType.Names, ToneMapType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Auto Exposure Center Weighted", &autoExposureCenterWeighted) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Percentile Min", &autoExposurePercentileMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Percentile Max", &autoExposurePercentileMax, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Scalar Min", &autoExposureScalarMin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Scalar Max", &autoExposureScalarMax, 1.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Light Adaptation Speed", &autoExposureLightAdaptationSpeed, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Dark Adaptation Speed", &autoExposureDarkAdaptationSpeed, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Combo (ImGui.LabelLeft "Tone Map Type", &toneMapType, ToneMapType.Names, ToneMapType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if toneMapType = AgXToneMap.Enumerate then
-                        lighting3dEdited <- ImGui.SliderFloat3 ("Tone Map Slope", &toneMapSlope, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                        lighting3dEdited <- ImGui.SliderFloat3 ("Tone Map Offset", &toneMapOffset, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                        lighting3dEdited <- ImGui.SliderFloat3 ("Tone Map Power", &toneMapPower, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                        lighting3dEdited <- ImGui.SliderFloat ("Tone Map Saturation", &toneMapSaturation, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Tone Map Slope", &toneMapSlope, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Tone Map Offset", &toneMapOffset, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Tone Map Power", &toneMapPower, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Tone Map Saturation", &toneMapSaturation, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if toneMapType = ReinhardExtendedToneMap.Enumerate then
-                        lighting3dEdited <- ImGui.SliderFloat ("Tone Map White Point", &toneMapWhitePoint, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Tone Map White Point", &toneMapWhitePoint, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Color Grading" then
-                    lighting3dEdited <- ImGui.SliderFloat ("Color Grade Strength", &colorGradeStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Color Grade Strength", &colorGradeStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     let (_, colorGradeLutEdited, colorGradeLut') = World.imGuiEditProperty "Color Grade Lut" typeof<Image AssetTag> colorGradeLut context world
                     if colorGradeLutEdited then
                         colorGradeLut <- colorGradeLut' :?> Image AssetTag
                         lighting3dEdited <- true
                 if ImGui.CollapsingHeader "Distance Fog" then
-                    lighting3dEdited <- ImGui.Checkbox ("Fog Enabled", &fogEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Combo ("Fog Type", &fogType, FogType.Names, FogType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Fog Enabled", &fogEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Combo (ImGui.LabelLeft "Fog Type", &fogType, FogType.Names, FogType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if fogType = LinearFog.Enumerate then
-                        lighting3dEdited <- ImGui.InputFloat ("Fog Start", &fogStart, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                        lighting3dEdited <- ImGui.InputFloat ("Fog Finish", &fogFinish, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fog Start", &fogStart, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fog Finish", &fogFinish, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     else
-                        lighting3dEdited <- ImGui.SliderFloat ("Fog Density", &fogDensity, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.ColorEdit4 ("Fog Color", &fogColor) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Fog Variance", &fogVariance, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Fog Variance Scale", &fogVarianceScale, 1.0f, 512.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.InputFloat ("Fog Base Height", &fogBaseHeight, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.InputFloat ("Fog Thickness", &fogThickness, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Checkbox ("Fog Obstructing", &fogObstructing) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Density", &fogDensity, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Fog Color", &fogColor) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Variance", &fogVariance, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Variance Scale", &fogVarianceScale, 1.0f, 512.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fog Base Height", &fogBaseHeight, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fog Thickness", &fogThickness, 1.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Fog Obstructing", &fogObstructing) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Decals" then
-                    lighting3dEdited <- ImGui.Checkbox ("Decals Enabled", &decalsEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Decals Enabled", &decalsEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Sub-Surface Scattering" then
-                    lighting3dEdited <- ImGui.Checkbox ("Sss Enabled", &sssEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Sss Enabled", &sssEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Screen-Space Ambient Occlusion" then
-                    lighting3dEdited <- ImGui.Checkbox ("Ssao Enabled", &ssaoEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssao Intensity", &ssaoIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssao Bias", &ssaoBias, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssao Radius", &ssaoRadius, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssao Distance Max", &ssaoDistanceMax, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssao Enabled", &ssaoEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssao Intensity", &ssaoIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssao Bias", &ssaoBias, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssao Radius", &ssaoRadius, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssao Distance Max", &ssaoDistanceMax, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Screen-Space Global Illumination" then
-                    lighting3dEdited <- ImGui.Checkbox ("Ssgi Enabled", &ssgiEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssgi Intensity", &ssgiIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderInt ("Ssgi Steps", &ssgiSteps, 1, Constants.Render.SsgiStepsMax) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssgi Distance Max", &ssgiDistanceMax, 0.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssgi Ray Thickness", &ssgiRayThickness, 0.0f, 2.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssgi Luminance Max", &ssgiLuminanceMax, 0.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Checkbox ("Ssgi Temporal", &ssgiTemporal) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssgi Temporal Blend", &ssgiTemporalBlend, 0.01f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssgi Temporal Clip Gamma", &ssgiTemporalClipGamma, 0.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssgi Enabled", &ssgiEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssgi Intensity", &ssgiIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssgi Steps", &ssgiSteps, 1, Constants.Render.SsgiStepsMax) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssgi Distance Max", &ssgiDistanceMax, 0.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssgi Ray Thickness", &ssgiRayThickness, 0.0f, 2.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssgi Luminance Max", &ssgiLuminanceMax, 0.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssgi Temporal", &ssgiTemporal) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssgi Temporal Blend", &ssgiTemporalBlend, 0.01f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssgi Temporal Clip Gamma", &ssgiTemporalClipGamma, 0.0f, 16.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Screen-Space Volumetric Fog" then
-                    lighting3dEdited <- ImGui.Checkbox ("Ssvf Enabled", &ssvfEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssvf Intensity", &ssvfIntensity, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderInt ("Ssvf Steps", &ssvfSteps, 0, 128) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssvf Asymmetry", &ssvfAsymmetry, -1.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssvf Enabled", &ssvfEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssvf Intensity", &ssvfIntensity, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssvf Steps", &ssvfSteps, 0, 128) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssvf Asymmetry", &ssvfAsymmetry, -1.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Screen-Space Reflection" then
-                    lighting3dEdited <- ImGui.Checkbox ("Ssrl Enabled", &ssrlEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Intensity", &ssrlIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Checkbox ("Ssrl Temporal", &ssrlTemporal) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Temporal Blend", &ssrlTemporalBlend, 0.01f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Detail", &ssrlDetail, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderInt ("Ssrl Refinements Max", &ssrlRefinementsMax, 0, 32) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Ray Thickness", &ssrlRayThickness, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Toward Eye Cutoff", &ssrlTowardEyeCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Depth Cutoff", &ssrlDepthCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Depth Cutoff Margin", &ssrlDepthCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Distance Cutoff", &ssrlDistanceCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Distance Cutoff Margin", &ssrlDistanceCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Roughness Cutoff", &ssrlRoughnessCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Roughness Cutoff Margin", &ssrlRoughnessCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Slope Cutoff", &ssrlSlopeCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Slope Cutoff Margin", &ssrlSlopeCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Edge Horizontal Margin", &ssrlEdgeHorizontalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrl Edge Vertical Margin", &ssrlEdgeVerticalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssrl Enabled", &ssrlEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Intensity", &ssrlIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssrl Temporal", &ssrlTemporal) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Temporal Blend", &ssrlTemporalBlend, 0.01f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Detail", &ssrlDetail, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssrl Refinements Max", &ssrlRefinementsMax, 0, 32) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Ray Thickness", &ssrlRayThickness, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Toward Eye Cutoff", &ssrlTowardEyeCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Depth Cutoff", &ssrlDepthCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Depth Cutoff Margin", &ssrlDepthCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Distance Cutoff", &ssrlDistanceCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Distance Cutoff Margin", &ssrlDistanceCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Roughness Cutoff", &ssrlRoughnessCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Roughness Cutoff Margin", &ssrlRoughnessCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Slope Cutoff", &ssrlSlopeCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Slope Cutoff Margin", &ssrlSlopeCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Edge Horizontal Margin", &ssrlEdgeHorizontalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Edge Vertical Margin", &ssrlEdgeVerticalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Screen-Space Refraction" then
-                    lighting3dEdited <- ImGui.Checkbox ("Ssrr Enabled", &ssrrEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrr Intensity", &ssrrIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrr Detail", &ssrrDetail, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderInt ("Ssrr Refinements Max", &ssrrRefinementsMax, 0, 32) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrr Ray Thickness", &ssrrRayThickness, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrr Distance Cutoff", &ssrrDistanceCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrr Distance Cutoff Margin", &ssrrDistanceCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrr Edge Horizontal Margin", &ssrrEdgeHorizontalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Ssrr Edge Vertical Margin", &ssrrEdgeVerticalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssrr Enabled", &ssrrEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Intensity", &ssrrIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Detail", &ssrrDetail, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssrr Refinements Max", &ssrrRefinementsMax, 0, 32) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Ray Thickness", &ssrrRayThickness, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Distance Cutoff", &ssrrDistanceCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Distance Cutoff Margin", &ssrrDistanceCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Edge Horizontal Margin", &ssrrEdgeHorizontalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Edge Vertical Margin", &ssrrEdgeVerticalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Bloom" then
-                    lighting3dEdited <- ImGui.Checkbox ("Bloom Enabled", &bloomEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Bloom Strength", &bloomStrength, 0.0f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Bloom Threshold", &bloomThreshold, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Checkbox ("Bloom Karis Average Enabled", &bloomKarisAverageEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Bloom Filter Radius", &bloomFilterRadius, 0.0f, 0.01f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Bloom Enabled", &bloomEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Strength", &bloomStrength, 0.0f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Threshold", &bloomThreshold, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Bloom Karis Average Enabled", &bloomKarisAverageEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Filter Radius", &bloomFilterRadius, 0.0f, 0.01f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Depth of Field" then
-                    lighting3dEdited <- ImGui.Checkbox ("Depth of Field Enabled", &depthOfFieldEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Depth of Field Near Distance", &depthOfFieldNearDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Depth of Field Far Distance", &depthOfFieldFarDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat ("Depth of Field Radius", &depthOfFieldRadius, 0.0f, 20.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.Combo ("Depth of Field Focal Type", &depthOfFieldFocalType, FocalType.Names, FocalType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Depth of Field Enabled", &depthOfFieldEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Near Distance", &depthOfFieldNearDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Far Distance", &depthOfFieldFarDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Radius", &depthOfFieldRadius, 0.0f, 20.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Combo (ImGui.LabelLeft "Depth of Field Focal Type", &depthOfFieldFocalType, FocalType.Names, FocalType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if depthOfFieldFocalType = StaticFocalDistance.Enumerate then
-                        lighting3dEdited <- ImGui.SliderFloat ("Depth of Field Focal Distance", &depthOfFieldFocalDistance, 0.0f, 64.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Focal Distance", &depthOfFieldFocalDistance, 0.0f, 64.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     elif depthOfFieldFocalType = DynamicFocalDistance.Enumerate then
-                        lighting3dEdited <- ImGui.SliderFloat2 ("Depth of Field Focal Point", &depthOfFieldFocalPoint, -0.5f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat2 (ImGui.LabelLeft "Depth of Field Focal Point", &depthOfFieldFocalPoint, -0.5f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Chromatic Aberration" then
-                    lighting3dEdited <- ImGui.Checkbox ("Chromatic Aberration Enabled", &chromaticAberrationEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat3 ("Chromatic Aberration Channel Offsets", &chromaticAberrationChannelOffsets, -0.02f, 0.02f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat2 ("Chromatic Aberration Focal Point", &chromaticAberrationFocalPoint, -0.5f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Chromatic Aberration Enabled", &chromaticAberrationEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Chromatic Aberration Channel Offsets", &chromaticAberrationChannelOffsets, -0.02f, 0.02f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat2 (ImGui.LabelLeft "Chromatic Aberration Focal Point", &chromaticAberrationFocalPoint, -0.5f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if lighting3dEdited then
                     let lighting3dConfig =
                         { LightCutoffMargin = lightCutoffMargin
@@ -2244,23 +2246,23 @@ module WorldImGui =
                 let mutable filterLedgeSpans = nav3dConfig.FilterLedgeSpans
                 let mutable filterWalkableLowHeightSpans = nav3dConfig.FilterWalkableLowHeightSpans
                 let mutable partitionTypeStr = scstring nav3dConfig.PartitionType
-                if ImGui.SliderFloat ("CellSize", &cellSize, 0.01f, 1.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("CellHeight", &cellHeight, 0.01f, 1.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("AgentHeight", &agentHeight, 0.1f, 5.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("AgentRadius", &agentRadius, 0.0f, 5.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("AgentClimbMax", &agentClimbMax, 0.1f, 5.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("AgentSlopeMax", &agentSlopeMax, 1.0f, 90.0f, "%.0f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderInt ("RegionSizeMin", &regionSizeMin, 1, 150) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderInt ("RegionSizeMerge", &regionSizeMerge, 1, 150) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("EdgeLengthMax", &edgeLengthMax, 0.0f, 50.0f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("EdgeErrorMax", &edgeErrorMax, 0.1f, 3f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderInt ("VertPerPoly", &vertsPerPolygon, 3, 12) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("DetailSampleDistance", &detailSampleDistance, 0.0f, 16.0f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.SliderFloat ("DetailSampleErrorMax", &detailSampleErrorMax, 0.0f, 16.0f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.Checkbox ("FilterLowHangingObstacles", &filterLowHangingObstacles) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.Checkbox ("FilterLedgeSpans", &filterLedgeSpans) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.Checkbox ("FilterWalkableLowHeightSpans", &filterWalkableLowHeightSpans) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
-                if ImGui.BeginCombo ("ParitionType", partitionTypeStr, ImGuiComboFlags.HeightLarge) then
+                if ImGui.SliderFloat (ImGui.LabelLeft "CellSize", &cellSize, 0.01f, 1.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "CellHeight", &cellHeight, 0.01f, 1.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "AgentHeight", &agentHeight, 0.1f, 5.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "AgentRadius", &agentRadius, 0.0f, 5.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "AgentClimbMax", &agentClimbMax, 0.1f, 5.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "AgentSlopeMax", &agentSlopeMax, 1.0f, 90.0f, "%.0f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderInt (ImGui.LabelLeft "RegionSizeMin", &regionSizeMin, 1, 150) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderInt (ImGui.LabelLeft "RegionSizeMerge", &regionSizeMerge, 1, 150) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "EdgeLengthMax", &edgeLengthMax, 0.0f, 50.0f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "EdgeErrorMax", &edgeErrorMax, 0.1f, 3f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderInt (ImGui.LabelLeft "VertPerPoly", &vertsPerPolygon, 3, 12) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "DetailSampleDistance", &detailSampleDistance, 0.0f, 16.0f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.SliderFloat (ImGui.LabelLeft "DetailSampleErrorMax", &detailSampleErrorMax, 0.0f, 16.0f, "%.1f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.Checkbox (ImGui.LabelLeft "FilterLowHangingObstacles", &filterLowHangingObstacles) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.Checkbox (ImGui.LabelLeft "FilterLedgeSpans", &filterLedgeSpans) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.Checkbox (ImGui.LabelLeft "FilterWalkableLowHeightSpans", &filterWalkableLowHeightSpans) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
+                if ImGui.BeginCombo (ImGui.LabelLeft "ParitionType", partitionTypeStr, ImGuiComboFlags.HeightLarge) then
                     let partitionTypeStrs = Array.map (fun (ptv : RcPartitionType) -> ptv.Name) RcPartitionType.Values
                     for partitionTypeStr' in partitionTypeStrs do
                         if ImGui.Selectable (partitionTypeStr', (partitionTypeStr' = partitionTypeStr)) then
@@ -2299,10 +2301,10 @@ module WorldImGui =
                 ImGui.Text name
                 ImGui.Indent ()
                 ImGui.PushID name
-                let editedBold = ImGui.Checkbox (nameof Bold, &bold)
-                let editedItalic = ImGui.Checkbox (nameof Italic, &italic)
-                let editedUnderline = ImGui.Checkbox (nameof Underline, &underline)
-                let editedStrikethrough = ImGui.Checkbox (nameof Strikethrough, &strikethrough)
+                let editedBold = ImGui.Checkbox (ImGui.LabelLeft (nameof Bold), &bold)
+                let editedItalic = ImGui.Checkbox (ImGui.LabelLeft (nameof Italic), &italic)
+                let editedUnderline = ImGui.Checkbox (ImGui.LabelLeft (nameof Underline), &underline)
+                let editedStrikethrough = ImGui.Checkbox (ImGui.LabelLeft (nameof Strikethrough), &strikethrough)
                 let edited = editedBold || editedItalic || editedUnderline || editedStrikethrough
                 ImGui.PopID ()
                 ImGui.Unindent ()
