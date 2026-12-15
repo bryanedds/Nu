@@ -1799,9 +1799,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         | Left error ->
             MessageBoxOpt <- Some ("Overlayer reload error due to: " + error + "'.")
 
-    let private noteFsiSessionLateBindingTypes () =
-        let mutable noted = false
-        for assembly in FsiSession.DynamicAssemblies do
+    let private takeNewLateBindingAssemblies () =
+        FsiSession.DynamicAssemblies
+        |> Array.filter (fun assembly ->
+            let mutable noted = false
             for ty in assembly.GetTypes () do
                 if  (ty.IsSubclassOf typeof<Facet> ||
                      ty.IsSubclassOf typeof<EntityDispatcher> ||
@@ -1811,7 +1812,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     not ty.IsAbstract &&
                     FsiSessionLateBindingTypes.Add ty then
                     noted <- true
-        noted
+            noted)
 
     let private tryReloadCode initializing world =
         if World.getAllowCodeReload world then
@@ -1935,7 +1936,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         Log.info "Updating code..."
                         focusPropertyOpt None world // drop any reference to old property type
                         World.updateLateBindings initializing FsiSession.DynamicAssemblies world // replace references to old types
-                        noteFsiSessionLateBindingTypes () |> ignore<bool>
+                        takeNewLateBindingAssemblies () |> ignore<Assembly array>
                         FsiSessionHasProjectCode <- true
                         Log.info "Code updated."
                     | (Choice2Of2 exn, diags) ->
@@ -2058,10 +2059,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 if errorStr.Length > 0
                 then InteractiveOutputStr <- InteractiveOutputStr + errorStr
                 else InteractiveOutputStr <- InteractiveOutputStr + Environment.NewLine + outStr
-                if noteFsiSessionLateBindingTypes () then // make any facets or dispatchers defined by the evaluation available, as with code reloading
+                // Reapplying earlier definitions here would reinstate dispatchers the user has undone.
+                let assemblies = takeNewLateBindingAssemblies ()
+                if assemblies.Length > 0 then
                     selectEntities true Set.empty world // NOTE: makes sure old dispatcher doesn't hang around in old cached entity state.
                     focusPropertyOpt None world // drop any reference to old property type
-                    World.updateLateBindings false FsiSession.DynamicAssemblies world
+                    World.updateLateBindings false assemblies world
                 Right (if errorStr.Length > 0 then errorStr else outStr)
             | (Choice2Of2 exn, diags) ->
                 let exnStr = "Unhandled exception: " + scstring exn
