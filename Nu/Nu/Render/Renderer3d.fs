@@ -614,6 +614,48 @@ type TerrainDescriptor =
           HeightMap = this.HeightMap
           Patches = this.Patches }
 
+/// Describes a point to render over the scene from the eye, as a dot facing it.
+type [<Struct>] Point3d =
+    { Position : Vector3
+      Color : Color
+      Size : single // the dot's diameter in pixels
+      DepthTest : DepthTest }
+
+/// Describes a segment to render over the scene from the eye, as a line facing it.
+type [<Struct>] Segment3d =
+    { Segment : Segment3
+      Color : Color
+      Width : single // the line's width in pixels
+      DepthTest : DepthTest }
+
+/// Describes a triangle to render over the scene from the eye, in its color.
+type [<Struct>] Triangle3d =
+    { A : Vector3
+      B : Vector3
+      C : Vector3
+      Color : Color
+      DepthTest : DepthTest }
+
+/// Describes points to render over the scene from the eye, each as a dot facing it, in one color or a color each.
+type [<Struct>] Points3d =
+    { Position : Vector3 array
+      Color : Either<Color, Color array>
+      Size : single // the dots' diameter in pixels
+      DepthTest : DepthTest }
+
+/// Describes segments to render over the scene from the eye, each as a line facing it, in one color or a color each.
+type [<Struct>] Segments3d =
+    { Segment : Segment3 array
+      Color : Either<Color, Color array>
+      Width : single // the lines' width in pixels
+      DepthTest : DepthTest }
+
+/// Describes triangles to render over the scene from the eye, in one color or a color each.
+type [<Struct>] Triangles3d =
+    { Vertices : Vector3 array // every three vertices make a triangle
+      Color : Either<Color, Color array>
+      DepthTest : DepthTest }
+
 /// An internally cached billboard used to reduce GC promotion or pressure.
 type CachedBillboardMessage =
     { mutable CachedBillboardMatrix : Matrix4x4
@@ -1373,6 +1415,12 @@ type RenderMessage3d =
     | RenderCachedAnimatedModel of CachedAnimatedModelMessage
     | RenderCachedAnimatedModelSurface of CachedAnimatedModelSurfaceMessage
     | RenderTerrain of RenderTerrain
+    | RenderPoint3d of Point3d
+    | RenderPoints3d of Points3d
+    | RenderSegment3d of Segment3d
+    | RenderSegments3d of Segments3d
+    | RenderTriangle3d of Triangle3d
+    | RenderTriangles3d of Triangles3d
     | RenderEmptyPass of RenderPass
     | RenderKeptShadowPass of RenderPass
     | ConfigureLighting3d of Lighting3dConfig
@@ -1608,6 +1656,8 @@ type [<ReferenceEquality>] private RenderTasks =
       SurfaceWeathers : RenderSurfaceWeather List
       Lightnings : RenderLightning List
       Waters : RenderWater List
+      Segments3d : Dictionary<DepthTest, Segment3dStruct List> // points as well, each a segment whose ends meet
+      Triangles3d : Dictionary<DepthTest, Triangle3dStruct List>
       LightProbes : Dictionary<uint64, struct (bool * Vector3 * Color * single * Box3)>
       LightMapFilePathOpts : Dictionary<uint64, string option>
       LightMaps : SortableLightMap List
@@ -1637,6 +1687,8 @@ type [<ReferenceEquality>] private RenderTasks =
           SurfaceWeathers = List ()
           Lightnings = List ()
           Waters = List ()
+          Segments3d = Dictionary HashIdentity.Structural
+          Triangles3d = Dictionary HashIdentity.Structural
           LightProbes = Dictionary HashIdentity.Structural
           LightMapFilePathOpts = Dictionary HashIdentity.Structural
           LightMapRenders = HashSet HashIdentity.Structural
@@ -1667,6 +1719,8 @@ type [<ReferenceEquality>] private RenderTasks =
         renderTasks.SurfaceWeathers.Clear ()
         renderTasks.Lightnings.Clear ()
         renderTasks.Waters.Clear ()
+        for entry in renderTasks.Segments3d do entry.Value.Clear ()
+        for entry in renderTasks.Triangles3d do entry.Value.Clear ()
         if lightProbesIncluded then
             renderTasks.LightProbes.Clear ()
             renderTasks.LightMapFilePathOpts.Clear ()
@@ -2122,8 +2176,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           SurfaceDecalAttachments : SurfaceDecalAttachments
           mutable PrecipitationPipeline : PrecipitationPipeline
           mutable SurfaceWeatherPipeline : SurfaceWeatherPipeline
-          mutable LightningPipeline : LightningPipeline
           SurfaceWeatherAttachments : SurfaceWeatherAttachments
+          mutable LightningPipeline : LightningPipeline
+          mutable Segment3dPipeline : Segment3dStruct Primitive3dPipeline
+          mutable Triangle3dPipeline : Triangle3dStruct Primitive3dPipeline
           ObstructionColorTexture : Texture
           ObstructionDepthTexture : Texture
           mutable ObstructionOpt : struct (Matrix4x4 * single) voption // flipped matrix and depth span
@@ -3527,6 +3583,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Pipeline.reloadShaders renderer.PrecipitationPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.SurfaceWeatherPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.LightningPipeline.Pipeline renderer.VulkanContext
+        Pipeline.reloadShaders renderer.Segment3dPipeline.Pipeline renderer.VulkanContext
+        Pipeline.reloadShaders renderer.Triangle3dPipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.IrradiancePipeline.Pipeline renderer.VulkanContext
         Pipeline.reloadShaders renderer.EnvironmentFilterPipeline.Pipeline renderer.VulkanContext
         PhysicallyBased.reloadPhysicallyBasedShaders renderer.PhysicallyBasedPipelines renderer.VulkanContext
@@ -4440,6 +4498,22 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // mark patch geometry as utilized regardless of visibility (to keep it from being destroyed)
         renderer.TerrainGeometriesUtilized.Add geometryDescriptor |> ignore<bool>
 
+    static member private getPrimitives3d depthTest (primitives : Dictionary<DepthTest, 'p List>) =
+        match primitives.TryGetValue depthTest with
+        | (true, primitiveList) -> primitiveList
+        | (false, _) ->
+            let primitiveList = List ()
+            primitives.Add (depthTest, primitiveList)
+            primitiveList
+
+    static member private getPrimitives3dCount primitiveCount (color : Either<Color, Color array>) =
+        match color with
+        | Left _ -> primitiveCount
+        | Right colors ->
+            if colors.Length <> primitiveCount then
+                Log.warnOnce "Primitive color array differs in length from its primitives; drawing only as many as both have."
+            min primitiveCount colors.Length
+
     static member private categorize
         frustumInterior
         frustumExterior
@@ -4618,6 +4692,42 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | RenderTerrain rt ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks rt.RenderPass renderer
                 VulkanRenderer3d.categorizeTerrain (frustumInterior, frustumExterior, rt.Visible, rt.TerrainDescriptor, rt.RenderPass, renderTasks, renderer)
+            | RenderPoint3d rp ->
+                let renderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+                let segments = VulkanRenderer3d.getPrimitives3d rp.DepthTest renderTasks.Segments3d
+                segments.Add (Segment3dStruct (start = rp.Position, width = rp.Size, stop = rp.Position, color = rp.Color.V4))
+            | RenderPoints3d rp ->
+                let renderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+                let segments = VulkanRenderer3d.getPrimitives3d rp.DepthTest renderTasks.Segments3d
+                let count = VulkanRenderer3d.getPrimitives3dCount rp.Position.Length rp.Color
+                for i in 0 .. dec count do
+                    let color = match rp.Color with Left color -> color | Right colors -> colors[i]
+                    segments.Add (Segment3dStruct (start = rp.Position[i], width = rp.Size, stop = rp.Position[i], color = color.V4))
+            | RenderSegment3d rs ->
+                let renderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+                let segments = VulkanRenderer3d.getPrimitives3d rs.DepthTest renderTasks.Segments3d
+                segments.Add (Segment3dStruct (start = rs.Segment.A, width = rs.Width, stop = rs.Segment.B, color = rs.Color.V4))
+            | RenderSegments3d rs ->
+                let renderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+                let segments = VulkanRenderer3d.getPrimitives3d rs.DepthTest renderTasks.Segments3d
+                let count = VulkanRenderer3d.getPrimitives3dCount rs.Segment.Length rs.Color
+                for i in 0 .. dec count do
+                    let color = match rs.Color with Left color -> color | Right colors -> colors[i]
+                    segments.Add (Segment3dStruct (start = rs.Segment[i].A, width = rs.Width, stop = rs.Segment[i].B, color = color.V4))
+            | RenderTriangle3d rt ->
+                let renderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+                let triangles = VulkanRenderer3d.getPrimitives3d rt.DepthTest renderTasks.Triangles3d
+                triangles.Add (Triangle3dStruct (a = rt.A, b = rt.B, c = rt.C, color = rt.Color.V4))
+            | RenderTriangles3d rt ->
+                let renderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
+                let triangles = VulkanRenderer3d.getPrimitives3d rt.DepthTest renderTasks.Triangles3d
+                if rt.Vertices.Length % 3 <> 0 then
+                    Log.warnOnce "Triangle vertex count isn't a multiple of three; dropping the vertices left over."
+                let count = VulkanRenderer3d.getPrimitives3dCount (rt.Vertices.Length / 3) rt.Color
+                for i in 0 .. dec count do
+                    let color = match rt.Color with Left color -> color | Right colors -> colors[i]
+                    let v = i * 3
+                    triangles.Add (Triangle3dStruct (a = rt.Vertices[v], b = rt.Vertices[v + 1], c = rt.Vertices[v + 2], color = color.V4))
             | RenderEmptyPass renderPass ->
                 VulkanRenderer3d.registerPass renderPass renderer
                 if VulkanRenderer3d.isStaticShadowPass renderPass then
@@ -5360,6 +5470,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Pipeline.beginFrame renderer.PrecipitationPipeline.Pipeline
         Pipeline.beginFrame renderer.SurfaceWeatherPipeline.Pipeline
         Pipeline.beginFrame renderer.LightningPipeline.Pipeline
+        Pipeline.beginFrame renderer.Segment3dPipeline.Pipeline
+        Pipeline.beginFrame renderer.Triangle3dPipeline.Pipeline
         Pipeline.beginFrame renderer.IrradiancePipeline.Pipeline
         Pipeline.beginFrame renderer.EnvironmentFilterPipeline.Pipeline
         PhysicallyBased.beginPhysicallyBasedPipelines renderer.PhysicallyBasedPipelines
@@ -7681,7 +7793,27 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     toneMappingTexture renderer.UnfilteredSampler gammaCorrectionTexture geometryResolution
                     renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGammaCorrectionPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gammaCorrectionTexture renderer.VulkanContext.RenderCommandBuffer
+
+                // draw triangles then points and segments over the scene, after its post-processing so that their
+                // colors stay as given
+                let segments = renderTasks.Segments3d
+                let triangles = renderTasks.Triangles3d
+                let mutable primitivesExist = false
+                for entry in segments do if entry.Value.Count > 0 then primitivesExist <- true
+                for entry in triangles do if entry.Value.Count > 0 then primitivesExist <- true
+                if primitivesExist then
+                    Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite gammaCorrectionTexture renderer.VulkanContext.RenderCommandBuffer
+                    Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
+                    Primitive3d.drawTriangles3d
+                        view geometryProjection triangles gammaCorrectionTexture depthBufferTexture geometryResolution
+                        renderer.RenderPassIndex renderer.Triangle3dPipeline renderer.VulkanContext
+                    Primitive3d.drawSegments3d
+                        view geometryProjection segments gammaCorrectionTexture depthBufferTexture geometryResolution
+                        renderer.RenderPassIndex renderer.Segment3dPipeline renderer.VulkanContext
+                    Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
+                    Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gammaCorrectionTexture renderer.VulkanContext.RenderCommandBuffer
                 gammaCorrectionTexture
+
             else toneMappingTexture
 
         // blit from intermediate texture to target image with filtering when extents don't match. Geometry is rendered
@@ -7933,6 +8065,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // create lightning pipeline
         let lightningPipeline = Weather.createLightningPipeline compositionTexture.ImageFormat depthBufferTexture.ImageFormat context
+
+        // create point, segment, and triangle pipelines, drawing over the gamma-corrected scene
+        let gammaCorrectionTexture = physicallyBasedAttachments.GammaCorrectionAttachment
+        let segment3dPipeline = Primitive3d.createSegment3dPipeline gammaCorrectionTexture.ImageFormat depthBufferTexture.ImageFormat context
+        let triangle3dPipeline = Primitive3d.createTriangle3dPipeline gammaCorrectionTexture.ImageFormat depthBufferTexture.ImageFormat context
 
         // create irradiance pipeline
         let irradianceFormat = Rgba16f
@@ -8190,8 +8327,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               SurfaceDecalAttachments = surfaceDecalAttachments
               PrecipitationPipeline = precipitationPipeline
               SurfaceWeatherPipeline = surfaceWeatherPipeline
-              LightningPipeline = lightningPipeline
               SurfaceWeatherAttachments = surfaceWeatherAttachments
+              LightningPipeline = lightningPipeline
+              Segment3dPipeline = segment3dPipeline
+              Triangle3dPipeline = triangle3dPipeline
               ObstructionColorTexture = obstructionColorTexture
               ObstructionDepthTexture = obstructionDepthTexture
               ObstructionOpt = ValueNone
@@ -8317,8 +8456,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Decal.destroySurfaceDecalAttachments renderer.SurfaceDecalAttachments renderer.VulkanContext
             Weather.destroyPrecipitationPipeline renderer.PrecipitationPipeline renderer.VulkanContext
             Weather.destroySurfaceWeatherPipeline renderer.SurfaceWeatherPipeline renderer.VulkanContext
-            Weather.destroyLightningPipeline renderer.LightningPipeline renderer.VulkanContext
             Weather.destroySurfaceWeatherAttachments renderer.SurfaceWeatherAttachments renderer.VulkanContext
+            Weather.destroyLightningPipeline renderer.LightningPipeline renderer.VulkanContext
+            Primitive3d.destroyPipeline renderer.Segment3dPipeline renderer.VulkanContext
+            Primitive3d.destroyPipeline renderer.Triangle3dPipeline renderer.VulkanContext
             Texture.destroy renderer.ObstructionColorTexture renderer.VulkanContext
             Texture.destroy renderer.ObstructionDepthTexture renderer.VulkanContext
             Atmosphere.destroyAtmosphereLookups renderer.AtmosphereLookups renderer.VulkanContext

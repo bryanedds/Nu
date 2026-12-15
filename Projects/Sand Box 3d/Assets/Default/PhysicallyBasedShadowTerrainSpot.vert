@@ -16,7 +16,7 @@ struct Eye3dStruct
 
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 
-layout(set = 3, binding = 0, std430) readonly buffer TerrainVerticesBuffer { float terrainVertices[]; };
+layout(set = 3, binding = 0) readonly buffer TerrainVerticesBuffer { float terrainVertices[]; };
 
 layout(push_constant) uniform TerrainMorphConstants
 {

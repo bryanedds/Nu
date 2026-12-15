@@ -15,7 +15,6 @@ open FSharp.NativeInterop
 open FSharp.Reflection
 open DotRecast.Recast
 open ImGuiNET
-open JoltPhysicsSharp
 open Prime
 #nowarn "52" // for use of Enumerate calls
 
@@ -75,44 +74,34 @@ module WorldImGui =
                         | Some _ | None -> None
                     with _ -> None
 
-        /// Render circles via ImGui in the current eye 2d space, computing color as specified.
-        static member imGuiCircles2dPlus absolute (positions : Vector2 seq) radius filled (computeColor : Vector2 -> Color) (world : World) =
+        /// Render circles via ImGui in the current eye 2d space in the given color.
+        static member imGuiCircles2d absolute (positions : Vector2 seq) radius filled (color : Color) (world : World) =
             let drawList = ImGui.GetBackgroundDrawList ()
             let radiusInner = ImGui.Size2dToInner (world.WindowViewport, v2Dup radius)
             for position in positions do
-                let color = computeColor position
                 let positionInner = ImGui.Position2dToInner (absolute, world.Eye2dCenter, world.Eye2dSize, world.WindowViewport, position)
                 if filled
                 then drawList.AddEllipseFilled (positionInner, radiusInner, color.Abgr)
                 else drawList.AddEllipse (positionInner, radiusInner, color.Abgr)
 
-        /// Render circles via ImGui in the current eye 2d space.
-        static member imGuiCircles2d absolute position radius filled color world =
-            World.imGuiCircles2dPlus absolute position radius filled (constant color) world
-
-        /// Render a circle via ImGui in the current eye 3d space.
+        /// Render a circle via ImGui in the current eye 2d space.
         static member imGuiCircle2d absolute position radius filled color world =
             World.imGuiCircles2d absolute (SArray.singleton position) radius filled color world
 
-        /// Render segments via ImGui in the current eye 2d space, computing color as specified.
-        static member imGuiSegments2dPlus absolute (segments : struct (Vector2 * Vector2) seq) thickness (computeColor : struct (Vector2 * Vector2) -> Color) (world : World) =
+        /// Render segments via ImGui in the current eye 2d space in the given color.
+        static member imGuiSegments2d absolute (segments : struct (Vector2 * Vector2) seq) thickness (color : Color) (world : World) =
             let drawList = ImGui.GetBackgroundDrawList ()
             for struct (start, stop) in segments do
-                let color = computeColor struct (start, stop)
                 let startInner = ImGui.Position2dToInner (absolute, world.Eye2dCenter, world.Eye2dSize, world.WindowViewport, start)
                 let stopInner = ImGui.Position2dToInner (absolute, world.Eye2dCenter, world.Eye2dSize, world.WindowViewport, stop)
                 drawList.AddLine (startInner, stopInner, color.Abgr, thickness)
-
-        /// Render segments via ImGui in the current eye 2d space.
-        static member imGuiSegments2d absolute segments thickness color world =
-            World.imGuiSegments2dPlus absolute segments thickness (constant color) world
 
         /// Render a segment via ImGui in the current eye 2d space.
         static member imGuiSegment2d absolute segment thickness color world =
             World.imGuiSegments2d absolute (SArray.singleton segment) thickness color world
 
-        /// Render circles via ImGui in the current eye 3d space, computing color as specified.
-        static member imGuiCircles3dPlus (positions : Vector3 seq) radius filled (computeColor : Vector3 -> Color) (world : World) =
+        /// Render circles via ImGui in the current eye 3d space in the given color.
+        static member imGuiCircles3d (positions : Vector3 seq) radius filled (color : Color) (world : World) =
             let drawList = ImGui.GetBackgroundDrawList ()
             let windowPosition = ImGui.GetWindowPos ()
             let windowSize = ImGui.GetWindowSize ()
@@ -123,22 +112,17 @@ module WorldImGui =
             let viewport = world.WindowViewport
             for position in positions do
                 if frustumView.Contains position = ContainmentType.Contains then
-                    let color = computeColor position
                     let positionInner = ImGui.Position3dToInner (windowPosition, windowSize, viewProjection, viewport, position)
                     if filled
                     then drawList.AddCircleFilled (positionInner, radius, color.Abgr)
                     else drawList.AddCircle (positionInner, radius, color.Abgr)
 
-        /// Render circles via ImGui in the current eye 3d space.
-        static member imGuiCircles3d position radius filled color world =
-            World.imGuiCircles3dPlus position radius filled (constant color) world
-
         /// Render a circle via ImGui in the current eye 3d space.
         static member imGuiCircle3d position radius filled color world =
             World.imGuiCircles3d (SArray.singleton position) radius filled color world
 
-        /// Render segments via ImGui in the current eye 3d space, computing color as specified.
-        static member imGuiSegments3dPlus (segments : Segment3 seq) thickness (computeColor : Segment3 -> Color) (world : World) =
+        /// Render segments via ImGui in the current eye 3d space in the given color.
+        static member imGuiSegments3d (segments : Segment3 seq) thickness (color : Color) (world : World) =
             let drawList = ImGui.GetBackgroundDrawList ()
             let windowPosition = ImGui.GetWindowPos ()
             let windowSize = ImGui.GetWindowSize ()
@@ -150,15 +134,10 @@ module WorldImGui =
             for segment in segments do
                 match Math.TryUnionSegmentAndFrustum (segment, frustumView) with
                 | Some segment' ->
-                    let color = computeColor segment'
                     let startInner = ImGui.Position3dToInner (windowPosition, windowSize, viewProjection, viewport, segment'.A)
                     let stopInner = ImGui.Position3dToInner (windowPosition, windowSize, viewProjection, viewport, segment'.B)
                     drawList.AddLine (startInner, stopInner, color.Abgr, thickness)
                 | None -> ()
-
-        /// Render segments via ImGui in the current eye 3d space.
-        static member imGuiSegments3d segments thickness color world =
-            World.imGuiSegments3dPlus segments thickness (constant color) world
 
         /// Render a segment via ImGui in the current eye 3d space.
         static member imGuiSegment3d segment thickness color world =
@@ -2321,84 +2300,3 @@ module WorldImGui =
                  | None -> false) ->
                 (false, false, value) // hides character properties unless is character body type
             | _ -> World.imGuiEditPropertyGeneralized name ty value context world
-
-/// Override of Jolt DebugRenderer to render to ImGui.
-type JoltDebugRendererImGui () =
-    inherit DebugRenderer ()
-
-    let segments = Dictionary<Color, Segment3 List> ()
-
-    override this.DrawLine (start, stop, color) =
-        let color = Color (color.ToVector4 ())
-        let segment = Segment3 (start, stop)
-        let magMaxSquared =
-            Constants.Render.Body3dSegmentRenderMagnitudeMax *
-            Constants.Render.Body3dSegmentRenderMagnitudeMax
-        if segment.MagnitudeSquared < magMaxSquared then
-            match segments.TryGetValue color with
-            | (true, segmentList) -> segmentList.Add segment
-            | (false, _) ->
-                let segmentList = List ()
-                segmentList.Add segment
-                segments.Add (color, segmentList)
-
-    override this.DrawText3D (_, _, _, _) =
-        () // TODO: implement.
-
-    /// Actually render all the stored drawing commands that are within the given distance of the eye.
-    member this.Flush (segmentDistanceMax : single, world : World) =
-        let distanceMaxSquared = segmentDistanceMax * segmentDistanceMax
-        for struct (color, segmentList) in segments.Pairs' do
-            let segmentsNear = segmentList |> Seq.filter (fun segment -> ((segment.A + segment.Vector * 0.5f) - world.Eye3dCenter).MagnitudeSquared < distanceMaxSquared)
-            World.imGuiSegments3d segmentsNear 1.0f color world
-            segmentList.Clear ()
-        this.NextFrame ()
-
-/// More ImGui functions for the world.
-[<AutoOpen>]
-module WorldImGui2 =
-    type World with
-
-        /// Render the 2D physics via ImGui.
-        static member imGuiRenderPhysics2d world =
-            let segments = Dictionary<Color, struct (Vector2 * Vector2) List> ()
-            let circles = Dictionary<struct (Color * single), Vector2 List> ()
-            let physicsEngine2d = World.getPhysicsEngine2d world
-            let renderContext = World.makePhysicsEngine2dRenderContext segments circles world
-            physicsEngine2d.TryRender renderContext
-            for struct (color, segmentList) in segments.Pairs' do
-                World.imGuiSegments2d false segmentList 1.0f color world
-                segmentList.Clear ()
-            for struct (struct (color, radius), circleList) in circles.Pairs' do
-                World.imGuiCircles2d false circleList radius false color world
-                circleList.Clear ()
-
-        /// Render the 3D physics via ImGui using the given settings, rendering bodies within the given distance of
-        /// the eye, and optionally rendering height fields.
-        static member imGuiRenderPhysics3dPlus (settings : DrawSettings) (distanceMax : single) heightFieldsRendered world =
-            match World.getRendererPhysics3dOpt world with
-            | Some debugRenderer ->
-                let physicsEngine3d = World.getPhysicsEngine3d world
-                let joltRenderer = debugRenderer :?> JoltDebugRendererImGui
-                let renderContext =
-                    { DebugRenderer = joltRenderer
-                      DrawSettings = settings
-                      EyeCenter = world.Eye3dCenter
-                      EyeFrustum = world.Eye3dFrustumView
-                      RenderDistanceMax = distanceMax
-                      HeightFieldsRendered = heightFieldsRendered }
-                physicsEngine3d.TryRender renderContext
-
-                // segments of bodies are allowed past the body distance in proportion to the default distances so
-                // that bodies near the edge of the distance aren't cut off
-                let segmentDistanceMax =
-                    distanceMax *
-                    Constants.Render.Body3dSegmentRenderDistanceMax /
-                    Constants.Render.Body3dRenderDistanceMax
-                joltRenderer.Flush (segmentDistanceMax, world)
-
-            | None -> ()
-
-        /// Render the 3D physics via ImGui using the given settings.
-        static member imGuiRenderPhysics3d (settings : DrawSettings) world =
-            World.imGuiRenderPhysics3dPlus settings Constants.Render.Body3dRenderDistanceMax false world

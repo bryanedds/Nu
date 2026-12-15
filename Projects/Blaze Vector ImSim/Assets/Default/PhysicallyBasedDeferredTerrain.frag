@@ -45,7 +45,7 @@ layout(set = 2, binding = 3) uniform sampler materialRepeatMirrorSampler;
 layout(set = 2, binding = 4) uniform sampler materialClampToEdge;
 layout(set = 2, binding = 5) uniform sampler materialClampToBorder;
 
-layout(set = 3, binding = 0, std430) readonly buffer TerrainVerticesBuffer { float terrainVertices[]; };
+layout(set = 3, binding = 0) readonly buffer TerrainVerticesBuffer { float terrainVertices[]; };
 
 layout(location = 0) in vec4 position;
 layout(location = 1) in vec2 texCoords;

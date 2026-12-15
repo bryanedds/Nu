@@ -242,7 +242,8 @@ type BlockMapDispatcher () =
 
             // draw grid line segments
             let gridColor = Color (64uy, 64uy, 64uy, 255uy) // TODO: make constant.
-            World.imGuiSegments3d segments 1.0f gridColor world
+            World.renderSegments3d { Segment = segments; Color = Left (gridColor.WithA8 128uy); Width = 1.0f; DepthTest = LessThanOrEqualTest } world
+            World.renderSegments3d { Segment = segments; Color = Left (gridColor.WithA8 48uy); Width = 1.0f; DepthTest = AlwaysPassTest } world
 
             // edit block editor
             if ImGui.Begin ("Block Editor", ImGuiWindowFlags.NoNav) then

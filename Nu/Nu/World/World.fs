@@ -746,7 +746,7 @@ module WorldModule4 =
             let imGui = ImGui (false, windowViewport.Bounds.Size)
             let physicsEngine2d = plugin.MakePhysicsEngine2d ()
             let physicsEngine3d = JoltPhysicsEngine.make Constants.Physics.GravityDefault
-            let joltDebugRendererImGuiOpt = new JoltDebugRendererImGui ()
+            let joltDebugRenderer3d = new JoltDebugRenderer3d ()
             let rendererProcess =
                 if Constants.Engine.RunSynchronously
                 then RendererInline windowProperties :> RendererProcess
@@ -773,7 +773,7 @@ module WorldModule4 =
             // make the world record
             World.makePlus
                 tryMakeEditContext plugin eventGraph jobGraph geometryViewport windowViewport lateBindingsInstances quadtree octree config (Some sdlDeps)
-                imGui physicsEngine2d physicsEngine3d (Some joltDebugRendererImGuiOpt) rendererProcess audioPlayer cursorClient activeGameDispatcher (Some windowSize)
+                imGui physicsEngine2d physicsEngine3d (Some joltDebugRenderer3d) rendererProcess audioPlayer cursorClient activeGameDispatcher (Some windowSize)
 
         /// Run the game engine, initializing dependencies as indicated by WorldConfig, and returning exit code upon
         /// termination.

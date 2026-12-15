@@ -365,7 +365,8 @@ module WorldScreenModule =
                         | ValueSome physicallyBasedModel ->
                             for surface in physicallyBasedModel.Surfaces do
                                 if bounds.Size.Magnitude < Constants.Nav.Bounds3dMagnitudeMax then
-                                    Choice2Of3 (bounds, affineMatrix, surface)
+                                    let surfaceMatrix = if surface.SurfaceMatrixIsIdentity then affineMatrix else surface.SurfaceMatrix * affineMatrix
+                                    Choice2Of3 (bounds, surfaceMatrix, surface)
                                 else
                                     Log.warn "Navigation shape bounds magnitude exceeded maximum; ignoring."
                         | ValueNone -> ()
@@ -383,7 +384,7 @@ module WorldScreenModule =
                         | ValueSome heightMap -> Choice3Of3 (bounds, heightMap)
                         | ValueNone -> ()]
 
-        static member internal trySaveNav3dMesh (navBuilderResultData : NavBuilderResultData) dtNavMesh filePathOpt =
+        static member internal trySaveNav3dMesh (navDataCached : NavDataCached) dtNavMesh filePathOpt =
             try match filePathOpt with
                 | Some filePath ->
                     if File.Exists filePath then File.SetAttributes (filePath, FileAttributes.None)
@@ -391,10 +392,10 @@ module WorldScreenModule =
                     use reader = new BinaryWriter (file)
                     let dtMeshSetReader = new DtMeshSetWriter ()
                     dtMeshSetReader.Write (reader, dtNavMesh, RcByteOrder.LITTLE_ENDIAN, true)
-                    let prettyPrinter = (SyntaxAttribute.defaultValue typeof<NavBuilderResultData>).PrettyPrinter
+                    let prettyPrinter = (SyntaxAttribute.defaultValue typeof<NavDataCached>).PrettyPrinter
                     let filePathNbrd = PathF.ChangeExtension (filePath, ".nbrd")
                     if File.Exists filePathNbrd then File.SetAttributes (filePathNbrd, FileAttributes.None)
-                    File.WriteAllText (filePathNbrd, PrettyPrinter.prettyPrint (scstring navBuilderResultData) prettyPrinter)
+                    File.WriteAllText (filePathNbrd, PrettyPrinter.prettyPrint (scstring navDataCached) prettyPrinter)
                 | None -> ()
             with exn -> Log.warn ("Failed to save nav mesh due to: " + scstring exn)
 
@@ -509,7 +510,6 @@ module WorldScreenModule =
                 let rcBuilder = RcBuilder ()
                 let rcBuilderResult = rcBuilder.Build (geomProvider, rcBuilderConfig, false)
                 if notNull rcBuilderResult.MeshDetail then
-                    let navBuilderResultData = NavBuilderResultData.make rcBuilderResult
                     let dtCreateParams = DemoNavMeshBuilder.GetNavMeshCreateParams (geomProvider, config.CellSize, config.CellHeight, config.AgentHeight, config.AgentRadius, config.AgentClimbMax, rcBuilderResult)
                     match DtNavMeshBuilder.CreateNavMeshData dtCreateParams with
                     | null -> None // some sort of argument issue
@@ -517,9 +517,10 @@ module WorldScreenModule =
                         DemoNavMeshBuilder.UpdateAreaAndFlags dtMeshData |> ignore<DtMeshData> // ignoring flow-syntax
                         let dtNavMesh = DtNavMesh ()
                         if dtNavMesh.Init (dtMeshData, 6, 0) = DtStatus.DT_SUCCESS then // TODO: introduce constant?
-                            World.trySaveNav3dMesh navBuilderResultData dtNavMesh filePathOpt
+                            let navDataCached = NavDataCached.make dtNavMesh
+                            World.trySaveNav3dMesh navDataCached dtNavMesh filePathOpt
                             let dtQuery = DtNavMeshQuery dtNavMesh
-                            Some (filePathOpt, navBuilderResultData, dtNavMesh, dtQuery)
+                            Some (filePathOpt, navDataCached, dtNavMesh, dtQuery)
                         else None
                 else None // null seems to be an indication of a nav mesh build failure
 
@@ -534,8 +535,8 @@ module WorldScreenModule =
                     let dtNavMesh = dtMeshSetReader.Read (reader, 6) // TODO: introduce constant?
                     let dtQuery = DtNavMeshQuery dtNavMesh
                     let filePathNbrd = PathF.ChangeExtension (filePath, ".nbrd")
-                    let navBuilderResultData = filePathNbrd |> File.ReadAllText |> scvalue<NavBuilderResultData>
-                    Some (Some filePath, navBuilderResultData, dtNavMesh, dtQuery)
+                    let navDataCached = filePathNbrd |> File.ReadAllText |> scvalue<NavDataCached>
+                    Some (Some filePath, navDataCached, dtNavMesh, dtQuery)
                 with exn ->
                     Log.warn ("Failed to load nav mesh due to: " + scstring exn)
                     None

@@ -467,6 +467,7 @@ module Render =
     let [<Literal>] Body3dSegmentRenderMagnitudeMax = 48.0f
     let [<Literal>] Body3dSegmentRenderDistanceMax = 40.0f
     let [<Literal>] Body3dRenderDistanceMax = 32.0f
+    let [<Uniform>] Body2dRenderElevation = Single.MaxValue // draws 2d bodies over everything else.
 
 [<RequireQualifiedAccess>]
 module Environment =
@@ -572,6 +573,9 @@ module Physics =
 module Nav =
     
     let [<Literal>] Bounds3dMagnitudeMax = 256.0f
+    let [<Literal>] Mesh3dRenderAlpha = 0.35f // the opacity of a nav mesh's triangles as they're rendered.
+    let [<Literal>] Mesh3dBorderRenderAlpha = 0.85f // the opacity of a nav mesh's borders as they're rendered.
+    let [<Literal>] Mesh3dBorderRenderWidth = 2.0f // the width in pixels of a nav mesh's borders as they're rendered.
 
 [<RequireQualifiedAccess>]
 module Lens =
@@ -660,6 +664,8 @@ module Paths =
     let [<Literal>] SpriteSingletonShaderFilePath = "Assets/Default/SpriteSingleton"
     let [<Literal>] SpriteBatchShaderFilePath = "Assets/Default/SpriteBatch"
     let [<Literal>] ContourShaderFilePath = "Assets/Default/Contour"
+    let [<Literal>] Segment2dShaderFilePath = "Assets/Default/Segment2d"
+    let [<Literal>] Triangle2dShaderFilePath = "Assets/Default/Triangle2d"
     let [<Literal>] SkyBoxShaderFilePath = "Assets/Default/SkyBox"
     let [<Literal>] AtmosphereTransmittanceShaderFilePath = "Assets/Default/AtmosphereTransmittance"
     let [<Literal>] AtmosphereMultiScatteringShaderFilePath = "Assets/Default/AtmosphereMultiScattering"
@@ -668,6 +674,8 @@ module Paths =
     let [<Literal>] PrecipitationShaderFilePath = "Assets/Default/Precipitation"
     let [<Literal>] SurfaceWeatherShaderFilePath = "Assets/Default/SurfaceWeather"
     let [<Literal>] LightningShaderFilePath = "Assets/Default/Lightning"
+    let [<Literal>] Segment3dShaderFilePath = "Assets/Default/Segment3d"
+    let [<Literal>] Triangle3dShaderFilePath = "Assets/Default/Triangle3d"
     let [<Literal>] IrradianceShaderFilePath = "Assets/Default/Irradiance"
     let [<Literal>] EnvironmentFilterShaderFilePath = "Assets/Default/EnvironmentFilter"
     let [<Literal>] PhysicallyBasedShadowStaticPointShaderFilePath = "Assets/Default/PhysicallyBasedShadowStaticPoint"

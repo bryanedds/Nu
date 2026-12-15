@@ -4328,14 +4328,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let focused = ImGui.IsWindowFocused () || not (ImGui.IsWindowFocused ImGuiFocusedFlags.AnyWindow)
             if focused && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some "Viewport"
 
+            // viewport manipulation
             if not ViewMode.IsCaptureMode then
 
                 // physics debug rendering
                 if PhysicsDebugRendering3d then
                     let mutable settings3d = DrawSettings (DrawShapeWireframe = true)
-                    World.imGuiRenderPhysics3dPlus settings3d PhysicsDebugRenderingDistance3d PhysicsDebugRenderingHeightMaps3d world
+                    World.renderPhysics3d settings3d PhysicsDebugRenderingDistance3d PhysicsDebugRenderingHeightMaps3d world
                 if PhysicsDebugRendering2d then
-                    World.imGuiRenderPhysics2d world
+                    World.renderPhysics2d world
 
                 // user-defined viewport manipulation
                 let windowViewport = world.WindowViewport
@@ -4631,6 +4632,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ManipulationOperation <- OPERATION.TRANSLATE
                 ManipulationActive <- false
 
+        // fin
         ImGui.End ()
 
     let private imGuiOutputText (name : string) (text : string) toBottom =
