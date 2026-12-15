@@ -286,6 +286,7 @@
         [UserDefinedSetting7Opt [Some 0]]]]]
      [[FoliageDispatcher
        [[BrightnessVariation 0.5]
+        [CastShadow True]
         [ControlImageOpt
          [Some [Gameplay FoliageControlUncompressed]]]
         [Density 0.01]
