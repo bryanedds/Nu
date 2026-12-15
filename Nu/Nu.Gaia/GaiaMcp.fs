@@ -55,8 +55,9 @@ type [<SymbolicExpansion>] McpSettings =
       ExecuteEnabled : bool
       ToolsDisabled : string Set
       ClientsApproved : string Set
-      ChatViaApi : bool // NOTE: false for Claude Code through its agent, true for the Anthropic API.
+      ChatViaApi : bool // NOTE: false for a local agent, true for the Anthropic API.
       ChatAgentCommand : string
+      ChatExecutablePaths : Map<string, string>
       ChatModel : string
       ChatApiKey : string // NOTE: as protectSecret gives it; empty when none was entered; ANTHROPIC_API_KEY takes precedence.
       ChatServers : ChatServer list }
@@ -80,7 +81,8 @@ type [<SymbolicExpansion>] McpSettings =
           ClientsApproved = Set.empty
           ChatViaApi = false
           ChatAgentCommand = Constants.Gaia.ChatAgentCommandDefault
-          ChatModel = Constants.Gaia.ChatModelDefault
+          ChatExecutablePaths = Map.empty
+          ChatModel = Constants.Gaia.ChatApiModelDefault
           ChatApiKey = ""
           ChatServers = [] }
 

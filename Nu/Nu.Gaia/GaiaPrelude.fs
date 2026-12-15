@@ -247,7 +247,7 @@ module McpArguments =
 
     /// The arguments of an MCP tool that posts a message to the chat.
     type PostMessage =
-        { [<Description "The message to post to Gaia's Chat window, where the user and Gaia's Claude see it.">] Text : string }
+        { [<Description "The message to post to Gaia's Chat window, where the user and Gaia's chat agent see it.">] Text : string }
 
     /// The arguments of an MCP tool that evaluates F# code.
     type Code =

@@ -18,10 +18,29 @@ open ModelContextProtocol.Protocol
 open Prime
 open Nu
 
+/// Only the ACP decoder needs to know the protocol's names for these settings.
+[<RequireQualifiedAccess>]
+type ChatSetting =
+    | Model
+    | Effort
+
+/// A selection for the next turn. Past replies carry their own confirmed values.
+type ChatChoice =
+    { Setting : ChatSetting
+      Requested : string
+      DefaultValue : string
+      Options : string array }
+
+/// A successful turn can clear its own draft. Only a failed turn warrants a login check.
+/// Stopping a turn leaves the draft alone and publishes neither result.
+type AgentTurnResult =
+    | AgentReplied of Draft : string
+    | AgentFailed of Provider : string
+
 /// The kind of an entry in the Gaia editor's chat transcript.
 type ChatEntryKind =
     | ChatUser
-    | ChatAssistant
+    | ChatAssistant of Model : string * Effort : string
     | ChatToolCall
     | ChatToolResult
     | ChatNote of ClientName : string // posted by an MCP client
@@ -40,8 +59,7 @@ type [<ReferenceEquality>] ChatPermission =
       PermissionTitle : string
       PermissionOptions : (string * string * string) array } // the id, name and kind of each option
 
-/// The Gaia editor's chat with Claude through the Anthropic API, whose tool calls run through the same queue and
-/// rules as those of MCP clients. Its requests run on worker threads, sharing its state under a lock.
+/// Gaia's conversation, including API messages and the active Agent Client Protocol (ACP) session.
 [<RequireQualifiedAccess>]
 module GaiaChat =
 
@@ -172,7 +190,7 @@ module GaiaChat =
                     let toolResults = List<JsonNode> ()
                     for block in content do
                         match getString block "type" with
-                        | "text" -> addEntry ChatAssistant (getString block "text")
+                        | "text" -> addEntry (ChatAssistant (getString reply "model", "")) (getString block "text")
                         | "tool_use" ->
                             let toolName = getString block "name"
                             let inputStr = block["input"].ToJsonString ()
@@ -211,20 +229,142 @@ module GaiaChat =
     let private AgentResponses = Dictionary<int, TaskCompletionSource<JsonNode>> ()
     let private AgentToolNames = Dictionary<string, string> () // the tool names of the agent's tool calls, by id
     let private AgentPermissions = List<ChatPermission> ()
+    let private AgentChoices = Dictionary<string, string * string> () // model and effort, per provider
+    let mutable private AgentSessionIdOpt = Option<string>.None
+    // Decode ACP options on receipt. Rendering never needs to clone or inspect protocol JSON.
+    type private AgentOption =
+        { Id : string
+          Current : string
+          Values : string array }
+
+    let mutable private AgentConfigOptions : Map<ChatSetting, AgentOption> = Map.empty
+    let mutable private AgentFallbacks : Map<ChatSetting, string> = Map.empty
+    let mutable private AgentReadTools = Set.empty<string>
+
+    let private getConfigValues (option : JsonNode) =
+        match option["options"] with
+        | :? JsonArray as options ->
+            [|for item in options do
+                let value = getString item "value"
+                if value <> "" then yield value
+                match item["options"] with
+                | :? JsonArray as nested ->
+                    for child in nested do
+                        let value = getString child "value"
+                        if value <> "" then yield value
+                | _ -> ()|]
+        | _ -> [||]
+
+    let private tryParseAgentOption option =
+        let parse setting =
+            let config =
+                { Id = getString option "id"
+                  Current = getString option "currentValue"
+                  Values = getConfigValues option }
+            Some (setting, config)
+        match getString option "category" with
+        | "model" -> parse ChatSetting.Model
+        | "thought_level" -> parse ChatSetting.Effort
+        | _ -> None
+
+    let private setAgentConfigOptions (node : JsonNode) =
+        match node with
+        | :? JsonArray as options ->
+            let parsed = options |> Seq.choose tryParseAgentOption |> Map.ofSeq
+            lock Lock (fun () -> AgentConfigOptions <- parsed)
+        | _ -> ()
+
+    let private tryGetConfigOption category =
+        lock Lock (fun () -> Map.tryFind category AgentConfigOptions)
+
+    let getAgentChoices provider =
+        lock Lock (fun () ->
+            match AgentChoices.TryGetValue provider with
+            | (true, choices) -> choices
+            | (false, _) ->
+                ((GaiaChatProvider.find provider).DefaultModel, Constants.Gaia.ChatEffortDefault))
+
+    /// Advertised options and the last confirmed active value, if a session exists.
+    let getAgentConfig category =
+        match tryGetConfigOption category with
+        | Some option -> (option.Values, option.Current)
+        | None -> ([||], "")
+
+    let getAgentSessionReady () = AgentSessionIdOpt.IsSome
+
+    /// Set a choice for the next turn without changing the transcript.
+    let setAgentChoice provider setting value =
+        lock Lock (fun () ->
+            let (model, effort) = getAgentChoices provider
+            AgentChoices[provider] <-
+                match setting with
+                | ChatSetting.Model -> (value, effort)
+                | ChatSetting.Effort -> (model, value))
+
+    /// Read both controls together. Before discovery, keep a previous selection and Gaia's default available.
+    let getChatChoices provider (settings : McpSettings) =
+        if settings.ChatViaApi then
+            [|{ Setting = ChatSetting.Model
+                Requested = settings.ChatModel
+                DefaultValue = Constants.Gaia.ChatApiModelDefault
+                Options = Constants.Gaia.ChatApiModels }|]
+        else
+            lock Lock (fun () ->
+                let (model, effort) = getAgentChoices provider
+                let awaitingOptions = AgentSessionIdOpt.IsNone && Map.isEmpty AgentConfigOptions
+                let choice setting requested defaultValue =
+                    let (options, _) = getAgentConfig setting
+                    let options = if awaitingOptions then Array.distinct [|defaultValue; requested|] else options
+                    { Setting = setting; Requested = requested; DefaultValue = defaultValue; Options = options }
+                [|choice ChatSetting.Model model (GaiaChatProvider.find provider).DefaultModel
+                  choice ChatSetting.Effort effort Constants.Gaia.ChatEffortDefault|]
+                |> Array.filter (fun choice -> awaitingOptions || choice.Options.Length > 1))
+
+    /// Remember only currently enabled read-only Gaia tools for permission checks.
+    let setAgentReadTools (names : string seq) =
+        lock Lock (fun () -> AgentReadTools <- Set.ofSeq names)
+
+    /// Only exact Gaia tool names are eligible; unknown, disabled and write tools remain gated.
+    let canAutoAllowAgentTool (name : string) =
+        let prefix = "mcp__" + Constants.Gaia.ChatMcpServerName + "__"
+        let settings = GaiaMcp.getSettings ()
+        name.StartsWith (prefix, StringComparison.Ordinal) &&
+        let tool = name.Substring prefix.Length
+        settings.ReadEnabled && not (settings.ToolsDisabled.Contains tool) &&
+        lock Lock (fun () -> AgentReadTools.Contains tool)
+
+    let tryAutoAllowAgentTool name (options : (string * string * string) array) =
+        if canAutoAllowAgentTool name then options |> Array.tryFind (fun (_, _, kind) -> kind = "allow_once")
+        else None
+
+    /// Antigravity identifies MCP calls through structured fields, never through their display title.
+    let getAgentPermissionToolName (toolCall : JsonNode) fallback =
+        let name = match getString toolCall "name" with "" -> fallback | name -> name
+        let raw = if isNull toolCall then null else toolCall["rawInput"]
+        match raw with
+        | :? JsonObject as raw when name = "call_mcp_tool" && getString toolCall "kind" = "execute" &&
+                                    getString raw "ServerName" = Constants.Gaia.ChatMcpServerName &&
+                                    (raw["Arguments"] :? JsonObject) ->
+            let toolName = getString raw "ToolName"
+            if toolName <> "" then "mcp__" + Constants.Gaia.ChatMcpServerName + "__" + toolName else name
+        | _ -> name
+
     let private AgentErrorLines = Queue<string> ()
     let mutable private AgentProcessOpt = Option<Diagnostics.Process>.None
-    let mutable private AgentSessionIdOpt = Option<string>.None
     let mutable private AgentRequestId = 0
-    let mutable private AgentAuthRequired = false
+    let mutable private AgentResultOpt : AgentTurnResult option = None
     let mutable private AssistantAppending = false // whether agent text continues the last entry
 
     let private appendAssistantText (text : string) =
         lock Lock (fun () ->
-            if AssistantAppending && Entries.Count > 0 && Entries[dec Entries.Count].ChatEntryKind = ChatAssistant then
-                let entry = Entries[dec Entries.Count]
+            let lastOpt = if Entries.Count > 0 then Some Entries[dec Entries.Count] else None
+            match lastOpt with
+            | Some ({ ChatEntryKind = ChatAssistant _ } as entry) when AssistantAppending ->
                 Entries[dec Entries.Count] <- { entry with ChatEntryText = entry.ChatEntryText + text }
-            else
-                addEntry ChatAssistant text
+            | _ ->
+                let (_, model) = getAgentConfig ChatSetting.Model
+                let (_, effort) = getAgentConfig ChatSetting.Effort
+                addEntry (ChatAssistant (model, effort)) text
                 AssistantAppending <- true)
 
     let private writeAgent (message : JsonObject) =
@@ -277,6 +417,7 @@ module GaiaChat =
 
     let private handleAgentUpdate (update : JsonNode) =
         match getString update "sessionUpdate" with
+        | "config_option_update" -> setAgentConfigOptions update["configOptions"]
         | "agent_message_chunk" ->
             if getString update["content"] "type" = "text" then appendAssistantText (getString update["content"] "text")
         | "tool_call" ->
@@ -311,11 +452,11 @@ module GaiaChat =
             match parameters["options"] with
             | :? JsonArray as options -> [|for option in options do (getString option "optionId", getString option "name", getString option "kind")|]
             | _ -> [||]
-        let allowOnceOpt = options |> Array.tryFind (fun (_, _, kind) -> kind = "allow_once")
-        match allowOnceOpt with
-        | Some (optionId, _, _) when toolName.StartsWith ("mcp__" + Constants.Gaia.ChatMcpServerName + "__") ->
+        let permissionToolName = getAgentPermissionToolName toolCall toolName
+        match tryAutoAllowAgentTool permissionToolName options with
+        | Some (optionId, _, _) ->
             respondAgent id (makeSelectedOutcome optionId) // NOTE: Gaia's own tools need no asking.
-        | Some _ | None ->
+        | None ->
             let title = match getString toolCall "title" with "" -> toolName | title -> title
             lock Lock (fun () ->
                 AgentPermissions.Add { PermissionRequestId = id.DeepClone (); PermissionTitle = title; PermissionOptions = options }
@@ -355,19 +496,20 @@ module GaiaChat =
         match AgentProcessOpt with
         | Some agentProcess ->
             AgentProcessOpt <- None
-            AgentSessionIdOpt <- None
             try if not agentProcess.HasExited then agentProcess.Kill true with _ -> ()
             agentProcess.Dispose ()
         | None -> ()
         let completions = lock AgentResponses (fun () -> let completions = Array.ofSeq AgentResponses.Values in AgentResponses.Clear (); completions)
         for completion in completions do completion.TrySetException (AgentError (0, "The agent exited.")) |> ignore<bool>
-        lock Lock (fun () -> AgentPermissions.Clear ())
+        lock Lock (fun () ->
+            AgentPermissions.Clear ()
+            AgentToolNames.Clear ()
+            AgentSessionIdOpt <- None
+            AgentConfigOptions <- Map.empty
+            AgentFallbacks <- Map.empty)
 
-    let private startAgent (command : string) =
-        let startInfo =
-            if OperatingSystem.IsWindows ()
-            then Diagnostics.ProcessStartInfo ("cmd.exe", "/c " + command)
-            else Diagnostics.ProcessStartInfo ("/bin/sh", [|"-c"; command|])
+    let private startAgent launch =
+        let startInfo = GaiaChatProvider.startInfo launch
         startInfo.UseShellExecute <- false
         startInfo.CreateNoWindow <- true
         startInfo.RedirectStandardInput <- true
@@ -430,13 +572,61 @@ module GaiaChat =
             serverJson["env"] <- JsonArray [|if String.notEmpty key && String.notEmpty server.ServerKeyVariable then makeNameValue server.ServerKeyVariable key|]
         serverJson
 
-    let private runAgentAsync command (cwd : string) (mcpUrl : string) (mcpToken : string) (servers : ChatServer list) (prompt : JsonArray) (cancellationToken : CancellationToken) =
+    let private setAgentOptionAsync category id value cancellationToken =
+        task {
+            // Only a fresh configuration can identify the settings used after this request.
+            lock Lock (fun () ->
+                AgentConfigOptions <- AgentConfigOptions |> Map.map (fun _ option -> { option with Current = "" }))
+            try
+                let parameters = JsonObject ()
+                parameters["sessionId"] <- AgentSessionIdOpt.Value
+                parameters["configId"] <- JsonValue.Create (id : string)
+                parameters["value"] <- JsonValue.Create (value : string)
+                let! result = requestAgentAsync "session/set_config_option" parameters cancellationToken
+                setAgentConfigOptions (if isNull result then null else result["configOptions"])
+                match snd (getAgentConfig category) with
+                | "" -> addEntry ChatError ("The agent did not confirm the requested " + string category + ".")
+                | actual when actual <> value -> addEntry ChatError ("The agent selected " + string category + " " + actual + ".")
+                | _ -> ()
+            with AgentError (_, message) ->
+                addEntry ChatError ("Could not set " + string category + ": " + message) }
+
+    /// Only fall back to the session's initial value when the requested choice is unavailable.
+    let private applyAgentChoiceAsync category requested cancellationToken =
+        task {
+            match tryGetConfigOption category with
+            | None -> addEntry ChatError ("The agent did not advertise " + string category + " selection. Using its default.")
+            | Some option ->
+                let supports value = Array.contains value option.Values
+                let selectedOpt =
+                    if supports requested then Some requested
+                    else
+                        addEntry ChatError ("The requested " + string category + " is unavailable. Trying the provider default.")
+                        lock Lock (fun () -> Map.tryFind category AgentFallbacks |> Option.filter supports)
+                match selectedOpt with
+                | Some value when value <> option.Current ->
+                    do! setAgentOptionAsync category option.Id value cancellationToken
+                | _ -> () }
+
+    /// A model change can replace the available effort levels, so read the confirmed model first.
+    let private applyAgentChoicesAsync provider cancellationToken =
+        task {
+            let (model, effort) = getAgentChoices provider
+            do! applyAgentChoiceAsync ChatSetting.Model model cancellationToken
+            let (_, active) = getAgentConfig ChatSetting.Model
+            // Don't impose Gaia's default effort on an unexpected fallback model.
+            if model = active || effort <> Constants.Gaia.ChatEffortDefault then
+                do! applyAgentChoiceAsync ChatSetting.Effort effort cancellationToken }
+
+    let private runAgentAsync
+        provider launch (cwd : string) (mcpUrl : string) (mcpToken : string)
+        (servers : ChatServer list) (prompt : JsonArray) (cancellationToken : CancellationToken) =
         task {
 
             // start the agent as needed
             if AgentProcessOpt.IsNone then
                 lock AgentErrorLines (fun () -> AgentErrorLines.Clear ())
-                startAgent command
+                startAgent launch
                 let parameters = JsonObject ()
                 parameters["protocolVersion"] <- 1
                 parameters["clientCapabilities"] <- JsonNode.Parse """{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}"""
@@ -464,8 +654,13 @@ module GaiaChat =
                 parameters["cwd"] <- cwd
                 parameters["mcpServers"] <- serversJson
                 let! result = requestAgentAsync "session/new" parameters cancellationToken
-                AgentSessionIdOpt <- Some (getString result "sessionId")
-                AgentAuthRequired <- false
+                lock Lock (fun () ->
+                    AgentSessionIdOpt <- Some (getString result "sessionId")
+                    setAgentConfigOptions result["configOptions"]
+                    AgentFallbacks <- AgentConfigOptions |> Map.map (fun _ option -> option.Current))
+                prompt.Insert (0, makeTextBlock "Inspect the relevant context first, make small focused edits, and visually verify changes when appropriate.")
+
+            do! applyAgentChoicesAsync provider cancellationToken
 
             // prompt, the agent's updates arriving meanwhile
             let parameters = JsonObject ()
@@ -476,7 +671,7 @@ module GaiaChat =
             | "max_tokens" -> addEntry ChatError "The reply was cut at its token limit."
             | "max_turn_requests" -> addEntry ChatError "The agent stopped at its limit of turns."
             | "refusal" -> addEntry ChatError "The agent declined to continue."
-            | "cancelled" -> addEntry ChatError "Stopped."
+            | "cancelled" -> raise (OperationCanceledException ())
             | _ -> () }
 
     (* Public Functions *)
@@ -502,74 +697,12 @@ module GaiaChat =
     let getBusy () =
         lock Lock (fun () -> CancellationOpt.IsSome)
 
-    /// Check that the agent needs the user to sign in.
-    let getAgentAuthRequired () =
-        AgentAuthRequired
-
-    let private getAgentCommand (command : string) =
-        if String.IsNullOrWhiteSpace command then Constants.Gaia.ChatAgentCommandDefault else command.Trim ()
-
-    /// Refresh the process's PATH from the system's on Windows, so a program installed since Gaia started, as Node.js,
-    /// is found without restarting Gaia or what started it. The process's entries keep their order, ahead of new ones.
-    let private refreshPath () =
-        if OperatingSystem.IsWindows () then
-            let split (path : string) =
-                match path with
-                | null -> [||]
-                | path -> path.Split (Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            let systemEntries =
-                Array.append
-                    (split (Environment.GetEnvironmentVariable ("PATH", EnvironmentVariableTarget.Machine)))
-                    (split (Environment.GetEnvironmentVariable ("PATH", EnvironmentVariableTarget.User)))
-                |> Array.map Environment.ExpandEnvironmentVariables
-            let processEntries = split (Environment.GetEnvironmentVariable "PATH")
-            let entries =
-                Array.append processEntries systemEntries
-                |> Array.distinctBy (fun entry -> entry.Trim('"').TrimEnd('\\').ToUpperInvariant ())
-            Environment.SetEnvironmentVariable ("PATH", String.Join (Path.PathSeparator, entries))
-
-    /// Find the problem, if any, that keeps the given agent command's program from running, as a missing Node.js.
-    let private tryGetAgentCommandProblem (command : string) =
-        let program = command.Split (' ', StringSplitOptions.RemoveEmptyEntries) |> Array.head
-        let extensions =
-            if OperatingSystem.IsWindows ()
-            then "" :: List.ofArray ((match Environment.GetEnvironmentVariable "PATHEXT" with null -> ".COM;.EXE;.BAT;.CMD" | exts -> exts).Split ';')
-            else [""]
-        let directories =
-            match Environment.GetEnvironmentVariable "PATH" with
-            | null -> []
-            | path -> List.ofArray (path.Split (Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        let found =
-            if Path.IsPathRooted program
-            then List.exists (fun extension -> File.Exists (program + extension)) extensions
-            else
-                directories |> List.exists (fun directory ->
-                    extensions |> List.exists (fun extension ->
-                        try File.Exists (Path.Combine (directory.Trim '"', program + extension)) with _ -> false))
-        if found then None
-        elif (let name = Path.GetFileNameWithoutExtension program in name = "npx" || name = "node") then
-            Some
-                ("Claude Code's agent needs Node.js, and Gaia couldn't find '" + program + "' on PATH. Install Node.js from " +
-                 "https://nodejs.org (on Windows, 'winget install OpenJS.NodeJS.LTS'), then try again." +
-                 (if OperatingSystem.IsWindows () then "" else " Restart Gaia from a new terminal if it still isn't found."))
-        else Some ("Gaia couldn't find '" + program + "' on PATH to run the agent command '" + command + "'.")
-
-    /// Open a terminal for the user to sign in to the agent of the given command.
-    let signInAgent (command : string) =
-        let command = getAgentCommand command
-        refreshPath ()
-        match tryGetAgentCommandProblem command with
-        | Some problem -> addEntry ChatError problem
-        | None ->
-            let command = command + Constants.Gaia.ChatAgentSignInArguments
-            try if OperatingSystem.IsWindows () then
-                    let startInfo = Diagnostics.ProcessStartInfo ("cmd.exe", "/c start \"Claude sign-in\" cmd /k " + command)
-                    startInfo.UseShellExecute <- false
-                    startInfo.CreateNoWindow <- true
-                    Diagnostics.Process.Start startInfo |> ignore<Diagnostics.Process>
-                else addEntry ChatError ("Sign in by running this in a terminal: " + command)
-                closeAgent () // NOTE: a new agent picks up the sign-in.
-            with exn -> addEntry ChatError ("Could not open a terminal to sign in due to: " + exn.Message)
+    /// Take the completed turn once, after the agent has released the input.
+    let tryTakeAgentResult () =
+        lock Lock (fun () ->
+            let resultOpt = AgentResultOpt
+            AgentResultOpt <- None
+            resultOpt)
 
     /// Attempt to get the API key from the environment.
     let tryGetApiKeyFromEnvironment () =
@@ -612,26 +745,29 @@ module GaiaChat =
             notifyAgent "session/cancel" parameters
         | None -> ()
 
-    /// Start a new conversation, unless a message is being answered.
+    /// New and provider changes both discard the old process so new paths take effect.
+    /// Model and effort preferences belong to the provider and survive this reset.
     let clear () =
-        lock Lock (fun () ->
-            if CancellationOpt.IsNone then
+        if not (getBusy ()) then
+            closeAgent ()
+            lock Lock (fun () ->
                 Entries.Clear ()
                 Messages.Clear ()
                 NotesPending.Clear ()
-                AgentSessionIdOpt <- None)
+                AgentResultOpt <- None)
 
     /// Close the agent, as when Gaia exits.
     let shutDown () =
         closeAgent ()
 
-    let private startTurn (run : CancellationToken -> Task) =
+    let private startTurn agentOpt (run : CancellationToken -> Task) =
         let cancellationOpt =
             lock Lock (fun () ->
                 match CancellationOpt with
                 | None ->
                     let cancellation = new CancellationTokenSource ()
                     CancellationOpt <- Some cancellation
+                    AgentResultOpt <- None
                     AssistantAppending <- false
                     Some cancellation
                 | Some _ -> None)
@@ -639,43 +775,47 @@ module GaiaChat =
         | Some cancellation ->
             Task.Run (fun () ->
                 task {
-                    try try do! run cancellation.Token
+                    let mutable resultOpt = None
+                    try try
+                            do! run cancellation.Token
+                            cancellation.Token.ThrowIfCancellationRequested ()
+                            resultOpt <- agentOpt |> Option.map (fun (_, draft) -> AgentReplied draft)
                         with
                         | :? OperationCanceledException -> addEntry ChatError "Stopped."
-                        | AgentError (code, _) when code = AgentAuthRequiredCode ->
-                            AgentAuthRequired <- true
-                            addEntry ChatError "Claude Code needs you to sign in; click Sign In above, then send again."
-                        | AgentError (_, message) ->
-                            let errorStr = getAgentErrorStr ()
-                            addEntry ChatError ("The agent failed: " + message + (if errorStr.Length > 0 then "\n" + errorStr else ""))
-                        | exn -> addEntry ChatError ("The request failed due to: " + exn.Message)
+                        | _ when cancellation.IsCancellationRequested -> addEntry ChatError "Stopped."
+                        | exn ->
+                            resultOpt <- agentOpt |> Option.map (fun (provider, _) -> AgentFailed provider)
+                            match exn with
+                            | AgentError (code, message) when code = AgentAuthRequiredCode ->
+                                addEntry ChatError ("The agent reported an authentication error: " + message)
+                            | AgentError (_, message) ->
+                                let errorStr = getAgentErrorStr ()
+                                addEntry ChatError ("The agent failed: " + message + (if errorStr.Length > 0 then "\n" + errorStr else ""))
+                            | _ -> addEntry ChatError ("The request failed due to: " + exn.Message)
                     finally
-                        lock Lock (fun () -> CancellationOpt <- None; AssistantAppending <- false)
+                        lock Lock (fun () ->
+                            AgentResultOpt <- resultOpt
+                            CancellationOpt <- None
+                            AssistantAppending <- false)
                         cancellation.Dispose ()
                 } :> Task)
             |> ignore<Task>
             true
         | None -> false
 
-    /// Send the user's message to Claude Code through the agent of the given command, which works in the given
-    /// directory with Gaia's MCP server at the given url and the given servers, unless a message is already being
-    /// answered. The servers take effect from a new conversation.
-    let sendViaAgent (text : string) command cwd mcpUrl mcpToken servers =
-        let command = getAgentCommand command
-        refreshPath ()
-        match tryGetAgentCommandProblem command with
-        | Some problem -> addEntry ChatError problem
-        | None ->
-            if not (getBusy ()) then
-                let prompt =
-                    lock Lock (fun () ->
-                        let blocks = JsonArray ()
-                        for note in NotesPending do blocks.Add (makeTextBlock note)
-                        blocks.Add (makeTextBlock text)
-                        NotesPending.Clear ()
-                        addEntry ChatUser text
-                        blocks)
-                startTurn (fun cancellationToken -> runAgentAsync command cwd mcpUrl mcpToken servers prompt cancellationToken :> Task) |> ignore<bool>
+    /// Claim the turn before consuming the draft or any queued notes.
+    let trySendViaAgent (draft : string) provider launch cwd mcpUrl mcpToken servers =
+        startTurn (Some (provider, draft)) (fun cancellationToken ->
+            let text = draft.Trim ()
+            let prompt =
+                lock Lock (fun () ->
+                    let blocks = JsonArray ()
+                    for note in NotesPending do blocks.Add (makeTextBlock note)
+                    blocks.Add (makeTextBlock text)
+                    NotesPending.Clear ()
+                    addEntry ChatUser text
+                    blocks)
+            runAgentAsync provider launch cwd mcpUrl mcpToken servers prompt cancellationToken :> Task)
 
     /// Send the user's message through the Anthropic API with the given model and API key, offering the given tools,
     /// unless a message is already being answered.
@@ -695,4 +835,5 @@ module GaiaChat =
                 NotesPending.Clear ()
                 addUserContent blocks
                 addEntry ChatUser text)
-            startTurn (fun cancellationToken -> runAsync model apiKey toolsJson cancellationToken :> Task) |> ignore<bool>
+            let run cancellationToken = runAsync model apiKey toolsJson cancellationToken :> Task
+            startTurn None run |> ignore<bool>

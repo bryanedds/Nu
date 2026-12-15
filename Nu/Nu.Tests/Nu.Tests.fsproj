@@ -2,6 +2,7 @@
 
 	<PropertyGroup>
 		<TargetFramework>net11.0</TargetFramework>
+		<GenerateProgramFile>false</GenerateProgramFile>
 	</PropertyGroup>
 
     <Import Project="../../Nu/Nu.targets" />
@@ -23,12 +24,15 @@
 		<Compile Include="NamedSubscriptionTests.fs" />
 		<Compile Include="TraversalInterpolatedFacetTests.fs" />
 		<Compile Include="AnimationTests.fs" />
+		<Compile Include="GaiaChatTests.fs" />
+		<Compile Include="GaiaChatFixture.fs" />
         <None Include="AssetGraph.nuag" />
         <None Include="Overlayer.nuol" />
 		<None Include="App.config" />
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="../Nu.Gaia/Nu.Gaia.fsproj" />
 		<PackageReference Include="FsCheck" Version="2.16.6" />
 		<PackageReference Include="FsCheck.NUnit" Version="2.16.6" />
 		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
