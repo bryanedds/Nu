@@ -6659,7 +6659,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     OpenProjectIndex <- openProjectIndex
                     openProjectDlls
                 | Some openProjectDlls -> openProjectDlls
-            ImGui.Combo ("##openProjectFileSelector", &OpenProjectIndex, OpenProjectNames, OpenProjectNames.Length) |> ignore<bool>
+            let openProjectNameCurrent = if OpenProjectIndex >= 0 then OpenProjectNames[OpenProjectIndex] else ""
+            if ImGui.BeginCombo ("##openProjectNameSelector", openProjectNameCurrent, ImGuiComboFlags.HeightRegular) then
+                let openProjectNamePicked = tryPickName OpenProjectNames
+                for i in 0 .. dec OpenProjectNames.Length do
+                    let openProjectName = OpenProjectNames[i]
+                    if ImGui.Selectable (openProjectName, (i = OpenProjectIndex)) then OpenProjectIndex <- i
+                    if Some openProjectName = openProjectNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                    if i = OpenProjectIndex then ImGui.SetItemDefaultFocus ()
+                ImGui.EndCombo ()
             ImGui.Text "Edit Mode:"
             ImGui.SameLine ()
             ImGui.InputText ("##openProjectEditMode", &OpenProjectEditMode, 4096u) |> ignore<bool>
