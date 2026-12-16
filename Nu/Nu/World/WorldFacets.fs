@@ -4936,14 +4936,14 @@ type FoliageFacet () =
         | Some _ | None -> None
 
     // find the levels of detail of a static model, finest first, the coarser ones being named by suffixing the finest's
-    // name with .1 to .9, the finest having no suffix or .0
+    // name with +1 to +9, the finest having no suffix or +0
     static let findLods (staticModel : StaticModel AssetTag) =
         let name = staticModel.AssetName
-        let suffixed = name.Length >= 2 && name[name.Length - 2] = '.' && Char.IsDigit name[name.Length - 1]
-        if not suffixed || name.EndsWith ".0" then
+        let suffixed = name.Length >= 2 && name[name.Length - 2] = '+' && Char.IsDigit name[name.Length - 1]
+        if not suffixed || name.EndsWith "+0" then
             let stem = if suffixed then name.Substring (0, name.Length - 2) else name
             let coarser =
-                Seq.init (dec Constants.Foliage.LodsMax) (fun i -> stem + "." + string (inc i))
+                Seq.init (dec Constants.Foliage.LodsMax) (fun i -> stem + "+" + string (inc i))
                 |> Seq.map (asset<StaticModel> staticModel.PackageName)
                 |> Seq.takeWhile (Metadata.tryGetStaticModelMetadata >> ValueOption.isSome)
             Array.ofSeq (Seq.append [staticModel] coarser)
