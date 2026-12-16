@@ -9,6 +9,20 @@ open System
 open Prime
 open Nu
 
+/// Some clients speak ACP directly. Others need an adapter that runs the selected CLI.
+type AgentTransport =
+    | Native of arguments : string list
+    | Adapter of executable : string * cliVariable : string
+
+type ChatProvider =
+    { ProviderName : string
+      ProviderCli : string
+      ProviderTransport : AgentTransport
+      ProviderGuide : string
+      ProviderLogin : string list
+      ProviderStatus : string list
+      DefaultModel : string }
+
 [<RequireQualifiedAccess>]
 module Constants =
 
@@ -68,15 +82,36 @@ module Constants =
         let [<Literal>] TerrainMapReliefShadeMax = 1.3f // the most brightness of a terrain map view's relief shading.
         let [<Literal>] ChatAgentCommandDefault = "npx -y @agentclientprotocol/claude-agent-acp" // as Unreal uses.
         let [<Literal>] ChatAgentSignInArguments = " --cli auth login --claudeai" // a Claude subscription sign-in.
-        let [<Literal>] ChatAgentInstallNote = // NOTE: no characters special to cmd since its sign-in terminal echoes it.
-            "If this version of the agent isn't installed yet, npx first downloads it, about 300 MB, " +
-            "which can take a few minutes without any output."
         let [<Literal>] ChatAgentErrorLinesMax = 20 // how many of the agent's last error lines a failure shows.
         let [<Literal>] ChatMcpServerName = "gaia" // the name the agent knows Gaia's mcp server by.
         let [<Uniform>] ChatServerPresets = [("Meshy", "https://mcp.meshy.ai/mcp")] // servers chat offers to add by name.
         let [<Literal>] SecretProtectedPrefix = "protected:" // marks a secret protected for the user where the os allows.
-        let [<Literal>] ChatModelDefault = "claude-opus-5-5"
-        let [<Uniform>] ChatModels = [|"claude-opus-5-5"; "claude-sonnet-5-5"; "claude-haiku-5-5"|]
+        let [<Literal>] ChatOpusModel = "claude-opus-5-5"
+        let [<Literal>] ChatEffortDefault = "high"
+        let [<Uniform>] ChatProvidersDefault =
+            [{ ProviderName = "Claude Code"
+               ProviderCli = "claude"
+               ProviderTransport = Adapter ("claude-agent-acp", "CLAUDE_CODE_EXECUTABLE")
+               ProviderGuide = "https://code.claude.com/docs/en/setup"
+               ProviderLogin = ["auth"; "login"]
+               ProviderStatus = ["auth"; "status"]
+               DefaultModel = ChatOpusModel }
+             { ProviderName = "Codex"
+               ProviderCli = "codex"
+               ProviderTransport = Adapter ("codex-acp", "CODEX_PATH")
+               ProviderGuide = "https://developers.openai.com/codex/cli/"
+               ProviderLogin = ["login"]
+               ProviderStatus = ["login"; "status"]
+               DefaultModel = "gpt-6.3-astra" }
+             { ProviderName = "Antigravity"
+               ProviderCli = "agy"
+               ProviderTransport = Native ["acp"]
+               ProviderGuide = "https://antigravity.google/docs/getting-started/?tab=cli"
+               ProviderLogin = ["login"]
+               ProviderStatus = ["login"; "--status"]
+               DefaultModel = "gemini-4-neon" }]
+        let [<Literal>] ChatApiModelDefault = ChatOpusModel
+        let [<Uniform>] ChatApiModels = [|ChatOpusModel; "claude-sonnet-5-5"; "claude-haiku-5-5"|]
         let [<Literal>] ChatApiUrlDefault = "https://api.anthropic.com" // ANTHROPIC_BASE_URL overrides it, as in the SDKs.
         let [<Literal>] ChatApiVersion = "2023-06-01"
         let [<Literal>] ChatTokensMax = 16000 // the most tokens a reply in the chat may take.

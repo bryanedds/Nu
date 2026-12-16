@@ -55,8 +55,9 @@ type [<SymbolicExpansion>] McpSettings =
       ExecuteEnabled : bool
       ToolsDisabled : string Set
       ClientsApproved : string Set
-      ChatViaApi : bool // NOTE: false for Claude Code through its agent, true for the Anthropic API.
+      ChatViaApi : bool // NOTE: false for a local agent, true for the Anthropic API.
       ChatAgentCommand : string
+      ChatExecutablePaths : Map<string, string>
       ChatModel : string
       ChatApiKey : string // NOTE: as protectSecret gives it; empty when none was entered; ANTHROPIC_API_KEY takes precedence.
       ChatServers : ChatServer list }
@@ -80,7 +81,8 @@ type [<SymbolicExpansion>] McpSettings =
           ClientsApproved = Set.empty
           ChatViaApi = false
           ChatAgentCommand = Constants.Gaia.ChatAgentCommandDefault
-          ChatModel = Constants.Gaia.ChatModelDefault
+          ChatExecutablePaths = Map.empty
+          ChatModel = Constants.Gaia.ChatApiModelDefault
           ChatApiKey = ""
           ChatServers = [] }
 
@@ -532,6 +534,12 @@ module GaiaMcp =
     /// Get the URL the MCP server listens on.
     let getUrl () =
         "http://localhost:" + string Settings.Port + Constants.Gaia.McpPath // NOTE: localhost needs no admin on windows.
+
+    /// Commands that connect external clients to the editor.
+    let getClientCommands url =
+        [("Claude Code", "claude mcp add --transport http nu-gaia " + url)
+         ("Codex", "codex mcp add nu-gaia --url " + url)
+         ("Antigravity", "agy mcp add --type http nu-gaia " + url)]
 
     let private makeServer transport =
         let options = McpServerOptions ()

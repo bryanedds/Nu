@@ -13,7 +13,9 @@
         <Compile Include="GaiaPrelude.fs" />
         <Compile Include="GaiaTerrain.fs" />
         <Compile Include="GaiaMcp.fs" />
+        <Compile Include="GaiaChatProvider.fs" />
         <Compile Include="GaiaChat.fs" />
+        <Compile Include="GaiaChatSetup.fs" />
         <Compile Include="Gaia.fs" />
         <Compile Include="GaiaPlugin.fs" />
         <Compile Include="Program.fs" />
