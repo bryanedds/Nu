@@ -203,8 +203,9 @@ module Metadata =
     /// Thread-safe.
     let reloadMetadata () =
 
-        // reload outdated metadata from collected package
+        // reload outdated metadata from collected package, keeping the reloaded asset graph for packages loaded later
         let assetGraph = AssetGraph.makeFromFileOpt Assets.Global.AssetGraphFilePath
+        AssetGraphOpt <- Some assetGraph
         for packageEntry in assetGraph.PackageDescriptors do
             let metadataPackageName = packageEntry.Key
             match MetadataPackagesLoaded.TryGetValue metadataPackageName with

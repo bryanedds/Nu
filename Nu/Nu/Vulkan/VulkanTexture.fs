@@ -561,6 +561,30 @@ type TextureData =
         | TextureDataMipmap (_, _, _, _) -> ()
         | TextureDataNative (_, _, disposer) -> disposer.Dispose ()
 
+    /// Attempt to read the pixels of the image file at the given path as colors in [0, 1], its first row first,
+    /// decompressing it when it's a block-compressed dds.
+    /// TODO: see if we can find a more appropriate place to put this function.
+    static member tryGetPixels (filePath : string) =
+        let toPixels (resolution : Vector2i) (bytes : byte array) = // from bgra bytes
+            let scalar = 1.0f / single Byte.MaxValue
+            let pixels = Array.init (resolution.X * resolution.Y) (fun i ->
+                v4 (single bytes[i * 4 + 2] * scalar) (single bytes[i * 4 + 1] * scalar) (single bytes[i * 4] * scalar) (single bytes[i * 4 + 3] * scalar))
+            (resolution, pixels)
+        match TextureData.tryCreate false filePath with
+        | Some textureData ->
+            let metadata = textureData.Metadata
+            let (compressed, bytes) = textureData.Bytes
+            TextureData.destroy textureData
+            if not compressed then Some (toPixels (v2i metadata.TextureWidth metadata.TextureHeight) bytes)
+            elif PathF.GetExtensionLower filePath = ".dds" then
+                try use fileStream = File.OpenRead filePath
+                    use dds = Dds.Create (fileStream, PfimConfig (decompress = true))
+                    Hl.tryFormatUncompressedPfimageTexture dds.Format dds.Height dds.Stride dds.Data
+                    |> Option.map (toPixels (v2i dds.Width dds.Height))
+                with exn -> Log.infoOnce ("Could not decompress image '" + filePath + "' due to: " + scstring exn); None
+            else Log.infoOnce ("Image '" + filePath + "' must be uncompressed or dds."); None
+        | None -> None
+
 /// Wraps a vulkan texture in the various ways that vulkan provides.
 type TextureWrapper =
     { Image : VkImage

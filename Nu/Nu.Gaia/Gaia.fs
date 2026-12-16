@@ -1074,18 +1074,24 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | None -> None
         World.synchronizeNav3d true navFilePathOpt SelectedScreen world
 
+    let private getSelectedScreenEntities world =
+        World.getGroups SelectedScreen world
+        |> Seq.map (fun group -> World.getEntities group world)
+        |> Seq.concat
+
+    let private setVistaShadowsStale world =
+        for entity in getSelectedScreenEntities world do
+            if entity.Has<Light3dFacet> world && (entity.GetLightType world).IsCascadedLight then
+                entity.SetVistaShadowsStale true world
+        World.requestVistaShadowRender world // requested directly since their vista shadows may already be stale
+
     let private rerenderLighting world =
 
         // set light probes and the vista shadows of cascaded lights to stale
-        let entities =
-            World.getGroups SelectedScreen world
-            |> Seq.map (fun group -> World.getEntities group world)
-            |> Seq.concat
-        for entity in entities do
+        for entity in getSelectedScreenEntities world do
             if entity.Has<LightProbeFacet> world then
                 entity.SetProbeStale true world
-            if entity.Has<Light3dFacet> world && (entity.GetLightType world).IsCascadedLight then
-                entity.SetVistaShadowsStale true world
+        setVistaShadowsStale world
 
         // request atmosphere light map render
         World.enqueueRenderMessage3d (RenderLightMap RenderAtmosphereLightMap) world // NOTE: rerenders it even without light probes.
@@ -2612,6 +2618,344 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 | (false, _) -> McpError ("No package '" + args.PackageName + "' exists; list_assets lists them.")
         | Left error -> McpError error
 
+    let private tryFindAssetSourceFilePath assetSourceDir (assetGraph : AssetGraph) (assetTag : AssetTag) =
+        match assetGraph.PackageDescriptors.TryGetValue assetTag.PackageName with
+        | (true, packageDescriptor) ->
+            packageDescriptor
+            |> List.tryPick (fun assetDescriptor ->
+                match assetDescriptor with
+                | AssetDescriptor.Asset (assetName, filePath, _, _) when assetName = assetTag.AssetName ->
+                    Some (assetSourceDir + "/" + filePath)
+                | Assets (dir, extensions, _, _) when Directory.Exists (assetSourceDir + "/" + dir) ->
+                    extensions
+                    |> Seq.tryPick (fun extension ->
+                        Directory.GetFiles (assetSourceDir + "/" + dir, assetTag.AssetName + "." + extension, SearchOption.AllDirectories)
+                        |> Array.tryHead)
+                    |> Option.map PathF.Normalize
+                | AssetDescriptor.Asset _ | Assets _ -> None)
+        | (false, _) -> None
+
+    let private getTerrainMapSourceWriteTimes (map : TerrainMap) =
+        let assetSourceDir = getAssetSourceDir ()
+        let assetGraph = AssetGraph.makeFromFileOpt (assetSourceDir + "/" + Assets.Global.AssetGraphFilePath)
+        map.TerrainMapAssets.AssetTags
+        |> List.choose (tryFindAssetSourceFilePath assetSourceDir assetGraph)
+        |> List.map (fun filePath -> (Path.GetFullPath filePath, File.GetLastWriteTimeUtc filePath))
+        |> Map.ofList
+
+    let private tryGetTerrainMap address mapName world =
+        match tryDeriveEntity address world with
+        | Right entity ->
+            match TerrainMapKind.tryParse mapName with
+            | Right kind ->
+                match TerrainMaps.tryGet entity kind world with
+                | Some map -> Right map
+                | None -> Left ("The " + kind.Name + " map of " + getAddressStr entity + " isn't open; open it with open_terrain_map.")
+            | Left error -> Left error
+        | Left error -> Left error
+
+    let private tryOpenTerrainMap (args : McpArguments.OpenTerrainMap) world =
+        match tryDeriveEntity args.Address world with
+        | Right entity ->
+            match TerrainMapKind.tryParse args.Map with
+            | Right kind ->
+                match TerrainMaps.tryGet entity kind world with
+                | Some map when not (Option.defaultValue false args.Reopen) ->
+                    let changedStr = if map.Changed then " with unapplied edits" else ""
+                    McpText ("Already open" + changedStr + "; reopen it to read it again.\n" + TerrainMap.describe (getAddressStr entity) map)
+                | Some _ | None ->
+                    match TerrainMap.tryMake entity kind world with
+                    | Right map ->
+                        let map = { map with SourceWriteTimes = getTerrainMapSourceWriteTimes map }
+                        TerrainMaps.put map
+                        McpText ("Opened.\n" + TerrainMap.describe (getAddressStr entity) map)
+                    | Left error -> McpError (getAddressStr entity + ": " + error)
+            | Left error -> McpError error
+        | Left error -> McpError error
+
+    let private listTerrainMaps world =
+        match TerrainMaps.getAll world with
+        | [] -> McpText "No terrain maps are open."
+        | maps ->
+            [for map in maps do
+                let resolutionStr = string map.Resolution.X + "x" + string map.Resolution.Y
+                let stateStr =
+                    if not (map.TerrainMapEntity.GetExists world) then ", its entity no longer existing"
+                    elif map.Changed then ", with unapplied edits"
+                    else ""
+                getAddressStr map.TerrainMapEntity + " " + map.TerrainMapKind.Name + ", " + resolutionStr + stateStr]
+            |> String.join "\n"
+            |> McpText
+
+    let private tryGetTerrainMapValues (args : McpArguments.GetTerrainMap) world =
+        match tryGetTerrainMap args.Address args.Map world with
+        | Right map ->
+            match (args.Origin, args.Size) with
+            | (Some _, None) | (None, Some _) -> McpError "Give a region's origin and size together."
+            | (originOpt, sizeOpt) ->
+                let regionOpt = Option.map2 (fun origin size -> (origin, size)) originOpt sizeOpt
+                match TerrainMap.tryDescribeValues map (Option.defaultValue [] args.Points) regionOpt args.Grid with
+                | Right valuesStr -> McpText (TerrainMap.describe (getAddressStr map.TerrainMapEntity) map + valuesStr)
+                | Left error -> McpError error
+        | Left error -> McpError error
+
+    // get the height map of a map's terrain, its open one with its unapplied edits, else one read from its assets
+    let private tryGetTerrainHeightMap (map : TerrainMap) world =
+        match map.TerrainMapKind with
+        | HeightTerrainMap -> Some map
+        | BlendTerrainMap | TintTerrainMap | ControlTerrainMap ->
+            let terrainOpt =
+                match map.TerrainMapKind with
+                | ControlTerrainMap -> tryResolve (map.TerrainMapEntity.GetTerrain world) map.TerrainMapEntity
+                | HeightTerrainMap | BlendTerrainMap | TintTerrainMap -> Some map.TerrainMapEntity
+            match terrainOpt with
+            | Some terrain ->
+                match TerrainMaps.tryGet terrain HeightTerrainMap world with
+                | Some heightMap -> Some heightMap
+                | None ->
+                    match TerrainMap.tryMake terrain HeightTerrainMap world with
+                    | Right heightMap -> Some heightMap
+                    | Left _ -> None
+            | None -> None
+
+    let private tryViewTerrainMap (args : McpArguments.ViewTerrainMap) world =
+        match tryGetTerrainMap args.Address args.Map world with
+        | Right map ->
+            match args.Channel with
+            | Some channel when channel < 0 || channel >= map.Channels ->
+                McpError ("The map has channels 0 to " + string (dec map.Channels) + ".")
+            | channelOpt ->
+                let reliefOpt = if Option.defaultValue true args.Shaded then tryGetTerrainHeightMap map world else None
+                let sizeMax = Option.defaultValue Constants.Gaia.McpTerrainMapViewSizeDefault args.SizeMax
+                McpImage (TerrainMap.view map reliefOpt channelOpt args.ContourInterval sizeMax)
+        | Left error -> McpError error
+
+    let private tryEditTerrainMap (args : McpArguments.EditTerrainMap) world =
+        match tryGetTerrainMap args.Address args.Map world with
+        | Right map ->
+
+            // splatting samples the terrain's heights
+            let heightMapOpt =
+                if args.Operations |> List.exists (fun operation -> operation.Operation = "splat")
+                then tryGetTerrainHeightMap map world
+                else None
+
+            // apply the operations in order, keeping none of them when one fails
+            let mapEir =
+                args.Operations
+                |> List.indexed
+                |> List.fold (fun mapEir (i, operation) ->
+                    match mapEir with
+                    | Right map ->
+                        TerrainMap.tryEdit heightMapOpt operation map
+                        |> Either.mapLeft (fun error -> "Operation " + string i + " (" + operation.Operation + ") failed, so none were kept: " + error)
+                    | Left error -> Left error)
+                    (Right map)
+            match mapEir with
+            | Right map ->
+                TerrainMaps.put map
+                let operationsStr = string args.Operations.Length + (if args.Operations.Length = 1 then " operation" else " operations")
+                McpText ("Applied " + operationsStr + " in memory; apply_terrain_maps writes them to the assets.\n" + TerrainMap.describe (getAddressStr map.TerrainMapEntity) map)
+            | Left error -> McpError error
+
+        | Left error -> McpError error
+
+    let private tryCloseTerrainMap (args : McpArguments.TerrainMapAddress) world =
+        match tryGetTerrainMap args.Address args.Map world with
+        | Right map ->
+            TerrainMaps.close map.TerrainMapEntity map.TerrainMapKind
+            McpText ("Closed the map" + (if map.Changed then ", discarding its unapplied edits." else "."))
+        | Left error -> McpError error
+
+    let private tryApplyTerrainMaps (args : McpArguments.ApplyTerrainMaps) world =
+
+        // choose the maps to apply
+        let mapsEir =
+            match args.Addresses with
+            | Some addresses ->
+                match tryDeriveEntities addresses world with
+                | Right entities ->
+                    match [for map in TerrainMaps.getAll world do if List.contains map.TerrainMapEntity entities then map] with
+                    | [] -> Left "None of these entities have open terrain maps."
+                    | maps -> Right maps
+                | Left error -> Left error
+            | None ->
+                match [for map in TerrainMaps.getAll world do if map.Changed then map] with
+                | [] -> Left "No open terrain map has unapplied edits."
+                | maps -> Right maps
+        match mapsEir with
+        | Right maps ->
+
+            // plan each map's files, making new assets in a project package for maps whose assets are Default's or
+            // that have none so that Default's stay as they are
+            let assetSourceDir = getAssetSourceDir ()
+            let assetGraph = AssetGraph.makeFromFileOpt (assetSourceDir + "/" + Assets.Global.AssetGraphFilePath)
+            let mutable packageDescriptors = assetGraph.PackageDescriptors
+            let plansEir =
+                maps
+                |> List.map (fun map ->
+                    let entity = map.TerrainMapEntity
+                    let compatibleEir =
+                        if entity.GetExists world then
+                            match map.TerrainMapAssets with
+                            | RgbaBlendAssets _ when map.Channels <> 4 -> Left "Its blend map changed to an RGBA one; reopen its Blend map."
+                            | RedsBlendAssets images when images.Length <> map.Channels -> Left "Its blend map's layers changed; reopen its Blend map."
+                            | RawHeightAssets raw when raw.Resolution <> map.Resolution -> Left "Its height map's resolution changed; reopen its Height map."
+                            | _ -> Right ()
+                        else Left "It no longer exists; close its maps."
+                    match compatibleEir with
+                    | Left error -> Left (getAddressStr entity + ": " + error)
+                    | Right () ->
+                        let (files, heightsClamped) = TerrainMap.encode map
+                        let assetTags = map.TerrainMapAssets.AssetTags
+                        if not assetTags.IsEmpty && assetTags |> List.forall (fun assetTag -> assetTag.PackageName <> Assets.Default.PackageName) then
+                            let filePathOpts = assetTags |> List.map (tryFindAssetSourceFilePath assetSourceDir assetGraph)
+                            match List.tryFindIndex Option.isNone filePathOpts with
+                            | Some i -> Left ("Could not find the source file of " + scstring assetTags[i] + ".")
+                            | None ->
+                                let filePaths = List.map Option.get filePathOpts
+                                let writable (filePath : string) file =
+                                    match (PathF.GetExtensionLower filePath, file) with
+                                    | (".raw", RawFile _) -> true
+                                    | ((".png" | ".tif" | ".tiff" | ".tga" | ".bmp"), ImageFile _) -> true
+                                    | (_, _) -> false
+                                match List.tryFind (fun (filePath, file) -> not (writable filePath file)) (List.zip filePaths files) with
+                                | Some (filePath, _) -> Left ("Can't write " + filePath + "; images are written as png, tif, tga or bmp.")
+                                | None -> Right (map, List.zip filePaths files, None, heightsClamped)
+                        else
+                            let packageName = Option.defaultValue entity.Group.Name args.PackageName
+                            match packageDescriptors.TryGetValue packageName with
+                            | (true, packageDescriptor) ->
+                                let baseName = String (Array.filter Char.IsLetterOrDigit ((entity.Group.Name + entity.Name).ToCharArray ()))
+                                let image assetName = AssetTag.make<Image> packageName assetName
+                                let (namings, assets) =
+                                    match map.TerrainMapAssets with
+                                    | RawHeightAssets raw ->
+                                        let assetName = baseName + "HeightMap"
+                                        ([(assetName, ".raw")], RawHeightAssets { raw with RawAsset = AssetTag.make<Raw> packageName assetName })
+                                    | ImageHeightAssets _ ->
+                                        let assetName = baseName + "HeightMap"
+                                        ([(assetName, ".tif")], ImageHeightAssets (image assetName))
+                                    | RgbaBlendAssets _ ->
+                                        let assetName = baseName + "Blend"
+                                        ([(assetName, ".tif")], RgbaBlendAssets (image assetName))
+                                    | RedsBlendAssets images ->
+                                        let assetNames = [for i in 0 .. dec images.Length do baseName + "Layer" + string i + "Blend"]
+                                        ([for assetName in assetNames do (assetName, ".tif")], RedsBlendAssets [|for assetName in assetNames do image assetName|])
+                                    | ImageAssets _ | NoAssets ->
+                                        let assetName = baseName + (if map.TerrainMapKind = ControlTerrainMap then "Control_u" else "Tint")
+                                        ([(assetName, ".tif")], ImageAssets (image assetName))
+                                // place each file in a directory of the package that collects its extension for 3d
+                                // rendering, or else describe it in the package as an unrefined png since a described
+                                // asset loads from its own file path, which refinement would change
+                                let mutable packageDescriptor = packageDescriptor
+                                let filePaths =
+                                    [for (assetName, extension) in namings do
+                                        let extensionName = extension.TrimStart '.'
+                                        let dirOpt =
+                                            packageDescriptor
+                                            |> List.tryPick (function
+                                                | Assets (dir, extensions, _, associations) when extensions.Contains extensionName && associations.Contains Constants.Associations.Render3d -> Some dir
+                                                | AssetDescriptor.Asset _ | Assets _ -> None)
+                                        match dirOpt with
+                                        | Some dir -> assetSourceDir + "/" + dir + "/" + assetName + extension
+                                        | None ->
+                                            let extension = if extension = ".raw" then extension else ".png"
+                                            let filePath = "Assets/" + packageName + "/" + assetName + extension
+                                            if not (packageDescriptor |> List.exists (function AssetDescriptor.Asset (name, _, _, _) -> name = assetName | Assets _ -> false)) then
+                                                let assetDescriptor = AssetDescriptor.Asset (assetName, filePath, [], Set.singleton Constants.Associations.Render3d)
+                                                packageDescriptor <- packageDescriptor @ [assetDescriptor]
+                                            assetSourceDir + "/" + filePath]
+                                packageDescriptors <- Map.add packageName packageDescriptor packageDescriptors
+                                Right (map, List.zip filePaths files, Some assets, heightsClamped)
+                            | (false, _) ->
+                                Left
+                                    ("No package '" + packageName + "' exists to make new assets for the " + map.TerrainMapKind.Name +
+                                     " map of " + getAddressStr entity + " in; give package_name, as list_assets lists them."))
+            // refuse to overwrite a file written since its map read it, such as by a terrain editing program
+            let conflictsStr =
+                [for planEir in plansEir do
+                    match planEir with
+                    | Right (map, filePathsAndFiles, _, _) ->
+                        for (filePath, _) in filePathsAndFiles do
+                            if File.Exists filePath then
+                                match map.SourceWriteTimes.TryFind (Path.GetFullPath filePath) with
+                                | Some writeTime when writeTime = File.GetLastWriteTimeUtc filePath -> ()
+                                | Some _ | None -> filePath + " (the " + map.TerrainMapKind.Name + " map of " + getAddressStr map.TerrainMapEntity + ")"
+                    | Left _ -> ()]
+                |> String.join ", "
+            let plansEir =
+                if String.notEmpty conflictsStr then
+                    [Left
+                        ("Wrote nothing since " + conflictsStr + " changed on disk after the maps read them, or weren't read by them; " +
+                         "reopen those maps to read the files again, which discards their unapplied edits.")]
+                else plansEir
+            match plansEir |> List.tryPick (function Left error -> Some error | Right _ -> None) with
+            | None ->
+                let plans = plansEir |> List.choose (function Right plan -> Some plan | Left _ -> None)
+                try
+
+                    // write the files and describe any new assets, noting when the files were written
+                    let plans =
+                        [for (map, filePathsAndFiles, assetsOpt, heightsClamped) in plans do
+                            for (filePath, file) in filePathsAndFiles do
+                                Directory.CreateDirectory (PathF.GetDirectoryName filePath) |> ignore<DirectoryInfo>
+                                TerrainMap.writeFile filePath file
+                            let sourceWriteTimes =
+                                filePathsAndFiles
+                                |> List.fold (fun writeTimes (filePath, _) -> Map.add (Path.GetFullPath filePath) (File.GetLastWriteTimeUtc filePath) writeTimes) map.SourceWriteTimes
+                            let map = { map with SourceWriteTimes = sourceWriteTimes }
+                            TerrainMaps.put map
+                            (map, filePathsAndFiles, assetsOpt, heightsClamped)]
+                    if packageDescriptors <> assetGraph.PackageDescriptors then saveAssetGraph packageDescriptors
+
+                    // reload assets, point the entities at any new assets, and mark what depends on the maps stale
+                    let filesStr = plans |> List.collect (fun (_, filePathsAndFiles, _, _) -> List.map fst filePathsAndFiles) |> String.join ", "
+                    match tryCaptureMessageBox (fun () -> tryReloadAssets world) with
+                    | Right () ->
+                        for (map, _, assetsOpt, _) in plans do
+                            let entity = map.TerrainMapEntity
+                            match assetsOpt with
+                            | Some (RawHeightAssets raw) -> entity.SetHeightMap (RawHeightMap raw) world
+                            | Some (ImageHeightAssets image) -> entity.SetHeightMap (ImageHeightMap image) world
+                            | Some (RgbaBlendAssets image) ->
+                                match entity.GetTerrainMaterial world with
+                                | BlendMaterial blendMaterial -> entity.SetTerrainMaterial (BlendMaterial { blendMaterial with BlendMap = RgbaMap image }) world
+                                | FlatMaterial _ -> ()
+                            | Some (RedsBlendAssets images) ->
+                                match entity.GetTerrainMaterial world with
+                                | BlendMaterial blendMaterial -> entity.SetTerrainMaterial (BlendMaterial { blendMaterial with BlendMap = RedsMap images }) world
+                                | FlatMaterial _ -> ()
+                            | Some (ImageAssets image) ->
+                                match map.TerrainMapKind with
+                                | TintTerrainMap -> entity.SetTintImageOpt (Some image) world
+                                | ControlTerrainMap -> entity.SetControlImageOpt (Some image) world
+                                | HeightTerrainMap | BlendTerrainMap -> ()
+                            | Some NoAssets | None -> ()
+                            let assets = Option.defaultValue map.TerrainMapAssets assetsOpt
+                            TerrainMaps.put { map with TerrainMapAssets = assets; Changed = false }
+                        setVistaShadowsStale world
+                        let rebuildNavigation = Option.defaultValue false args.RebuildNavigation
+                        if rebuildNavigation then synchronizeNav world
+                        let repointsStr =
+                            match plans |> List.filter (fun (_, _, assetsOpt, _) -> assetsOpt.IsSome) with
+                            | [] -> ""
+                            | repoints ->
+                                " Pointed " +
+                                (repoints |> List.map (fun (map, _, _, _) -> getAddressStr map.TerrainMapEntity + "'s " + map.TerrainMapKind.Name + " map") |> String.join ", ") +
+                                " at the new assets, which undo reverts; the files stay written."
+                        let clampedStr =
+                            match plans |> List.sumBy (fun (_, _, _, heightsClamped) -> heightsClamped) with
+                            | 0 -> ""
+                            | clamped -> " Clamped " + string clamped + " heights to their terrains' height ranges."
+                        let navigationStr = if rebuildNavigation then " Rebuilt the navigation of " + getAddressStr SelectedScreen + "." else ""
+                        McpText ("Wrote " + filesStr + " and reloaded assets." + repointsStr + clampedStr + " Vista shadows rerender." + navigationStr)
+                    | Left error -> McpError ("Wrote " + filesStr + ", but reloading assets failed: " + error)
+
+                with exn -> McpError ("Could not write the terrain maps due to: " + exn.Message)
+            | Some error -> McpError error
+        | Left error -> McpError error
+
     let private tryRevertEntities addresses world =
         match tryDeriveEntities addresses world with
         | Right entities ->
@@ -3232,6 +3576,20 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             McpText "Input the text."), false)
          (McpTool.make<McpArguments.ImportAsset> "import_asset" "Import a model with its side files, an image or a sound from an https URL, such as an asset generator's download link, or a local file into a package of the project's assets, then reload assets." McpWrite (fun args world ->
             tryImportAsset args world), false)
+         (McpTool.make<McpArguments.OpenTerrainMap> "open_terrain_map" "Read a terrain's Height, Blend or Tint map, or a foliage's Control map, into memory to edit with edit_terrain_map, describing its resolution, extent and channels. Heights are in meters; other values are from 0 to 1." McpRead (fun args world ->
+            tryOpenTerrainMap args world), false)
+         (McpTool.make<unit> "list_terrain_maps" "List the terrain maps open in memory and whether they have unapplied edits." McpRead (fun () world ->
+            listTerrainMaps world), false)
+         (McpTool.make<McpArguments.GetTerrainMap> "get_terrain_map" "Describe an open terrain map's channels, sampling it at world positions, giving a region of its texels, or giving a downsampled grid of it." McpRead (fun args world ->
+            tryGetTerrainMapValues args world), false)
+         (McpTool.make<McpArguments.ViewTerrainMap> "view_terrain_map" "View an open terrain map, edits included, as a PNG image from above, optionally with height contours." McpRead (fun args world ->
+            tryViewTerrainMap args world), false)
+         (McpTool.make<McpArguments.EditTerrainMap> "edit_terrain_map" "Edit an open terrain map in memory with operations masked by a circle, a path, a polygon or the whole map: set (flatten), add (raise or lower), smooth, noise, remap, clamp, splat by height and slope, normalize blend weights, or write a region of texels. Nothing changes on disk until apply_terrain_maps." McpRead (fun args world ->
+            tryEditTerrainMap args world), false)
+         (McpTool.make<McpArguments.ApplyTerrainMaps> "apply_terrain_maps" "Write open terrain maps to their assets, making new assets for maps that used Default's or had none, then reload assets so that terrains, physics, foliage and water update, mark vista shadows to rerender, and optionally rebuild navigation." McpWrite (fun args world ->
+            tryApplyTerrainMaps args world), true)
+         (McpTool.make<McpArguments.TerrainMapAddress> "close_terrain_map" "Close an open terrain map, discarding its unapplied edits." McpRead (fun args world ->
+            tryCloseTerrainMap args world), false)
          (McpTool.make<unit> "reload_assets" "Rebuild and reload the project's assets, as Gaia's Reload Assets button does." McpExecute (fun () world ->
             match tryCaptureMessageBox (fun () -> tryReloadAssets world) with
             | Right () -> McpText "Reloaded assets."
@@ -5951,7 +6309,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             ImGui.SameLine ()
                             if ImGui.SmallButton optionName then GaiaChat.answerPermission permission optionId
                         ImGui.PopID ()
-                    if busy then ImGui.TextColored (Color.Gray.V4, "Claude is working...")
+                    if busy then
+                        ImGui.PushStyleColor (ImGuiCol.Text, Color.Gray.V4)
+                        if GaiaChat.getAgentStarting ()
+                        then ImGui.TextWrapped ("Starting Claude Code. " + Constants.Gaia.ChatAgentInstallNote)
+                        else ImGui.Text "Claude is working..."
+                        ImGui.PopStyleColor ()
                     if entries.Length <> ChatEntryCount then
                         ImGui.SetScrollHereY 1.0f
                         ChatEntryCount <- entries.Length

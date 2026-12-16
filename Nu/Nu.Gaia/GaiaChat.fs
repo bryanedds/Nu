@@ -216,6 +216,7 @@ module GaiaChat =
     let mutable private AgentSessionIdOpt = Option<string>.None
     let mutable private AgentRequestId = 0
     let mutable private AgentAuthRequired = false
+    let mutable private AgentStarting = false // whether the agent's starting, which may first install it
     let mutable private AssistantAppending = false // whether agent text continues the last entry
 
     let private appendAssistantText (text : string) =
@@ -352,6 +353,7 @@ module GaiaChat =
                 writeAgent response
 
     let private closeAgent () =
+        AgentStarting <- false
         match AgentProcessOpt with
         | Some agentProcess ->
             AgentProcessOpt <- None
@@ -436,13 +438,14 @@ module GaiaChat =
             // start the agent as needed
             if AgentProcessOpt.IsNone then
                 lock AgentErrorLines (fun () -> AgentErrorLines.Clear ())
+                AgentStarting <- true
                 startAgent command
                 let parameters = JsonObject ()
                 parameters["protocolVersion"] <- 1
                 parameters["clientCapabilities"] <- JsonNode.Parse """{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}"""
                 parameters["clientInfo"] <- JsonNode.Parse """{"name":"Nu Gaia","version":"1.0"}"""
                 let! _ = requestAgentAsync "initialize" parameters cancellationToken
-                ()
+                AgentStarting <- false
 
             // start a session with gaia's mcp server as needed
             if AgentSessionIdOpt.IsNone then
@@ -501,6 +504,10 @@ module GaiaChat =
     /// Check that a message is being answered.
     let getBusy () =
         lock Lock (fun () -> CancellationOpt.IsSome)
+
+    /// Check that the agent is starting, which may first install it.
+    let getAgentStarting () =
+        AgentStarting
 
     /// Check that the agent needs the user to sign in.
     let getAgentAuthRequired () =
@@ -563,7 +570,8 @@ module GaiaChat =
         | None ->
             let command = command + Constants.Gaia.ChatAgentSignInArguments
             try if OperatingSystem.IsWindows () then
-                    let startInfo = Diagnostics.ProcessStartInfo ("cmd.exe", "/c start \"Claude sign-in\" cmd /k " + command)
+                    // NOTE: escaping & with ^ so that the new terminal rather than this one runs the command after the note.
+                    let startInfo = Diagnostics.ProcessStartInfo ("cmd.exe", "/c start \"Claude sign-in\" cmd /k echo " + Constants.Gaia.ChatAgentInstallNote + " ^& " + command)
                     startInfo.UseShellExecute <- false
                     startInfo.CreateNoWindow <- true
                     Diagnostics.Process.Start startInfo |> ignore<Diagnostics.Process>

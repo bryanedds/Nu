@@ -59,8 +59,17 @@ module Constants =
         let [<Literal>] McpImportBytesMax = 268435456L // how much import_asset takes, side files included, at 256 MiB.
         let [<Literal>] McpImportSideFilesMax = 256 // how many side files, such as textures, import_asset takes with a model.
         let [<Uniform>] McpImportSideExtensionsExcluded = [".nuag"] // asset graphs, which say how assets are built and loaded.
+        let [<Literal>] McpTerrainMapValuesMax = 4096 // how many values get_terrain_map gives of a region or grid.
+        let [<Literal>] McpTerrainMapViewSizeDefault = 512 // the most pixels across view_terrain_map's image is by default.
+        let [<Literal>] TerrainMapFalloffDefault = 0.5f // the fraction of a terrain map edit's mask over which it fades in.
+        let [<Literal>] TerrainMapNoiseOctavesDefault = 4 // how many octaves a terrain map's noise edit has by default.
+        let [<Literal>] TerrainMapReliefAmbient = 0.35f // the least brightness of a terrain map view's relief shading.
+        let [<Literal>] TerrainMapReliefShadeMax = 1.3f // the most brightness of a terrain map view's relief shading.
         let [<Literal>] ChatAgentCommandDefault = "npx -y @agentclientprotocol/claude-agent-acp" // as Unreal uses.
         let [<Literal>] ChatAgentSignInArguments = " --cli auth login --claudeai" // a Claude subscription sign-in.
+        let [<Literal>] ChatAgentInstallNote = // NOTE: no characters special to cmd since its sign-in terminal echoes it.
+            "If this version of the agent isn't installed yet, npx first downloads it, about 300 MB, " +
+            "which can take a few minutes without any output."
         let [<Literal>] ChatAgentErrorLinesMax = 20 // how many of the agent's last error lines a failure shows.
         let [<Literal>] ChatMcpServerName = "gaia" // the name the agent knows Gaia's mcp server by.
         let [<Uniform>] ChatServerPresets = [("Meshy", "https://mcp.meshy.ai/mcp")] // servers chat offers to add by name.
@@ -86,7 +95,8 @@ module Constants =
             "source and propagate it rather than editing each target, create further instances with " +
             "create_propagated_entity rather than plain copies, and keep changes made to one target only to what " +
             "makes it differ. Viewport positions are in the window's pixels from its top left, as the mouse " +
-            "position is."
+            "position is. To shape terrain, open its maps with open_terrain_map, edit them in memory with " +
+            "edit_terrain_map, check them with view_terrain_map, then write them with apply_terrain_maps."
         let [<Literal>] ChatInstructions =
             "You are Claude, in the Chat window of Gaia, beside the user at the editor. Use Gaia's tools to inspect and " +
             "change the project as the user asks, and capture the viewport to check visual work. Keep replies short. " +

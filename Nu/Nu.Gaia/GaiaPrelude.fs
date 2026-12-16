@@ -251,7 +251,79 @@ module McpArguments =
 
     /// The arguments of an MCP tool that evaluates F# code.
     type Code =
-        { [<Description "The F# code to evaluate; world, SelectedScreen, SelectedGroup and SelectedEntities are bound.">] Code : string }
+        { [<Description "The F# code to evaluate; world, SelectedScreen, SelectedGroup and SelectedEntities are bound. TerrainMaps.editTexels \"Screen/Group/Terrain\" HeightTerrainMap (fun column row position values -> newValues) world edits an open terrain map's texels with an F# function, as for erosion, rivers or terraces.">] Code : string }
+
+    /// The arguments of an MCP tool that addresses a terrain map.
+    type TerrainMapAddress =
+        { [<Description "The terrain's address, or a foliage's for its Control map, as Screen/Group/Entity.">] Address : string
+          [<Description "Height, Blend, Tint or Control.">] Map : string }
+
+    /// The arguments of an MCP tool that opens a terrain map.
+    type OpenTerrainMap =
+        { [<Description "The terrain's address, or a foliage's for its Control map, as Screen/Group/Entity.">] Address : string
+          [<Description "Height, Blend, Tint or Control.">] Map : string
+          [<Description "Whether to read it from its assets again, discarding unapplied edits, when it's already open.">] Reopen : bool option }
+
+    /// The arguments of an MCP tool that gets a terrain map's values.
+    type GetTerrainMap =
+        { [<Description "The terrain's address, or a foliage's for its Control map, as Screen/Group/Entity.">] Address : string
+          [<Description "Height, Blend, Tint or Control.">] Map : string
+          [<Description "World positions (x, z) in meters to sample, such as [10 -4].">] Points : Vector2 list option
+          [<Description "The first texel (column, row) of a region of values to give, row 0 at the terrain's minimum z.">] Origin : Vector2i option
+          [<Description "The region's size in texels.">] Size : Vector2i option
+          [<Description "How many samples across to give a downsampled grid of the whole map in.">] Grid : int option }
+
+    /// The arguments of an MCP tool that views a terrain map.
+    type ViewTerrainMap =
+        { [<Description "The terrain's address, or a foliage's for its Control map, as Screen/Group/Entity.">] Address : string
+          [<Description "Height, Blend, Tint or Control.">] Map : string
+          [<Description "The channel to view in gray; every channel in color when absent.">] Channel : int option
+          [<Description "Whether to shade the terrain's relief as lit from the top left, heights being colored from green through tan to white; true when absent.">] Shaded : bool option
+          [<Description "The meters between contour lines drawn on a Height map; none when absent.">] ContourInterval : single option
+          [<Description "The most pixels across the image may be; the map is downsampled to fit.">] SizeMax : int option }
+
+    /// An operation that edits a terrain map, its mask being a circle, a path, a polygon or else the whole map.
+    type TerrainMapOperation =
+        { [<Description "set, add, smooth, noise, remap, clamp, splat, normalize or write_region.">] Operation : string
+          [<Description "The channel to change: a Blend layer, a Tint color (0 red, 1 green, 2 blue) or a Control channel (0 lean x, 1 lean z, 2 density, 3 height, leans being 0.5 upright); required for Blend maps, whose other layers then shrink or grow to keep the weights summing to 1; every channel when absent.">] Channel : int option
+          [<Description "set: the value to move toward, heights in meters, else the height at center or along points. add: the amount to add. noise: its amplitude. splat: the value to move toward, 1 when absent.">] Value : single option
+          [<Description "How far toward the operation's full effect to go, from 0 to 1; 1 when absent.">] Strength : single option
+          [<Description "A circle mask's center as world (x, z) in meters.">] Center : Vector2 option
+          [<Description "A circle mask's radius in meters.">] Radius : single option
+          [<Description "A path mask's points as world (x, z) in meters, such as for a road or river.">] Points : Vector2 list option
+          [<Description "A path mask's width in meters.">] Width : single option
+          [<Description "The fraction of a circle or path mask's radius or half width, inward from its edge, over which the effect fades in; 0.5 when absent.">] Falloff : single option
+          [<Description "A polygon mask's points as world (x, z) in meters, closed from the last back to the first, such as for a lake or field.">] Polygon : Vector2 list option
+          [<Description "The meters inward from a polygon mask's edge over which the effect fades in; 0 when absent.">] EdgeFade : single option
+          [<Description "smooth: how many passes to blur by; 1 when absent.">] Iterations : int option
+          [<Description "noise: the wavelength of its largest features in meters.">] Scale : single option
+          [<Description "noise: how many finer layers of noise to add, each half the wavelength and amplitude of the last; 4 when absent.">] Octaves : int option
+          [<Description "noise: its seed; 0 when absent.">] Seed : int option
+          [<Description "noise: whether it's ridged, with sharp crests like mountain ridges, lying from 0 to its amplitude rather than smooth from minus to plus its amplitude; false when absent.">] Ridged : bool option
+          [<Description "noise: the most meters to displace where it's sampled by more noise, bending its features irregularly, such as by a scale's worth; 0 when absent.">] Warp : single option
+          [<Description "remap and clamp: the least value, heights in meters.">] Min : single option
+          [<Description "remap and clamp: the greatest value, heights in meters.">] Max : single option
+          [<Description "splat: the least height in meters where it applies.">] HeightMin : single option
+          [<Description "splat: the greatest height in meters where it applies.">] HeightMax : single option
+          [<Description "splat: the least slope in radians from flat where it applies.">] SlopeMin : single option
+          [<Description "splat: the greatest slope in radians from flat where it applies.">] SlopeMax : single option
+          [<Description "splat: the meters beyond its height range over which it fades out; 0 when absent.">] HeightFade : single option
+          [<Description "splat: the radians beyond its slope range over which it fades out; 0 when absent.">] SlopeFade : single option
+          [<Description "write_region: the region's first texel (column, row), row 0 at the terrain's minimum z.">] Origin : Vector2i option
+          [<Description "write_region: the region's size in texels.">] Size : Vector2i option
+          [<Description "write_region: the region's values row by row, heights in meters, channels interleaved unless channel is given.">] Values : single list option }
+
+    /// The arguments of an MCP tool that edits a terrain map.
+    type EditTerrainMap =
+        { [<Description "The terrain's address, or a foliage's for its Control map, as Screen/Group/Entity.">] Address : string
+          [<Description "Height, Blend, Tint or Control.">] Map : string
+          [<Description "The operations to apply in order.">] Operations : TerrainMapOperation list }
+
+    /// The arguments of an MCP tool that applies terrain maps to their assets.
+    type ApplyTerrainMaps =
+        { [<Description "The addresses of the terrains and foliages whose open maps to apply; every changed map when absent.">] Addresses : string list option
+          [<Description "The package to make new assets in for maps whose assets are Default's or that have none; the entity's group's name when absent.">] PackageName : string option
+          [<Description "Whether to rebuild the selected screen's navigation mesh afterward; false when absent.">] RebuildNavigation : bool option }
 
 /// The persistent state of the Gaia editor.
 type [<SymbolicExpansion>] GaiaState =

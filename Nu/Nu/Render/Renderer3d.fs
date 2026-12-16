@@ -3605,6 +3605,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private handleReloadRenderAssets renderer =
         VulkanRenderer3d.invalidateCaches renderer
+        for geometries in renderer.TerrainGeometries.Values do // keyed by asset tags whose maps may have changed
+            for geometry in geometries.Values do
+                ResourceDumpster<_>.toss geometry renderer.GeometryDumpster
+        renderer.TerrainGeometries.Clear ()
         renderer.StaticShadowTasks.Clear () // kept casters may refer to the reloaded assets
         VulkanRenderer3d.clearRenderPasses false renderer // invalidate render task keys that now contain potentially stale data (but keep light probes for light map tracking)
         VulkanRenderer3d.handleReloadShaders renderer // waits for renders to complete, relevant to all asset reload
