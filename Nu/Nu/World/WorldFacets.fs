@@ -5865,7 +5865,7 @@ type FoliageFacet () =
                             Some struct (vistaOrigin, intersects, Single.PositiveInfinity, false, false, false)
                         | (_, _) -> Some struct (eyeCenter, intersects, drawDistance, true, true, true)
                     else None
-                | ObstructionPass (_, _, obstructionFrustum) ->
+                | ObstructionPass (_, _, _, obstructionFrustum) ->
                     if entity.GetCastShadow world && entity.GetShadowObstructs world then
                         let intersects (cell : FoliageCell) = obstructionFrustum.Intersects cell.Bounds
                         Some struct (eyeCenter, intersects, drawDistance, true, false, true)

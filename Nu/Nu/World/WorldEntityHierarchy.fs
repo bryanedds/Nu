@@ -476,7 +476,7 @@ module Permafreezer3dDispatcherExtensions =
                     match renderPass with
                     | LightMapPass (_, lightMapBounds) -> not probe && not light && lightMapBounds.Intersects bounds
                     | ShadowPass (_, _, _, _, _, frustum) -> not probe && not light && frustum.Intersects bounds
-                    | ObstructionPass (_, _, frustum) -> not probe && not light && frustum.Intersects bounds
+                    | ObstructionPass (_, _, _, frustum) -> not probe && not light && frustum.Intersects bounds
                     | ReflectionPass (_, _) -> false
                     | NormalPass -> Presence.intersects3d interiorOpt exterior probe presence bounds
 

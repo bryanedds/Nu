@@ -3558,7 +3558,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         match renderPass with
         | LightMapPass (_, _) -> true // TODO: see if we have enough context to cull here.
         | ShadowPass (_, _, _, _, _, _)
-        | ObstructionPass (_, _, _)
+        | ObstructionPass (_, _, _, _)
         | ReflectionPass (_, _)
         | NormalPass ->
             let struct (passFrustumInteriorOpt, passFrustumExterior) =
@@ -3566,7 +3566,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | ShadowPass (_, _, shadowLightType, _, _, shadowFrustum) ->
                     let shadowFrustumInteriorOpt = if LightType.shouldShadowInterior shadowLightType then ValueSome shadowFrustum else ValueNone
                     struct (shadowFrustumInteriorOpt, shadowFrustum)
-                | ObstructionPass (_, _, obstructionFrustum) -> struct (ValueNone, obstructionFrustum)
+                | ObstructionPass (_, _, _, obstructionFrustum) -> struct (ValueNone, obstructionFrustum)
                 | ReflectionPass (_, reflFrustum) -> struct (ValueNone, reflFrustum)
                 | NormalPass | LightMapPass (_, _) -> struct (ValueSome frustumInterior, frustumExterior)
             let interior () = match passFrustumInteriorOpt with ValueSome passFrustumInterior -> passFrustumInterior.Intersects bounds | ValueNone -> false
@@ -3912,7 +3912,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             let shouldRender =
                                 match renderPass with
                                 | ShadowPass (_, _, _, _, _, _) -> item.CastShadow
-                                | ObstructionPass (_, _, _) -> item.CastShadow && item.ShadowObstructs
+                                | ObstructionPass (_, _, _, _) -> item.CastShadow && item.ShadowObstructs
                                 | LightMapPass (_, _) | ReflectionPass (_, _) | NormalPass -> true
                             let shouldRender =
                                 shouldRender && VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds
@@ -4705,7 +4705,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // NOTE: World sends a light's shadow passes in priority order, each preceded by its empty pass, so
             // recording light ids here captures World's shadow light priority.
             if renderer.ShadowLightIdSet.Add lightId then renderer.ShadowLightIdList.Add lightId
-        | LightMapPass (_, _) | ObstructionPass (_, _, _) | ReflectionPass (_, _) | NormalPass -> ()
+        | LightMapPass (_, _) | ObstructionPass (_, _, _, _) | ReflectionPass (_, _) | NormalPass -> ()
 
     /// Check that a render pass is that of a point or spot light's static shadow, whose casters are kept so that World
     /// sends them only when it first sends the pass.
@@ -4714,7 +4714,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         | ShadowPass (_, _, lightType, dynamicShadowing, _, _) ->
             not dynamicShadowing &&
             (match lightType with PointLight _ | SpotLight _ -> true | DirectionalLight _ | CascadedLight -> false)
-        | LightMapPass (_, _) | ObstructionPass (_, _, _) | ReflectionPass (_, _) | NormalPass -> false
+        | LightMapPass (_, _) | ObstructionPass (_, _, _, _) | ReflectionPass (_, _) | NormalPass -> false
 
     /// Get a shadow pass's casters and their hash, taking the kept casters of a static shadow pass sent to draw with
     /// them.
@@ -5506,6 +5506,30 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // nothing to do
         | (false, _) -> ()
 
+    /// Render an obstruction map looking straight down, so that precipitation and the surfaces it wets can tell where
+    /// they're sheltered.
+    static member private renderObstruction
+        renderTasks
+        (eyeCenter : Vector3)
+        (obstructionView : Matrix4x4)
+        (obstructionProjection : Matrix4x4)
+        (obstructionFrustum : Frustum)
+        renderer =
+        let resolution = max Constants.Render.ObstructionResolution 1
+        Attachment.updateColorAttachmentSize resolution resolution renderer.ObstructionColorTexture renderer.VulkanContext
+        Texture.updateSize (TextureMetadata.make resolution resolution) renderer.ObstructionDepthTexture renderer.VulkanContext
+        let obstructionOrigin = obstructionView.Inverted.Translation
+        let obstructionDepth = 1.0f / abs obstructionProjection.M33 // the height the normalized depth spans
+        Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite renderer.ObstructionColorTexture renderer.VulkanContext.RenderCommandBuffer
+        Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite renderer.ObstructionDepthTexture renderer.VulkanContext.RenderCommandBuffer
+        VulkanRenderer3d.renderShadowTexture
+            renderTasks renderer true eyeCenter obstructionOrigin obstructionView obstructionProjection obstructionFrustum
+            (DirectionalLight 0.0f) (obstructionDepth * 0.5f) (v2iDup resolution)
+            renderer.ObstructionColorTexture.ImageView renderer.ObstructionDepthTexture
+        Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead renderer.ObstructionColorTexture renderer.VulkanContext.RenderCommandBuffer
+        Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead renderer.ObstructionDepthTexture renderer.VulkanContext.RenderCommandBuffer
+        renderer.ObstructionOpt <- ValueSome struct (obstructionView * obstructionProjection.Flipped, obstructionDepth)
+
     static member private renderLightMaps
         frustumInterior
         frustumExterior
@@ -5630,6 +5654,17 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     // create new light map
                     match renderTasks.LightProbes.TryGetValue lightProbeId with
                     | (true, struct (lightProbeEnabled, lightProbeOrigin, lightProbeAmbientColor, lightProbeAmbientBrightness, lightProbeBounds)) ->
+
+                        // render the probe's obstruction map when one was sent so that the weather it captures knows
+                        // where it's sheltered, capturing everything as open to the sky otherwise
+                        renderer.ObstructionOpt <- ValueNone
+                        for (obstructionPass, obstructionTasks) in renderer.RenderPasses.Pairs do
+                            match obstructionPass with
+                            | ObstructionPass (Some obstructionProbeId, obstructionView, obstructionProjection, obstructionFrustum)
+                                when obstructionProbeId = lightProbeId ->
+                                VulkanRenderer3d.renderObstruction
+                                    obstructionTasks lightProbeOrigin obstructionView obstructionProjection obstructionFrustum renderer
+                            | _ -> ()
 
                         // create reflection map
                         let reflectionMap =
@@ -7028,10 +7063,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 (attachments.DecalAlbedoPlusTexture, attachments.DecalMaterialTexture, attachments.DecalNormalPlusTexture)
             else (albedoPlusTexture, materialTexture, normalPlusTexture)
 
-        // weather the geometry buffers' surfaces when the top-level weather wets them or covers them in snow, the
-        // passes that follow reading the weathered buffers in place of the originals
+        // weather the geometry buffers' surfaces when the normal pass's weather wets them or covers them in snow, as
+        // seen from the eye or captured into a light map, the passes that follow reading the weathered buffers in place
+        // of the originals
+        let surfaceWeatherOpt =
+            if topLevelRender then Seq.tryLast renderTasks.SurfaceWeathers
+            elif renderPass.IsLightMapPass then
+                let mutable normalTasks = Unchecked.defaultof<RenderTasks>
+                if renderer.RenderPasses.TryGetValue (NormalPass, &normalTasks)
+                then Seq.tryLast normalTasks.SurfaceWeathers
+                else None
+            else None
         let (albedoPlusTexture, materialTexture, normalPlusTexture, clearCoatPlusTexture) =
-            match (if topLevelRender then Seq.tryLast renderTasks.SurfaceWeathers else None) with
+            match surfaceWeatherOpt with
             | Some surfaceWeather when surfaceWeather.Wetness > 0.0f || surfaceWeather.SnowCover > 0.0f ->
                 let attachments = renderer.SurfaceWeatherAttachments
                 Weather.drawSurfaceWeather
@@ -7881,21 +7925,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         renderer.ObstructionOpt <- ValueNone
         for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
             match renderPass with
-            | ObstructionPass (obstructionView, obstructionProjection, obstructionFrustum) ->
-                let resolution = max Constants.Render.ObstructionResolution 1
-                Attachment.updateColorAttachmentSize resolution resolution renderer.ObstructionColorTexture renderer.VulkanContext
-                Texture.updateSize (TextureMetadata.make resolution resolution) renderer.ObstructionDepthTexture renderer.VulkanContext
-                let obstructionOrigin = obstructionView.Inverted.Translation
-                let obstructionDepth = 1.0f / abs obstructionProjection.M33 // the height the normalized depth spans
-                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite renderer.ObstructionColorTexture renderer.VulkanContext.RenderCommandBuffer
-                Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite renderer.ObstructionDepthTexture renderer.VulkanContext.RenderCommandBuffer
-                VulkanRenderer3d.renderShadowTexture
-                    renderTasks renderer true eyeCenter obstructionOrigin obstructionView obstructionProjection obstructionFrustum
-                    (DirectionalLight 0.0f) (obstructionDepth * 0.5f) (v2iDup resolution)
-                    renderer.ObstructionColorTexture.ImageView renderer.ObstructionDepthTexture
-                Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead renderer.ObstructionColorTexture renderer.VulkanContext.RenderCommandBuffer
-                Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead renderer.ObstructionDepthTexture renderer.VulkanContext.RenderCommandBuffer
-                renderer.ObstructionOpt <- ValueSome struct (obstructionView * obstructionProjection.Flipped, obstructionDepth)
+            | ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum) ->
+                VulkanRenderer3d.renderObstruction renderTasks eyeCenter obstructionView obstructionProjection obstructionFrustum renderer
             | _ -> ()
 
         // render top-level geometry pass
