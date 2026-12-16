@@ -102,6 +102,8 @@ module Gaia =
     let mutable private InteractiveOutputStr = ""
     let mutable private FsiSessionHasProjectCode = false
     let mutable private SplitterFocusIdOpt = Option<uint32>.None
+    let mutable private NamePickTime = DateTimeOffset.MinValue
+    let mutable private NamePickStr = ""
     let mutable private LogStr = ""
     let mutable private LogCharactersTotal = 0L // how many characters were logged, for reading since a cursor
     let mutable private McpCallCurrentOpt = Option<McpToolCall * (World -> McpResult) * (SnapshotType * WorldState) list>.None
@@ -1149,17 +1151,39 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if Array.notEmpty entities2d then entities2d
         else World.pickEntities3d mousePosition (getPickCandidates3d world) world |> Array.map snd
 
-    let private tryPickName names =
+    let private tryPickNameStartingWith (prefix : string) (names : string seq) =
+        Seq.tryFind
+            (fun (name : string) -> name.StartsWith (prefix, StringComparison.OrdinalIgnoreCase))
+            names
+
+    let private tryPickName (names : string seq) =
         let io = ImGui.GetIO ()
         io.SwallowKeyboard ()
-        [|for key in int ImGuiKey.A .. int ImGuiKey.Z do
-            if ImGui.IsKeyReleased (enum key) then
-                let chr = char (key - int ImGuiKey.A + 97)
-                names
-                |> Seq.filter (fun (name : string) -> name.Length > 0 && Char.ToLowerInvariant name[0] = chr)
-                |> Seq.tryHead|]
-        |> Array.definitize
-        |> Array.tryHead
+        let inputStr =
+            String
+                [|for i in 0 .. dec io.InputQueueCharacters.Size do
+                    let chr = char io.InputQueueCharacters[i]
+                    if not (Char.IsControl chr) then chr|]
+        if inputStr.Length > 0 then
+            let now = DateTimeOffset.Now
+            let namePickStr =
+                if (now - NamePickTime).TotalSeconds <= Constants.Gaia.NamePickTimeoutSeconds
+                then NamePickStr + inputStr
+                else inputStr
+            NamePickTime <- now
+            match tryPickNameStartingWith namePickStr names with
+            | Some _ as nameOpt ->
+                NamePickStr <- namePickStr
+                nameOpt
+            | None -> // start over from what was just typed when the longer name matches nothing
+                NamePickStr <- inputStr
+                tryPickNameStartingWith inputStr names
+        else None
+
+    let private focusPickedName () =
+        ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+        ImGui.SetKeyboardFocusHere -1 // focus the picked item so it's highlighted wherever it ends up in the list
+        ImGui.SetNavCursorVisible true
 
     let private searchPropertyValueStr forward (propertyValueStr : string) =
         if PropertyValueSearchStr.Length > 0 then
@@ -4499,7 +4523,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             for dispatcherName in dispatcherNames do
                 if ImGui.Selectable (dispatcherName, (dispatcherName = dispatcherNameCurrent)) then
                     tryChangeEntityDispatcher dispatcherName entity world |> ignore<bool>
-                if Some dispatcherName = dispatcherNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                if Some dispatcherName = dispatcherNamePicked then focusPickedName ()
                 if dispatcherName = dispatcherNameCurrent then ImGui.SetItemDefaultFocus ()
             ImGui.EndCombo ()
         let facetNameEmpty = "(Empty)"
@@ -4518,7 +4542,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if ImGui.Selectable (facetNameSelectable, (facetName = NewEntityDispatcherName)) then
                         facetName <- facetNameSelectable
                         edited <- true
-                    if Some facetNameSelectable = facetNameSelectablePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                    if Some facetNameSelectable = facetNameSelectablePicked then focusPickedName ()
                     if facetNameSelectable = facetName then ImGui.SetItemDefaultFocus ()
                 ImGui.EndCombo ()
             if not last && ImGui.IsItemFocused () then focusPropertyOpt (Some (facetNamesPropertyDescriptor, entity :> Simulant)) world
@@ -5175,7 +5199,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let dispatcherNamePicked = tryPickName dispatcherNames
                 for dispatcherName in dispatcherNames do
                     if ImGui.Selectable (dispatcherName, (dispatcherName = NewEntityDispatcherName)) then NewEntityDispatcherName <- dispatcherName
-                    if Some dispatcherName = dispatcherNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                    if Some dispatcherName = dispatcherNamePicked then focusPickedName ()
                     if dispatcherName = NewEntityDispatcherName then ImGui.SetItemDefaultFocus ()
                 ImGui.EndCombo ()
             ImGui.SameLine ()
@@ -5187,7 +5211,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let overlayNamePicked = tryPickName overlayNames
                 for overlayName in overlayNames do
                     if ImGui.Selectable (overlayName, (overlayName = NewEntityOverlayName)) then NewEntityOverlayName <- overlayName
-                    if Some overlayName = overlayNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                    if Some overlayName = overlayNamePicked then focusPickedName ()
                     if overlayName = NewEntityOverlayName then ImGui.SetItemDefaultFocus ()
                 ImGui.EndCombo ()
             ImGui.SameLine ()
@@ -6665,7 +6689,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 for i in 0 .. dec OpenProjectNames.Length do
                     let openProjectName = OpenProjectNames[i]
                     if ImGui.Selectable (openProjectName, (i = OpenProjectIndex)) then OpenProjectIndex <- i
-                    if Some openProjectName = openProjectNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                    if Some openProjectName = openProjectNamePicked then focusPickedName ()
                     if i = OpenProjectIndex then ImGui.SetItemDefaultFocus ()
                 ImGui.EndCombo ()
             ImGui.Text "Edit Mode:"
@@ -6726,7 +6750,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let dispatcherNamePicked = tryPickName dispatcherNames
                 for dispatcherName in dispatcherNames do
                     if ImGui.Selectable (dispatcherName, (dispatcherName = NewGroupDispatcherName)) then NewGroupDispatcherName <- dispatcherName
-                    if Some dispatcherName = dispatcherNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                    if Some dispatcherName = dispatcherNamePicked then focusPickedName ()
                     if dispatcherName = NewGroupDispatcherName then ImGui.SetItemDefaultFocus ()
                 ImGui.EndCombo ()
             if (ImGui.Button "Create" || ImGui.IsKeyReleased ImGuiKey.Enter) &&
@@ -7046,7 +7070,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 for dispatcherName in dispatcherNames do
                     if ImGui.Selectable (dispatcherName, (dispatcherName = NewEntityDispatcherName)) then
                         NewEntityDispatcherName <- dispatcherName
-                    if Some dispatcherName = dispatcherNamePicked then ImGui.SetScrollHereY Constants.Gaia.HeightRegularPickOffset
+                    if Some dispatcherName = dispatcherNamePicked then focusPickedName ()
                     if dispatcherName = NewEntityDispatcherName then ImGui.SetItemDefaultFocus ()
                 ImGui.EndCombo ()
             let singular = SelectedEntities.Count <= 1 // what's done to one entity, or under one, isn't shown for several
