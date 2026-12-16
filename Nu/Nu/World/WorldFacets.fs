@@ -4658,9 +4658,6 @@ module TerrainFacetExtensions =
         member this.GetHeightMap world : HeightMap = this.Get (nameof this.HeightMap) world
         member this.SetHeightMap (value : HeightMap) world = this.Set (nameof this.HeightMap) value world
         member this.HeightMap = lens (nameof this.HeightMap) this this.GetHeightMap this.SetHeightMap
-        member this.GetPatches world : Vector2i = this.Get (nameof this.Patches) world
-        member this.SetPatches (value : Vector2i) world = this.Set (nameof this.Patches) value world
-        member this.Patches = lens (nameof this.Patches) this this.GetPatches this.SetPatches
 
         /// Attempt to get the resolution of the terrain.
         member this.TryGetTerrainResolution world =
@@ -4724,7 +4721,6 @@ type TerrainFacet () =
          define Entity.NormalImageOpt None
          define Entity.Tiles (v2 256.0f 256.0f)
          define Entity.HeightMap (RawHeightMap { Resolution = v2i 513 513; RawFormat = RawUInt16 LittleEndian; RawAsset = Assets.Default.HeightMap })
-         define Entity.Patches (v2i 4 4)
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
          computed Entity.BodyId (fun (entity : Entity) _ -> { BodySource = entity; BodyIndex = 0 }) None]
@@ -4737,7 +4733,6 @@ type TerrainFacet () =
         World.sense (nameof handlePropagatePhysics) (entity.ChangeEvent (nameof entity.CollisionCategories)) entity (nameof TerrainFacet) world
         World.sense (nameof handlePropagatePhysics) (entity.ChangeEvent (nameof entity.CollisionMask)) entity (nameof TerrainFacet) world
         World.sense (nameof handlePropagatePhysics) (entity.ChangeEvent (nameof entity.HeightMap)) entity (nameof TerrainFacet) world
-        World.sense (nameof handlePropagatePhysics) (entity.ChangeEvent (nameof entity.Patches)) entity (nameof TerrainFacet) world
         entity.SetAwakeTimeStamp world.UpdateTime world
 
     override this.RegisterPhysics (entity, world) =
@@ -4797,8 +4792,7 @@ type TerrainFacet () =
                   TintImageOpt = entity.GetTintImageOpt world
                   NormalImageOpt = entity.GetNormalImageOpt world
                   Tiles = entity.GetTiles world
-                  HeightMap = entity.GetHeightMap world
-                  Patches = entity.GetPatches world }
+                  HeightMap = entity.GetHeightMap world }
             World.enqueueRenderMessage3d
                 (RenderTerrain
                     { Visible = transform.Visible
@@ -4942,14 +4936,14 @@ type FoliageFacet () =
         | Some _ | None -> None
 
     // find the levels of detail of a static model, finest first, the coarser ones being named by suffixing the finest's
-    // name with .1 to .9, the finest having no suffix or .0
+    // name with +1 to +9, the finest having no suffix or +0
     static let findLods (staticModel : StaticModel AssetTag) =
         let name = staticModel.AssetName
-        let suffixed = name.Length >= 2 && name[name.Length - 2] = '.' && Char.IsDigit name[name.Length - 1]
-        if not suffixed || name.EndsWith ".0" then
+        let suffixed = name.Length >= 2 && name[name.Length - 2] = '+' && Char.IsDigit name[name.Length - 1]
+        if not suffixed || name.EndsWith "+0" then
             let stem = if suffixed then name.Substring (0, name.Length - 2) else name
             let coarser =
-                Seq.init (dec Constants.Foliage.LodsMax) (fun i -> stem + "." + string (inc i))
+                Seq.init (dec Constants.Foliage.LodsMax) (fun i -> stem + "+" + string (inc i))
                 |> Seq.map (asset<StaticModel> staticModel.PackageName)
                 |> Seq.takeWhile (Metadata.tryGetStaticModelMetadata >> ValueOption.isSome)
             Array.ofSeq (Seq.append [staticModel] coarser)
@@ -5173,28 +5167,7 @@ type FoliageFacet () =
 
     // attempt to read the pixels of an image as colors in [0, 1], decompressing it when it's a compressed dds
     static let tryReadImage (image : Image AssetTag) =
-        let toPixels (resolution : Vector2i) (bytes : byte array) = // from bgra bytes
-            let scalar = 1.0f / single Byte.MaxValue
-            let pixels = Array.init (resolution.X * resolution.Y) (fun i ->
-                v4 (single bytes[i * 4 + 2] * scalar) (single bytes[i * 4 + 1] * scalar) (single bytes[i * 4] * scalar) (single bytes[i * 4 + 3] * scalar))
-            (resolution, pixels)
-        match Metadata.tryGetFilePath image with
-        | Some filePath ->
-            match Vulkan.TextureData.tryCreate false filePath with
-            | Some textureData ->
-                let metadata = textureData.Metadata
-                let (compressed, bytes) = textureData.Bytes
-                Vulkan.TextureData.destroy textureData
-                if not compressed then Some (toPixels (v2i metadata.TextureWidth metadata.TextureHeight) bytes)
-                elif PathF.GetExtensionLower filePath = ".dds" then
-                    try use fileStream = IO.File.OpenRead filePath
-                        use dds = Pfim.Dds.Create (fileStream, Pfim.PfimConfig (decompress = true))
-                        Vulkan.Hl.tryFormatUncompressedPfimageTexture dds.Format dds.Height dds.Stride dds.Data
-                        |> Option.map (toPixels (v2i dds.Width dds.Height))
-                    with exn -> Log.infoOnce ("Could not decompress foliage image '" + scstring image + "' due to: " + scstring exn); None
-                else Log.infoOnce ("Foliage image '" + scstring image + "' must be uncompressed or dds."); None
-            | None -> None
-        | None -> None
+        Option.bind Vulkan.TextureData.tryGetPixels (Metadata.tryGetFilePath image)
 
     // compute the vertex normals of a terrain the same way the renderer does
     static let computeTerrainNormals (resolution : Vector2i) (positions : Vector3 array) normalImageOpt =
@@ -6162,6 +6135,11 @@ type WaterFacet () =
         evt.Subscriber.SetWaterShoreMapOpt None world
         Cascade
 
+    // discard the measured shore map so that the next render measures it again from the reloaded height map
+    static let handleAssetsReload (evt : Event<unit, Entity>) (world : World) =
+        evt.Subscriber.SetWaterShoreMapOpt None world
+        Cascade
+
     // watch the terrain's inputs to the shore map
     // NOTE: using manual unsubscription (in Unregister, which also runs when the facet is removed, and when the terrain
     // address changes) since the terrain can change during the life of the facet.
@@ -6208,6 +6186,7 @@ type WaterFacet () =
     override this.Register (entity, world) =
         World.sense (nameof handleShoreChange) (entity.ChangeEvent (nameof entity.Transform)) entity (nameof WaterFacet) world
         World.sense (nameof handleTerrainChange) entity.Terrain.ChangeEvent entity (nameof WaterFacet) world
+        World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof WaterFacet) world
         subscribeTerrain entity world
 
     override this.Unregister (entity, world) =

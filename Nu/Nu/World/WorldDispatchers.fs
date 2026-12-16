@@ -1580,17 +1580,8 @@ type Nav3dConfigDispatcher () =
         | ViewportOverlay _ ->
             let nav3d = World.getScreenNav3d entity.Screen world
             match nav3d.Nav3dMeshOpt with
-            | Some (_, nbrData, _, _) ->
-
-                // edge color compute lambda
-                let computeEdgeColor (edge : Segment3) =
-                    let middleY = (edge.A.Y + edge.B.Y) * 0.5f
-                    let height = Math.Lerp (0.0f, 1.0f, (middleY - nbrData.NavEdgesMinY) / (nbrData.NavEdgesMaxY - nbrData.NavEdgesMinY))
-                    Color (1.0f, 1.0f - height, height, 1.0f)
-
-                // draw edges and points
-                World.imGuiSegments3dPlus nbrData.NavInteriorEdges 1.0f computeEdgeColor world
-                World.imGuiSegments3dPlus nbrData.NavExteriorEdges 1.0f computeEdgeColor world
-
+            | Some (_, navDataCached, _, _) ->
+                World.renderTriangles3d navDataCached.NavTriangles world
+                World.renderSegments3d navDataCached.NavBorders world
             | None -> ()
         | _ -> ()

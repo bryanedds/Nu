@@ -353,6 +353,7 @@ module GaiaChat =
     let mutable private AgentProcessOpt = Option<Diagnostics.Process>.None
     let mutable private AgentRequestId = 0
     let mutable private AgentResultOpt : AgentTurnResult option = None
+    let mutable private AgentStarting = false
     let mutable private AssistantAppending = false // whether agent text continues the last entry
 
     let private appendAssistantText (text : string) =
@@ -502,6 +503,7 @@ module GaiaChat =
         let completions = lock AgentResponses (fun () -> let completions = Array.ofSeq AgentResponses.Values in AgentResponses.Clear (); completions)
         for completion in completions do completion.TrySetException (AgentError (0, "The agent exited.")) |> ignore<bool>
         lock Lock (fun () ->
+            AgentStarting <- false
             AgentPermissions.Clear ()
             AgentToolNames.Clear ()
             AgentSessionIdOpt <- None
@@ -626,13 +628,14 @@ module GaiaChat =
             // start the agent as needed
             if AgentProcessOpt.IsNone then
                 lock AgentErrorLines (fun () -> AgentErrorLines.Clear ())
+                lock Lock (fun () -> AgentStarting <- true)
                 startAgent launch
                 let parameters = JsonObject ()
                 parameters["protocolVersion"] <- 1
                 parameters["clientCapabilities"] <- JsonNode.Parse """{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}"""
                 parameters["clientInfo"] <- JsonNode.Parse """{"name":"Nu Gaia","version":"1.0"}"""
                 let! _ = requestAgentAsync "initialize" parameters cancellationToken
-                ()
+                lock Lock (fun () -> AgentStarting <- false)
 
             // start a session with gaia's mcp server as needed
             if AgentSessionIdOpt.IsNone then
@@ -696,6 +699,10 @@ module GaiaChat =
     /// Check that a message is being answered.
     let getBusy () =
         lock Lock (fun () -> CancellationOpt.IsSome)
+
+    /// Check whether the agent is still initializing.
+    let getAgentStarting () =
+        lock Lock (fun () -> AgentStarting)
 
     /// Take the completed turn once, after the agent has released the input.
     let tryTakeAgentResult () =
@@ -795,6 +802,7 @@ module GaiaChat =
                     finally
                         lock Lock (fun () ->
                             AgentResultOpt <- resultOpt
+                            AgentStarting <- false
                             CancellationOpt <- None
                             AssistantAppending <- false)
                         cancellation.Dispose ()

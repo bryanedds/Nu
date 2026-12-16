@@ -41,6 +41,7 @@ module Constants =
         let [<Literal>] CreationElevationDefault = 0.0f
         let [<Literal>] DragMinimumSeconds = 0.25
         let [<Literal>] PropertyValueStrMemoEvictionAge = 5.0 // NOTE: this is a somewhat arbitrary number that works well for Omni Blade, but it's unknown how well it will hold up for more complex games.
+        let [<Literal>] NamePickTimeoutSeconds = 1.0 // how long after the last character typed a quick-pick starts over.
         let [<Literal>] HeightRegularPickOffset = 0.0f // NOTE: this used to be a value of -0.05f in order to make quick-picked names align with the top of drop downs better, but it had to be zero'd out to satisfy an assertion that it be in range from 0.0f - 1.0f.
         let [<Literal>] Eye2dPanSpeed = 2.0f // NOTE: might be nice to be able to configure this just like entity creation elevation in the editor.
         let [<Literal>] Eye2dPanSpeedFast = 6.0f // how many times faster than the mouse the 2d eye pans with enter or ctrl held.
@@ -73,6 +74,12 @@ module Constants =
         let [<Literal>] McpImportBytesMax = 268435456L // how much import_asset takes, side files included, at 256 MiB.
         let [<Literal>] McpImportSideFilesMax = 256 // how many side files, such as textures, import_asset takes with a model.
         let [<Uniform>] McpImportSideExtensionsExcluded = [".nuag"] // asset graphs, which say how assets are built and loaded.
+        let [<Literal>] McpTerrainMapValuesMax = 4096 // how many values get_terrain_map gives of a region or grid.
+        let [<Literal>] McpTerrainMapViewSizeDefault = 512 // the most pixels across view_terrain_map's image is by default.
+        let [<Literal>] TerrainMapFalloffDefault = 0.5f // the fraction of a terrain map edit's mask over which it fades in.
+        let [<Literal>] TerrainMapNoiseOctavesDefault = 4 // how many octaves a terrain map's noise edit has by default.
+        let [<Literal>] TerrainMapReliefAmbient = 0.35f // the least brightness of a terrain map view's relief shading.
+        let [<Literal>] TerrainMapReliefShadeMax = 1.3f // the most brightness of a terrain map view's relief shading.
         let [<Literal>] ChatAgentCommandDefault = "npx -y @agentclientprotocol/claude-agent-acp" // as Unreal uses.
         let [<Literal>] ChatAgentSignInArguments = " --cli auth login --claudeai" // a Claude subscription sign-in.
         let [<Literal>] ChatAgentErrorLinesMax = 20 // how many of the agent's last error lines a failure shows.
@@ -124,7 +131,8 @@ module Constants =
             "source and propagate it rather than editing each target, create further instances with " +
             "create_propagated_entity rather than plain copies, and keep changes made to one target only to what " +
             "makes it differ. Viewport positions are in the window's pixels from its top left, as the mouse " +
-            "position is."
+            "position is. To shape terrain, open its maps with open_terrain_map, edit them in memory with " +
+            "edit_terrain_map, check them with view_terrain_map, then write them with apply_terrain_maps."
         let [<Literal>] ChatInstructions =
             "You are Claude, in the Chat window of Gaia, beside the user at the editor. Use Gaia's tools to inspect and " +
             "change the project as the user asks, and capture the viewport to check visual work. Keep replies short. " +

@@ -266,7 +266,8 @@ module Render =
     let [<Literal>] InstanceFieldCount = 52 // NOTE: up to 35 is reserved for engine use, 36 - 43 are shared, and 44 - 51 are user-defined.
     let [<Literal>] InstanceBatchPrealloc = 256
     let [<Literal>] TerrainLayersMax = 6
-    let [<Literal>] TerrainMorphPixels = 8.0f // fewest pixels a terrain grid cell spans before morphing onto a coarser grid
+    let [<Literal>] TerrainPatchCells = 32 // cells across a terrain quadtree patch's sides (see TERRAIN_PATCH_CELLS)
+    let [<Literal>] TerrainLevelRange = 128.0f // distance a terrain level reaches in cells (see TERRAIN_LEVEL_RANGE)
     let [<Literal>] BrdfResolution = 256 // NOTE: half typical resolution because we use 32-bit floats instead of 16-bit.
     let [<Literal>] BrdfSamples = 1024
     let [<Uniform>] SmaaAreaTextureResolution = v2i 160 560
@@ -467,6 +468,7 @@ module Render =
     let [<Literal>] Body3dSegmentRenderMagnitudeMax = 48.0f
     let [<Literal>] Body3dSegmentRenderDistanceMax = 40.0f
     let [<Literal>] Body3dRenderDistanceMax = 32.0f
+    let [<Uniform>] Body2dRenderElevation = Single.MaxValue // draws 2d bodies over everything else.
 
 [<RequireQualifiedAccess>]
 module Environment =
@@ -572,6 +574,9 @@ module Physics =
 module Nav =
     
     let [<Literal>] Bounds3dMagnitudeMax = 256.0f
+    let [<Literal>] Mesh3dRenderAlpha = 0.35f // the opacity of a nav mesh's triangles as they're rendered.
+    let [<Literal>] Mesh3dBorderRenderAlpha = 0.85f // the opacity of a nav mesh's borders as they're rendered.
+    let [<Literal>] Mesh3dBorderRenderWidth = 2.0f // the width in pixels of a nav mesh's borders as they're rendered.
 
 [<RequireQualifiedAccess>]
 module Lens =
@@ -627,7 +632,7 @@ module Foliage =
     let [<Literal>] VariationResolution = 128
     let [<Literal>] VariationPeriod = 8 // noise lattice cells across the variation texture
     let [<Literal>] VariationOctaveRatio = 2.37f // non-integer so that the two octaves don't repeat together
-    let [<Literal>] LodsMax = 10 // levels of detail a foliage model can have, the coarser named by suffixes .1 to .9
+    let [<Literal>] LodsMax = 10 // levels of detail a foliage model can have, the coarser named by suffixes +1 to +9
     let [<Literal>] AlbedoAlphaMin = 0.3f // albedo alpha below which foliage clips (must match ALBEDO_ALPHA_MIN in shaders)
     let [<Literal>] ImpostorFrames = 8 // frames along each side of an impostor's octahedral atlas
     let [<Literal>] ImpostorFrameResolution = 256 // texels along each side of an impostor frame
@@ -660,6 +665,8 @@ module Paths =
     let [<Literal>] SpriteSingletonShaderFilePath = "Assets/Default/SpriteSingleton"
     let [<Literal>] SpriteBatchShaderFilePath = "Assets/Default/SpriteBatch"
     let [<Literal>] ContourShaderFilePath = "Assets/Default/Contour"
+    let [<Literal>] Segment2dShaderFilePath = "Assets/Default/Segment2d"
+    let [<Literal>] Triangle2dShaderFilePath = "Assets/Default/Triangle2d"
     let [<Literal>] SkyBoxShaderFilePath = "Assets/Default/SkyBox"
     let [<Literal>] AtmosphereTransmittanceShaderFilePath = "Assets/Default/AtmosphereTransmittance"
     let [<Literal>] AtmosphereMultiScatteringShaderFilePath = "Assets/Default/AtmosphereMultiScattering"
@@ -668,6 +675,8 @@ module Paths =
     let [<Literal>] PrecipitationShaderFilePath = "Assets/Default/Precipitation"
     let [<Literal>] SurfaceWeatherShaderFilePath = "Assets/Default/SurfaceWeather"
     let [<Literal>] LightningShaderFilePath = "Assets/Default/Lightning"
+    let [<Literal>] Segment3dShaderFilePath = "Assets/Default/Segment3d"
+    let [<Literal>] Triangle3dShaderFilePath = "Assets/Default/Triangle3d"
     let [<Literal>] IrradianceShaderFilePath = "Assets/Default/Irradiance"
     let [<Literal>] EnvironmentFilterShaderFilePath = "Assets/Default/EnvironmentFilter"
     let [<Literal>] PhysicallyBasedShadowStaticPointShaderFilePath = "Assets/Default/PhysicallyBasedShadowStaticPoint"

@@ -154,6 +154,54 @@ type [<NoEquality; NoComparison>] ContourDescriptor =
       ClipOpt : Box2 voption
       Contour : Contour }
 
+/// Describes a 2d point to render as a dot.
+type [<Struct>] Point2d =
+    { Position : Vector2
+      Color : Color
+      Size : single // the dot's diameter in pixels
+      Elevation : single
+      Absolute : bool }
+
+/// Describes a 2d segment to render as a line.
+type [<Struct>] Segment2d =
+    { Segment : Segment2
+      Color : Color
+      Width : single // the line's width in pixels
+      Elevation : single
+      Absolute : bool }
+
+/// Describes a 2d triangle to render in its color.
+type [<Struct>] Triangle2d =
+    { A : Vector2
+      B : Vector2
+      C : Vector2
+      Color : Color
+      Elevation : single
+      Absolute : bool }
+
+/// Describes 2d points to render, each as a dot, in one color or a color each.
+type [<Struct>] Points2d =
+    { Position : Vector2 array
+      Color : Either<Color, Color array>
+      Size : single // the dots' diameter in pixels
+      Elevation : single
+      Absolute : bool }
+
+/// Describes 2d segments to render, each as a line, in one color or a color each.
+type [<Struct>] Segments2d =
+    { Segment : Segment2 array
+      Color : Either<Color, Color array>
+      Width : single // the lines' width in pixels
+      Elevation : single
+      Absolute : bool }
+
+/// Describes 2d triangles to render, in one color or a color each.
+type [<Struct>] Triangles2d =
+    { Vertices : Vector2 array // every three vertices make a triangle
+      Color : Either<Color, Color array>
+      Elevation : single
+      Absolute : bool }
+
 /// Describes how to create a user-defined 2d rendering pipeline.
 type CreateUserDefinedPipeline2d =
     { Pipeline2dDescriptor : UserDefinedPipeline2dDescriptor }
@@ -168,6 +216,12 @@ type RenderOperation2d =
     | RenderText of TextDescriptor
     | RenderTiles of TilesDescriptor
     | RenderContour of ContourDescriptor
+    | RenderPoint2d of Point2d
+    | RenderPoints2d of Points2d
+    | RenderSegment2d of Segment2d
+    | RenderSegments2d of Segments2d
+    | RenderTriangle2d of Triangle2d
+    | RenderTriangles2d of Triangles2d
 
 /// Describes a layered rendering operation to a 2d rendering subsystem.
 /// NOTE: mutation is used only for internal caching.
@@ -246,6 +300,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
           SpriteSingletonPipelines : Dictionary<string, VulkanBuffer * VulkanBuffer * Pipeline>
           SpriteBatchEnv : SpriteBatchEnv
           ContourPipeline : VulkanBuffer * VulkanBuffer * VulkanBuffer * VulkanBuffer * VulkanBuffer * Pipeline
+          Segment2dPipeline : Segment2dStruct Primitive2dPipeline
+          Triangle2dPipeline : Triangle2dStruct Primitive2dPipeline
           TextTextures : Dictionary<obj, bool ref * (int * int * Vector2 * Texture)>
           UserDefinedImage0Texture : Texture
           UserDefinedImage1Texture : Texture
@@ -474,6 +530,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             Pipeline.reloadShaders spriteSingletonPipeline renderer.VulkanContext
         let (_, _, _, _, _, contourPipeline) = renderer.ContourPipeline
         Pipeline.reloadShaders contourPipeline renderer.VulkanContext
+        Pipeline.reloadShaders renderer.Segment2dPipeline.Pipeline renderer.VulkanContext
+        Pipeline.reloadShaders renderer.Triangle2dPipeline.Pipeline renderer.VulkanContext
 
     static member private handleReloadRenderAssets renderer =
         VulkanRenderer2d.invalidateCaches renderer
@@ -789,6 +847,30 @@ type [<ReferenceEquality>] VulkanRenderer2d =
                     renderer.ContourPipeline
                     renderer.VulkanContext
 
+    /// Get how many of the given number of primitives can be drawn with the given colors, warning when there are too
+    /// few or too many colors.
+    static member private getPrimitives2dCount primitiveCount (color : Either<Color, Color array>) =
+        match color with
+        | Left _ -> primitiveCount
+        | Right colors ->
+            if colors.Length <> primitiveCount then
+                Log.warnOnce "Primitive color array differs in length from its primitives; drawing only as many as both have."
+            min primitiveCount colors.Length
+
+    /// Render the first given number of 2d points and segments gathered in the segment pipeline.
+    static member private renderSegments2d count absolute (eyeCenter : Vector2) (eyeSize : Vector2) (resolveTexture : Texture) renderer =
+        flip4 SpriteBatch.interruptSpriteBatchFrame renderer.Viewport resolveTexture renderer.SpriteBatchEnv $ fun () ->
+            let viewProjection2d = Viewport.getViewProjection2d absolute eyeCenter eyeSize renderer.Viewport
+            let viewProjection = Matrix4x4.CreateScale (single renderer.Viewport.DisplayScalar) * viewProjection2d
+            Primitive2d.drawSegments2d count viewProjection renderer.Viewport resolveTexture renderer.Segment2dPipeline renderer.VulkanContext
+
+    /// Render the first given number of 2d triangles gathered in the triangle pipeline.
+    static member private renderTriangles2d count absolute (eyeCenter : Vector2) (eyeSize : Vector2) (resolveTexture : Texture) renderer =
+        flip4 SpriteBatch.interruptSpriteBatchFrame renderer.Viewport resolveTexture renderer.SpriteBatchEnv $ fun () ->
+            let viewProjection2d = Viewport.getViewProjection2d absolute eyeCenter eyeSize renderer.Viewport
+            let viewProjection = Matrix4x4.CreateScale (single renderer.Viewport.DisplayScalar) * viewProjection2d
+            Primitive2d.drawTriangles2d count viewProjection renderer.Viewport resolveTexture renderer.Triangle2dPipeline renderer.VulkanContext
+
     /// Render text.
     static member renderText
         (transform : Transform byref,
@@ -1031,6 +1113,43 @@ type [<ReferenceEquality>] VulkanRenderer2d =
                  eyeCenter, eyeSize, resolveTexture, renderer)
         | RenderContour descriptor ->
             VulkanRenderer2d.renderContour descriptor eyeCenter eyeSize resolveTexture renderer
+        | RenderPoint2d point ->
+            let segments = Primitive2d.reserve 1 renderer.Segment2dPipeline
+            segments[0] <- Segment2dStruct (start = point.Position, stop = point.Position, color = point.Color.V4, width = point.Size)
+            VulkanRenderer2d.renderSegments2d 1 point.Absolute eyeCenter eyeSize resolveTexture renderer
+        | RenderPoints2d points ->
+            let count = VulkanRenderer2d.getPrimitives2dCount points.Position.Length points.Color
+            let segments = Primitive2d.reserve count renderer.Segment2dPipeline
+            for i in 0 .. dec count do
+                let color = match points.Color with Left color -> color | Right colors -> colors[i]
+                segments[i] <- Segment2dStruct (start = points.Position[i], stop = points.Position[i], color = color.V4, width = points.Size)
+            VulkanRenderer2d.renderSegments2d count points.Absolute eyeCenter eyeSize resolveTexture renderer
+        | RenderSegment2d segment ->
+            let segments = Primitive2d.reserve 1 renderer.Segment2dPipeline
+            segments[0] <- Segment2dStruct (start = segment.Segment.A, stop = segment.Segment.B, color = segment.Color.V4, width = segment.Width)
+            VulkanRenderer2d.renderSegments2d 1 segment.Absolute eyeCenter eyeSize resolveTexture renderer
+        | RenderSegments2d segments2d ->
+            let count = VulkanRenderer2d.getPrimitives2dCount segments2d.Segment.Length segments2d.Color
+            let segments = Primitive2d.reserve count renderer.Segment2dPipeline
+            for i in 0 .. dec count do
+                let color = match segments2d.Color with Left color -> color | Right colors -> colors[i]
+                let segment = segments2d.Segment[i]
+                segments[i] <- Segment2dStruct (start = segment.A, stop = segment.B, color = color.V4, width = segments2d.Width)
+            VulkanRenderer2d.renderSegments2d count segments2d.Absolute eyeCenter eyeSize resolveTexture renderer
+        | RenderTriangle2d triangle ->
+            let triangles = Primitive2d.reserve 1 renderer.Triangle2dPipeline
+            triangles[0] <- Triangle2dStruct (a = triangle.A, b = triangle.B, c = triangle.C, color = triangle.Color.V4)
+            VulkanRenderer2d.renderTriangles2d 1 triangle.Absolute eyeCenter eyeSize resolveTexture renderer
+        | RenderTriangles2d triangles2d ->
+            if triangles2d.Vertices.Length % 3 <> 0 then
+                Log.warnOnce "Triangle vertex count isn't a multiple of three; dropping the vertices left over."
+            let count = VulkanRenderer2d.getPrimitives2dCount (triangles2d.Vertices.Length / 3) triangles2d.Color
+            let triangles = Primitive2d.reserve count renderer.Triangle2dPipeline
+            for i in 0 .. dec count do
+                let color = match triangles2d.Color with Left color -> color | Right colors -> colors[i]
+                let v = i * 3
+                triangles[i] <- Triangle2dStruct (a = triangles2d.Vertices[v], b = triangles2d.Vertices[v + 1], c = triangles2d.Vertices[v + 2], color = color.V4)
+            VulkanRenderer2d.renderTriangles2d count triangles2d.Absolute eyeCenter eyeSize resolveTexture renderer
 
     static member private renderLayeredOperations eyeCenter eyeSize resolveTexture renderer =
         for operation in renderer.LayeredOperations do
@@ -1054,6 +1173,10 @@ type [<ReferenceEquality>] VulkanRenderer2d =
 
         // being contour frame
         match renderer.ContourPipeline with (_, _, _, _, _, pipeline) -> Pipeline.beginFrame pipeline
+
+        // begin point, segment, and triangle frame
+        Pipeline.beginFrame renderer.Segment2dPipeline.Pipeline
+        Pipeline.beginFrame renderer.Triangle2dPipeline.Pipeline
 
         // categorize render messages
         VulkanRenderer2d.categorizeRenderMessages renderMessages resolveTextureFormat renderer
@@ -1126,6 +1249,10 @@ type [<ReferenceEquality>] VulkanRenderer2d =
         // create contour pipeline (Slug analytic coverage)
         let contourPipeline = Contour.createPipeline resolveTexture context
 
+        // create point, segment, and triangle pipelines
+        let segment2dPipeline = Primitive2d.createSegment2dPipeline resolveTexture context
+        let triangle2dPipeline = Primitive2d.createTriangle2dPipeline resolveTexture context
+
         // create user-defined textures
         let userDefinedImage0Texture =
             match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/UserDefinedImage0.png") RenderThread context with
@@ -1149,6 +1276,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
               SpriteSingletonPipelines = spriteSingletonPipelines
               SpriteBatchEnv = spriteBatchEnv
               ContourPipeline = contourPipeline
+              Segment2dPipeline = segment2dPipeline
+              Triangle2dPipeline = triangle2dPipeline
               TextTextures = dictPlus HashIdentity.Structural []
               UserDefinedImage0Texture = userDefinedImage0Texture
               UserDefinedImage1Texture = userDefinedImage1Texture
@@ -1187,6 +1316,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             Sampler.destroy renderer.UnfilteredSampler
             Sampler.destroy renderer.FilteredSampler
             Pipeline.destroy contourPipeline renderer.VulkanContext
+            Primitive2d.destroyPipeline renderer.Segment2dPipeline renderer.VulkanContext
+            Primitive2d.destroyPipeline renderer.Triangle2dPipeline renderer.VulkanContext
             VulkanBuffer.destroy textVertexBuffer renderer.VulkanContext
             VulkanBuffer.destroy textIndexBuffer renderer.VulkanContext
 

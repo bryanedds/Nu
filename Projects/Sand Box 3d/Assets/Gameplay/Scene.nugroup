@@ -297,7 +297,6 @@
         [[1025 1025] [RawUInt16 LittleEndian] [Gameplay IslandHeightMap]]]]
       [MountOpt [Some ^]]
       [Name Terrain]
-      [Patches [8 8]]
       [Position [0 64 0]]
       [PositionLocal [0 64 0]]
       [Presence Omnipresent]

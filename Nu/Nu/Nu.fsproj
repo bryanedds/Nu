@@ -59,11 +59,13 @@
         <Compile Include="Vulkan\VulkanCubeMap.fs" />
         <Compile Include="Vulkan\VulkanLightMap.fs" />
         <Compile Include="Vulkan\VulkanContour.fs" />
+        <Compile Include="Vulkan\VulkanPrimitive2d.fs" />
         <Compile Include="Vulkan\VulkanSkyBox.fs" />
         <Compile Include="Vulkan\VulkanPhysicallyBased.fs" />
         <Compile Include="Vulkan\VulkanAtmosphere.fs" />
         <Compile Include="Vulkan\VulkanDecal.fs" />
         <Compile Include="Vulkan\VulkanWeather.fs" />
+        <Compile Include="Vulkan\VulkanPrimitive3d.fs" />
         <Compile Include="Sdl\SdlInputBindings.fs" />
         <Compile Include="Sdl\SdlInput.fs" />
         <Compile Include="Sdl\SdlDeps.fs" />

@@ -285,7 +285,7 @@ and [<ReferenceEquality; NoComparison>] Nav3d =
       Nav3dBodiesOldOpt : Map<NavId, Box3 * Matrix4x4 * Nav3dBody * NavShape> option
       Nav3dConfig : Nav3dConfig
       Nav3dConfigOldOpt : Nav3dConfig option
-      Nav3dMeshOpt : (string option * NavBuilderResultData * DtNavMesh * DtNavMeshQuery) option }
+      Nav3dMeshOpt : (string option * NavDataCached * DtNavMesh * DtNavMeshQuery) option }
 
     // Make an empty 3d navigation service.
     static member makeEmpty () =
@@ -2297,6 +2297,10 @@ and [<AbstractClass>] NuPlugin () =
     /// Whether or not code reloading is permitted by current plugin
     abstract AllowCodeReload : bool
     default this.AllowCodeReload = true
+
+    /// Whether or not the editor's chat is permitted by current plugin
+    abstract AllowChat : bool
+    default this.AllowChat = true
 
     /// Provides a list of modes for setting game state via the editor.
     abstract EditModes : Map<string, World -> unit>

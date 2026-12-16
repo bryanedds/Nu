@@ -13,6 +13,7 @@ open SDL
 open TiledSharp
 open DotRecast.Core.Collections
 open DotRecast.Core.Numerics
+open DotRecast.Detour
 open DotRecast.Recast
 open DotRecast.Recast.Geom
 open Prime
@@ -139,88 +140,76 @@ type NavOutput =
       NavLinearVelocity : Vector3
       NavAngularVelocity : Vector3 }
 
-/// The data collected from a navigation builder result.
-type [<SymbolicExpansion>] NavBuilderResultData =
-    { NavEdgesMinY : single
-      NavEdgesMaxY : single
-      NavInteriorEdges : Segment3 array
-      NavExteriorEdges : Segment3 array }
+/// The data collected from a built navigation mesh for drawing it.
+type [<SymbolicExpansion>] NavDataCached =
+    { NavTriangles : Triangles3d // the walkable area, colored by height
+      NavBorders : Segments3d } // the edges of the walkable area, colored by height
 
-    /// Make from an RcBuilderResult.
-    static member make (builderResult : RcBuilderResult) =
+    /// Make from a DtNavMesh.
+    static member make (navMesh : DtNavMesh) =
 
-        // compute interior edges
-        let dmesh = builderResult.MeshDetail
-        let mutable edgesMinY = Single.MaxValue
-        let mutable edgesMaxY = Single.MinValue
-        let interiorEdges =
-            [|for i in 0 .. dec dmesh.nmeshes do
-                let m = i * 4
-                let bverts = dmesh.meshes[m]
-                let btris = dmesh.meshes[m + 2]
-                let ntris = dmesh.meshes[m + 3]
-                let verts = bverts * 3
-                let tris = btris * 4
-                for j in 0 .. dec ntris do
-                    let t = tris + j * 4
-                    let mutable k = 0
-                    let mutable kp = 2
-                    while k < 3 do
-                        let ef = (dmesh.tris[t + 3] >>> (kp * 2)) &&& 0x3
-                        if ef = 0 then
-                            let start =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 2]
-                            let stop =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 2]
-                            segment3 start stop
-                        kp <- k
-                        k <- inc k|]
+        // collect the detail triangles of each tile's ground polygons, skipping off-mesh connections, along with the
+        // edges of the polygons that have no neighbor, which border the walkable area
+        let positions = List<struct (Vector3 * Vector3 * Vector3)> ()
+        let borders = List<Segment3> ()
+        for tileIndex in 0 .. dec (navMesh.GetMaxTiles ()) do
+            let tile = navMesh.GetTile tileIndex
+            if notNull tile && notNull tile.data then
+                let data = tile.data
+                for polyIndex in 0 .. dec data.header.polyCount do
+                    let poly = data.polys[polyIndex]
+                    if poly.GetPolyType () <> DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION then
+                        let detail = data.detailMeshes[polyIndex]
+                        let getVertex index =
+                            if index < poly.vertCount then
+                                let v = poly.verts[index] * 3
+                                v3 data.verts[v] data.verts[v + 1] data.verts[v + 2]
+                            else
+                                let v = (detail.vertBase + index - poly.vertCount) * 3
+                                v3 data.detailVerts[v] data.detailVerts[v + 1] data.detailVerts[v + 2]
+                        for triIndex in 0 .. dec (int detail.triCount) do
+                            let t = (detail.triBase + triIndex) * 4
+                            let a = getVertex data.detailTris[t]
+                            let b = getVertex data.detailTris[t + 1]
+                            let c = getVertex data.detailTris[t + 2]
+                            positions.Add struct (a, b, c)
+                        for edgeIndex in 0 .. dec poly.vertCount do
+                            if poly.neis[edgeIndex] = 0 then
+                                let a = getVertex edgeIndex
+                                let b = getVertex ((edgeIndex + 1) % poly.vertCount)
+                                borders.Add (segment3 a b)
 
-        // compute exterior edges
-        let exteriorEdges =
-            [|for i in 0 .. dec dmesh.nmeshes do
-                let m = i * 4
-                let bverts = dmesh.meshes[m]
-                let btris = dmesh.meshes[m + 2]
-                let ntris = dmesh.meshes[m + 3]
-                let verts = bverts * 3
-                let tris = btris * 4
-                for j in 0 .. dec ntris do
-                    let t = tris + j * 4
-                    let mutable k = 0
-                    let mutable kp = 2
-                    while k < 3 do
-                        let ef = (dmesh.tris[t + 3] >>> (kp * 2)) &&& 0x3
-                        if ef <> 0 then
-                            let start =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 2]
-                            let stop =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 2]
-                            if edgesMinY > start.Y then edgesMinY <- start.Y
-                            if edgesMaxY < start.Y then edgesMaxY <- start.Y
-                            if edgesMinY > stop.Y then edgesMinY <- stop.Y
-                            if edgesMaxY < stop.Y then edgesMaxY <- stop.Y
-                            segment3 start stop
-                        kp <- k
-                        k <- inc k|]
+        // color each triangle and border by its height within the mesh, from red at the bottom to blue at the top,
+        // the borders less faded than the triangles so that the edges of the walkable area stand out
+        let mutable minY = Single.MaxValue
+        let mutable maxY = Single.MinValue
+        for struct (a, b, c) in positions do
+            let y = (a.Y + b.Y + c.Y) / 3.0f
+            minY <- min minY y
+            maxY <- max maxY y
+        let rangeY = maxY - minY
+        let computeColor y alpha =
+            let height = if rangeY > 0.0f then saturate ((y - minY) / rangeY) else 0.0f
+            Color (1.0f, 1.0f - height, height, alpha)
+        let triangles =
+            { Vertices = [|for struct (a, b, c) in positions do a; b; c|]
+              Color =
+                Right
+                    [|for struct (a, b, c) in positions do
+                        computeColor ((a.Y + b.Y + c.Y) / 3.0f) Constants.Nav.Mesh3dRenderAlpha|]
+              DepthTest = LessThanOrEqualTest }
+        let borders =
+            { Segment = borders.ToArray ()
+              Color =
+                Right
+                    [|for border in borders do
+                        computeColor ((border.A.Y + border.B.Y) * 0.5f) Constants.Nav.Mesh3dBorderRenderAlpha|]
+              Width = Constants.Nav.Mesh3dBorderRenderWidth
+              DepthTest = LessThanOrEqualTest }
 
         // fin
-        { NavEdgesMinY = edgesMinY
-          NavEdgesMaxY = edgesMaxY
-          NavInteriorEdges = interiorEdges
-          NavExteriorEdges = exteriorEdges }
+        { NavTriangles = triangles
+          NavBorders = borders }
 
 /// Tracks the static shadow passes of point and spot lights whose casters the 3d renderer keeps, so that their casters
 /// are sent only when the passes are first sent. The renderer forgets the kept casters of a pass that isn't sent in a

@@ -14,3 +14,4 @@ open Nu.Gaia
 type GaiaPlugin () =
     inherit NuPlugin ()
     override this.AllowCodeReload = false
+    override this.AllowChat = false

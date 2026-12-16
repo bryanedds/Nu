@@ -45,7 +45,7 @@ layout(set = 2, binding = 3) uniform sampler materialRepeatMirrorSampler;
 layout(set = 2, binding = 4) uniform sampler materialClampToEdge;
 layout(set = 2, binding = 5) uniform sampler materialClampToBorder;
 
-layout(set = 3, binding = 0, std430) readonly buffer TerrainVerticesBuffer { float terrainVertices[]; };
+layout(set = 3, binding = 0) readonly buffer TerrainVerticesBuffer { float terrainVertices[]; };
 
 layout(location = 0) in vec4 position;
 layout(location = 1) in vec2 texCoords;
@@ -55,7 +55,7 @@ layout(location = 6) flat in vec4 albedo;
 layout(location = 7) flat in vec4 material;
 layout(location = 8) flat in vec4 material2;
 layout(location = 9) flat in vec4 userDefinedSettings[2];
-layout(location = 11) flat in int patchResolutionX;
+layout(location = 11) flat in int resolutionX;
 
 layout(location = 0) out float depthOut;
 layout(location = 1) out vec4 albedoPlusOut;
@@ -75,24 +75,24 @@ vec3 decodeNormal(vec2 normalEncoded)
 
 void sampleTerrainVertices(out vec3 normal, out vec3 tint, out vec4 blends[2])
 {
-    // find the patch's grid cell containing the fragment
-    int resolutionY = terrainVertices.length() / (TERRAIN_VERTEX_FIELDS * patchResolutionX);
-    vec2 cell = clamp(floor(coords), vec2(0.0), vec2(patchResolutionX - 2, resolutionY - 2));
+    // find the terrain's grid cell containing the fragment
+    int resolutionY = terrainVertices.length() / (TERRAIN_VERTEX_FIELDS * resolutionX);
+    vec2 cell = clamp(floor(coords), vec2(0.0), vec2(resolutionX - 2, resolutionY - 2));
     vec2 offset = clamp(coords - cell, 0.0, 1.0);
-    int index = int(cell.y) * patchResolutionX + int(cell.x);
+    int index = int(cell.y) * resolutionX + int(cell.x);
 
     // weigh the vertices of the cell's triangle containing the fragment, the cell splitting along its (x + 1, y) to
-    // (x, y + 1) diagonal, so that the result matches drawing the patch at full resolution
+    // (x, y + 1) diagonal, so that the result matches drawing the terrain at full resolution
     ivec3 indices;
     vec3 weights;
     if (offset.x + offset.y <= 1.0)
     {
-        indices = ivec3(index, index + 1, index + patchResolutionX);
+        indices = ivec3(index, index + 1, index + resolutionX);
         weights = vec3(1.0 - offset.x - offset.y, offset.x, offset.y);
     }
     else
     {
-        indices = ivec3(index + patchResolutionX + 1, index + patchResolutionX, index + 1);
+        indices = ivec3(index + resolutionX + 1, index + resolutionX, index + 1);
         weights = vec3(offset.x + offset.y - 1.0, 1.0 - offset.x, 1.0 - offset.y);
     }
 
@@ -114,7 +114,7 @@ void sampleTerrainVertices(out vec3 normal, out vec3 tint, out vec4 blends[2])
 
 void main()
 {
-    // look up the attributes on the patch's full-resolution grid, keeping their detail however coarsely it's drawn
+    // look up the attributes on the terrain's full-resolution grid, keeping their detail however coarsely it's drawn
     vec3 normalLocal;
     vec3 tint;
     vec4 blends[2];

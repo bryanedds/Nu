@@ -136,16 +136,14 @@ type TerrainStruct =
     [<FieldOffset(16)>] val mutable lightShadowExponent : single
     [<FieldOffset(20)>] val mutable lightShadowDensity : single
 
-/// How a terrain patch's vertices morph onto coarser grids, each choosing its grid by its distance from the origin and
-/// its facing.
+/// How a terrain's quadtree patches morph their vertices onto the next coarser level's by their distance from the
+/// origin, as in CDLOD (Strugar, 2009).
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type TerrainMorphStruct =
     [<FieldOffset(0)>] val mutable origin : Vector3 // where distances are measured from, the top-level eye's center
-    [<FieldOffset(12)>] val mutable pixelsPerMeter : single // pixels a meter spans one meter in front of the origin
-    [<FieldOffset(16)>] val mutable patchOffset : Vector2i // grid offset of the patch in the terrain
-    [<FieldOffset(24)>] val mutable patchResolutionX : int // vertices along each row of the patch
-    [<FieldOffset(28)>] val mutable levelsMax : int // coarsest grid, each level doubling the grid's spacing
-    [<FieldOffset(32)>] val mutable cellPixels : single // fewest pixels a grid cell spans before it coarsens
+    [<FieldOffset(12)>] val mutable cellSize : single // edge length of the cells of the terrain's finest level
+    [<FieldOffset(16)>] val mutable resolution : Vector2i // vertices along each side of the full-resolution grid
+    [<FieldOffset(24)>] val mutable levelMax : int // coarsest level, each level doubling the last's cell size
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type Lighting3dStruct =
@@ -1216,17 +1214,11 @@ module PhysicallyBased =
               Pipeline.attribute 21 Single4 (48 * sizeof<single>)
               Pipeline.attribute 22 Single4 (52 * sizeof<single>)|]|]
 
-    // terrain vertex definition
+    // terrain vertex definition, the vertices being read from storage by the vertex shader at the points of its
+    // quadtree patches' grids, which it finds from their indices
     let TerrainVertexFieldCount = 19
     let TerrainVertices =
-        [|Pipeline.vertex 0 (TerrainVertexFieldCount * sizeof<single>) VkVertexInputRate.Vertex
-            [|Pipeline.attribute 0 Single3 0
-              Pipeline.attribute 1 Single2 12
-              Pipeline.attribute 2 Single3 20
-              Pipeline.attribute 3 Single3 32
-              Pipeline.attribute 4 Single4 44
-              Pipeline.attribute 5 Single4 60|]
-          Pipeline.vertex 1 (Constants.Render.InstanceFieldCount * sizeof<single>) VkVertexInputRate.Instance
+        [|Pipeline.vertex 1 (Constants.Render.InstanceFieldCount * sizeof<single>) VkVertexInputRate.Instance
             [|Pipeline.attribute 6 Single4 0
               Pipeline.attribute 7 Single4 (4 * sizeof<single>)
               Pipeline.attribute 8 Single4 (8 * sizeof<single>)
@@ -2536,7 +2528,7 @@ module PhysicallyBased =
             match contextOpt with
             | Some context ->
 
-                // create buffers, the vertex buffer also read by shaders to morph onto coarser grids
+                // create buffers, the vertex buffer read by shaders as storage at the points of the patches' grids
                 let vertexBuffer = VulkanBuffer.createVertexStorageStagedFromMemory vertexData context
                 let instanceBuffer = VulkanBuffer.create Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
                 let indexBuffer = VulkanBuffer.createIndexStagedFromMemory indexData context
@@ -5241,7 +5233,7 @@ module PhysicallyBased =
         DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
         DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
 
-    /// Draw a physically-based terrain patch.
+    /// Draw the selected patches of a physically-based terrain's quadtree, each patch an instance.
     let drawPhysicallyBasedTerrain
         (shadowCubeMapFace : bool)
         (depthReversed : bool)
@@ -5249,6 +5241,7 @@ module PhysicallyBased =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (terrainMorph : TerrainMorphStruct)
+        (instanceCount : int)
         (instanceFields : single array)
         (lightShadowSamples : int)
         (lightShadowBias : single)
@@ -5322,14 +5315,14 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampler 4 0 materialSamplers[4] vkSet
                 Pipeline.writeDescriptorSampler 5 0 materialSamplers[5] vkSet
 
-            // specify vertices, read by the vertex shader to morph onto coarser grids and by the fragment shader to
-            // look up attributes at full resolution
+            // specify vertices, read by the vertex shader at the points of the patches' grids and by the fragment
+            // shader to look up attributes at full resolution
             let mutable verticesDescriptorSet = Pipeline.specifyDescriptorSet 3 geometry.VertexBuffer.VkBuffer pipeline.Pipeline $ fun vkSet ->
                 Pipeline.writeDescriptorStorageVkBuffer 0 0 geometry.VertexBuffer.VkBuffer vkSet
 
             // specify instancing
             use instanceFieldsPin = new ArrayPin<_> (instanceFields)
-            VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) 1 instanceFieldsPin.NativeInt geometry.InstanceBuffer context
+            VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) instanceCount instanceFieldsPin.NativeInt geometry.InstanceBuffer context
 
             // set up pipeline
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
@@ -5337,12 +5330,10 @@ module PhysicallyBased =
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, if depthReversed then VkCompareOp.Greater else VkCompareOp.Less)
 
-            // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            // bind instance and index buffers, the index buffer indexing a patch's grid
+            let mutable instanceVkBuffer = geometry.InstanceBuffer.VkBuffer
+            let mutable instanceOffset = 0UL
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 1u, 1u, &&instanceVkBuffer, &&instanceOffset)
             DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
 
             // bind descriptor sets
@@ -5358,10 +5349,10 @@ module PhysicallyBased =
                  0u, uint sizeof<TerrainMorphStruct>, NativePtr.toVoidPtr &&terrainMorph)
 
             // draw
-            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint instanceCount, 0u, 0, 0u)
 
             // report drawing
-            Hl.reportDrawCall 1 false
+            Hl.reportDrawCall instanceCount false
 
             // advance instancing
             VulkanBuffer.advance geometry.InstanceBuffer
