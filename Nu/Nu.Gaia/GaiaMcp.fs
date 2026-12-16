@@ -535,6 +535,12 @@ module GaiaMcp =
     let getUrl () =
         "http://localhost:" + string Settings.Port + Constants.Gaia.McpPath // NOTE: localhost needs no admin on windows.
 
+    /// Commands that connect external clients to the editor.
+    let getClientCommands url =
+        [("Claude Code", "claude mcp add --transport http nu-gaia " + url)
+         ("Codex", "codex mcp add nu-gaia --url " + url)
+         ("Antigravity", "agy mcp add --type http nu-gaia " + url)]
+
     let private makeServer transport =
         let options = McpServerOptions ()
         options.ServerInfo <- Implementation (Name = "Nu Gaia", Version = string (typeof<McpTool>.Assembly.GetName ()).Version)

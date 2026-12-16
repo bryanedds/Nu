@@ -72,6 +72,17 @@ module GaiaChatTests =
         Assert.Equal (original, GaiaMcp.getSettings ())
 
     [<Test>]
+    let ``External client setup commands use the configured MCP port.`` () =
+        GaiaMcp.setSettings { McpSettings.defaultSettings with Port = 9876 }
+        let url = GaiaMcp.getUrl ()
+        Assert.Equal ("http://localhost:9876/mcp", url)
+        let expected =
+            [("Claude Code", "claude mcp add --transport http nu-gaia " + url)
+             ("Codex", "codex mcp add nu-gaia --url " + url)
+             ("Antigravity", "agy mcp add --type http nu-gaia " + url)]
+        Assert.Equal (expected, GaiaMcp.getClientCommands url)
+
+    [<Test>]
     let ``The provider suffix shows only the spaced name of a setup case.`` () =
         let cases =
             [(Conversation, "")

@@ -5644,6 +5644,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if flash then for i in 0 .. dec 8 do ImGui.PopStyleColor ()
         ImGui.End ()
 
+    let private copySetupText (text : string) =
+        ImGui.SetClipboardText text
+        // ImGui can use an internal clipboard on Unix. Also make the text available to terminals.
+        if not (OperatingSystem.IsWindows ()) then SDL.SDL3.SDL_SetClipboardText text |> ignore<SDL.SDLBool>
+
     let private imGuiMcpWindow (world : World) =
         let windowName = "Mcp"
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
@@ -5659,11 +5664,19 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     GaiaMcp.tryStart ()
                     publishMcpTools world
                 ImGui.SameLine ()
-                if ImGui.Button "Copy Client Config" then
-                    ImGui.SetClipboardText ("claude mcp add --transport http nu-gaia " + GaiaMcp.getUrl ())
-                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
-                    ImGui.Text "Copy the command that adds this server to Claude Code."
-                    ImGui.EndTooltip ()
+                ImGui.SetNextItemWidth -1.0f
+                if ImGui.BeginCombo ("##copyMcpSetup", "Copy setup") then
+                    let copyItem (label : string) (text : string) =
+                        if ImGui.Selectable (label, false) then copySetupText text
+                        if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                            ImGui.TextUnformatted text
+                            ImGui.EndTooltip ()
+                    let url = GaiaMcp.getUrl ()
+                    for (client, command) in GaiaMcp.getClientCommands url do
+                        copyItem ("for " + client) command
+                    ImGui.Separator ()
+                    copyItem "as server URL" url
+                    ImGui.EndCombo ()
                 let mutable port = settings.Port
                 ImGui.BeginDisabled (GaiaMcp.getRunning ())
                 if ImGui.InputInt (ImGui.LabelLeft "Port", &port) && port > 0 && port < 65536 then
@@ -5882,7 +5895,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ImGui.TextWrapped instructions
             if link <> "" then
                 ImGui.TextWrapped link
-                if ImGui.Button "Copy link" then ImGui.SetClipboardText link
+                if ImGui.Button "Copy link" then copySetupText link
                 ImGui.SameLine ()
         | MissingAdapter (adapter, script, terminalOpt) ->
             ImGui.TextWrapped ("Install the " + adapter + " ACP adapter.")
@@ -5896,13 +5909,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ImGui.EndDisabled ()
                 ImGui.SameLine ()
             | None -> ()
-            if ImGui.Button "Copy" then ImGui.SetClipboardText script
+            if ImGui.Button "Copy" then copySetupText script
             ImGui.SameLine ()
         | SignInRequired ->
             ImGui.TextWrapped (provider + " needs sign-in:")
             let login = GaiaChatProvider.signInCommand provider command
             imGuiChatCommand login 55.0f
-            if ImGui.Button "Copy" then ImGui.SetClipboardText login
+            if ImGui.Button "Copy" then copySetupText login
             ImGui.SameLine ()
         | LoginUnknown ->
             ImGui.TextWrapped "Could not verify sign-in."
@@ -6034,7 +6047,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ImGui.BeginDisabled busy
                 imGuiChatExecutablePaths ChatAgentProvider settings.ChatAgentCommand
                 if ChatSetup.getUnverified ChatState && ImGui.Button "Copy sign-in command" then
-                    ImGui.SetClipboardText (GaiaChatProvider.signInCommand ChatAgentProvider settings.ChatAgentCommand)
+                    copySetupText (GaiaChatProvider.signInCommand ChatAgentProvider settings.ChatAgentCommand)
                 ImGui.EndDisabled ()
                 ImGui.EndPopup ()
 
