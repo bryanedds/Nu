@@ -2298,6 +2298,10 @@ and [<AbstractClass>] NuPlugin () =
     abstract AllowCodeReload : bool
     default this.AllowCodeReload = true
 
+    /// Whether or not the editor's chat is permitted by current plugin
+    abstract AllowChat : bool
+    default this.AllowChat = true
+
     /// Provides a list of modes for setting game state via the editor.
     abstract EditModes : Map<string, World -> unit>
     default this.EditModes = Map.empty

@@ -1293,6 +1293,10 @@ module WorldModule =
         static member getAllowCodeReload (world : World) =
             world.WorldExtension.Plugin.AllowCodeReload
 
+        /// Whether the current plugin allows the editor's chat.
+        static member getAllowChat (world : World) =
+            world.WorldExtension.Plugin.AllowChat
+
         /// Get the user-defined edit modes.
         static member getEditModes (world : World) =
             world.WorldExtension.Plugin.EditModes

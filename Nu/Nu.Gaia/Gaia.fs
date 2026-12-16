@@ -6180,172 +6180,180 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let windowName = "Chat"
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
-            let settings = GaiaMcp.getSettings ()
-            let busy = GaiaChat.getBusy ()
 
-            // agent, or model and api key, each combo only as wide as its text so what follows shows in narrow docks
-            let getComboWidth (texts : string seq) =
-                Seq.max (Seq.map (fun (text : string) -> ImGui.CalcTextSize(text).X) texts) +
-                ImGui.GetStyle().FramePadding.X * 2.0f + ImGui.GetFrameHeight ()
-            ImGui.SetNextItemWidth (getComboWidth ["Claude Code"; "Anthropic API"; "Add'l Services"])
-            ImGui.BeginDisabled busy
-            let chatViaName = if settings.ChatViaApi then "Anthropic API" else "Claude Code"
-            if ImGui.BeginCombo ("##chatVia", (if ChatServersShown then "Add'l Services" else chatViaName)) then
-                if ImGui.Selectable ("Claude Code", not ChatServersShown && not settings.ChatViaApi) then
-                    ChatServersShown <- false
-                    GaiaMcp.setSettings { settings with ChatViaApi = false }
-                if ImGui.Selectable ("Anthropic API", not ChatServersShown && settings.ChatViaApi) then
-                    ChatServersShown <- false
-                    GaiaMcp.setSettings { settings with ChatViaApi = true }
-                if ImGui.Selectable ("Add'l Services", ChatServersShown) then ChatServersShown <- true
-                ImGui.EndCombo ()
-            ImGui.EndDisabled ()
-
-            // the services, or the chat
-            if ChatServersShown then imGuiChatServers ()
+            // ask for a project when the plugin doesn't allow the chat, as Gaia's own plugin doesn't
+            if not (World.getAllowChat world) then
+                ImGui.TextWrapped "Create or open a project before chatting..."
+                if ImGui.Button "New Project" then ShowNewProjectDialog <- true
+                ImGui.SameLine ()
+                if ImGui.Button "Open Project" then ShowOpenProjectDialog <- true
             else
-                ImGui.SameLine ()
-                if settings.ChatViaApi then
-                    ImGui.SetNextItemWidth (getComboWidth (Array.add settings.ChatModel Constants.Gaia.ChatModels))
-                    if ImGui.BeginCombo ("##chatModel", settings.ChatModel) then
-                        for model in Constants.Gaia.ChatModels do
-                            if ImGui.Selectable (model, (model = settings.ChatModel)) then GaiaMcp.setSettings { settings with ChatModel = model }
-                            if model = settings.ChatModel then ImGui.SetItemDefaultFocus ()
-                        ImGui.EndCombo ()
-                    ImGui.SameLine ()
-                    match GaiaChat.tryGetApiKeyFromEnvironment () with
-                    | Some _ -> ImGui.Text "API key: from ANTHROPIC_API_KEY"
-                    | None ->
-                        ImGui.SetNextItemWidth (ImGui.CalcTextSize("[paste Anthropic API key]").X + ImGui.GetStyle().FramePadding.X * 2.0f)
-                        let mutable apiKey = GaiaMcp.unprotectSecret settings.ChatApiKey
-                        if ImGui.InputTextWithHint ("API Key", "[paste Anthropic API key]", &apiKey, 256u, ImGuiInputTextFlags.Password) then
-                            GaiaMcp.setSettings { settings with ChatApiKey = GaiaMcp.protectSecret (apiKey.Trim ()) } // NOTE: saved as typed.
-                        if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
-                            if OperatingSystem.IsWindows ()
-                            then ImGui.Text "Saved beside Gaia, encrypted for you; ANTHROPIC_API_KEY takes precedence when it's set."
-                            else ImGui.Text "Saved in plain text beside Gaia; ANTHROPIC_API_KEY takes precedence when it's set."
-                            ImGui.EndTooltip ()
-                else
-                    if ImGui.Button "Sign In" then GaiaChat.signInAgent settings.ChatAgentCommand
-                    if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
-                        ImGui.Text "Open a terminal to sign in to Claude Code with your Claude subscription."
-                        ImGui.EndTooltip ()
-                    if GaiaChat.getAgentAuthRequired () then
-                        ImGui.SameLine ()
-                        ImGui.TextColored (Color.Yellow.V4, "Sign-in needed")
-                ImGui.SameLine ()
+                let settings = GaiaMcp.getSettings ()
+                let busy = GaiaChat.getBusy ()
+
+                // agent, or model and api key, each combo only as wide as its text so what follows shows in narrow docks
+                let getComboWidth (texts : string seq) =
+                    Seq.max (Seq.map (fun (text : string) -> ImGui.CalcTextSize(text).X) texts) +
+                    ImGui.GetStyle().FramePadding.X * 2.0f + ImGui.GetFrameHeight ()
+                ImGui.SetNextItemWidth (getComboWidth ["Claude Code"; "Anthropic API"; "Add'l Services"])
                 ImGui.BeginDisabled busy
-                if ImGui.Button "New" then GaiaChat.clear ()
+                let chatViaName = if settings.ChatViaApi then "Anthropic API" else "Claude Code"
+                if ImGui.BeginCombo ("##chatVia", (if ChatServersShown then "Add'l Services" else chatViaName)) then
+                    if ImGui.Selectable ("Claude Code", not ChatServersShown && not settings.ChatViaApi) then
+                        ChatServersShown <- false
+                        GaiaMcp.setSettings { settings with ChatViaApi = false }
+                    if ImGui.Selectable ("Anthropic API", not ChatServersShown && settings.ChatViaApi) then
+                        ChatServersShown <- false
+                        GaiaMcp.setSettings { settings with ChatViaApi = true }
+                    if ImGui.Selectable ("Add'l Services", ChatServersShown) then ChatServersShown <- true
+                    ImGui.EndCombo ()
                 ImGui.EndDisabled ()
-                if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
-                    ImGui.Text "Start a new conversation."
-                    ImGui.EndTooltip ()
-                let entries = GaiaChat.getEntries ()
-                let getSpeaker entry =
-                    match entry.ChatEntryKind with
-                    | ChatUser -> "You"
-                    | ChatAssistant -> "Claude"
-                    | ChatToolCall -> "Tool call"
-                    | ChatToolResult -> "Tool result"
-                    | ChatNote clientName -> "Note from " + clientName
-                    | ChatError -> "Error"
 
-                // transcript
-                let inputHeight = ImGui.GetTextLineHeightWithSpacing () * 4.0f
-                if ImGui.BeginChild ("##chatTranscript", v2 -1.0f (-inputHeight - ImGui.GetStyle().ItemSpacing.Y * 2.0f), ImGuiChildFlags.FrameStyle, ImGuiWindowFlags.NoNavInputs) then
-                    // the whole transcript, each entry wrapped to the width, as one read-only text box so any of it can be
-                    // selected and copied
-                    let style = ImGui.GetStyle ()
-                    let width = ImGui.GetContentRegionAvail().X - style.FramePadding.X * 2.0f - style.ScrollbarSize
-                    let entriesWrapped =
-                        [|for entry in entries do
-                            let entryText = getSpeaker entry + " (" + entry.ChatEntryTime.ToString "HH:mm:ss" + "):\n" + entry.ChatEntryText
-                            match ChatEntriesWrapped.TryGetValue entry.ChatEntryIndex with
-                            | (true, (widthWrapped, text, wrapped, unwrapped)) when widthWrapped = width && text = entryText -> (wrapped, unwrapped)
-                            | (_, _) ->
-                                let lines = List<string * char> () // NOTE: each line with what its break stands for, NUL when nothing.
-                                for paragraph in entryText.Replace("\r\n", "\n").Split '\n' do
-                                    let mutable line = ""
-                                    for word in paragraph.Split ' ' do
-                                        let candidate = if line.Length = 0 then word else line + " " + word
-                                        if line.Length = 0 || ImGui.CalcTextSize(candidate).X <= width then line <- candidate
-                                        else
-                                            lines.Add (line, ' ')
-                                            line <- word
-                                        while line.Length > 1 && ImGui.CalcTextSize(line).X > width do // break a word too long for a line
-                                            let mutable split = dec line.Length
-                                            while split > 1 && ImGui.CalcTextSize(line.Substring (0, split)).X > width do split <- dec split
-                                            lines.Add (line.Substring (0, split), '\000')
-                                            line <- line.Substring split
-                                    lines.Add (line, '\n')
-                                let wrapped = lines |> Seq.map fst |> String.join "\n"
-                                let unwrapped = lines |> Seq.map (fun (line, lineBreak) -> line + string lineBreak) |> String.concat ""
-                                let unwrapped = unwrapped.Substring (0, dec unwrapped.Length) // NOTE: same length as wrapped.
-                                ChatEntriesWrapped[entry.ChatEntryIndex] <- (width, entryText, wrapped, unwrapped)
-                                (wrapped, unwrapped)|]
-                    if entriesWrapped.Length > 0 then
-                        let mutable text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
-                        let lineCount = text |> Seq.filter (fun chr -> chr = '\n') |> Seq.length |> inc
-                        let height = single lineCount * ImGui.GetTextLineHeight () + style.FramePadding.Y * 2.0f
-                        ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
-                        ImGui.PushStyleColor (ImGuiCol.Border, 0u)
-                        ImGui.InputTextMultiline ("##chatTranscriptText", &text, uint text.Length + 1u, v2 -1.0f height, ImGuiInputTextFlags.ReadOnly ||| ImGuiInputTextFlags.NoHorizontalScroll) |> ignore<bool>
-                        ImGui.PopStyleColor 2
-
-                        // copy the selection without the line breaks of wrapping, putting back what they replaced
-                        let io = ImGui.GetIO ()
-                        if  ImGui.IsItemActive () &&
-                            (io.KeyCtrl || io.KeySuper) &&
-                            (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) then
-                            let copied = ImGui.GetClipboardText ()
-                            let copiedIndex = if String.IsNullOrEmpty copied then -1 else text.IndexOf (copied, StringComparison.Ordinal)
-                            if copiedIndex >= 0 then
-                                let unwrapped = entriesWrapped |> Seq.map snd |> String.join "\n\n"
-                                ImGui.SetClipboardText ((unwrapped.Substring (copiedIndex, copied.Length)).Replace ("\000", ""))
-                    for permission in GaiaChat.getPermissions () do
-                        ImGui.PushID (permission.PermissionRequestId.ToJsonString ())
-                        ImGui.TextColored (Color.Yellow.V4, "Allow " + permission.PermissionTitle + "?")
-                        for (optionId, optionName, _) in permission.PermissionOptions do
-                            ImGui.SameLine ()
-                            if ImGui.SmallButton optionName then GaiaChat.answerPermission permission optionId
-                        ImGui.PopID ()
-                    if busy then
-                        ImGui.PushStyleColor (ImGuiCol.Text, Color.Gray.V4)
-                        if GaiaChat.getAgentStarting ()
-                        then ImGui.TextWrapped ("Starting Claude Code. " + Constants.Gaia.ChatAgentInstallNote)
-                        else ImGui.Text "Claude is working..."
-                        ImGui.PopStyleColor ()
-                    if entries.Length <> ChatEntryCount then
-                        ImGui.SetScrollHereY 1.0f
-                        ChatEntryCount <- entries.Length
-                ImGui.EndChild ()
-
-                // input
-                let sendRequested = ImGui.IsAnyItemActive () && ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown ()
-                ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 (ImGui.GetContentRegionAvail().X - 60.0f) inputHeight) |> ignore<bool>
-                ImGui.SameLine ()
-                if busy then
-                    if ImGui.Button ("Stop", v2 -1.0f inputHeight) then GaiaChat.stop ()
-                elif (ImGui.Button ("Send", v2 -1.0f inputHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
+                // the services, or the chat
+                if ChatServersShown then imGuiChatServers ()
+                else
+                    ImGui.SameLine ()
                     if settings.ChatViaApi then
-                        match GaiaChat.tryGetApiKey settings with
-                        | Some apiKey ->
-                            let tools = getMcpToolsEnabled world |> List.filter (fun tool -> tool.McpToolName <> "read_chat" && tool.McpToolName <> "post_message")
-                            GaiaChat.sendViaApi (ChatInputStr.Trim ()) settings.ChatModel apiKey tools
-                            ChatInputStr <- ""
-                        | None -> GaiaChat.noteError "No API key; set ANTHROPIC_API_KEY or enter one above."
+                        ImGui.SetNextItemWidth (getComboWidth (Array.add settings.ChatModel Constants.Gaia.ChatModels))
+                        if ImGui.BeginCombo ("##chatModel", settings.ChatModel) then
+                            for model in Constants.Gaia.ChatModels do
+                                if ImGui.Selectable (model, (model = settings.ChatModel)) then GaiaMcp.setSettings { settings with ChatModel = model }
+                                if model = settings.ChatModel then ImGui.SetItemDefaultFocus ()
+                            ImGui.EndCombo ()
+                        ImGui.SameLine ()
+                        match GaiaChat.tryGetApiKeyFromEnvironment () with
+                        | Some _ -> ImGui.Text "API key: from ANTHROPIC_API_KEY"
+                        | None ->
+                            ImGui.SetNextItemWidth (ImGui.CalcTextSize("[paste Anthropic API key]").X + ImGui.GetStyle().FramePadding.X * 2.0f)
+                            let mutable apiKey = GaiaMcp.unprotectSecret settings.ChatApiKey
+                            if ImGui.InputTextWithHint ("API Key", "[paste Anthropic API key]", &apiKey, 256u, ImGuiInputTextFlags.Password) then
+                                GaiaMcp.setSettings { settings with ChatApiKey = GaiaMcp.protectSecret (apiKey.Trim ()) } // NOTE: saved as typed.
+                            if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                                if OperatingSystem.IsWindows ()
+                                then ImGui.Text "Saved beside Gaia, encrypted for you; ANTHROPIC_API_KEY takes precedence when it's set."
+                                else ImGui.Text "Saved in plain text beside Gaia; ANTHROPIC_API_KEY takes precedence when it's set."
+                                ImGui.EndTooltip ()
                     else
-                        if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
-                            GaiaMcp.tryStart ()
-                            publishMcpTools world
-                        if GaiaMcp.getRunning () then
-                            let cwd = if File.Exists ProjectDllPath then Path.GetFullPath (TargetDir + "/../../..") else Directory.GetCurrentDirectory ()
-                            GaiaChat.sendViaAgent (ChatInputStr.Trim ()) settings.ChatAgentCommand cwd (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
-                            ChatInputStr <- ""
-                        else GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")
-                if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
-                    ImGui.Text (if busy then "Stop Claude's reply." else "Send the message (Ctrl+Enter).")
-                    ImGui.EndTooltip ()
+                        if ImGui.Button "Sign In" then GaiaChat.signInAgent settings.ChatAgentCommand
+                        if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                            ImGui.Text "Open a terminal to sign in to Claude Code with your Claude subscription."
+                            ImGui.EndTooltip ()
+                        if GaiaChat.getAgentAuthRequired () then
+                            ImGui.SameLine ()
+                            ImGui.TextColored (Color.Yellow.V4, "Sign-in needed")
+                    ImGui.SameLine ()
+                    ImGui.BeginDisabled busy
+                    if ImGui.Button "New" then GaiaChat.clear ()
+                    ImGui.EndDisabled ()
+                    if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
+                        ImGui.Text "Start a new conversation."
+                        ImGui.EndTooltip ()
+                    let entries = GaiaChat.getEntries ()
+                    let getSpeaker entry =
+                        match entry.ChatEntryKind with
+                        | ChatUser -> "You"
+                        | ChatAssistant -> "Claude"
+                        | ChatToolCall -> "Tool call"
+                        | ChatToolResult -> "Tool result"
+                        | ChatNote clientName -> "Note from " + clientName
+                        | ChatError -> "Error"
+
+                    // transcript
+                    let inputHeight = ImGui.GetTextLineHeightWithSpacing () * 4.0f
+                    if ImGui.BeginChild ("##chatTranscript", v2 -1.0f (-inputHeight - ImGui.GetStyle().ItemSpacing.Y * 2.0f), ImGuiChildFlags.FrameStyle, ImGuiWindowFlags.NoNavInputs) then
+                        // the whole transcript, each entry wrapped to the width, as one read-only text box so any of it can be
+                        // selected and copied
+                        let style = ImGui.GetStyle ()
+                        let width = ImGui.GetContentRegionAvail().X - style.FramePadding.X * 2.0f - style.ScrollbarSize
+                        let entriesWrapped =
+                            [|for entry in entries do
+                                let entryText = getSpeaker entry + " (" + entry.ChatEntryTime.ToString "HH:mm:ss" + "):\n" + entry.ChatEntryText
+                                match ChatEntriesWrapped.TryGetValue entry.ChatEntryIndex with
+                                | (true, (widthWrapped, text, wrapped, unwrapped)) when widthWrapped = width && text = entryText -> (wrapped, unwrapped)
+                                | (_, _) ->
+                                    let lines = List<string * char> () // NOTE: each line with what its break stands for, NUL when nothing.
+                                    for paragraph in entryText.Replace("\r\n", "\n").Split '\n' do
+                                        let mutable line = ""
+                                        for word in paragraph.Split ' ' do
+                                            let candidate = if line.Length = 0 then word else line + " " + word
+                                            if line.Length = 0 || ImGui.CalcTextSize(candidate).X <= width then line <- candidate
+                                            else
+                                                lines.Add (line, ' ')
+                                                line <- word
+                                            while line.Length > 1 && ImGui.CalcTextSize(line).X > width do // break a word too long for a line
+                                                let mutable split = dec line.Length
+                                                while split > 1 && ImGui.CalcTextSize(line.Substring (0, split)).X > width do split <- dec split
+                                                lines.Add (line.Substring (0, split), '\000')
+                                                line <- line.Substring split
+                                        lines.Add (line, '\n')
+                                    let wrapped = lines |> Seq.map fst |> String.join "\n"
+                                    let unwrapped = lines |> Seq.map (fun (line, lineBreak) -> line + string lineBreak) |> String.concat ""
+                                    let unwrapped = unwrapped.Substring (0, dec unwrapped.Length) // NOTE: same length as wrapped.
+                                    ChatEntriesWrapped[entry.ChatEntryIndex] <- (width, entryText, wrapped, unwrapped)
+                                    (wrapped, unwrapped)|]
+                        if entriesWrapped.Length > 0 then
+                            let mutable text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
+                            let lineCount = text |> Seq.filter (fun chr -> chr = '\n') |> Seq.length |> inc
+                            let height = single lineCount * ImGui.GetTextLineHeight () + style.FramePadding.Y * 2.0f
+                            ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
+                            ImGui.PushStyleColor (ImGuiCol.Border, 0u)
+                            ImGui.InputTextMultiline ("##chatTranscriptText", &text, uint text.Length + 1u, v2 -1.0f height, ImGuiInputTextFlags.ReadOnly ||| ImGuiInputTextFlags.NoHorizontalScroll) |> ignore<bool>
+                            ImGui.PopStyleColor 2
+
+                            // copy the selection without the line breaks of wrapping, putting back what they replaced
+                            let io = ImGui.GetIO ()
+                            if  ImGui.IsItemActive () &&
+                                (io.KeyCtrl || io.KeySuper) &&
+                                (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) then
+                                let copied = ImGui.GetClipboardText ()
+                                let copiedIndex = if String.IsNullOrEmpty copied then -1 else text.IndexOf (copied, StringComparison.Ordinal)
+                                if copiedIndex >= 0 then
+                                    let unwrapped = entriesWrapped |> Seq.map snd |> String.join "\n\n"
+                                    ImGui.SetClipboardText ((unwrapped.Substring (copiedIndex, copied.Length)).Replace ("\000", ""))
+                        for permission in GaiaChat.getPermissions () do
+                            ImGui.PushID (permission.PermissionRequestId.ToJsonString ())
+                            ImGui.TextColored (Color.Yellow.V4, "Allow " + permission.PermissionTitle + "?")
+                            for (optionId, optionName, _) in permission.PermissionOptions do
+                                ImGui.SameLine ()
+                                if ImGui.SmallButton optionName then GaiaChat.answerPermission permission optionId
+                            ImGui.PopID ()
+                        if busy then
+                            ImGui.PushStyleColor (ImGuiCol.Text, Color.Gray.V4)
+                            if GaiaChat.getAgentStarting ()
+                            then ImGui.TextWrapped ("Starting Claude Code. " + Constants.Gaia.ChatAgentInstallNote)
+                            else ImGui.Text "Claude is working..."
+                            ImGui.PopStyleColor ()
+                        if entries.Length <> ChatEntryCount then
+                            ImGui.SetScrollHereY 1.0f
+                            ChatEntryCount <- entries.Length
+                    ImGui.EndChild ()
+
+                    // input
+                    let sendRequested = ImGui.IsAnyItemActive () && ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown ()
+                    ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 (ImGui.GetContentRegionAvail().X - 60.0f) inputHeight) |> ignore<bool>
+                    ImGui.SameLine ()
+                    if busy then
+                        if ImGui.Button ("Stop", v2 -1.0f inputHeight) then GaiaChat.stop ()
+                    elif (ImGui.Button ("Send", v2 -1.0f inputHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
+                        if settings.ChatViaApi then
+                            match GaiaChat.tryGetApiKey settings with
+                            | Some apiKey ->
+                                let tools = getMcpToolsEnabled world |> List.filter (fun tool -> tool.McpToolName <> "read_chat" && tool.McpToolName <> "post_message")
+                                GaiaChat.sendViaApi (ChatInputStr.Trim ()) settings.ChatModel apiKey tools
+                                ChatInputStr <- ""
+                            | None -> GaiaChat.noteError "No API key; set ANTHROPIC_API_KEY or enter one above."
+                        else
+                            if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
+                                GaiaMcp.tryStart ()
+                                publishMcpTools world
+                            if GaiaMcp.getRunning () then
+                                let cwd = if File.Exists ProjectDllPath then Path.GetFullPath (TargetDir + "/../../..") else Directory.GetCurrentDirectory ()
+                                GaiaChat.sendViaAgent (ChatInputStr.Trim ()) settings.ChatAgentCommand cwd (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
+                                ChatInputStr <- ""
+                            else GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")
+                    if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                        ImGui.Text (if busy then "Stop Claude's reply." else "Send the message (Ctrl+Enter).")
+                        ImGui.EndTooltip ()
         ImGui.End ()
 
     let private imGuiEditorConfigWindow () =
