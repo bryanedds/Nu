@@ -144,7 +144,7 @@ module Vector3 =
         member inline this.Cross that = Vector3.Cross (this, that)
         member inline this.Transform (m : Matrix4x4) = Vector3.Transform (this, m)
         member inline this.Transform (q : Quaternion) = Vector3.Transform (this, q)
-        member inline this.RollPitchYaw = Math.RollPitchYaw &this
+        member inline this.YawPitchRoll = Math.YawPitchRoll &this
 
         /// Compute an up vector that is orthonormal to this.
         member this.OrthonormalUp =
@@ -674,9 +674,9 @@ module Quaternion =
         member inline this.RightUpForward =
             (this.Right, this.Up, this.Forward)
 
-        /// Decompose the quaternion into roll, pitch, and yaw angles.
-        member this.RollPitchYaw =
-            Math.RollPitchYaw &this
+        /// Decompose the quaternion into angles about [x, y, z] as built by Vector3.YawPitchRoll.
+        member this.YawPitchRoll =
+            Math.YawPitchRoll &this
 
         /// Derive an axis angle from the quaternion.
         member this.AxisAngle =

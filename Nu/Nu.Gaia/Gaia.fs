@@ -4978,11 +4978,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                     position <- ManipulationPositionStart + offsetObject.Transform rotationObject
 
                                 rotation <- rotation.Normalized // try to avoid weird angle combinations
-                                let rollPitchYaw = rotation.RollPitchYaw
-                                degrees.X <- radToDegF rollPitchYaw.X
-                                degrees.Y <- radToDegF rollPitchYaw.Y
-                                degrees.Z <- radToDegF rollPitchYaw.Z
-                                degrees <- if degrees.X = 180.0f && degrees.Z = 180.0f then v3 0.0f (180.0f - degrees.Y) 0.0f else degrees
+                                let yawPitchRoll = rotation.YawPitchRoll
+                                degrees.X <- radToDegF yawPitchRoll.X
+                                degrees.Y <- radToDegF yawPitchRoll.Y
+                                degrees.Z <- radToDegF yawPitchRoll.Z
                                 degrees <- v3 degrees.X (if degrees.Y > 180.0f then degrees.Y - 360.0f else degrees.Y) degrees.Z
                                 degrees <- v3 degrees.X (if degrees.Y < -180.0f then degrees.Y + 360.0f else degrees.Y) degrees.Z
                                 let scaling = delta.Scale
@@ -5014,12 +5013,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                     // NOTE: setting local degrees directly so they're normalized the same way as world degrees.
                                     let mountRotationInverse = (mount.GetRotation world).Inverted
                                     let rotationLocal = mountRotationInverse * rotation
-                                    let rollPitchYawLocal = rotationLocal.RollPitchYaw
+                                    let yawPitchRollLocal = rotationLocal.YawPitchRoll
                                     let mutable degreesLocal = v3Zero
-                                    degreesLocal.X <- radToDegF rollPitchYawLocal.X
-                                    degreesLocal.Y <- radToDegF rollPitchYawLocal.Y
-                                    degreesLocal.Z <- radToDegF rollPitchYawLocal.Z
-                                    degreesLocal <- if degreesLocal.X = 180.0f && degreesLocal.Z = 180.0f then v3 0.0f (180.0f - degreesLocal.Y) 0.0f else degreesLocal
+                                    degreesLocal.X <- radToDegF yawPitchRollLocal.X
+                                    degreesLocal.Y <- radToDegF yawPitchRollLocal.Y
+                                    degreesLocal.Z <- radToDegF yawPitchRollLocal.Z
                                     degreesLocal <- v3 degreesLocal.X (if degreesLocal.Y > 180.0f then degreesLocal.Y - 360.0f else degreesLocal.Y) degreesLocal.Z
                                     degreesLocal <- v3 degreesLocal.X (if degreesLocal.Y < -180.0f then degreesLocal.Y + 360.0f else degreesLocal.Y) degreesLocal.Z
                                     entity.SetDegreesLocal degreesLocal world
@@ -5067,7 +5065,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             else v2 (innerImGui.Max.X - 178.0f) (innerImGui.Min.Y + 44.0f)
                         ImGuizmo.ViewManipulate (&eyeRotationArray[0], 1.0f, position, size, uint 0x00000000)
                         let eyeRotation = Matrix4x4.CreateFromArray(eyeRotationArray).Transposed.Rotation
-                        let eyeDiv = eyeRotation.RollPitchYaw.Z / MathF.PI_OVER_2 // NOTE: this and the eyeUpright variable mitigate #932.
+                        let eyeDiv = eyeRotation.YawPitchRoll.Z / MathF.PI_OVER_2 // NOTE: this and the eyeUpright variable mitigate #932.
                         let eyeUpright = Math.ApproximatelyEqual (eyeDiv, round eyeDiv, 0.01f)
                         if ImGuizmo.IsUsingViewManipulate () then
                             if  (not io.WantCaptureMouseGlobal || ImGuizmo.IsViewManipulateHovered ()) &&
@@ -5287,7 +5285,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                 let mutable eye2dCenter = world.Eye2dCenter
                 let mutable eye3dCenter = world.Eye3dCenter
-                let mutable eye3dDegrees = Math.RadiansToDegrees3d world.Eye3dRotation.RollPitchYaw
+                let mutable eye3dDegrees = Math.RadiansToDegrees3d world.Eye3dRotation.YawPitchRoll
                 ImGui.InputFloat2 ("Eye 2d Center", &eye2dCenter, "%3.3f", ImGuiInputTextFlags.ReadOnly) |> ignore
                 ImGui.InputFloat3 ("Eye 3d Center", &eye3dCenter, "%3.3f", ImGuiInputTextFlags.ReadOnly) |> ignore
                 ImGui.InputFloat3 ("Eye 3d Degrees", &eye3dDegrees, "%3.3f", ImGuiInputTextFlags.ReadOnly) |> ignore

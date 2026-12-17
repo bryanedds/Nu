@@ -160,7 +160,7 @@ type [<NoEquality; NoComparison>] Transform =
         and set (value : Vector3) =
             this.Angles_ <- value
             this.AnglesDirty <- false
-            this.Rotation_ <- value.RollPitchYaw
+            this.Rotation_ <- value.YawPitchRoll
             this.RotationMatrixDirty <- true
             this.Bounds3dDirty <- true
 
@@ -342,10 +342,10 @@ type [<NoEquality; NoComparison>] Transform =
 
     static member private cleanAngles (this : Transform byref) =
         if this.AnglesDirty then
-            let rollPitchYaw = this.Rotation_.RollPitchYaw
-            this.Angles_.X <- rollPitchYaw.X
-            this.Angles_.Y <- rollPitchYaw.Y
-            this.Angles_.Z <- rollPitchYaw.Z
+            let yawPitchRoll = this.Rotation_.YawPitchRoll
+            this.Angles_.X <- yawPitchRoll.X
+            this.Angles_.Y <- yawPitchRoll.Y
+            this.Angles_.Z <- yawPitchRoll.Z
             this.AnglesDirty <- false
 
     static member cleanRotationMatrixInternal (this : Transform byref) =

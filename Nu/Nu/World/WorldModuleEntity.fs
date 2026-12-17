@@ -1115,7 +1115,7 @@ module WorldModuleEntity =
             if value <> entityState.RotationLocal then
 
                 // OPTIMIZATION: do updates and propagation in-place as much as possible.
-                let anglesLocal = value.RollPitchYaw
+                let anglesLocal = value.YawPitchRoll
                 if entityState.Optimized world.Imperative then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
@@ -1310,7 +1310,7 @@ module WorldModuleEntity =
             if value <> entityState.Angles then
                 match World.tryGetEntityMountDriving entityState entity world with
                 | ValueSome _ ->
-                    World.setEntityRotation value.RollPitchYaw entity world |> ignore<bool>
+                    World.setEntityRotation value.YawPitchRoll entity world |> ignore<bool>
                     World.setEntityAnglesUnsynced value entity world |> ignore<bool> // NOTE: keeps the angles as given rather than as derived from the rotation.
                     true
                 | ValueNone -> World.setEntityAnglesUnsynced value entity world
@@ -1323,7 +1323,7 @@ module WorldModuleEntity =
             if value <> entityState.AnglesLocal then
 
                 // OPTIMIZATION: do updates and propagation in-place as much as possible.
-                let rotationLocal = value.RollPitchYaw
+                let rotationLocal = value.YawPitchRoll
                 if entityState.Optimized world.Imperative then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
@@ -2507,7 +2507,7 @@ module WorldModuleEntity =
                 | None -> entityState
 
             // populate local angles value from local rotation
-            entityState.AnglesLocal <- entityState.RotationLocal.RollPitchYaw
+            entityState.AnglesLocal <- entityState.RotationLocal.YawPitchRoll
 
             // make entity address
             let entityAddress = group.GroupAddress <-- rtoa<Entity> entityState.Surnames
@@ -2706,7 +2706,7 @@ module WorldModuleEntity =
             let entityState = Reflection.readPropertiesToTarget id entityProperties entityState
 
             // populate local angles value from local rotation
-            entityState.AnglesLocal <- entityState.RotationLocal.RollPitchYaw
+            entityState.AnglesLocal <- entityState.RotationLocal.YawPitchRoll
 
             // configure the name and surnames
             let (name, surnames) =

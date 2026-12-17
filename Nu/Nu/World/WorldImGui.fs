@@ -404,7 +404,7 @@ module WorldImGui =
                 | Some transform ->
                     ImGui.Indent ()
                     let mutable translation = transform.Translation
-                    let mutable degrees = Math.RadiansToDegrees3d transform.Rotation.RollPitchYaw
+                    let mutable degrees = Math.RadiansToDegrees3d transform.Rotation.YawPitchRoll
                     let mutable scale = transform.Scale
                     let translationEdited = ImGui.DragFloat3 (ImGui.LabelLeft "Translation", &translation, context.SnapDrag)
                     if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -416,7 +416,7 @@ module WorldImGui =
                     if translationEdited || degreesEdited || scaleEdited then
                         edited.Value <- true
                         // NOTE: the rotation is only rebuilt from degrees when edited so it doesn't drift through the conversion.
-                        let rotation = if degreesEdited then (Math.DegreesToRadians3d degrees).RollPitchYaw else transform.Rotation
+                        let rotation = if degreesEdited then (Math.DegreesToRadians3d degrees).YawPitchRoll else transform.Rotation
                         Some (Affine.make translation rotation scale)
                     else transformOpt
                 | None -> None
