@@ -72,7 +72,7 @@ type FrameCapture =
         let width = resolveTexture.TextureMetadata.TextureWidth
         let height = resolveTexture.TextureMetadata.TextureHeight
         let size = ImageFormat.getImageSize width height resolveTexture.ImageFormat
-        let readbackBuffer = VulkanBuffer.create Readback size context
+        let readbackBuffer = VulkanBuffer.create "Capture Readback Buffer" Readback size context
         let commandBuffer = context.RenderCommandBuffer
         Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentWrite TransferSrc resolveTexture.Image commandBuffer
         Hl.recordCopyImageToBuffer commandBuffer width height 0 0 resolveTexture.Image 0UL readbackBuffer.VkBuffer
@@ -251,7 +251,7 @@ type RendererInline (windowProperties) =
                     if width <> 0 && height <> 0 then
                         let usageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
                         let surfaceExtent = VkExtent2D (width, height)
-                        resolveTexture <- Attachment.createColorAttachment Texture2d usageFlags Rgba8 Rgba (int surfaceExtent.width) (int surfaceExtent.height) context
+                        resolveTexture <- Attachment.createColorAttachment "Resolve" Texture2d usageFlags Rgba8 Rgba (int surfaceExtent.width) (int surfaceExtent.height) context
                     else Log.fail "Could not create resolve texture."
 
                     // create 3d renderer
@@ -374,16 +374,22 @@ type RendererInline (windowProperties) =
                 VulkanContext.beginFrame resolveTexture.Image context
 
                 // render 3d
+                VulkanContext.beginRegion "Renderer 3d" context
                 renderer3d.Render dateTime frustumInterior frustumExterior eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
+                VulkanContext.endRegion context
 
                 // render 2d
+                VulkanContext.beginRegion "Renderer 2d" context
                 renderer2d.Render eye2dCenter eye2dSize windowViewport resolveTexture
+                VulkanContext.endRegion context
 
                 // capture frame without imgui when requested
                 if frameCaptureRequestOpt' = Some false then frameCaptureOpt <- Some (FrameCapture.capture resolveTexture context)
 
                 // render imgui
+                VulkanContext.beginRegion "Renderer ImGui" context
                 rendererImGui.Render windowViewport drawData resolveTexture
+                VulkanContext.endRegion context
 
                 // capture frame with imgui when requested
                 if frameCaptureRequestOpt' = Some true then frameCaptureOpt <- Some (FrameCapture.capture resolveTexture context)
@@ -659,7 +665,7 @@ type RendererThread (windowProperties) =
         if width <> 0 && height <> 0 then
             let usageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
             let surfaceExtent = VkExtent2D (width, height)
-            resolveTexture <- Attachment.createColorAttachment Texture2d usageFlags Rgba8 Rgba (int surfaceExtent.width) (int surfaceExtent.height) context
+            resolveTexture <- Attachment.createColorAttachment "Resolve" Texture2d usageFlags Rgba8 Rgba (int surfaceExtent.width) (int surfaceExtent.height) context
         else Log.fail "Could not create resolve texture."
 
         // create 3d renderer
@@ -717,7 +723,9 @@ type RendererThread (windowProperties) =
                 VulkanContext.beginFrame resolveTexture.Image context
 
                 // render 3d, freeing allocated messaages after use
+                VulkanContext.beginRegion "Renderer 3d" context
                 renderer3d.Render dateTime frustumInterior frustumExterior eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
+                VulkanContext.endRegion context
                 luminance3dAdaptedOpt <- renderer3d.LuminanceAdaptedOpt
                 luminance3dOpt <- renderer3d.LuminanceOpt
                 freeBillboardMessages messages3d
@@ -727,14 +735,18 @@ type RendererThread (windowProperties) =
                 freeAnimatedModelSurfaceMessages messages3d
 
                 // render 2d, freeing allocated messaages after use
+                VulkanContext.beginRegion "Renderer 2d" context
                 renderer2d.Render eye2dCenter eye2dSize windowViewport resolveTexture
+                VulkanContext.endRegion context
                 freeSpriteMessages messages2d
 
                 // capture frame without imgui when requested
                 if frameCaptureRequestOpt' = Some false then frameCaptureOpt <- Some (FrameCapture.capture resolveTexture context)
 
                 // render imgui, freeing allocated messaages after use
+                VulkanContext.beginRegion "Renderer ImGui" context
                 rendererImGui.Render windowViewport drawData resolveTexture
+                VulkanContext.endRegion context
                 messagesImGui.Clear ()
 
                 // capture frame with imgui when requested

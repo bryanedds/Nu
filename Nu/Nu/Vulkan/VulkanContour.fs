@@ -53,13 +53,13 @@ module Contour =
 
     /// Create a Vulkan pipeline for drawing contours.
     let createPipeline resolveTextureFormat context =
-        let quadVertexBuffer = VulkanBuffer.create (Vertex true) (sizeof<Vector2> * ContourQuad.Vertices.Length) context
-        let quadIndexBuffer = VulkanBuffer.create (BufferType.Index true) (sizeof<uint32> * ContourQuad.Indices.Length) context
+        let quadVertexBuffer = VulkanBuffer.create "Quad Vertex Buffer" (Vertex true) (sizeof<Vector2> * ContourQuad.Vertices.Length) context
+        let quadIndexBuffer = VulkanBuffer.create "Quad Index Buffer" (BufferType.Index true) (sizeof<uint32> * ContourQuad.Indices.Length) context
         VulkanBuffer.uploadArray ContourQuad.Vertices quadVertexBuffer context
         VulkanBuffer.uploadArray ContourQuad.Indices quadIndexBuffer context
-        let shapeDataBuffer = VulkanBuffer.create Uniform (sizeof<ShapeData> * ShapeDataSizeInitial) context
-        let curveDataBuffer = VulkanBuffer.create Storage (sizeof<Vector4> * 2 * CurvesMax) context
-        let bandDataBuffer = VulkanBuffer.create Storage (sizeof<uint32> * BandDataSizeInitial) context
+        let shapeDataBuffer = VulkanBuffer.create "Shape Data Buffer" Uniform (sizeof<ShapeData> * ShapeDataSizeInitial) context
+        let curveDataBuffer = VulkanBuffer.create "Curve Data Buffer" Storage (sizeof<Vector4> * 2 * CurvesMax) context
+        let bandDataBuffer = VulkanBuffer.create "Band Data Buffer" Storage (sizeof<uint32> * BandDataSizeInitial) context
         let vertexSize = sizeof<Vector2>
         let pipeline =
             Pipeline.create

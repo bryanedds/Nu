@@ -15,11 +15,11 @@ open Nu
 module Attachment =
     
     /// Create a color attachment.
-    let createColorAttachment textureType optionalUsageFlags internalFormat pixelFormat resolutionX resolutionY (context : VulkanContext) =
+    let createColorAttachment name textureType optionalUsageFlags internalFormat pixelFormat resolutionX resolutionY (context : VulkanContext) =
         let metadata = TextureMetadata.make resolutionX resolutionY
         let textureInternal =
             TextureInternal.create
-                MipmapNone (AttachmentColor true) textureType optionalUsageFlags
+                name MipmapNone (AttachmentColor true) textureType optionalUsageFlags
                 (Hl.checkAttachmentFormat context.PhysicalDevice.VkPhysicalDevice internalFormat) pixelFormat metadata context
         EagerTexture textureInternal
 
@@ -33,11 +33,11 @@ module Attachment =
         Texture.destroy color context
 
     /// Create depth attachment.
-    let createDepthAttachment optionalUsages resolutionX resolutionY (context : VulkanContext) =
+    let createDepthAttachment name optionalUsages resolutionX resolutionY (context : VulkanContext) =
         let metadata = TextureMetadata.make resolutionX resolutionY
         let textureInternal =
             TextureInternal.create
-                MipmapNone (AttachmentDepth true) Texture2d optionalUsages
+                name MipmapNone (AttachmentDepth true) Texture2d optionalUsages
                 (Hl.checkAttachmentFormat context.PhysicalDevice.VkPhysicalDevice D32f) Depth metadata context
         EagerTexture textureInternal
 
@@ -55,7 +55,7 @@ module Attachment =
         [|for i in 0 .. dec Constants.Render.BloomSampleLevels do
             let (resolutionX', resolutionY') = (resolutionX >>> i, resolutionY >>> i)
             if resolutionX' = 0 || resolutionY' = 0 then failwith ("Invalid resolution [" + string resolutionX' + " " + string resolutionY' + "] for bloom filter level.")
-            createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX' resolutionY' context|]
+            createColorAttachment ("Bloom Sample " + string i) Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX' resolutionY' context|]
 
     /// Update size of bloom sample attachments.
     let updateBloomSampleAttachmentsSize resolutionX resolutionY (bloomSamples : Texture array) context =
@@ -71,7 +71,7 @@ module Attachment =
 
     /// Create tone-mapping attachment.
     let createToneMappingAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst) Rgba16f Rgb resolutionX resolutionY context
+        createColorAttachment "Tone Mapping" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst) Rgba16f Rgb resolutionX resolutionY context
 
     /// Update size of tone-mapping attachment.
     let updateToneMappingAttachmentSize resolutionX resolutionY toneMapping context =
@@ -84,7 +84,7 @@ module Attachment =
 
     /// Create gamma correction attachment.
     let createGammaCorrectionAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba resolutionX resolutionY context
+        createColorAttachment "Gamma Correction" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba resolutionX resolutionY context
 
     /// Update size of gamma-correction attachments.
     let updateGammaCorrectionAttachmentSize resolutionX resolutionY gammaCorrection context =
@@ -97,8 +97,8 @@ module Attachment =
 
     /// Create shadow texture array attachments.
     let createShadowTextureArrayAttachments shadowResolutionX shadowResolutionY shadowResolutionZ context =
-        let color = createColorAttachment (Texture2dArray shadowResolutionZ) VkImageUsageFlags.Sampled Rg32f Rg shadowResolutionX shadowResolutionY context
-        let z = createDepthAttachment VkImageUsageFlags.None shadowResolutionX shadowResolutionY context
+        let color = createColorAttachment "Shadow Texture Array Color" (Texture2dArray shadowResolutionZ) VkImageUsageFlags.Sampled Rg32f Rg shadowResolutionX shadowResolutionY context
+        let z = createDepthAttachment "Shadow Texture Array Z" VkImageUsageFlags.None shadowResolutionX shadowResolutionY context
         (color, z)
     
     /// Update size of shadow texture array attachments.
@@ -114,8 +114,8 @@ module Attachment =
     
     /// Create shadow map array attachments.
     let createShadowMapArrayAttachments shadowResolutionX shadowResolutionY shadowMapCount context =
-        let color = createColorAttachment (TextureCubeMapArray shadowMapCount) VkImageUsageFlags.Sampled R16f Red shadowResolutionX shadowResolutionY context
-        let z = createDepthAttachment VkImageUsageFlags.None shadowResolutionX shadowResolutionY context
+        let color = createColorAttachment "Shadow Map Array Color" (TextureCubeMapArray shadowMapCount) VkImageUsageFlags.Sampled R16f Red shadowResolutionX shadowResolutionY context
+        let z = createDepthAttachment "Shadow Map Array Z" VkImageUsageFlags.None shadowResolutionX shadowResolutionY context
         (color, z)
 
     /// Update size of shadow map array attachments.
@@ -133,9 +133,9 @@ module Attachment =
     let createShadowCascadeArrayAttachments shadowCascadeResolutionX shadowCascadeResolutionY shadowCascadeLevels context =
         let color =
             createColorAttachment
-                (Texture2dArray shadowCascadeLevels) VkImageUsageFlags.Sampled
+                "Shadow Cascade Array Color" (Texture2dArray shadowCascadeLevels) VkImageUsageFlags.Sampled
                 Rg32f Rg shadowCascadeResolutionX shadowCascadeResolutionY context
-        let z = createDepthAttachment VkImageUsageFlags.None shadowCascadeResolutionX shadowCascadeResolutionY context
+        let z = createDepthAttachment "Shadow Cascade Array Z" VkImageUsageFlags.None shadowCascadeResolutionX shadowCascadeResolutionY context
         (color, z)
     
     /// Update size of shadow cascade array attachments.
@@ -151,15 +151,15 @@ module Attachment =
     
     /// Create geometry attachments.
     let createGeometryAttachments resolutionX resolutionY context =
-        let depth = createColorAttachment Texture2d VkImageUsageFlags.Sampled R32f Red resolutionX resolutionY context
-        let albedoPlus = createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba8 Rgba resolutionX resolutionY context
-        let material = createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba8 Rgba resolutionX resolutionY context
-        let normalPlus = createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba resolutionX resolutionY context
-        let subdermalPlus = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
-        let scatterPlus = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
-        let clearCoatPlus = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
-        let userDefinedBuffer = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
-        let depthBuffer = createDepthAttachment VkImageUsageFlags.None resolutionX resolutionY context
+        let depth = createColorAttachment "Geometry Depth" Texture2d VkImageUsageFlags.Sampled R32f Red resolutionX resolutionY context
+        let albedoPlus = createColorAttachment "Geometry Albedo Plus" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba8 Rgba resolutionX resolutionY context
+        let material = createColorAttachment "Geometry Material" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba8 Rgba resolutionX resolutionY context
+        let normalPlus = createColorAttachment "Geometry Normal Plus" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba resolutionX resolutionY context
+        let subdermalPlus = createColorAttachment "Geometry Subdermal Plus" Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
+        let scatterPlus = createColorAttachment "Geometry Scatter Plus" Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
+        let clearCoatPlus = createColorAttachment "Geometry Clear Coat Plus" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        let userDefinedBuffer = createColorAttachment "Geometry User Defined Buffer" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        let depthBuffer = createDepthAttachment "Geometry Depth Buffer" VkImageUsageFlags.None resolutionX resolutionY context
         (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer)
 
     /// Update size of geometry attachments.
@@ -189,7 +189,7 @@ module Attachment =
 
     /// Create lighting attachment.
     let createLightingAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX resolutionY context
+        createColorAttachment "Lighting" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX resolutionY context
 
     /// Update size of lighting attachment.
     let updateLightingAttachmentSize resolutionX resolutionY lighting context =
@@ -202,7 +202,7 @@ module Attachment =
 
     /// Create light mapping attachment.
     let createLightMappingAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        createColorAttachment "Light Mapping" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
 
     /// Update size of light mapping attachment.
     let updateLightMappingAttachmentSize resolutionX resolutionY lightmapping context =
@@ -215,7 +215,7 @@ module Attachment =
 
     /// Create ambient attachment.
     let createAmbientAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        createColorAttachment "Ambient" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
 
     /// Update size of ambient attachment.
     let updateAmbientAttachmentSize resolutionX resolutionY ambient context =
@@ -228,7 +228,7 @@ module Attachment =
 
     /// Create irradiance attachment.
     let createIrradianceAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        createColorAttachment "Irradiance" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
 
     /// Update size of irradiance attachment.
     let updateIrradianceAttachmentSize resolutionX resolutionY irradiance context =
@@ -241,7 +241,7 @@ module Attachment =
 
     /// Create environment filter attachment.
     let createEnvironmentFilterAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        createColorAttachment "Environment Filter" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
 
     /// Update size of environment filter attachment.
     let updateEnvironmentFilterAttachmentSize resolutionX resolutionY environmentfilter context =
@@ -254,7 +254,7 @@ module Attachment =
 
     /// Create fogging attachment.
     let createFoggingAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) Rgba16f Rgb resolutionX resolutionY context
+        createColorAttachment "Fogging" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) Rgba16f Rgb resolutionX resolutionY context
 
     /// Update size of fogging attachment.
     let updateFoggingAttachmentSize resolutionX resolutionY fogging context =
@@ -267,8 +267,8 @@ module Attachment =
 
     /// Create ssrl attachments.
     let createSsrlAttachments resolutionX resolutionY context =
-        let color = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
-        let distance = createColorAttachment Texture2d VkImageUsageFlags.Sampled R16f Red resolutionX resolutionY context
+        let color = createColorAttachment "Ssrl Color" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+        let distance = createColorAttachment "Ssrl Distance" Texture2d VkImageUsageFlags.Sampled R16f Red resolutionX resolutionY context
         (color, distance)
 
     /// Update size of ssrl attachments.
@@ -284,9 +284,9 @@ module Attachment =
 
     /// Create ssrl temporal attachments, a pair of histories that are alternately read from and written to.
     let createSsrlTemporalAttachments resolutionX resolutionY context =
-        Array.init 2 $ fun _ ->
-            let color = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
-            let distance = createColorAttachment Texture2d VkImageUsageFlags.Sampled R32f Red resolutionX resolutionY context
+        Array.init 2 $ fun i ->
+            let color = createColorAttachment ("Ssrl Temporal Color " + string i) Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+            let distance = createColorAttachment ("Ssrl Temporal Distance " + string i) Texture2d VkImageUsageFlags.Sampled R32f Red resolutionX resolutionY context
             (color, distance)
 
     /// Update size of ssrl temporal attachments.
@@ -301,8 +301,8 @@ module Attachment =
 
     /// Create coloring attachments.
     let createColoringAttachments resolutionX resolutionY context =
-        let color = createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX resolutionY context
-        let depth = createColorAttachment Texture2d VkImageUsageFlags.Sampled R16f Red resolutionX resolutionY context
+        let color = createColorAttachment "Coloring Color" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX resolutionY context
+        let depth = createColorAttachment "Coloring Depth" Texture2d VkImageUsageFlags.Sampled R16f Red resolutionX resolutionY context
         (color, depth)
 
     /// Update size of coloring attachments.
@@ -318,7 +318,7 @@ module Attachment =
 
     /// Create composition attachments.
     let createCompositionAttachment resolutionX resolutionY context =
-        createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst) Rgba16f Rgba resolutionX resolutionY context
+        createColorAttachment "Composition" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst) Rgba16f Rgba resolutionX resolutionY context
 
     /// Update size of composition attachments.
     let updateCompositionAttachmentSize resolutionX resolutionY color context =

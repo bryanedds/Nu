@@ -39,8 +39,8 @@ module SpriteSingleton =
     let createSpriteSingletonPipeline shaderPath resolveTextureFormat (context : VulkanContext) =
 
         // create sprite uniform buffers
-        let spriteVertUniform = VulkanBuffer.create Uniform sizeof<SpriteVertStruct> context
-        let spriteFragUniform = VulkanBuffer.create Uniform sizeof<SpriteFragStruct> context
+        let spriteVertUniform = VulkanBuffer.create "Sprite Singleton Sprite Vert Uniform" Uniform sizeof<SpriteVertStruct> context
+        let spriteFragUniform = VulkanBuffer.create "Sprite Singleton Sprite Frag Uniform" Uniform sizeof<SpriteFragStruct> context
         
         // create sprite pipeline
         let pipeline =
@@ -85,8 +85,8 @@ module SpriteSingleton =
         let indexData = [|0u; 1u; 2u; 2u; 3u; 0u|]
         
         // create buffers
-        let vertexBuffer = VulkanBuffer.createVertexStagedFromArray vertexData context
-        let indexBuffer = VulkanBuffer.createIndexStagedFromArray indexData context
+        let vertexBuffer = VulkanBuffer.createVertexStagedFromArray "Sprite Quad Vertex Buffer" vertexData context
+        let indexBuffer = VulkanBuffer.createIndexStagedFromArray "Sprite Quad Index Buffer" indexData context
         
         // fin
         (vertexBuffer, indexBuffer)

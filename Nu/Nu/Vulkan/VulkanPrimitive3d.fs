@@ -48,8 +48,8 @@ type Primitive3dPipeline<'p when 'p : unmanaged> =
 module Primitive3d =
 
     let private createPipeline<'p when 'p : unmanaged> shaderFilePath colorAttachmentFormat depthAttachmentFormat context : 'p Primitive3dPipeline =
-        let primitive3dUniform = VulkanBuffer.create Uniform sizeof<Primitive3dStruct> context
-        let primitive3dStorage = VulkanBuffer.create Storage sizeof<'p> context
+        let primitive3dUniform = VulkanBuffer.create "Primitive3d Uniform" Uniform sizeof<Primitive3dStruct> context
+        let primitive3dStorage = VulkanBuffer.create "Primitive3d Storage" Storage sizeof<'p> context
         let pipeline =
             Pipeline.create
                 shaderFilePath

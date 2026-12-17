@@ -34,8 +34,8 @@ module SkyBox =
     let createSkyBoxPipeline colorAttachmentFormat depthAttachmentFormat (context : VulkanContext) =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let skyBoxPropertiesUniform = VulkanBuffer.create Uniform sizeof<SkyBoxStruct> context
+        let eyeUniform = VulkanBuffer.create "Sky Box Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let skyBoxPropertiesUniform = VulkanBuffer.create "Sky Box Properties Uniform" Uniform sizeof<SkyBoxStruct> context
 
         // create pipeline
         let pipeline =

@@ -323,6 +323,12 @@ type BackgroundingResponseState =
     /// Presentation resources have been destroyed and restoration will commence when app is back in foreground.
     | PresentationTeardownComplete
 
+/// The GPU time a labeled region of a frame took, as measured by timestamp queries under RenderDebug.
+type [<Struct>] GpuTiming =
+    { Name : string
+      Depth : int // how many regions the region is nested in
+      Milliseconds : single }
+
 /// Vulkan operations.
 [<AutoOpen>]
 module Vulkan =
@@ -396,6 +402,15 @@ module Hl =
     // image memory counter
     let mutable private ImageMemoryCountLock = obj ()
     let mutable private ImageMemoryCount = 0L
+
+    // whether VK_EXT_debug_utils is enabled, as it is under RenderDebug, so that objects and command regions are named
+    // for debugging and profiling tools
+    let mutable internal DebugUtilsEnabled_ = false
+    let inline internal DebugUtilsEnabled<'a> = DebugUtilsEnabled_
+
+    // the gpu timings of the latest frame measured
+    let mutable private GpuTimingsLock = obj ()
+    let mutable private GpuTimings : GpuTiming array = [||]
 
     // draw counters
     let mutable private DrawCountersLock = obj ()
@@ -499,6 +514,14 @@ module Hl =
             DrawInstanceCount <- DrawInstanceCount + drawInstances
             DrawCallCount <- inc DrawCallCount
             if drawScope then DrawScopeCount <- inc DrawScopeCount )
+
+    /// Set the gpu timings of the latest frame measured.
+    let internal setGpuTimings gpuTimings =
+        lock GpuTimingsLock (fun () -> GpuTimings <- gpuTimings)
+
+    /// Get the gpu timings of the latest frame measured, which are measured only under RenderDebug.
+    let getGpuTimings () =
+        lock GpuTimingsLock (fun () -> GpuTimings)
 
     /// Reset the running counts of draw events.
     let resetDrawCounters () =
@@ -908,11 +931,50 @@ module Hl =
             | None -> None
         | SurfaceLost _ | SurfaceDestroyed -> None
 
-    /// Try to compile GLSL file to SPIR-V code.
+    /// Name a vulkan object for debugging and profiling tools when debug utils are enabled.
+    let setObjectName (objectType : VkObjectType) (handle : uint64) (name : string) =
+        if DebugUtilsEnabled_ then
+            InstanceApi.vkSetDebugUtilsObjectNameEXT (DeviceApi.Device, objectType, handle, name) |> check
+
+    /// Make a debug utils label for a command buffer or queue region.
+    let private makeLabel (name : StringWrap) =
+        let mutable label = VkDebugUtilsLabelEXT ()
+        label.sType <- VkStructureType.DebugUtilsLabelEXT
+        label.pLabelName <- name.Pointer
+        label
+
+    /// Begin a labeled region of a command buffer when debug utils are enabled. Every begun region must be ended in the
+    /// same command buffer.
+    let beginLabel (name : string) commandBuffer =
+        if DebugUtilsEnabled_ then
+            use nameWrap = new StringWrap (name)
+            let mutable label = makeLabel nameWrap
+            InstanceApi.vkCmdBeginDebugUtilsLabelEXT (commandBuffer, &&label)
+
+    /// End the innermost labeled region of a command buffer when debug utils are enabled.
+    let endLabel commandBuffer =
+        if DebugUtilsEnabled_ then
+            InstanceApi.vkCmdEndDebugUtilsLabelEXT commandBuffer
+
+    /// Mark a single point of a command buffer when debug utils are enabled.
+    let insertLabel (name : string) commandBuffer =
+        if DebugUtilsEnabled_ then
+            use nameWrap = new StringWrap (name)
+            let mutable label = makeLabel nameWrap
+            InstanceApi.vkCmdInsertDebugUtilsLabelEXT (commandBuffer, &&label)
+
+    /// Mark a single point of a queue's work, such as a submission, when debug utils are enabled.
+    let insertQueueLabel (name : string) queue =
+        if DebugUtilsEnabled_ then
+            use nameWrap = new StringWrap (name)
+            let mutable label = makeLabel nameWrap
+            InstanceApi.vkQueueInsertDebugUtilsLabelEXT (queue, &&label)
+
+    /// Try to compile GLSL file to SPIR-V code, with debug info for debugging tools under engine or render debugging.
     let tryCompileShader shaderPath shaderKind =
         let shaderStr = File.ReadAllText shaderPath
         let optimizationLevel = if Constants.Render.RenderDebug then OptimizationLevel.Zero else OptimizationLevel.Performance
-        let generatedDebug = Constants.Engine.EngineDebug
+        let generatedDebug = Constants.Engine.EngineDebug || Constants.Render.RenderDebug
         let cacheKey = shaderStr + scstring shaderKind + "|" + scstring optimizationLevel + "|" + scstring generatedDebug
         let cacheHash = Convert.ToHexString (SHA256.HashData (Encoding.UTF8.GetBytes cacheKey))
         try Directory.CreateDirectory "ShaderCache" |> ignore<DirectoryInfo>
@@ -939,6 +1001,7 @@ module Hl =
             // alignment; see - https://vulkan-tutorial.com/Drawing_a_triangle/Graphics_pipeline_basics/Shader_modules#page_Creating-shader-modules
             let mutable shaderModule = Unchecked.defaultof<VkShaderModule>
             DeviceApi.vkCreateShaderModule (shader.AsSpan (), nullPtr, &shaderModule) |> check
+            setObjectName VkObjectType.ShaderModule shaderModule.Handle (PathF.GetFileName shaderPath)
             Right shaderModule
 
         | Left msg -> Left msg
@@ -981,7 +1044,7 @@ module Hl =
              1u, &&barrier)
 
     /// Create an image view.
-    let createImageView pixelFormat vkFormat mipLevel mipCount (layer : int) (layerCount : int) viewType imageAspect image =
+    let createImageView name pixelFormat vkFormat mipLevel mipCount (layer : int) (layerCount : int) viewType imageAspect image =
         let mutable info = VkImageViewCreateInfo ()
         info.image <- image
         info.viewType <- viewType
@@ -990,10 +1053,11 @@ module Hl =
         info.subresourceRange <- makeSubresourceRange mipLevel mipCount layer layerCount imageAspect
         let mutable imageView = Unchecked.defaultof<VkImageView>
         DeviceApi.vkCreateImageView (&info, nullPtr, &imageView) |> check
+        setObjectName VkObjectType.ImageView imageView.Handle name
         imageView
 
     /// Allocate an array of command buffers.
-    let allocateCommandBuffers count commandBufferLevel commandPool =
+    let allocateCommandBuffers name count commandBufferLevel commandPool =
         let mutable info = VkCommandBufferAllocateInfo ()
         info.commandPool <- commandPool
         info.level <- commandBufferLevel
@@ -1001,35 +1065,39 @@ module Hl =
         let commandBuffers = Array.zeroCreate<VkCommandBuffer> count
         use commandBuffersPin = new ArrayPin<_> (commandBuffers)
         DeviceApi.vkAllocateCommandBuffers (&&info, commandBuffersPin.Pointer) |> check
+        for commandBuffer in commandBuffers do
+            setObjectName VkObjectType.CommandBuffer (uint64 commandBuffer.Handle) name
         commandBuffers
 
     /// Allocate a command buffer.
-    let allocateCommandBuffer commandBufferLevel commandPool =
-        let commandBuffers = allocateCommandBuffers 1 commandBufferLevel commandPool
+    let allocateCommandBuffer name commandBufferLevel commandPool =
+        let commandBuffers = allocateCommandBuffers name 1 commandBufferLevel commandPool
         commandBuffers[0]
 
     /// Create a semaphore.
     /// TODO: create matching destroy fn and use that?
-    let createSemaphore () =
+    let createSemaphore name =
         let info = VkSemaphoreCreateInfo ()
         let mutable semaphore = Unchecked.defaultof<VkSemaphore>
         DeviceApi.vkCreateSemaphore (&info, nullPtr, &semaphore) |> check
+        setObjectName VkObjectType.Semaphore semaphore.Handle name
         semaphore
 
     /// Create a fence.
     /// TODO: create matching destroy fn and use that?
-    let createFence createSignaled =
+    let createFence name createSignaled =
         let info =
             if createSignaled then VkFenceCreateInfo (flags = VkFenceCreateFlags.Signaled)
             else VkFenceCreateInfo ()
         let mutable fence = Unchecked.defaultof<VkFence>
         DeviceApi.vkCreateFence (&info, nullPtr, &fence) |> check
+        setObjectName VkObjectType.Fence fence.Handle name
         fence
 
     /// Create a transient command buffer.
     /// TODO: create matching destroy fn and use that?
-    let createTransientCommandBuffer commandPool =
-        let commandBuffer = allocateCommandBuffer VkCommandBufferLevel.Primary commandPool
+    let createTransientCommandBuffer name commandPool =
+        let commandBuffer = allocateCommandBuffer name VkCommandBufferLevel.Primary commandPool
         let mutable cbInfo = VkCommandBufferBeginInfo (flags = VkCommandBufferUsageFlags.OneTimeSubmit)
         DeviceApi.vkBeginCommandBuffer (commandBuffer, &&cbInfo) |> check
         commandBuffer

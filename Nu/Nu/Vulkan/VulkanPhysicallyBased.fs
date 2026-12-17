@@ -1239,45 +1239,45 @@ module PhysicallyBased =
 
         // create down/up-sample attachments
         let allUsageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
-        let downSampleColorAttachment = Attachment.createColorAttachment Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let downSampleDepthAttachment = Attachment.createColorAttachment Texture2d allUsageFlags R16f Red (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let upSampleColorAttachment = Attachment.createColorAttachment Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let downSampleColorAttachment = Attachment.createColorAttachment "Down Sample Color" Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let downSampleDepthAttachment = Attachment.createColorAttachment "Down Sample Depth" Texture2d allUsageFlags R16f Red (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let upSampleColorAttachment = Attachment.createColorAttachment "Up Sample Color" Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create gaussian esm attachment
         let gaussianEsmResolution = geometryViewport.ShadowTextureResolution
-        let gaussianEsmAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmResolution.X gaussianEsmResolution.Y context
+        let gaussianEsmAttachment = Attachment.createColorAttachment "Gaussian Esm" Texture2d VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmResolution.X gaussianEsmResolution.Y context
 
         // create gaussian esm array attachments
         let gaussianEsmArrayResolution = geometryViewport.ShadowCascadeResolution
-        let gaussianEsmArrayAttachment = Attachment.createColorAttachment (Texture2dArray Constants.Render.ShadowCascadeLevels) VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmArrayResolution.X gaussianEsmArrayResolution.Y context
+        let gaussianEsmArrayAttachment = Attachment.createColorAttachment "Gaussian Esm Array" (Texture2dArray Constants.Render.ShadowCascadeLevels) VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmArrayResolution.X gaussianEsmArrayResolution.Y context
 
         // create color full attachments
-        let colorFull0Attachment = Attachment.createColorAttachment Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-        let colorFull1Attachment = Attachment.createColorAttachment Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let colorFull0Attachment = Attachment.createColorAttachment "Color Full0" Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let colorFull1Attachment = Attachment.createColorAttachment "Color Full1" Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create color half attachments
-        let colorHalf0Attachment = Attachment.createColorAttachment Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let colorHalf1Attachment = Attachment.createColorAttachment Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let colorHalf0Attachment = Attachment.createColorAttachment "Color Half0" Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let colorHalf1Attachment = Attachment.createColorAttachment "Color Half1" Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
 
         // bloom attachments
-        let bloomExtractAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let bloomExtractAttachment = Attachment.createColorAttachment "Bloom Extract" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
         let bloomSampleAttachments = Attachment.createBloomSampleAttachments (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let bloomApplyAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let bloomApplyAttachment = Attachment.createColorAttachment "Bloom Apply" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create auto-exposure attachments, which keep their resolutions so the adapted luminance survives resizing
         let autoExposureMeteringAttachment =
             Attachment.createColorAttachment
-                Texture2d VkImageUsageFlags.Sampled R16f Red
+                "Auto Exposure Metering" Texture2d VkImageUsageFlags.Sampled R16f Red
                 Constants.Render.AutoExposureMeteringResolution Constants.Render.AutoExposureMeteringResolution context
-        let autoExposureAdaptationAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rg32f Rg 1 1 context
-        let autoExposureLuminanceAttachment = Attachment.createColorAttachment Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
+        let autoExposureAdaptationAttachment = Attachment.createColorAttachment "Auto Exposure Adaptation" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rg32f Rg 1 1 context
+        let autoExposureLuminanceAttachment = Attachment.createColorAttachment "Auto Exposure Luminance" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
 
         // create tone-mapping attachment
         let toneMappingAttachment = Attachment.createToneMappingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create smaa attachments
-        let smaaEdgeAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rg8 Rg geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-        let smaaBlendingWeightAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let smaaEdgeAttachment = Attachment.createColorAttachment "Smaa Edge" Texture2d VkImageUsageFlags.Sampled Rg8 Rg geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let smaaBlendingWeightAttachment = Attachment.createColorAttachment "Smaa Blending Weight" Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create gamma-correction attachment
         let gammaCorrectionAttachment = Attachment.createGammaCorrectionAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
@@ -1322,17 +1322,17 @@ module PhysicallyBased =
         // create ssao attachments
         let ssaoUsageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
         let ssaoResolution = geometryViewport.SsaoResolution
-        let ssaoUnfilteredAttachment = Attachment.createColorAttachment Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
-        let ssaoFilteredAttachment = Attachment.createColorAttachment Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
+        let ssaoUnfilteredAttachment = Attachment.createColorAttachment "Ssao Unfiltered" Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
+        let ssaoFilteredAttachment = Attachment.createColorAttachment "Ssao Filtered" Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
 
         // create ssgi attachments, its temporal ones each a history and the eye distances it was found at
         let ssgiResolution = geometryViewport.SsgiResolution
-        let ssgiUnfilteredAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
-        let ssgiFilteredAttachment = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
+        let ssgiUnfilteredAttachment = Attachment.createColorAttachment "Ssgi Unfiltered" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
+        let ssgiFilteredAttachment = Attachment.createColorAttachment "Ssgi Filtered" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
         let ssgiTemporalAttachments =
-            Array.init 2 (fun _ ->
-                (Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context,
-                 Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled R32f Red ssgiResolution.X ssgiResolution.Y context))
+            Array.init 2 (fun i ->
+                (Attachment.createColorAttachment ("Ssgi Temporal Color " + string i) Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context,
+                 Attachment.createColorAttachment ("Ssgi Temporal Distance " + string i) Texture2d VkImageUsageFlags.Sampled R32f Red ssgiResolution.X ssgiResolution.Y context))
 
         // create ssrl attachments
         let ssrlAttachments = Attachment.createSsrlAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
@@ -2291,9 +2291,9 @@ module PhysicallyBased =
             | Some context ->
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory vertexData context
-                let instanceBuffer = VulkanBuffer.create Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
-                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory indexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Static Geometry Vertex Buffer" vertexData context
+                let instanceBuffer = VulkanBuffer.create "Physically Based Static Geometry Instance Buffer" Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
+                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Physically Based Static Geometry Index Buffer" indexData context
 
                 // prepare instance buffer
                 let instanceData = Array.zeroCreate Constants.Render.InstanceFieldCount
@@ -2416,9 +2416,9 @@ module PhysicallyBased =
             | Some context ->
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory vertexData context
-                let instanceBuffer = VulkanBuffer.create Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
-                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory indexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Animated Geometry Vertex Buffer" vertexData context
+                let instanceBuffer = VulkanBuffer.create "Physically Based Animated Geometry Instance Buffer" Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
+                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Physically Based Animated Geometry Index Buffer" indexData context
 
                 // prepare instance buffer
                 let instanceData = Array.zeroCreate Constants.Render.InstanceFieldCount
@@ -2426,7 +2426,7 @@ module PhysicallyBased =
                 VulkanBuffer.uploadArray instanceData instanceBuffer context
 
                 // create morph target offset buffer, read by shaders as a storage buffer
-                let morphTargetOffsetBuffer = VulkanBuffer.create Storage (morphTargetOffsetData.Length * sizeof<single>) context
+                let morphTargetOffsetBuffer = VulkanBuffer.create "Physically Based Animated Geometry Morph Target Offset Buffer" Storage (morphTargetOffsetData.Length * sizeof<single>) context
                 VulkanBuffer.uploadArray morphTargetOffsetData morphTargetOffsetBuffer context
                 let morphTargets = { TargetCount = morphTargetCount; OffsetBuffer = morphTargetOffsetBuffer }
 
@@ -2529,9 +2529,9 @@ module PhysicallyBased =
             | Some context ->
 
                 // create buffers, the vertex buffer read by shaders as storage at the points of the patches' grids
-                let vertexBuffer = VulkanBuffer.createVertexStorageStagedFromMemory vertexData context
-                let instanceBuffer = VulkanBuffer.create Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
-                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory indexData context
+                let vertexBuffer = VulkanBuffer.createVertexStorageStagedFromMemory "Physically Based Terrain Geometry Vertex Buffer" vertexData context
+                let instanceBuffer = VulkanBuffer.create "Physically Based Terrain Geometry Instance Buffer" Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
+                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Physically Based Terrain Geometry Index Buffer" indexData context
 
                 // prepare instance buffer
                 let instanceData = Array.zeroCreate Constants.Render.InstanceFieldCount
@@ -2864,7 +2864,7 @@ module PhysicallyBased =
     let createFilterGaussianEsmPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let gaussianEsmUniform = VulkanBuffer.create Uniform sizeof<GaussianEsmStruct> context
+        let gaussianEsmUniform = VulkanBuffer.create "Filter Gaussian Esm Uniform" Uniform sizeof<GaussianEsmStruct> context
 
         // create pipeline
         let pipeline =
@@ -2967,7 +2967,7 @@ module PhysicallyBased =
     let createFilterGaussianDofPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let gaussianDofUniform = VulkanBuffer.create Uniform sizeof<GaussianDofStruct> context
+        let gaussianDofUniform = VulkanBuffer.create "Filter Gaussian Dof Uniform" Uniform sizeof<GaussianDofStruct> context
 
         // create pipeline
         let pipeline =
@@ -3070,8 +3070,8 @@ module PhysicallyBased =
     let createFilterDepthOfFieldPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let depthOfFieldUniform = VulkanBuffer.create Uniform sizeof<DepthOfFieldStruct> context
+        let eyeUniform = VulkanBuffer.create "Filter Depth Of Field Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let depthOfFieldUniform = VulkanBuffer.create "Filter Depth Of Field Uniform" Uniform sizeof<DepthOfFieldStruct> context
 
         // create pipeline
         let pipeline =
@@ -3206,7 +3206,7 @@ module PhysicallyBased =
     let createFilterBloomDownSamplePipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let bloomDownSampleUniform = VulkanBuffer.create Uniform sizeof<BloomDownSampleStruct> context
+        let bloomDownSampleUniform = VulkanBuffer.create "Filter Bloom Down Sample Uniform" Uniform sizeof<BloomDownSampleStruct> context
 
         // create pipeline
         let pipeline =
@@ -3325,7 +3325,7 @@ module PhysicallyBased =
     let createFilterBloomUpSamplePipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let bloomUpSampleUniform = VulkanBuffer.create Uniform sizeof<BloomUpSampleStruct> context
+        let bloomUpSampleUniform = VulkanBuffer.create "Filter Bloom Up Sample Uniform" Uniform sizeof<BloomUpSampleStruct> context
 
         // create pipeline
         let pipeline =
@@ -3440,7 +3440,7 @@ module PhysicallyBased =
     let createFilterBloomExtractPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let bloomExtractUniform = VulkanBuffer.create Uniform sizeof<BloomExtractStruct> context
+        let bloomExtractUniform = VulkanBuffer.create "Filter Bloom Extract Uniform" Uniform sizeof<BloomExtractStruct> context
 
         // create pipeline
         let pipeline =
@@ -3540,7 +3540,7 @@ module PhysicallyBased =
     let createFilterBloomApplyPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let bloomApplyUniform = VulkanBuffer.create Uniform sizeof<BloomApplyStruct> context
+        let bloomApplyUniform = VulkanBuffer.create "Filter Bloom Apply Uniform" Uniform sizeof<BloomApplyStruct> context
 
         // create pipeline
         let pipeline =
@@ -3731,7 +3731,7 @@ module PhysicallyBased =
     let createFilterAutoExposureAdaptationPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let autoExposureAdaptationUniform = VulkanBuffer.create Uniform sizeof<AutoExposureAdaptationStruct> context
+        let autoExposureAdaptationUniform = VulkanBuffer.create "Filter Auto Exposure Adaptation Uniform" Uniform sizeof<AutoExposureAdaptationStruct> context
 
         // create pipeline
         let pipeline =
@@ -3849,7 +3849,7 @@ module PhysicallyBased =
     let createFilterToneMappingPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let toneMappingUniform = VulkanBuffer.create Uniform sizeof<ToneMappingStruct> context
+        let toneMappingUniform = VulkanBuffer.create "Filter Tone Mapping Uniform" Uniform sizeof<ToneMappingStruct> context
 
         // create pipeline
         let pipeline =
@@ -3976,7 +3976,7 @@ module PhysicallyBased =
     let createFilterSmaaEdgeDetectionPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let smaaEdgeDetectionUniform = VulkanBuffer.create Uniform sizeof<SmaaEdgeDetectionStruct> context
+        let smaaEdgeDetectionUniform = VulkanBuffer.create "Filter Smaa Edge Detection Uniform" Uniform sizeof<SmaaEdgeDetectionStruct> context
 
         // create pipeline
         let pipeline =
@@ -4081,7 +4081,7 @@ module PhysicallyBased =
     let createFilterSmaaBlendingWeightPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let smaaBlendingWeightUniform = VulkanBuffer.create Uniform sizeof<SmaaBlendingWeightStruct> context
+        let smaaBlendingWeightUniform = VulkanBuffer.create "Filter Smaa Blending Weight Uniform" Uniform sizeof<SmaaBlendingWeightStruct> context
 
         // create pipeline
         let pipeline =
@@ -4286,7 +4286,7 @@ module PhysicallyBased =
     let createFilterFxaaPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let fxaaUniform = VulkanBuffer.create Uniform sizeof<FxaaStruct> context
+        let fxaaUniform = VulkanBuffer.create "Filter Fxaa Uniform" Uniform sizeof<FxaaStruct> context
 
         // create pipeline
         let pipeline =
@@ -4388,7 +4388,7 @@ module PhysicallyBased =
     let createFilterChromaticAberrationPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let chromaticAberrationUniform = VulkanBuffer.create Uniform sizeof<ChromaticAberrationStruct> context
+        let chromaticAberrationUniform = VulkanBuffer.create "Filter Chromatic Aberration Uniform" Uniform sizeof<ChromaticAberrationStruct> context
 
         // create pipeline
         let pipeline =
@@ -4489,7 +4489,7 @@ module PhysicallyBased =
     let createFilterGammaCorrectionPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let colorGradeUniform = VulkanBuffer.create Uniform sizeof<ColorGradeStruct> context
+        let colorGradeUniform = VulkanBuffer.create "Filter Gamma Correction Color Grade Uniform" Uniform sizeof<ColorGradeStruct> context
 
         // create pipeline
         let pipeline =
@@ -4636,12 +4636,12 @@ module PhysicallyBased =
     let createPhysicallyBasedShadowPipeline shaderPath vertexBindings colorAttachmentFormats depthAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let shadowVertUniform = VulkanBuffer.create Uniform sizeof<ShadowVertStruct> context
-        let shadowFragUniform = VulkanBuffer.create Uniform sizeof<ShadowFragStruct> context
+        let shadowVertUniform = VulkanBuffer.create "Physically Based Shadow Vert Uniform" Uniform sizeof<ShadowVertStruct> context
+        let shadowFragUniform = VulkanBuffer.create "Physically Based Shadow Frag Uniform" Uniform sizeof<ShadowFragStruct> context
 
         // create set 1 uniform buffers
-        let morphTargetUniform = VulkanBuffer.create Uniform MorphTargetsUniformSize context
-        let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
+        let morphTargetUniform = VulkanBuffer.create "Physically Based Shadow Morph Target Uniform" Uniform MorphTargetsUniformSize context
+        let boneUniform = VulkanBuffer.create "Physically Based Shadow Bone Uniform" Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -4673,12 +4673,12 @@ module PhysicallyBased =
     let createPhysicallyBasedShadowFoliagePipeline shaderPath vertexBindings colorAttachmentFormats depthAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let shadowVertUniform = VulkanBuffer.create Uniform sizeof<ShadowVertStruct> context
-        let shadowFragUniform = VulkanBuffer.create Uniform sizeof<ShadowFragStruct> context
+        let shadowVertUniform = VulkanBuffer.create "Physically Based Shadow Foliage Shadow Vert Uniform" Uniform sizeof<ShadowVertStruct> context
+        let shadowFragUniform = VulkanBuffer.create "Physically Based Shadow Foliage Shadow Frag Uniform" Uniform sizeof<ShadowFragStruct> context
 
         // create set 1 uniform buffers
-        let morphTargetUniform = VulkanBuffer.create Uniform MorphTargetsUniformSize context
-        let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
+        let morphTargetUniform = VulkanBuffer.create "Physically Based Shadow Foliage Morph Target Uniform" Uniform MorphTargetsUniformSize context
+        let boneUniform = VulkanBuffer.create "Physically Based Shadow Foliage Bone Uniform" Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -4919,16 +4919,16 @@ module PhysicallyBased =
     let createPhysicallyBasedPipeline lightMapsMax lightsMax shaderPath blends cullModes vertexBindings colorAttachmentFormats depthAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightingUniform = VulkanBuffer.create "Physically Based Lighting Uniform" Uniform sizeof<Lighting3dStruct> context
 
         // create set 2 uniform buffers
-        let morphTargetUniform = VulkanBuffer.create Uniform MorphTargetsUniformSize context
-        let boneUniform = VulkanBuffer.create Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
-        let lightMapsUniform = VulkanBuffer.create Uniform (lightMapsMax * sizeof<LightMapStruct>) context
-        let lighting3Uniform = VulkanBuffer.create Uniform sizeof<Lighting3d3Struct> context
-        let lightsUniform = VulkanBuffer.create Uniform (lightsMax * sizeof<Light3dStruct>) context
-        let shadowMatrixUniform = VulkanBuffer.create Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
+        let morphTargetUniform = VulkanBuffer.create "Physically Based Morph Target Uniform" Uniform MorphTargetsUniformSize context
+        let boneUniform = VulkanBuffer.create "Physically Based Bone Uniform" Uniform (Constants.Render.BonesMax * sizeof<Matrix4x4>) context
+        let lightMapsUniform = VulkanBuffer.create "Physically Based Light Maps Uniform" Uniform (lightMapsMax * sizeof<LightMapStruct>) context
+        let lighting3Uniform = VulkanBuffer.create "Physically Based Lighting3 Uniform" Uniform sizeof<Lighting3d3Struct> context
+        let lightsUniform = VulkanBuffer.create "Physically Based Lights Uniform" Uniform (lightsMax * sizeof<Light3dStruct>) context
+        let shadowMatrixUniform = VulkanBuffer.create "Physically Based Shadow Matrix Uniform" Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -5172,8 +5172,8 @@ module PhysicallyBased =
     let createPhysicallyBasedTerrainPipeline shaderFilePath colorAttachmentFormats depthTest context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let terrainUniform = VulkanBuffer.create Uniform sizeof<TerrainStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Terrain Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let terrainUniform = VulkanBuffer.create "Physically Based Terrain Uniform" Uniform sizeof<TerrainStruct> context
 
         // create pipeline
         let pipeline =
@@ -5376,10 +5376,10 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredLighting3dPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3d2Struct> context
-        let lightUniform = VulkanBuffer.create Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
-        let shadowMatrixUniform = VulkanBuffer.create Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Lighting3d Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightingUniform = VulkanBuffer.create "Physically Based Deferred Lighting3d Lighting Uniform" Uniform sizeof<Lighting3d2Struct> context
+        let lightUniform = VulkanBuffer.create "Physically Based Deferred Lighting3d Light Uniform" Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
+        let shadowMatrixUniform = VulkanBuffer.create "Physically Based Deferred Lighting3d Shadow Matrix Uniform" Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -5602,11 +5602,11 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredFogging3dPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
-        let lighting3Uniform = VulkanBuffer.create Uniform sizeof<Lighting3d3Struct> context
-        let lightsUniform = VulkanBuffer.create Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
-        let shadowMatricesUniform = VulkanBuffer.create Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Fogging3d Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightingUniform = VulkanBuffer.create "Physically Based Deferred Fogging3d Lighting Uniform" Uniform sizeof<Lighting3dStruct> context
+        let lighting3Uniform = VulkanBuffer.create "Physically Based Deferred Fogging3d Lighting3 Uniform" Uniform sizeof<Lighting3d3Struct> context
+        let lightsUniform = VulkanBuffer.create "Physically Based Deferred Fogging3d Lights Uniform" Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
+        let shadowMatricesUniform = VulkanBuffer.create "Physically Based Deferred Fogging3d Shadow Matrices Uniform" Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
 
         // create pipeline
         let pipeline =
@@ -5827,9 +5827,9 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredLightMappingPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightMapsUniform = VulkanBuffer.create Uniform (Constants.Render.LightMapsMaxDeferred * sizeof<LightMapStruct>) context
-        let lighting3Uniform = VulkanBuffer.create Uniform sizeof<Lighting3d3Struct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Light Mapping Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightMapsUniform = VulkanBuffer.create "Physically Based Deferred Light Mapping Light Maps Uniform" Uniform (Constants.Render.LightMapsMaxDeferred * sizeof<LightMapStruct>) context
+        let lighting3Uniform = VulkanBuffer.create "Physically Based Deferred Light Mapping Lighting3 Uniform" Uniform sizeof<Lighting3d3Struct> context
 
         // create pipeline
         let pipeline =
@@ -5976,9 +5976,9 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredAmbientPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightMapUniform = VulkanBuffer.create Uniform sizeof<LightMapStruct> context
-        let lightMapsUniform = VulkanBuffer.create Uniform (Constants.Render.LightMapsMaxDeferred * sizeof<LightMapStruct>) context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Ambient Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightMapUniform = VulkanBuffer.create "Physically Based Deferred Ambient Light Map Uniform" Uniform sizeof<LightMapStruct> context
+        let lightMapsUniform = VulkanBuffer.create "Physically Based Deferred Ambient Light Maps Uniform" Uniform (Constants.Render.LightMapsMaxDeferred * sizeof<LightMapStruct>) context
 
         // create pipeline
         let pipeline =
@@ -6116,7 +6116,7 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredIrradiancePipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Irradiance Eye Uniform" Uniform sizeof<Eye3dStruct> context
 
         // create pipeline
         let pipeline =
@@ -6240,8 +6240,8 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredEnvironmentFilterPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightMapsUniform = VulkanBuffer.create Uniform (Constants.Render.LightMapsMaxDeferred * sizeof<LightMapStruct>) context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Environment Filter Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightMapsUniform = VulkanBuffer.create "Physically Based Deferred Environment Filter Light Maps Uniform" Uniform (Constants.Render.LightMapsMaxDeferred * sizeof<LightMapStruct>) context
 
         // create pipeline
         let pipeline =
@@ -6393,8 +6393,8 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredSsaoPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let ssaoUniform = VulkanBuffer.create Uniform sizeof<SsaoStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Ssao Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let ssaoUniform = VulkanBuffer.create "Physically Based Deferred Ssao Uniform" Uniform sizeof<SsaoStruct> context
 
         // create pipeline
         let pipeline =
@@ -6518,8 +6518,8 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredSsgiPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let ssgiUniform = VulkanBuffer.create Uniform sizeof<SsgiStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Ssgi Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let ssgiUniform = VulkanBuffer.create "Physically Based Deferred Ssgi Uniform" Uniform sizeof<SsgiStruct> context
 
         // create pipeline
         let pipeline =
@@ -6664,7 +6664,7 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredSsgiFilterPipeline colorAttachmentFormat context =
 
         // create set 0 uniform buffers
-        let ssgiFilterUniform = VulkanBuffer.create Uniform sizeof<SsgiFilterStruct> context
+        let ssgiFilterUniform = VulkanBuffer.create "Physically Based Deferred Ssgi Filter Uniform" Uniform sizeof<SsgiFilterStruct> context
 
         // create pipeline
         let pipeline =
@@ -6767,8 +6767,8 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredSsgiTemporalPipeline colorAttachmentFormats context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let ssgiTemporalUniform = VulkanBuffer.create Uniform sizeof<SsgiTemporalStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Ssgi Temporal Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let ssgiTemporalUniform = VulkanBuffer.create "Physically Based Deferred Ssgi Temporal Uniform" Uniform sizeof<SsgiTemporalStruct> context
 
         // create pipeline
         let pipeline =
@@ -6908,9 +6908,9 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredSsrlPipeline colorAttachmentFormats context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
-        let ssrlUniform = VulkanBuffer.create Uniform sizeof<SsrlStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Ssrl Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightingUniform = VulkanBuffer.create "Physically Based Deferred Ssrl Lighting Uniform" Uniform sizeof<Lighting3dStruct> context
+        let ssrlUniform = VulkanBuffer.create "Physically Based Deferred Ssrl Uniform" Uniform sizeof<SsrlStruct> context
 
         // create pipeline
         let pipeline =
@@ -7087,8 +7087,8 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredSsrlTemporalPipeline colorAttachmentFormats context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let ssrlTemporalUniform = VulkanBuffer.create Uniform sizeof<SsrlTemporalStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Ssrl Temporal Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let ssrlTemporalUniform = VulkanBuffer.create "Physically Based Deferred Ssrl Temporal Uniform" Uniform sizeof<SsrlTemporalStruct> context
 
         // create pipeline
         let pipeline =
@@ -7238,8 +7238,8 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredColoringPipeline colorAttachmentFormats context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Coloring Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightingUniform = VulkanBuffer.create "Physically Based Deferred Coloring Lighting Uniform" Uniform sizeof<Lighting3dStruct> context
 
         // create pipeline
         let pipeline =
@@ -7404,9 +7404,9 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredCompositionPipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightingUniform = VulkanBuffer.create Uniform sizeof<Lighting3dStruct> context
-        let fogObstructionUniform = VulkanBuffer.create Uniform sizeof<FogObstructionStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Composition Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightingUniform = VulkanBuffer.create "Physically Based Deferred Composition Lighting Uniform" Uniform sizeof<Lighting3dStruct> context
+        let fogObstructionUniform = VulkanBuffer.create "Physically Based Deferred Composition Fog Obstruction Uniform" Uniform sizeof<FogObstructionStruct> context
 
         // create pipeline
         let pipeline =
@@ -7575,8 +7575,8 @@ module PhysicallyBased =
     let createPhysicallyBasedDeferredAtmospherePipeline colorAttachmentFormat context =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let atmosphereUniform = VulkanBuffer.create Uniform sizeof<AtmosphereStruct> context
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Atmosphere Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let atmosphereUniform = VulkanBuffer.create "Physically Based Deferred Atmosphere Uniform" Uniform sizeof<AtmosphereStruct> context
 
         // create pipeline
         let pipeline =

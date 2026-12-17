@@ -389,6 +389,7 @@ module GaiaChat =
                     | null -> reading <- false
                     | line -> handleAgentLine line
                 if AgentProcessOpt = Some agentProcess then closeAgent ()))
+        outputThread.Name <- "ChatAgentOutput"
         outputThread.IsBackground <- true
         outputThread.Start ()
         let errorThread =
@@ -401,6 +402,7 @@ module GaiaChat =
                         lock AgentErrorLines (fun () ->
                             AgentErrorLines.Enqueue line
                             if AgentErrorLines.Count > Constants.Gaia.ChatAgentErrorLinesMax then AgentErrorLines.Dequeue () |> ignore<string>)))
+        errorThread.Name <- "ChatAgentError"
         errorThread.IsBackground <- true
         errorThread.Start ()
 

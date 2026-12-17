@@ -171,7 +171,9 @@ type SwapchainWrapper =
     /// Create the image views.
     static member private createImageViews format (images : VkImage array) =
         let imageViews = Array.zeroCreate<VkImageView> images.Length
-        for i in 0 .. dec imageViews.Length do imageViews[i] <- Hl.createImageView Rgba format 0 1 0 1 VkImageViewType.Image2D VkImageAspectFlags.Color images[i]
+        for i in 0 .. dec imageViews.Length do
+            Hl.setObjectName VkObjectType.Image images[i].Handle ("Swapchain Image " + string i)
+            imageViews[i] <- Hl.createImageView ("Swapchain Image View " + string i) Rgba format 0 1 0 1 VkImageViewType.Image2D VkImageAspectFlags.Color images[i]
         imageViews
 
     /// Attempt to create a swapchain wrapper.
@@ -259,6 +261,7 @@ type [<ReferenceEquality>] ConcurrentCommandQueue =
             let mutable info = VkSubmitInfo ()
             info.commandBufferCount <- 1u
             info.pCommandBuffers <- &&commandBuffer
+            Hl.insertQueueLabel "Transient Submit" vkQueue
             DeviceApi.vkQueueSubmit (vkQueue, 1u, &&info, finishFence) |> Hl.check
 
             // wait for run to finish
@@ -276,9 +279,10 @@ type [<ReferenceEquality>] ConcurrentCommandQueue =
             DeviceApi.vkFreeCommandBuffers (commandPool, 1u, &&commandBuffer)
 
     /// Create a ConcurrentCommandQueue.
-    static member create queueFamilyIndex queueIndex =
+    static member create name queueFamilyIndex queueIndex =
         let mutable vkQueue = Unchecked.defaultof<VkQueue>
         DeviceApi.vkGetDeviceQueue (queueFamilyIndex, queueIndex, &vkQueue)
+        Hl.setObjectName VkObjectType.Queue (uint64 vkQueue.Handle) name
         { VkQueueLock_ = obj (); VkQueue_ = vkQueue }
 
 /// Exposes the vulkan handles that must be globally accessible within the renderer.
@@ -305,6 +309,11 @@ type [<ReferenceEquality>] VulkanContext =
           RenderFences_ : VkFence array
           TransientFence_ : VkFence
           TextureFence_ : VkFence
+          GpuTimestampPools_ : VkQueryPool array // per frame in flight, empty when gpu timing is unavailable
+          GpuTimestampPeriod_ : single // nanoseconds per timestamp tick
+          GpuTimestampCounts_ : int array // timestamps written per frame in flight
+          GpuRegions_ : struct (string * int * int * int) List array // name, depth and timestamps of each frame's regions
+          GpuRegionsOpen_ : struct (string * int) Stack // name and start timestamp of each region begun but not ended
           mutable FrameAbandoned_ : bool }
 
     /// The physical device.
@@ -437,11 +446,16 @@ type [<ReferenceEquality>] VulkanContext =
         Vulkan.vkEnumerateInstanceExtensionProperties (nullPtr, &&availableExtensionCount, availableExtensionPropsPin.Pointer) |> Hl.check
         let availableExtensions = Array.map Hl.getExtensionName availableExtensionProps
 
-        // choose extensions
-        use debugUtilsWrap = new StringWrap (Vulkan.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
+        // choose extensions, enabling debug utils for validation and for debugging and profiling tools under render
+        // debugging
+        let debugUtilsName = NativePtr.spanToString Vulkan.VK_EXT_DEBUG_UTILS_EXTENSION_NAME
+        let debugUtilsEnabled =
+            validationLayersActivated ||
+            Constants.Render.RenderDebug && Array.contains debugUtilsName availableExtensions
+        use debugUtilsWrap = new StringWrap (debugUtilsName)
         let extensions =
             Array.init
-                (vkExtensionCountInt + if validationLayersActivated then 1 else 0)
+                (vkExtensionCountInt + if debugUtilsEnabled then 1 else 0)
                 (fun i -> if i < vkExtensionCountInt then NativePtr.get vkExtensions i else debugUtilsWrap.Pointer)
 
         // check for portability enumeration extension - using MoltenVK in place of Vulkan loader won't support it (on iOS Simulator),
@@ -455,8 +469,13 @@ type [<ReferenceEquality>] VulkanContext =
             else extensions
         use extensionsPin = new ArrayPin<_> (extensions)
 
-        // configure app info
+        // configure app info, naming the app and engine for debugging and profiling tools as well as drivers
+        let appName = match Assembly.GetEntryAssembly () with null -> "Nu" | assembly -> assembly.GetName().Name
+        use appNameWrap = new StringWrap (appName)
+        use engineNameWrap = new StringWrap ("Nu")
         let mutable appInfo = VkApplicationInfo ()
+        appInfo.pApplicationName <- appNameWrap.Pointer
+        appInfo.pEngineName <- engineNameWrap.Pointer
         appInfo.apiVersion <- VkVersion.Version_1_3 // NOTE: this is the _max_ Vulkan version, not the _required_ version.
 
         // create instance
@@ -474,6 +493,7 @@ type [<ReferenceEquality>] VulkanContext =
         let mutable instance = Unchecked.defaultof<VkInstance>
         Vulkan.vkCreateInstance (&instanceInfo, nullPtr, &instance) |> Hl.check
         SetInstanceApi (Vulkan.GetApi instance)
+        Hl.DebugUtilsEnabled_ <- debugUtilsEnabled
         (validationLayersActivated, instance)
 
     /// Create the debug messenger when validation layers are activated.
@@ -639,7 +659,7 @@ type [<ReferenceEquality>] VulkanContext =
         format
 
     /// Create a command pool.
-    static member private createCommandPool transient queueFamilyIndex =
+    static member private createCommandPool name transient queueFamilyIndex =
 
         // apply transient flag if desired
         let flags =
@@ -653,7 +673,82 @@ type [<ReferenceEquality>] VulkanContext =
         info.queueFamilyIndex <- queueFamilyIndex
         let mutable commandPool = Unchecked.defaultof<VkCommandPool>
         DeviceApi.vkCreateCommandPool (&info, nullPtr, &commandPool) |> Hl.check
+        Hl.setObjectName VkObjectType.CommandPool commandPool.Handle name
         commandPool
+
+    /// Create a timestamp query pool for each frame in flight when render debugging on a device that can time its
+    /// graphics work.
+    static member private createGpuTimestampPools (physicalDevice : PhysicalDevice) =
+        let limits = physicalDevice.Properties.limits
+        if  Constants.Render.RenderDebug &&
+            limits.timestampComputeAndGraphics = VkBool32.True &&
+            limits.timestampPeriod > 0.0f then
+            Array.init Constants.Vulkan.FramesInFlight (fun i ->
+                let mutable info = VkQueryPoolCreateInfo ()
+                info.queryType <- VkQueryType.Timestamp
+                info.queryCount <- uint Constants.Vulkan.GpuTimeStampCountMax
+                let mutable queryPool = Unchecked.defaultof<VkQueryPool>
+                DeviceApi.vkCreateQueryPool (&info, nullPtr, &queryPool) |> Hl.check
+                Hl.setObjectName VkObjectType.QueryPool queryPool.Handle ("Gpu Timestamp Pool " + string i)
+                queryPool)
+        else [||]
+
+    /// Write a timestamp of the current frame's gpu work, returning its index, or -1 when timestamps are unavailable
+    /// or exhausted for the frame.
+    static member private writeGpuTimestamp context =
+        if context.GpuTimestampPools_.Length > 0 then
+            let index = context.GpuTimestampCounts_[Hl.FrameIndex]
+            if index < Constants.Vulkan.GpuTimeStampCountMax then
+                let queryPool = context.GpuTimestampPools_[Hl.FrameIndex]
+                DeviceApi.vkCmdWriteTimestamp (context.RenderCommandBuffer, VkPipelineStageFlags.AllCommands, queryPool, uint index)
+                context.GpuTimestampCounts_[Hl.FrameIndex] <- inc index
+                index
+            else
+                Log.warnOnce "Gpu timestamps exhausted for a frame; increase Constants.Vulkan.GpuTimeStampCountMax."
+                -1
+        else -1
+
+    /// Read back the gpu timings of the regions of the frame in flight that's just been awaited.
+    static member private readGpuTimings context =
+        let regions = context.GpuRegions_[Hl.FrameIndex]
+        let timestampCount = context.GpuTimestampCounts_[Hl.FrameIndex]
+        if regions.Count > 0 && timestampCount > 0 then
+            let timestamps = Array.zeroCreate<uint64> timestampCount
+            use timestampsPin = new ArrayPin<_> (timestamps)
+            let result =
+                DeviceApi.vkGetQueryPoolResults
+                    (context.GpuTimestampPools_[Hl.FrameIndex], 0u, uint timestampCount,
+                     unativeint (timestampCount * sizeof<uint64>), NativePtr.toVoidPtr timestampsPin.Pointer, uint64 sizeof<uint64>,
+                     VkQueryResultFlags.Bit64)
+            if result = VkResult.Success then // NOTE: an abandoned frame's timestamps may never have been written.
+                let regionsOrdered = Seq.sortBy (fun struct (_, _, timestampStart, _) -> timestampStart) regions // parents first
+                let gpuTimings =
+                    [|for struct (name, depth, timestampStart, timestampEnd) in regionsOrdered ->
+                        let ticks = timestamps[timestampEnd] - timestamps[timestampStart]
+                        { Name = name; Depth = depth; Milliseconds = single ticks * context.GpuTimestampPeriod_ / 1000000.0f }|]
+                Hl.setGpuTimings gpuTimings
+        regions.Clear ()
+        context.GpuTimestampCounts_[Hl.FrameIndex] <- 0
+
+    /// Begin a labeled region of the current frame's gpu work, named for debugging and profiling tools and timed when
+    /// render debugging. Regions may nest, and every one begun must be ended in the same frame.
+    static member beginRegion name (context : VulkanContext) =
+        if Hl.DebugUtilsEnabled then
+            Hl.beginLabel name context.RenderCommandBuffer
+            let timestampStart = VulkanContext.writeGpuTimestamp context
+            context.GpuRegionsOpen_.Push struct (name, timestampStart)
+
+    /// End the innermost labeled region of the current frame's gpu work.
+    static member endRegion (context : VulkanContext) =
+        if Hl.DebugUtilsEnabled then
+            match context.GpuRegionsOpen_.TryPop () with
+            | (true, struct (name, timestampStart)) ->
+                if timestampStart > -1 then
+                    let timestampEnd = VulkanContext.writeGpuTimestamp context
+                    if timestampEnd > -1 then
+                        context.GpuRegions_[Hl.FrameIndex].Add struct (name, context.GpuRegionsOpen_.Count, timestampStart, timestampEnd)
+                Hl.endLabel context.RenderCommandBuffer
+            | (false, _) -> Log.warn "Gpu region ended without one begun."
 
     /// Attempt to utilize the swapchain wrapper in a validated rendering environment, or otherwise abandon the current
     /// rendering frame.
@@ -732,7 +827,7 @@ type [<ReferenceEquality>] VulkanContext =
         // allocate current command buffer if needed
         let renderCommandBuffers = context.RenderCommandBuffers_[Hl.FrameIndex]
         if context.RenderCommandBuffersCursor_ >= renderCommandBuffers.Count then
-            let buffers = Hl.allocateCommandBuffers renderCommandBuffers.Count VkCommandBufferLevel.Primary context.RenderCommandPool_
+            let buffers = Hl.allocateCommandBuffers ("Render Command Buffer " + string Hl.FrameIndex) renderCommandBuffers.Count VkCommandBufferLevel.Primary context.RenderCommandPool_
             renderCommandBuffers.AddRange buffers
 
         // prepare command buffer for immediate use
@@ -741,14 +836,21 @@ type [<ReferenceEquality>] VulkanContext =
         let mutable beginInfo = VkCommandBufferBeginInfo ()
         DeviceApi.vkBeginCommandBuffer (commandBuffer, &&beginInfo) |> Hl.check
 
+        // reopen the labels of the regions still open since labels can't span command buffers
+        for struct (name, _) in Seq.rev context.GpuRegionsOpen_ do
+            Hl.beginLabel name commandBuffer
+
     /// Submit the current render command buffer.
     static member private endRenderCommandBuffer finalizeFrame context =
 
         // lock to get access to vulkan queue then submit it
         ConcurrentCommandQueue.withLock context.RenderQueue_ $ fun vkQueue ->
 
-            // end command buffer
+            // close the labels of the regions still open since labels can't span command buffers, then end command
+            // buffer
             let mutable commandBuffer = context.RenderCommandBuffers_[Hl.FrameIndex][context.RenderCommandBuffersCursor_]
+            for _ in 0 .. dec context.GpuRegionsOpen_.Count do
+                Hl.endLabel commandBuffer
             DeviceApi.vkEndCommandBuffer commandBuffer |> Hl.check
 
             // populate common submit info values, adding additional optionally utilized vulkan values on the stack
@@ -773,6 +875,7 @@ type [<ReferenceEquality>] VulkanContext =
                 renderFenceOpt <- context.RenderFences_[Hl.FrameIndex]
 
             // submit commands
+            Hl.insertQueueLabel (if finalizeFrame then "Frame Submit" else "Render Submit") vkQueue
             DeviceApi.vkQueueSubmit (vkQueue, 1u, &&submitInfo, renderFenceOpt) |> Hl.check
 
         // advance cursor
@@ -805,6 +908,9 @@ type [<ReferenceEquality>] VulkanContext =
                 Hl.check result
         DeviceApi.vkResetFences (1u, &&renderFence) |> Hl.check
 
+        // read back the gpu timings of the frame that last used this frame in flight
+        if context.GpuTimestampPools_.Length > 0 then VulkanContext.readGpuTimings context
+
     /// Begin the frame.
     static member beginFrame resolveImage context =
 
@@ -819,6 +925,14 @@ type [<ReferenceEquality>] VulkanContext =
 
         // begin render command recording
         VulkanContext.beginRenderCommandBuffer context
+
+        // reset the frame's gpu timestamps, discarding any regions left open by the last frame
+        if context.GpuRegionsOpen_.Count > 0 then
+            Log.warn "Gpu regions were begun without being ended last frame."
+            context.GpuRegionsOpen_.Clear ()
+        if context.GpuTimestampPools_.Length > 0 then
+            let queryPool = context.GpuTimestampPools_[Hl.FrameIndex]
+            DeviceApi.vkCmdResetQueryPool (context.RenderCommandBuffer, queryPool, 0u, uint Constants.Vulkan.GpuTimeStampCountMax)
 
         // clear resolve texture
         Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentRead TransferDst resolveImage context.RenderCommandBuffer
@@ -872,6 +986,7 @@ type [<ReferenceEquality>] VulkanContext =
         VulkanContext.withSwapchainWrapperOpt context $ function
             | Some swapchainWrapper ->
                 ConcurrentCommandQueue.withLock context.PresentQueue_ $ fun vkQueue ->
+                    Hl.insertQueueLabel "Present" vkQueue
                     let mutable renderSemaphore = context.RenderSemaphore
                     let mutable vkSwapchain = swapchainWrapper.VkSwapchain
                     let mutable imageIndex = Hl.ImageIndex
@@ -927,40 +1042,44 @@ type [<ReferenceEquality>] VulkanContext =
             let allocator = VulkanContext.createVmaAllocator physicalDevice device instance
 
             // create render queue
-            let renderQueue = ConcurrentCommandQueue.create physicalDevice.GraphicsQueueFamily 0u
+            let renderQueue = ConcurrentCommandQueue.create "Render Queue" physicalDevice.GraphicsQueueFamily 0u
 
             // create seperate present queue if graphics queue family does not support presentation
             let presentQueue =
                 if physicalDevice.GraphicsQueueFamily <> physicalDevice.PresentQueueFamily
-                then ConcurrentCommandQueue.create physicalDevice.PresentQueueFamily 0u
+                then ConcurrentCommandQueue.create "Present Queue" physicalDevice.PresentQueueFamily 0u
                 else renderQueue
 
             // create seperate queue for texture server thread if available
             let textureQueue =
                 if physicalDevice.GraphicsQueueCount > 1u
-                then ConcurrentCommandQueue.create physicalDevice.GraphicsQueueFamily 1u
+                then ConcurrentCommandQueue.create "Texture Queue" physicalDevice.GraphicsQueueFamily 1u
                 else renderQueue
 
             // setup execution for rendering on render thread, per frame in flight
-            let renderFences = Array.init Constants.Vulkan.FramesInFlight (fun _ -> Hl.createFence true)
-            let renderCommandPool = VulkanContext.createCommandPool false physicalDevice.GraphicsQueueFamily
+            let renderFences = Array.init Constants.Vulkan.FramesInFlight (fun i -> Hl.createFence ("Render Fence " + string i) true)
+            let renderCommandPool = VulkanContext.createCommandPool "Render Command Pool" false physicalDevice.GraphicsQueueFamily
             let renderCommandBuffers =
-                Array.init Constants.Vulkan.FramesInFlight (fun _ ->
-                    List (Hl.allocateCommandBuffers Constants.Vulkan.RenderCommandBufferCountDefault VkCommandBufferLevel.Primary renderCommandPool))
+                Array.init Constants.Vulkan.FramesInFlight (fun i ->
+                    let name = "Render Command Buffer " + string i
+                    List (Hl.allocateCommandBuffers name Constants.Vulkan.RenderCommandBufferCountDefault VkCommandBufferLevel.Primary renderCommandPool))
 
             // setup execution for presentation on render thread, per frame in flight
-            let swapchainImageSemaphores = Array.init Constants.Vulkan.FramesInFlight (fun _ -> Hl.createSemaphore ())
+            let swapchainImageSemaphores = Array.init Constants.Vulkan.FramesInFlight (fun i -> Hl.createSemaphore ("Swapchain Image Semaphore " + string i))
 
             // setup swapchain image render semaphores
-            let renderSemaphores = Array.init Constants.Vulkan.SwapchainImageMax (fun _ -> Hl.createSemaphore ())
+            let renderSemaphores = Array.init Constants.Vulkan.SwapchainImageMax (fun i -> Hl.createSemaphore ("Render Semaphore " + string i))
 
             // setup transient (one time) execution on render thread
-            let transientCommandPool = VulkanContext.createCommandPool true physicalDevice.GraphicsQueueFamily
-            let transientFence = Hl.createFence false
+            let transientCommandPool = VulkanContext.createCommandPool "Transient Command Pool" true physicalDevice.GraphicsQueueFamily
+            let transientFence = Hl.createFence "Transient Fence" false
 
             // setup transient (one time) execution on texture server thread
-            let textureCommandPool = VulkanContext.createCommandPool true physicalDevice.GraphicsQueueFamily
-            let textureFence = Hl.createFence false
+            let textureCommandPool = VulkanContext.createCommandPool "Texture Command Pool" true physicalDevice.GraphicsQueueFamily
+            let textureFence = Hl.createFence "Texture Fence" false
+
+            // setup gpu timing of labeled regions when render debugging
+            let gpuTimestampPools = VulkanContext.createGpuTimestampPools physicalDevice
 
             // setup swapchain
             let surfaceFormat = VulkanContext.getSurfaceFormat physicalDevice.SurfaceFormats
@@ -988,6 +1107,11 @@ type [<ReferenceEquality>] VulkanContext =
                   RenderFences_ = renderFences
                   TransientFence_ = transientFence
                   TextureFence_ = textureFence
+                  GpuTimestampPools_ = gpuTimestampPools
+                  GpuTimestampPeriod_ = physicalDevice.Properties.limits.timestampPeriod
+                  GpuTimestampCounts_ = Array.zeroCreate Constants.Vulkan.FramesInFlight
+                  GpuRegions_ = Array.init Constants.Vulkan.FramesInFlight (fun _ -> List ())
+                  GpuRegionsOpen_ = Stack ()
                   FrameAbandoned_ = false }
 
             // success
@@ -1009,6 +1133,7 @@ type [<ReferenceEquality>] VulkanContext =
         DeviceApi.vkDestroyCommandPool (context.RenderCommandPool_, nullPtr)
         DeviceApi.vkDestroyCommandPool (context.TransientCommandPool, nullPtr)
         DeviceApi.vkDestroyCommandPool (context.TextureCommandPool_, nullPtr)
+        for gpuTimestampPool in context.GpuTimestampPools_ do DeviceApi.vkDestroyQueryPool (gpuTimestampPool, nullPtr)
         Vma.vmaDestroyAllocator context.VmaAllocator
         DeviceApi.vkDestroyDevice (nullPtr)
         Hl.destroySurface ()

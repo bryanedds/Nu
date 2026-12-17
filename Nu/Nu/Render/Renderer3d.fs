@@ -2794,7 +2794,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // create mipmapped texture
             let metadata = TextureMetadata.make resolution.X resolution.Y
-            let textureInternal = TextureInternal.createFromData true Uncompressed (TextureDataDotNet (metadata, pixels)) RenderThread renderer.VulkanContext
+            let textureInternal = TextureInternal.createFromData (string assetTag) true Uncompressed (TextureDataDotNet (metadata, pixels)) RenderThread renderer.VulkanContext
             let texture = EagerTexture textureInternal
 
             // assign texture as appropriate render package asset
@@ -5226,7 +5226,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // create and cache the shore texture
             let metadata = TextureMetadata.make shoreMap.Resolution.X shoreMap.Resolution.Y
-            let textureInternal = TextureInternal.create MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None Rg16f Rg metadata renderer.VulkanContext
+            let textureInternal = TextureInternal.create "Shore Texture" MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None Rg16f Rg metadata renderer.VulkanContext
             TextureInternal.uploadArray metadata 0 0 bytes RenderThread textureInternal renderer.VulkanContext
             let texture = EagerTexture textureInternal
             renderer.WaterShoreTextures[shoreMap] <- texture
@@ -5455,7 +5455,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // create irradiance and env filter maps from staged raw form
             let stagingBuffer =
                 use bytesPin = new ArrayPin<_> (bytes)
-                VulkanBuffer.stageData rawSize bytesPin.NativeInt renderer.VulkanContext
+                VulkanBuffer.stageData "Light Map Staging" rawSize bytesPin.NativeInt renderer.VulkanContext
             let (irradianceMap, environmentFilterMap) =
                 LightMap.createMapsFromBuffer
                     irradianceFormat environmentFilterFormat Constants.Render.EnvironmentFilterResolution
@@ -5488,7 +5488,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let irradianceMap = lightMap.IrradianceMap
             let environmentFilterMap = lightMap.EnvironmentFilterMap
             let rawSize = LightMap.getRawSize irradianceMap.ImageFormat environmentFilterMap.ImageFormat Constants.Render.EnvironmentFilterResolution
-            let readbackBuffer = VulkanBuffer.create Readback rawSize renderer.VulkanContext
+            let readbackBuffer = VulkanBuffer.create "Light Map Readback Buffer" Readback rawSize renderer.VulkanContext
             LightMap.recordCopyToBuffer irradianceMap environmentFilterMap readbackBuffer.VkBuffer renderer.VulkanContext.RenderCommandBuffer
             VulkanRenderer3d.flush renderer
 
@@ -5543,6 +5543,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         | Some _ when renderer.AtmosphereLightMapRequested || lightMapRendersRequested || renderer.AtmosphereLightMapOpt.IsNone ->
 
             // render the atmosphere alone into a reflection map from the normal pass's atmosphere, with no geometry
+            VulkanContext.beginRegion "Atmosphere Light Map" renderer.VulkanContext
             let atmosphereRenderTasks = RenderTasks.make ()
             let reflectionMap =
                 LightMap.createReflectionMap
@@ -5582,6 +5583,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.AtmosphereLightMapOpt <- Some (LightMap.createLightMap true v3Zero Color.White 1.0f box3Zero irradianceMap environmentFilterMap)
             renderer.AtmosphereLightMapRequested <- false
             ResourceDumpster<_>.toss reflectionMap renderer.TextureDumpster
+            VulkanContext.endRegion renderer.VulkanContext
         | Some _ | None -> ()
 
         // load the cached light maps of probes whose light map file path changed, such as when first seen, unless
@@ -5657,6 +5659,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                         // render the probe's obstruction map when one was sent so that the weather it captures knows
                         // where it's sheltered, capturing everything as open to the sky otherwise
+                        VulkanContext.beginRegion ("Light Probe " + string lightProbeId) renderer.VulkanContext
                         renderer.ObstructionOpt <- ValueNone
                         for (obstructionPass, obstructionTasks) in renderer.RenderPasses.Pairs do
                             match obstructionPass with
@@ -5707,6 +5710,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                         // be rid of reflection map
                         ResourceDumpster<_>.toss reflectionMap renderer.TextureDumpster
+                        VulkanContext.endRegion renderer.VulkanContext
 
                         // flush so the light map's render resources and reflection map are released before the next
                         VulkanRenderer3d.flush renderer
@@ -5786,6 +5790,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             (fun struct (descriptor : TerrainDescriptor, _) -> descriptor.Bounds.DistanceSquared lightOrigin)
             terrains
 
+        // label and time each kind of geometry the shadow draws
+        let beginRegion name = VulkanContext.beginRegion name renderer.VulkanContext
+        let endRegion () = VulkanContext.endRegion renderer.VulkanContext
+
         // begin rendering the shadow in a single pass that clears its attachments
         VulkanRenderer3d.beginPhysicallyBasedShadow (ClearAttachments shadowClearColor) colorAttachment depthAttachment resolution renderer
         let specify = fun pipeline ->
@@ -5795,13 +5803,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // deferred render terrain shadows, ahead of other shadows so that it occludes what's behind it early, their
         // patches selected from the top-level eye so that they cast from the same geometry that's seen
+        beginRegion "Terrain"
         for struct (descriptor, terrainGeometry) in terrains do
             VulkanRenderer3d.renderPhysicallyBasedTerrain
                 lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection eye3dCenter lightFrustum
                 renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar lightShadowExponent renderer.LightingConfig.LightShadowDensity
                 descriptor renderer.MaterialSamplers terrainGeometry renderer.RenderPassIndex shadowTerrainPipeline renderer
+        endRegion ()
 
         // deferred render static surface shadows
+        beginRegion "Static"
         let uniformsDescriptorSet = specify shadowStaticPipeline
         for item in renderTasks.DeferredStatic.Values do
             for entry in item do
@@ -5814,8 +5825,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let struct (surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+        endRegion ()
 
         // deferred render static surface clipped shadows (TODO: consider implementing clipped shadow rendering.)
+        beginRegion "Static Clipped"
         for item in renderTasks.DeferredStaticClipped.Values do
             for entry in item do
                 if entry.Value.Count > 0 then
@@ -5827,11 +5840,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let struct (surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+        endRegion ()
 
         // deferred render foliage shadows with the foliage shadow pipelines so that they cross-fade their levels of
         // detail as the foliage does, impostors with their own
         // TODO: consider animating foliage shadows by wind.
+        beginRegion "Foliage"
         for entry in renderTasks.DeferredFoliage do
+            beginRegion entry.Key
             let shadowFoliagePipeline =
                 if entry.Key = Constants.Render.PipelineNameFoliageImpostor
                 then shadowFoliageImpostorPipeline
@@ -5842,8 +5858,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 if preBatch.Length > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowFoliagePreBatch
                         obstruction lightType lightFrustum propertiesOverride preBatch surface foliageDescriptorSet shadowFoliagePipeline renderer
+            endRegion ()
+        endRegion ()
 
         // deferred render animated surface shadows
+        beginRegion "Animated"
         let animatedDescriptorSet = specify shadowAnimatedPipeline
         for item in renderTasks.DeferredAnimated.Values do
             for entry in item do
@@ -5852,8 +5871,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 if parameters.Count > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
                         lightType.ShadowsUseCubeMap surfaceKey.MorphTargetWeights surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface animatedDescriptorSet shadowAnimatedPipeline renderer
+        endRegion ()
 
         // forward render (static and animated) surface shadows
+        beginRegion "Forward"
         for struct (model, castShadow, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.ForwardSorted do
             if castShadow then
                 let (boneTransforms, forwardPipeline, forwardDescriptorSet) =
@@ -5863,6 +5884,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
                     lightType.ShadowsUseCubeMap morphTargetWeights boneTransforms (List ([struct (model, castShadow, false, presence, texCoordsOffset, properties)]))
                     surface forwardDescriptorSet forwardPipeline renderer
+        endRegion ()
 
         // end rendering the shadow
         VulkanRenderer3d.endPhysicallyBasedShadow renderer.VulkanContext
@@ -5950,7 +5972,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     /// Create a texture for a cascaded light's vista shadow, which can be rendered to, sampled, saved, and loaded.
     static member private createShadowVistaTexture (shadowResolution : Vector2i) renderer =
         let usage = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
-        Attachment.createColorAttachment Texture2d usage Rg32f Rg shadowResolution.X shadowResolution.Y renderer.VulkanContext
+        Attachment.createColorAttachment "Shadow Vista" Texture2d usage Rg32f Rg shadowResolution.X shadowResolution.Y renderer.VulkanContext
 
     /// Toss a cascaded light's vista shadow, if it has one.
     static member private tossShadowVista lightId renderer =
@@ -5985,7 +6007,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let shadowVistaTexture = VulkanRenderer3d.createShadowVistaTexture shadowResolution renderer
             let stagingBuffer =
                 use bytesPin = new ArrayPin<_> (bytes)
-                VulkanBuffer.stageData texelsSize (bytesPin.NativeInt + nativeint matrixSize) renderer.VulkanContext
+                VulkanBuffer.stageData "Shadow Vista Staging" texelsSize (bytesPin.NativeInt + nativeint matrixSize) renderer.VulkanContext
             Hl.recordCopyBufferToImage
                 renderer.VulkanContext.RenderCommandBuffer shadowResolution.X shadowResolution.Y 0 0 0UL
                 stagingBuffer.VkBuffer shadowVistaTexture.Image
@@ -6008,7 +6030,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let shadowResolutionY = shadowVistaTexture.TextureMetadata.TextureHeight
             let texelsSize = ImageFormat.getImageSize shadowResolutionX shadowResolutionY Rg32f
             let matrixSize = sizeof<Matrix4x4>
-            let readbackBuffer = VulkanBuffer.create Readback texelsSize renderer.VulkanContext
+            let readbackBuffer = VulkanBuffer.create "Shadow Vista Readback Buffer" Readback texelsSize renderer.VulkanContext
             let commandBuffer = renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout ColorAttachmentRead TransferSrc shadowVistaTexture commandBuffer
             Hl.recordCopyImageToBuffer commandBuffer shadowResolutionX shadowResolutionY 0 0 shadowVistaTexture.Image 0UL readbackBuffer.VkBuffer
@@ -6054,6 +6076,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private renderShadows eye3dCenter renderer =
 
+        // label and time each shadow drawn, and its filtering
+        let beginRegion name = VulkanContext.beginRegion name renderer.VulkanContext
+        let endRegion () = VulkanContext.endRegion renderer.VulkanContext
+
         // advance the time by which shadow slots are used
         renderer.ShadowSlotsTime <- inc renderer.ShadowSlotsTime
 
@@ -6071,6 +6097,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 renderer.ShadowSlotsTime renderer.ShadowTextureSlots
 
         // shadow texture pre-passes
+        beginRegion "Shadow Textures"
         for i in 0 .. dec spotAndDirectionalLightsArray.Length do
             let struct (lightId, lightOrigin, lightCutoff, lightConeOuter, _) = spotAndDirectionalLightsArray[i]
             let shadowTextureIndex = shadowTextureIndices[i]
@@ -6109,6 +6136,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         renderer.RendererConfigChanged ||
                         not (ShadowSlot.holds 0 renderPass casterHash shadowTextureSlot)
                     let shadowResolution = renderer.GeometryViewport.ShadowTextureResolution
+                    if shouldDraw then
+                        match shadowLightType with
+                        | SpotLight (_, _, _) -> beginRegion ("Spot Light " + string lightId)
+                        | DirectionalLight _ -> beginRegion ("Directional Light " + string lightId)
+                        | PointLight _ | CascadedLight -> failwithumf ()
                     if shouldDraw && RenderTasks.shadowEmpty renderTasks then
 
                         // clear shadow texture when it has no casters unless its layer already holds just a clear,
@@ -6139,6 +6171,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
 
                         // filter shadows on the x
+                        beginRegion "Filter"
                         let gaussianEsmTexture = renderer.PhysicallyBasedAttachments.GaussianEsmAttachment
                         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
                         PhysicallyBased.drawFilterGaussianEsmSurface
@@ -6154,15 +6187,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             gaussianEsmTexture.ImageView renderer.FilteredSampler shadowColorTexture.LayerViews[shadowTextureIndex] shadowResolution
                             renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
+                        endRegion ()
 
                     // remember what the slot holds
-                    if shouldDraw then ShadowSlot.remember 0 renderPass casterHash shadowTextureSlot
+                    if shouldDraw then
+                        endRegion ()
+                        ShadowSlot.remember 0 renderPass casterHash shadowTextureSlot
 
                     // update renderer values
                     renderer.ShadowMatricesFlipped[shadowTextureIndex] <- shadowView * shadowProjection.Flipped
                     renderer.LightShadowIndices[lightId] <- shadowTextureIndex
 
                 | _ -> ()
+        endRegion ()
 
         // collect shadowing point lights in the order World prioritized their shadows
         let pointLightsArray =
@@ -6178,6 +6215,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 renderer.ShadowSlotsTime renderer.ShadowMapSlots
 
         // shadow map pre-passes
+        beginRegion "Shadow Maps"
         for i in 0 .. dec pointLightsArray.Length do
             let struct (lightId, lightOrigin, lightCutoff, _, _) = pointLightsArray[i]
             let shadowMapIndex = shadowMapIndices[i]
@@ -6201,11 +6239,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             let shadowResolution = renderer.GeometryViewport.ShadowMapResolution
                             let (shadowColorArrayAttachment, shadowDepthArrayAttachment) = renderer.PhysicallyBasedAttachments.ShadowMapArrayAttachments
                             let shadowLayer = shadowMapIndex * 6 + shadowFace
+                            beginRegion ("Point Light " + string lightId + " Face " + string shadowFace)
                             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite shadowColorArrayAttachment renderer.VulkanContext.RenderCommandBuffer
                             Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite shadowDepthArrayAttachment renderer.VulkanContext.RenderCommandBuffer
                             VulkanRenderer3d.renderShadowMapFace eye3dCenter lightOrigin lightCutoff shadowView shadowProjection shadowFrustum shadowResolution shadowColorArrayAttachment.LayerViews[shadowLayer] shadowDepthArrayAttachment renderTasks renderer
                             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorArrayAttachment renderer.VulkanContext.RenderCommandBuffer
                             Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthArrayAttachment renderer.VulkanContext.RenderCommandBuffer
+                            endRegion ()
                             ShadowSlot.remember shadowFace renderPass casterHash shadowMapSlot
 
                     | SpotLight (_, _, _) | DirectionalLight _ | CascadedLight -> failwithumf ()
@@ -6213,6 +6253,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // update renderer values
             renderer.LightShadowIndices[lightId] <- shadowMapIndex + Constants.Render.ShadowTexturesMax
+        endRegion ()
 
         // collect cascaded lights in the order World prioritized their shadows
         let cascadedLightsArray =
@@ -6252,19 +6293,21 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | None -> ()
 
         // render vista shadows as requested, each into its light's own texture since it's kept until requested again
+        beginRegion "Vista Shadows"
         for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
             match renderPass with
             | ShadowPass (lightId, Some (shadowLevel, shadowView, shadowProjection), CascadedLight, _, _, shadowFrustum) when
                 shadowLevel = Constants.Render.ShadowVistaLevel && renderTasks.ShadowVistaRenders.Contains lightId ->
 
                 // ensure the blur and depth attachments are made and sized
+                beginRegion "Cascaded Light"
                 let shadowResolution = v2iDup Constants.Render.ShadowVistaResolution
                 let struct (gaussianEsmTexture, shadowDepthTexture) =
                     match renderer.ShadowVistaAttachmentsOpt with
                     | ValueSome attachments -> attachments
                     | ValueNone ->
-                        let gaussianEsmTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rg32f Rg shadowResolution.X shadowResolution.Y renderer.VulkanContext
-                        let shadowDepthTexture = Attachment.createDepthAttachment VkImageUsageFlags.None shadowResolution.X shadowResolution.Y renderer.VulkanContext
+                        let gaussianEsmTexture = Attachment.createColorAttachment "Gaussian Esm" Texture2d VkImageUsageFlags.Sampled Rg32f Rg shadowResolution.X shadowResolution.Y renderer.VulkanContext
+                        let shadowDepthTexture = Attachment.createDepthAttachment "Shadow Depth" VkImageUsageFlags.None shadowResolution.X shadowResolution.Y renderer.VulkanContext
                         renderer.ShadowVistaAttachmentsOpt <- ValueSome struct (gaussianEsmTexture, shadowDepthTexture)
                         struct (gaussianEsmTexture, shadowDepthTexture)
                 Attachment.updateColorAttachmentSize shadowResolution.X shadowResolution.Y gaussianEsmTexture renderer.VulkanContext
@@ -6287,6 +6330,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // filter vista shadow on the x
+                beginRegion "Filter"
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite gaussianEsmTexture renderer.VulkanContext.RenderCommandBuffer
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawFilterGaussianEsmSurface
@@ -6302,6 +6346,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     gaussianEsmTexture.ImageView renderer.FilteredSampler shadowColorTexture.ImageView shadowResolution
                     renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorTexture renderer.VulkanContext.RenderCommandBuffer
+                endRegion ()
+                endRegion ()
 
                 // keep vista shadow with its flipped matrix
                 renderer.ShadowVistas[lightId] <- struct (shadowColorTexture, shadowView * shadowProjection.Flipped)
@@ -6317,6 +6363,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | None -> ()
 
             | _ -> ()
+        endRegion ()
 
         // clear the vista shadows of cascaded shadows, which those of lights that have one replace below, a zero
         // matrix telling shaders that there's none
@@ -6326,6 +6373,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.ShadowMatricesFlipped[shadowVistaMatrixIndex i] <- m4Zero
 
         // shadow cascade pre-passes
+        beginRegion "Shadow Cascades"
         let mutable shadowCascadeBufferIndex = 0
         for struct (lightId, lightOrigin, lightCutoff, _, lightDesireShadows) in cascadedLightsArray do
             if renderer.RendererConfig.LightShadowingEnabled && lightDesireShadows = 1 then
@@ -6348,6 +6396,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             let shadowCascadeLayer = shadowCascadeBufferIndex * Constants.Render.ShadowCascadeLevels + shadowCascadeLevel
                             let shadowResolution = renderer.GeometryViewport.ShadowCascadeResolution
                             let (shadowCascadeArray, shadowZTexture) = renderer.PhysicallyBasedAttachments.ShadowCascadeArrayAttachmentsArray[shadowCascadeBufferIndex]
+                            if shouldDraw then beginRegion ("Cascaded Light Level " + string shadowCascadeLevel)
                             if shouldDraw && RenderTasks.shadowEmpty renderTasks then
 
                                 // clear shadow cascade when it has no casters unless its layer already holds just a clear,
@@ -6366,6 +6415,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 VulkanRenderer3d.renderShadowCascade eye3dCenter lightOrigin lightCutoff shadowCascadeLevel shadowView shadowProjection shadowFrustum shadowResolution shadowCascadeArray shadowZTexture renderTasks renderer
 
                                 // filter shadows on the x
+                                beginRegion "Filter"
                                 let gaussianEsmArrayTexture = renderer.PhysicallyBasedAttachments.GaussianEsmArrayAttachment
                                 Hl.recordTransitionLayout true 1 shadowCascadeLevel 1 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite gaussianEsmArrayTexture.Image renderer.VulkanContext.RenderCommandBuffer
                                 PhysicallyBased.drawFilterGaussianEsmSurface
@@ -6381,8 +6431,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                     gaussianEsmArrayTexture.LayerViews[shadowCascadeLevel] renderer.FilteredSampler shadowCascadeArray.LayerViews[shadowCascadeLevel] shadowResolution
                                     renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianEsmPipeline renderer.VulkanContext
                                 Hl.recordTransitionLayout true 1 shadowCascadeLevel 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead shadowCascadeArray.Image renderer.VulkanContext.RenderCommandBuffer
+                                endRegion ()
 
                             // remember the utilized index for the next frame
+                            if shouldDraw then endRegion ()
                             renderTasks.ShadowBufferIndexOpt <- Some (shadowCascadeBufferIndex + Constants.Render.ShadowTexturesMax)
 
                             // update renderer values or next shadow
@@ -6404,6 +6456,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                         | PointLight _ | SpotLight (_, _, _) | DirectionalLight _ -> failwithumf ()
                     | _ -> ()
+        endRegion ()
 
     static member private beginPhysicallyBasedTerrain loadOperation colorAttachments depthAttachment resolution renderer =
         PhysicallyBased.beginPhysicallyBasedTerrain loadOperation colorAttachments depthAttachment resolution renderer.VulkanContext
@@ -6700,6 +6753,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         targetLayer
         targetImage =
 
+        // label and time the stages of the top-level render, light map renders being labeled and timed per probe
+        let beginRegion name = if topLevelRender then VulkanContext.beginRegion name renderer.VulkanContext
+        let endRegion () = if topLevelRender then VulkanContext.endRegion renderer.VulkanContext
+
         // get ambient lighting, sky box opt, and fallback light map, taking the ambient lighting from the atmosphere
         // when there is one since its light map replaces the sky box's
         let atmosphereOpt = VulkanRenderer3d.getLastAtmosphereOpt renderPass renderer
@@ -6812,6 +6869,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             else Array.init Constants.Render.LightsMaxDeferred (constant -1)
 
         // transition geometry textures to writing
+        beginRegion "Geometry"
         let (depthTexture, albedoPlusTexture, materialTexture, normalPlusTexture, subdermalPlusTexture, scatterPlusTexture, clearCoatPlusTexture, userDefinedBufferTexture, depthBufferTexture) = renderer.PhysicallyBasedAttachments.GeometryAttachments
         let geometryTextureViews = [|depthTexture.ImageView; albedoPlusTexture.ImageView; materialTexture.ImageView; normalPlusTexture.ImageView; subdermalPlusTexture.ImageView; scatterPlusTexture.ImageView; clearCoatPlusTexture.ImageView; userDefinedBufferTexture.ImageView|]
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depthTexture renderer.VulkanContext.RenderCommandBuffer
@@ -6836,7 +6894,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // deferred terrain rendering, ahead of other geometry so that it occludes what's behind it early
         let pipelineNames = hashSetPlus StringComparer.Ordinal renderTasks.DeferredTerrains.Keys
+        beginRegion "Terrain"
         for pipelineName in pipelineNames do
+            beginRegion pipelineName
 
             // compute pipeline
             let pipeline =
@@ -6857,6 +6917,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowDensity
                         descriptor renderer.MaterialSamplers terrainGeometry renderer.RenderPassIndex pipeline renderer
                 VulkanRenderer3d.endPhysicallyBasedTerrain pipeline renderer.VulkanContext
+            endRegion ()
+        endRegion ()
 
         // deferred static surface rendering
         // TODO: consider getting rid of frame-based allocation here.
@@ -6869,7 +6931,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 (match renderTasks.DeferredStatic.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false) ||
                 (match renderTasks.DeferredStaticPreBatches.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false))
             |> hashSetPlus StringComparer.Ordinal
+        beginRegion "Static"
         for pipelineName in pipelineNames do
+            beginRegion pipelineName
 
             // compute pipeline
             let pipeline =
@@ -6900,6 +6964,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // end deferred static surface rendering
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
+            endRegion ()
+        endRegion ()
 
         // deferred static surface clipped rendering
         // TODO: consider getting rid of frame-based allocation here.
@@ -6912,7 +6978,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 (match renderTasks.DeferredStaticClipped.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false) ||
                 (match renderTasks.DeferredStaticClippedPreBatches.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false))
             |> hashSetPlus StringComparer.Ordinal
+        beginRegion "Static Clipped"
         for pipelineName in pipelineNames do
+            beginRegion pipelineName
 
             // compute pipeline
             let pipeline =
@@ -6943,6 +7011,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // end deferred static surface clipped rendering
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
+            endRegion ()
+        endRegion ()
 
         // deferred foliage rendering
         // TODO: consider getting rid of frame-based allocation here.
@@ -6957,7 +7027,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             |> Seq.definitize
             |> Seq.filter (fun name -> match renderTasks.DeferredFoliage.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false)
             |> hashSetPlus StringComparer.Ordinal
+        beginRegion "Foliage"
         for pipelineName in pipelineNames do
+            beginRegion pipelineName
 
             // compute pipeline
             let pipeline =
@@ -6984,6 +7056,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // end deferred foliage rendering
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
+            endRegion ()
+        endRegion ()
 
         // deferred animated rendering
         let pipelineNames =
@@ -6992,7 +7066,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             |> Seq.definitize
             |> Seq.filter (fun name -> match renderTasks.DeferredAnimated.TryGetValue name with (true, item) -> item.Count > 0 | (false, _) -> false)
             |> hashSetPlus StringComparer.Ordinal
+        beginRegion "Animated"
         for pipelineName in pipelineNames do
+            beginRegion pipelineName
 
             // compute pipeline
             let pipeline =
@@ -7017,6 +7093,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // end deferred animated rendering
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces
                 pipeline renderer.VulkanContext
+            endRegion ()
+        endRegion ()
 
         // clear the geometry textures in a pass of their own when no geometry pass was begun to clear them
         match loadOperation with
@@ -7037,9 +7115,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead scatterPlusTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead clearCoatPlusTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead userDefinedBufferTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // project decals onto the geometry buffers' static surfaces when enabled, lower sorts first so that higher ones
         // draw over them, the passes that follow reading the decal geometry buffers in place of the originals
+        beginRegion "Decals"
         let (albedoPlusTexture, materialTexture, normalPlusTexture) =
             if  renderer.RendererConfig.DecalsEnabled &&
                 renderer.LightingConfig.DecalsEnabled &&
@@ -7062,10 +7142,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     attachments geometryResolution renderer.RenderPassIndex renderer.CubeMapGeometry renderer.SurfaceDecalPipeline renderer.VulkanContext
                 (attachments.DecalAlbedoPlusTexture, attachments.DecalMaterialTexture, attachments.DecalNormalPlusTexture)
             else (albedoPlusTexture, materialTexture, normalPlusTexture)
+        endRegion ()
 
         // weather the geometry buffers' surfaces when the normal pass's weather wets them or covers them in snow, as
         // seen from the eye or captured into a light map, the passes that follow reading the weathered buffers in place
         // of the originals
+        beginRegion "Weather"
         let surfaceWeatherOpt =
             if topLevelRender then Seq.tryLast renderTasks.SurfaceWeathers
             elif renderPass.IsLightMapPass then
@@ -7084,8 +7166,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     attachments geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.SurfaceWeatherPipeline renderer.VulkanContext
                 (attachments.WeatheredAlbedoPlusTexture, attachments.WeatheredMaterialTexture, attachments.WeatheredNormalPlusTexture, attachments.WeatheredClearCoatPlusTexture)
             | Some _ | None -> (albedoPlusTexture, materialTexture, normalPlusTexture, clearCoatPlusTexture)
+        endRegion ()
 
         // gather shadow resources
+        beginRegion "Lighting"
         let shadowTextureArray = fst renderer.PhysicallyBasedAttachments.ShadowTextureArrayAttachments
         let shadowMapArray = fst renderer.PhysicallyBasedAttachments.ShadowMapArrayAttachments
         let shadowCascades = Array.map fst renderer.PhysicallyBasedAttachments.ShadowCascadeArrayAttachmentsArray
@@ -7103,8 +7187,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.UnfilteredSampler renderer.FilteredSampler
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry lightAccumTexture renderer.PhysicallyBasedPipelines.DeferredLighting3dPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lightAccumTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // setup fogging textures and viewport
+        beginRegion "Fogging"
         let ssvfEnabled = if renderer.RendererConfig.SsvfEnabled && renderer.LightingConfig.SsvfEnabled then 1 else 0
         let fogHeightFalloff = if renderer.LightingConfig.FogThickness > 0.0f then 1.0f / renderer.LightingConfig.FogThickness else 0.0f
         let fogAccumTexture =
@@ -7156,8 +7242,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // just use black texture
             else renderer.BlackTexture
+        endRegion ()
 
         // run light mapping pass
+        beginRegion "Light Mapping"
         let lightMappingTexture =
 
             // but only when desired
@@ -7174,24 +7262,30 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // just use black texture
             else renderer.BlackTexture
+        endRegion ()
 
         // run ambient pass
+        beginRegion "Ambient"
         let ambientTexture = renderer.PhysicallyBasedAttachments.AmbientAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ambientTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredAmbientSurface
             eyeCenter view geometryProjection lightMapFallback.AmbientColor lightMapFallback.AmbientBrightness lightMapAmbientColors lightMapAmbientBrightnesses depthTexture lightMappingTexture renderer.UnfilteredSampler ambientTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredAmbientPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ambientTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // run irradiance pass
+        beginRegion "Irradiance"
         let irradianceTexture = renderer.PhysicallyBasedAttachments.IrradianceAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite irradianceTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredIrradianceSurface
             eyeCenter view geometryProjection depthTexture normalPlusTexture lightMappingTexture lightMapFallback.IrradianceMap lightMapIrradianceMaps renderer.UnfilteredSampler renderer.FilteredSampler irradianceTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredIrradiancePipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead irradianceTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // run environment filter pass
+        beginRegion "Environment Filter"
         let environmentFilterTexture = renderer.PhysicallyBasedAttachments.EnvironmentFilterAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite environmentFilterTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredEnvironmentFilterSurface
@@ -7199,8 +7293,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             depthTexture materialTexture normalPlusTexture clearCoatPlusTexture lightMappingTexture lightMapFallback.EnvironmentFilterMap lightMapEnvironmentFilterMaps renderer.UnfilteredSampler renderer.FilteredSampler environmentFilterTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredEnvironmentFilterPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead environmentFilterTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // run ssao pass
+        beginRegion "Ssao"
         let ssaoTexture =
 
             // but only when desired
@@ -7228,8 +7324,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
             // just use white texture
             else renderer.WhiteTexture
+        endRegion ()
 
         // run ssgi pass
+        beginRegion "Ssgi"
         let ssgiEnabled = renderer.RendererConfig.SsgiEnabled && renderer.LightingConfig.SsgiEnabled
         let ssgiTemporal = topLevelRender && ssgiEnabled && renderer.LightingConfig.SsgiTemporal
         let ssgiTexture =
@@ -7317,8 +7415,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // discard ssgi history while it's not being accumulated so that stale history isn't used when it resumes
         if topLevelRender && not ssgiTemporal then renderer.SsgiHistoryValid <- false
+        endRegion ()
 
         // run ssrl pass
+        beginRegion "Ssrl"
         let ssrlEnabled = renderer.RendererConfig.SsrlEnabled && renderer.LightingConfig.SsrlEnabled
         let ssrlTemporal = topLevelRender && ssrlEnabled && renderer.LightingConfig.SsrlTemporal
         let ssrlTexture =
@@ -7387,8 +7487,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // discard ssrl history while it's not being accumulated so that stale history isn't used when it resumes
         if topLevelRender && not ssrlTemporal then renderer.SsrlHistoryValid <- false
+        endRegion ()
 
         // setup coloring attachments
+        beginRegion "Coloring"
         let (colorTexture, depth2Texture) = renderer.PhysicallyBasedAttachments.ColoringAttachments
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depth2Texture renderer.VulkanContext.RenderCommandBuffer
@@ -7399,8 +7501,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.UnfilteredSampler renderer.FilteredSampler [|colorTexture.ImageView; depth2Texture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredColoringPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depth2Texture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // begin rendering to depth and composition attachments
+        beginRegion "Composition"
         let compositionTexture = renderer.PhysicallyBasedAttachments.CompositionAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depthTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite compositionTexture renderer.VulkanContext.RenderCommandBuffer
@@ -7414,9 +7518,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.LightingConfig.FogVarianceOffset renderer.LightingConfig.FogVariance renderer.LightingConfig.FogVarianceScale renderer.LightingConfig.FogBaseHeight fogHeightFalloff fogObstructionOpt
             depth2Texture userDefinedBufferTexture colorTexture fogAccumTexture renderer.FogNoiseTexture renderer.ObstructionColorTexture renderer.UnfilteredSampler renderer.NoiseSampler compositionTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredCompositionPipeline renderer.VulkanContext
+        endRegion ()
 
         // attempt to render atmosphere, otherwise sky box, to composition attachment, fogging it as distance fog fogs
         // what's infinitely far away
+        beginRegion "Sky / Atmosphere"
         let skyFogColor = if fogEnabled = 1 then renderer.LightingConfig.FogColor else Color.Zero
         let skyFogParams = v4 renderer.LightingConfig.FogStart renderer.LightingConfig.FogFinish renderer.LightingConfig.FogDensity (single fogType)
         let skyFogHeight = v4 renderer.LightingConfig.FogBaseHeight fogHeightFalloff eyeCenter.Y 0.0f
@@ -7440,8 +7546,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     eyeCenter viewSkyBox windowProjection cubeMapColor cubeMapBrightness skyFogColor skyFogParams skyFogHeight cubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.SkyBoxPipeline renderer.VulkanContext
             | None -> ()
+        endRegion ()
 
         // compute the state that water and forward surfaces begin rendering with
+        beginRegion "Water"
         let ssrrEnabled = if renderer.RendererConfig.SsrrEnabled && renderer.LightingConfig.SsrrEnabled then 1 else 0
         let forwardSsvfSteps = renderer.LightingConfig.SsvfSteps * 2 // HACK: need an increase in forward-rendered steps since they don't get a blur pass.
         let beginForwardSurfaces = fun pipeline ->
@@ -7472,8 +7580,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 uniformsDescriptorSet samplersDescriptorSet pipeline renderer
             VulkanRenderer3d.endPhysicallyBasedForwardSurfaces pipeline renderer.VulkanContext
+        endRegion ()
 
         // attempt to render a lightning bolt over the scene, only from the eye since light maps shouldn't capture it
+        beginRegion "Lightning"
         if topLevelRender then
             match Seq.tryLast renderTasks.Lightnings with
             | Some lightning ->
@@ -7482,8 +7592,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     lightning.LightningColor lightning.LightningBrightness lightning.LightningTop lightning.LightningBottom lightning.LightningSeed
                     compositionTexture depthBufferTexture geometryResolution renderer.RenderPassIndex renderer.QuadGeometry renderer.LightningPipeline renderer.VulkanContext
             | None -> ()
+        endRegion ()
 
         // attempt to render precipitation over the scene, only from the eye since light maps shouldn't capture it
+        beginRegion "Precipitation"
         if topLevelRender then
             match Seq.tryLast renderTasks.Precipitations with
             | Some precipitation ->
@@ -7494,8 +7606,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters (min lightIds.Length renderTasks.Lights.Count) renderer.ObstructionOpt renderer.ObstructionColorTexture renderer.UnfilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.QuadGeometry renderer.PrecipitationPipeline renderer.VulkanContext
             | None -> ()
+        endRegion ()
 
         // render forward (static and animated) surfaces to depth and composition attachments
+        beginRegion "Forward"
         let mutable forwardPipeline = renderer.PhysicallyBasedPipelines.ForwardStaticPipeline // speculatively start with forward static
         let mutable uniformsDescriptorSet = Unchecked.defaultof<_>
         let mutable samplersDescriptorSet = Unchecked.defaultof<_>
@@ -7551,8 +7665,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depthTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // apply bloom filter when desired
+        beginRegion "Bloom"
         if topLevelRender && renderer.RendererConfig.BloomEnabled && renderer.LightingConfig.BloomEnabled then
 
             // render bloom extract texture
@@ -7590,8 +7706,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, bloomApplyTexture.Image, TransferSrc.VkImageLayout, compositionTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead bloomApplyTexture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // apply depth of field when desired
+        beginRegion "Depth Of Field"
         if topLevelRender && renderer.RendererConfig.DepthOfFieldEnabled && renderer.LightingConfig.DepthOfFieldEnabled then
 
             // blit composition texture to color half filter 0 texture
@@ -7640,8 +7758,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, compositionTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // apply auto-exposure adaptation when desired
+        beginRegion "Auto Exposure"
         let autoExposureEnabled = topLevelRender && renderer.RendererConfig.AutoExposureEnabled && renderer.LightingConfig.AutoExposureEnabled
         let autoExposureLuminanceTexture = renderer.PhysicallyBasedAttachments.AutoExposureLuminanceAttachment
         if autoExposureEnabled then
@@ -7704,8 +7824,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.AutoExposureAdaptedTimeOpt <- None
             renderer.AutoExposureLuminanceAdaptedOpt <- None
             renderer.AutoExposureLuminanceOpt <- None
+        endRegion ()
 
         // run tone-mapping pass
+        beginRegion "Tone Mapping"
         let toneMappingTexture = renderer.PhysicallyBasedAttachments.ToneMappingAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawFilterToneMappingSurface
@@ -7717,8 +7839,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             compositionTexture autoExposureLuminanceTexture renderer.UnfilteredSampler toneMappingTexture geometryResolution
             renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterToneMappingPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // apply smaa filter when desired
+        beginRegion "Smaa"
         if renderer.RendererConfig.SmaaEnabled then
 
             // run smaa edge detection pass from tone-mapping and depth textures to smaa edge texture, giving it the
@@ -7756,8 +7880,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, toneMappingTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // apply fxaa filter when desired, after smaa when both are so that fxaa only softens what smaa leaves
+        beginRegion "Fxaa"
         if renderer.RendererConfig.FxaaEnabled then
 
             // run fxaa pass from tone-mapping texture to color full 0
@@ -7776,8 +7902,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, toneMappingTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // apply chromatic aberration texture when desired
+        beginRegion "Chromatic Aberration"
         if topLevelRender && renderer.RendererConfig.ChromaticAberrationEnabled && renderer.LightingConfig.ChromaticAberrationEnabled then
 
             // run fxaa pass from tone-mapping texture to color full 0
@@ -7796,8 +7924,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, toneMappingTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // run gamma-correction pass, including color grade, when needed
+        beginRegion "Gamma Correction"
         let intermediateTexture =
             if topLevelRender then
 
@@ -7841,10 +7971,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 gammaCorrectionTexture
 
             else toneMappingTexture
+        endRegion ()
 
         // blit from intermediate texture to target image with filtering when extents don't match. Geometry is rendered
         // with a flipped projection so that it presents upright, which leaves rows top-down. A cube map face (rendered
         // when not top-level) needs GL's bottom-up rows to match the cube map sampling convention, so we invert it here.
+        beginRegion "Blit"
         Texture.recordTransitionLayout ColorAttachmentRead TransferSrc intermediateTexture renderer.VulkanContext.RenderCommandBuffer
         Hl.recordTransitionLayout true 1 targetLayer 1 VkImageAspectFlags.Color ColorAttachmentWrite TransferDst targetImage renderer.VulkanContext.RenderCommandBuffer
         let geometryBounds = VkRect2D (0, 0, uint geometryResolution.X, uint geometryResolution.Y)
@@ -7853,6 +7985,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, intermediateTexture.Image, TransferSrc.VkImageLayout, targetImage, TransferDst.VkImageLayout, 1u, &&region, filter)
         Texture.recordTransitionLayout TransferSrc ColorAttachmentRead intermediateTexture renderer.VulkanContext.RenderCommandBuffer
         Hl.recordTransitionLayout true 1 targetLayer 1 VkImageAspectFlags.Color TransferDst ColorAttachmentWrite targetImage renderer.VulkanContext.RenderCommandBuffer
+        endRegion ()
 
         // advance render pass index
         renderer.RenderPassIndex <- inc renderer.RenderPassIndex
@@ -7908,17 +8041,23 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // render lookup tables
                 let atmosphereStruct = VulkanRenderer3d.makeAtmosphereStruct atmosphere None Color.Zero v4Zero v4Zero
+                VulkanContext.beginRegion "Atmosphere Lookups" renderer.VulkanContext
                 Atmosphere.drawAtmosphereLookups
                     atmosphereStruct renderer.FilteredSampler renderer.AtmosphereLookups renderer.FullScreenGeometry
                     renderer.AtmosphereTransmittancePipeline renderer.AtmosphereMultiScatteringPipeline renderer.VulkanContext
+                VulkanContext.endRegion renderer.VulkanContext
 
             | None -> ()
 
         // render light maps
+        VulkanContext.beginRegion "Light Maps" renderer.VulkanContext
         VulkanRenderer3d.renderLightMaps frustumInterior frustumExterior eyeCenter renderer
+        VulkanContext.endRegion renderer.VulkanContext
 
         // render shadows
+        VulkanContext.beginRegion "Shadows" renderer.VulkanContext
         VulkanRenderer3d.renderShadows eyeCenter renderer
+        VulkanContext.endRegion renderer.VulkanContext
 
         // render obstruction map from above the eye when an obstruction pass was sent, so that precipitation and the
         // surfaces it wets can tell where they're sheltered
@@ -7926,7 +8065,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for (renderPass, renderTasks) in renderer.RenderPasses.Pairs do
             match renderPass with
             | ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum) ->
+                VulkanContext.beginRegion "Obstruction" renderer.VulkanContext
                 VulkanRenderer3d.renderObstruction renderTasks eyeCenter obstructionView obstructionProjection obstructionFrustum renderer
+                VulkanContext.endRegion renderer.VulkanContext
             | _ -> ()
 
         // render top-level geometry pass
@@ -7943,10 +8084,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                      uint renderer.WindowViewport.Inner.Size.Y)
             let normalPass = NormalPass
             let normalTasks = VulkanRenderer3d.getRenderTasks normalPass renderer
+            VulkanContext.beginRegion "Normal Pass" renderer.VulkanContext
             VulkanRenderer3d.renderGeometry
                 frustumInterior frustumExterior normalPass normalTasks renderer true None
                 eyeCenter view viewSkyBox geometryFrustum geometryProjection windowProjection
                 targetBounds 0 resolveTexture.Image
+            VulkanContext.endRegion renderer.VulkanContext
 
         // clear config dirty flags
         renderer.LightShadowConfigChanged <- false
@@ -8026,22 +8169,22 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let geometryDumpster = ResourceDumpster<_>.make (fun geometry -> PhysicallyBased.destroyPhysicallyBasedGeometry geometry context)
 
         // create samplers
-        let unfilteredSampler = Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Nearest VkFilter.Nearest false context
-        let filteredSampler = Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
-        let noiseSampler = Sampler.create VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear false context
+        let unfilteredSampler = Sampler.create "Unfiltered Sampler" VkSamplerAddressMode.ClampToEdge VkFilter.Nearest VkFilter.Nearest false context
+        let filteredSampler = Sampler.create "Filtered Sampler" VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
+        let noiseSampler = Sampler.create "Noise Sampler" VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear false context
         let materialSamplers =
-            [|Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Nearest VkFilter.Nearest false context
-              Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
-              Sampler.create VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear true context
-              Sampler.create VkSamplerAddressMode.MirroredRepeat VkFilter.Linear VkFilter.Linear true context
-              Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear true context
-              Sampler.create VkSamplerAddressMode.ClampToBorder VkFilter.Linear VkFilter.Linear true context|]
+            [|Sampler.create "Material Sampler Clamp Nearest" VkSamplerAddressMode.ClampToEdge VkFilter.Nearest VkFilter.Nearest false context
+              Sampler.create "Material Sampler Clamp Linear" VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
+              Sampler.create "Material Sampler Repeat" VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear true context
+              Sampler.create "Material Sampler Mirrored Repeat" VkSamplerAddressMode.MirroredRepeat VkFilter.Linear VkFilter.Linear true context
+              Sampler.create "Material Sampler Clamp" VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear true context
+              Sampler.create "Material Sampler Clamp Border" VkSamplerAddressMode.ClampToBorder VkFilter.Linear VkFilter.Linear true context|]
 
         // create physically-based attachments using the geometry viewport
         let physicallyBasedAttachments = PhysicallyBased.createPhysicallyBasedAttachments geometryViewport context
 
         // create auto-exposure readback buffer
-        let autoExposureReadbackBuffer = VulkanBuffer.create Readback sizeof<Vector2> context
+        let autoExposureReadbackBuffer = VulkanBuffer.create "Auto Exposure Readback Buffer" Readback sizeof<Vector2> context
 
         // create sky box pipeline
         let compositionTexture = physicallyBasedAttachments.CompositionAttachment
@@ -8058,8 +8201,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // create obstruction attachments
         let obstructionResolution = max Constants.Render.ObstructionResolution 1
-        let obstructionColorTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rg32f Rg obstructionResolution obstructionResolution context
-        let obstructionDepthTexture = Attachment.createDepthAttachment VkImageUsageFlags.None obstructionResolution obstructionResolution context
+        let obstructionColorTexture = Attachment.createColorAttachment "Obstruction Color" Texture2d VkImageUsageFlags.Sampled Rg32f Rg obstructionResolution obstructionResolution context
+        let obstructionDepthTexture = Attachment.createDepthAttachment "Obstruction Depth" VkImageUsageFlags.None obstructionResolution obstructionResolution context
 
         // create surface decal attachments and pipeline, sized to the geometry viewport each frame
         let surfaceDecalAttachments = Decal.createSurfaceDecalAttachments 1 1 context
@@ -8158,7 +8301,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     File.WriteAllBytes (brdfFilePath, brdfBuffer)
                     brdfBuffer
             let brdfMetadata = TextureMetadata.make Constants.Render.BrdfResolution Constants.Render.BrdfResolution
-            let brdfTextureInternal = TextureInternal.create MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None Rg32f Rg brdfMetadata context
+            let brdfTextureInternal = TextureInternal.create "Brdf Texture" MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None Rg32f Rg brdfMetadata context
             TextureInternal.uploadArray brdfMetadata 0 0 brdfBuffer RenderThread brdfTextureInternal context
             EagerTexture brdfTextureInternal
 
@@ -8168,7 +8311,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 try File.ReadAllBytes filePath
                 with exn -> failwith ("Could not load smaa texture '" + filePath + "' due to: " + scstring exn)
             let metadata = TextureMetadata.make resolution.X resolution.Y
-            let textureInternal = TextureInternal.create MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None internalFormat pixelFormat metadata context
+            let textureInternal = TextureInternal.create filePath MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None internalFormat pixelFormat metadata context
             TextureInternal.uploadArray metadata 0 0 buffer RenderThread textureInternal context
             EagerTexture textureInternal
         let smaaAreaTexture = loadSmaaTexture "Assets/Default/SmaaArea.raw" Constants.Render.SmaaAreaTextureResolution Rg8 Rg
@@ -8182,7 +8325,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | Left error -> failwith ("Could not load fog noise texture due to: " + error)
 
         // create default irradiance map and default environment filter map and set up transiently
-        let commandBuffer = Hl.createTransientCommandBuffer context.TransientCommandPool
+        let commandBuffer = Hl.createTransientCommandBuffer "Default Light Map Creation" context.TransientCommandPool
         let irradianceMap =
             LightMap.createIrradianceMap
                 (CubeMapSurface.make cubeMap cubeMapGeometry)
@@ -8200,7 +8343,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 environmentFilterPipeline
                 (fun () -> commandBuffer)
                 context
-        let fence = Hl.createFence false
+        let fence = Hl.createFence "Default Light Map Fence" false
         ConcurrentCommandQueue.runTransient commandBuffer context.TransientCommandPool fence context.RenderQueue
         DeviceApi.vkDestroyFence (fence, nullPtr)
 

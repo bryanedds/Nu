@@ -38,7 +38,7 @@ type Sampler =
         this.VkSampler_
 
     /// Create a Sampler.
-    static member create addressMode minFilter magFilter anisoFilter (context : VulkanContext) =
+    static member create name addressMode minFilter magFilter anisoFilter (context : VulkanContext) =
         let mutable info = VkSamplerCreateInfo ()
         info.magFilter <- magFilter
         info.minFilter <- minFilter
@@ -52,6 +52,7 @@ type Sampler =
         info.maxLod <- Vulkan.VK_LOD_CLAMP_NONE
         let mutable vkSampler = Unchecked.defaultof<VkSampler>
         DeviceApi.vkCreateSampler (&info, nullPtr, &vkSampler) |> Hl.check
+        Hl.setObjectName VkObjectType.Sampler vkSampler.Handle name
         { VkSampler_ = vkSampler }
 
     /// Destroy a Sampler.
@@ -595,7 +596,7 @@ type TextureWrapper =
       TextureMetadata : TextureMetadata
       StagingBuffers : VulkanBuffer List }
 
-    static member private createImage vkFormat extent mipLevels (textureType : TextureType) usageFlags (context : VulkanContext) =
+    static member private createImage name vkFormat extent mipLevels (textureType : TextureType) usageFlags (context : VulkanContext) =
         let mutable imageInfo = VkImageCreateInfo ()
         if textureType.IsTextureCubeMap || textureType.IsTextureCubeMapArray then imageInfo.flags <- VkImageCreateFlags.CubeCompatible
         imageInfo.imageType <- if textureType.IsTexture3d then VkImageType.Image3D else VkImageType.Image2D
@@ -614,6 +615,8 @@ type TextureWrapper =
         let mutable allocationInfo = Unchecked.defaultof<VmaAllocationInfo>
         Vma.vmaCreateImage (context.VmaAllocator, &&imageInfo, &&allocInfo, &image, &allocation, &allocationInfo) |> Hl.check
         Hl.reportImageMemoryChange (int64 allocationInfo.size)
+        Hl.setObjectName VkObjectType.Image image.Handle name
+        if Hl.DebugUtilsEnabled then Vma.vmaSetAllocationName (context.VmaAllocator, allocation, name)
         (image, allocation)
 
     static member private destroyImage texture (context : VulkanContext) =
@@ -631,21 +634,21 @@ type TextureWrapper =
         Hl.reportImageMemoryChange -(int64 allocationInfo.size)
 
     /// Create a texture wrapper.
-    static member create pixelFormat (internalFormat : Vulkan.ImageFormat) metadata mipLevels (attachmentMode : AttachmentMode) (textureType : TextureType) usageFlags (context : VulkanContext) =
+    static member create name pixelFormat (internalFormat : Vulkan.ImageFormat) metadata mipLevels (attachmentMode : AttachmentMode) (textureType : TextureType) usageFlags (context : VulkanContext) =
 
         // create image
         let extent = VkExtent3D (metadata.TextureWidth, metadata.TextureHeight, textureType.Depth)
-        let (image, allocation) = TextureWrapper.createImage internalFormat.VkFormat extent mipLevels textureType usageFlags context
+        let (image, allocation) = TextureWrapper.createImage name internalFormat.VkFormat extent mipLevels textureType usageFlags context
 
         // create image view
-        let imageView = Hl.createImageView pixelFormat internalFormat.VkFormat 0 mipLevels 0 textureType.Layers textureType.VkImageViewType attachmentMode.VkImageAspectFlags image
+        let imageView = Hl.createImageView (name + " View") pixelFormat internalFormat.VkFormat 0 mipLevels 0 textureType.Layers textureType.VkImageViewType attachmentMode.VkImageAspectFlags image
 
         // create layer views
         let layerViews =
             if attachmentMode.IsAttachmentColor && textureType.Layers > 1 then
                 let layerViews = Array.zeroCreate<VkImageView> textureType.Layers
                 for i in 0 .. dec textureType.Layers do
-                    layerViews[i] <- Hl.createImageView pixelFormat internalFormat.VkFormat 0 mipLevels i 1 VkImageViewType.Image2D attachmentMode.VkImageAspectFlags image
+                    layerViews[i] <- Hl.createImageView (name + " Layer " + string i) pixelFormat internalFormat.VkFormat 0 mipLevels i 1 VkImageViewType.Image2D attachmentMode.VkImageAspectFlags image
                 layerViews
             else Array.zeroCreate<VkImageView> 0
 
@@ -655,7 +658,7 @@ type TextureWrapper =
                 let subViews = Array2D.zeroCreate<VkImageView> mipLevels textureType.Layers
                 for i in 0 .. dec mipLevels do
                     for j in 0 .. dec textureType.Layers do
-                        subViews[i, j] <- Hl.createImageView pixelFormat internalFormat.VkFormat i 1 j 1 VkImageViewType.Image2D attachmentMode.VkImageAspectFlags image
+                        subViews[i, j] <- Hl.createImageView (name + " Mip " + string i + " Layer " + string j) pixelFormat internalFormat.VkFormat i 1 j 1 VkImageViewType.Image2D attachmentMode.VkImageAspectFlags image
                 subViews
             else Array2D.zeroCreate<VkImageView> 0 0
 
@@ -665,7 +668,7 @@ type TextureWrapper =
         | AttachmentNone -> ()
         | AttachmentColor _ | AttachmentDepth _ ->
             let (queue, pool, fence) = TextureLoadThread.getResources RenderThread context
-            let commandBuffer = Hl.createTransientCommandBuffer pool
+            let commandBuffer = Hl.createTransientCommandBuffer "Attachment Layout Transition" pool
             match attachmentMode with
             | AttachmentColor _ -> Hl.recordTransitionLayout true mipLevels 0 textureType.Layers internalFormat.VkImageAspectFlags Undefined ColorAttachmentRead image commandBuffer
             | AttachmentDepth _ -> Hl.recordTransitionLayout true mipLevels 0 textureType.Layers internalFormat.VkImageAspectFlags Undefined DepthAttachmentRead image commandBuffer
@@ -695,6 +698,7 @@ type TextureWrapper =
 type [<CustomEquality; NoComparison>] TextureInternal =
     private
         { Id_ : uint32
+          Name_ : string
           ImageFormat_ : Vulkan.ImageFormat
           PixelFormat_ : PixelFormat
           MipLevels_ : int
@@ -706,6 +710,9 @@ type [<CustomEquality; NoComparison>] TextureInternal =
 
     /// The id.
     member this.Id = this.Id_
+
+    /// The name given to the texture's vulkan objects for debugging and profiling tools.
+    member this.Name = this.Name_
 
     /// The image format.
     member this.ImageFormat = this.ImageFormat_
@@ -744,7 +751,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
         optionalUsageFlags
 
     /// Create a TextureInternal.
-    static member create mipmapMode attachmentMode textureType optionalUsageFlags (internalFormat : Vulkan.ImageFormat) pixelFormat metadata (context : VulkanContext) =
+    static member create name mipmapMode attachmentMode textureType optionalUsageFlags (internalFormat : Vulkan.ImageFormat) pixelFormat metadata (context : VulkanContext) =
 
         // determine mip levels
         let mipLevels =
@@ -776,11 +783,12 @@ type [<CustomEquality; NoComparison>] TextureInternal =
         
         // create vulkan texture
         let usageFlags = TextureInternal.inferImageUsageFlags mipmapMode attachmentMode optionalUsageFlags
-        let textureWrapper = TextureWrapper.create pixelFormat internalFormat metadata mipLevels attachmentMode textureType usageFlags context
+        let textureWrapper = TextureWrapper.create name pixelFormat internalFormat metadata mipLevels attachmentMode textureType usageFlags context
 
         // make internal texture
         let textureInternal =
             { Id_ = Hl.genTextureId ()
+              Name_ = name
               ImageFormat_ = internalFormat
               PixelFormat_ = pixelFormat
               MipLevels_ = mipLevels
@@ -798,18 +806,18 @@ type [<CustomEquality; NoComparison>] TextureInternal =
     /// from Assets.Default.Image.
     static member createEmpty (context : VulkanContext) =
         TextureInternal.create
-            MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None
+            "Empty Texture" MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None
             Uncompressed.ImageFormat Uncompressed.PixelFormat (TextureMetadata.make 32 32) context
 
     /// Create an internal texture representation from existing texture data.
     /// NOTE: this function will destroy textureData.
-    static member createFromData mipmaps (compression : TextureCompression) textureData thread context =
+    static member createFromData name mipmaps (compression : TextureCompression) textureData thread context =
 
         // upload data to vulkan as appropriate
         match textureData with
         | TextureDataDotNet (metadata, bytes) ->
             let mipmapMode = if mipmaps then MipmapAuto else MipmapNone
-            let textureInternal = TextureInternal.create mipmapMode AttachmentNone Texture2d VkImageUsageFlags.None compression.ImageFormat compression.PixelFormat metadata context
+            let textureInternal = TextureInternal.create name mipmapMode AttachmentNone Texture2d VkImageUsageFlags.None compression.ImageFormat compression.PixelFormat metadata context
             TextureInternal.uploadArray metadata 0 0 bytes thread textureInternal context
             if mipmaps then TextureInternal.generateMipmaps metadata 0 thread textureInternal context
             textureInternal
@@ -839,7 +847,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
 
             // create texture and upload original image
             let pixelFormat = if textureType.IsTexture3d then Rgba else compression.PixelFormat // 3d data comes in as rgba
-            let textureInternal = TextureInternal.create mipmapMode AttachmentNone textureType VkImageUsageFlags.None compression.ImageFormat pixelFormat metadata context
+            let textureInternal = TextureInternal.create name mipmapMode AttachmentNone textureType VkImageUsageFlags.None compression.ImageFormat pixelFormat metadata context
             TextureInternal.uploadArray metadata 0 0 bytes thread textureInternal context
 
             // populate mipmaps as determined, each halving the depth of a 3d texture
@@ -861,7 +869,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
         | TextureDataNative (metadata, bytesPtr, disposer) ->
             use _ = disposer
             let mipmapMode = if mipmaps then MipmapAuto else MipmapNone
-            let textureInternal = TextureInternal.create mipmapMode AttachmentNone Texture2d VkImageUsageFlags.None compression.ImageFormat compression.PixelFormat metadata context
+            let textureInternal = TextureInternal.create name mipmapMode AttachmentNone Texture2d VkImageUsageFlags.None compression.ImageFormat compression.PixelFormat metadata context
             TextureInternal.upload metadata 0 0 bytesPtr thread textureInternal context
             if mipmaps then TextureInternal.generateMipmaps metadata 0 thread textureInternal context
             textureInternal
@@ -870,7 +878,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
     static member tryCreate minimal mipmaps (compression : TextureCompression) filePath thread context =
         match TextureData.tryCreate minimal filePath with
         | Some textureData ->
-            let texture = TextureInternal.createFromData mipmaps compression textureData thread context
+            let texture = TextureInternal.createFromData filePath mipmaps compression textureData thread context
             Right texture
         | None -> Left ("Missing file or unloadable texture data '" + filePath + "'.")
 
@@ -882,7 +890,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
     static member updateSize textureMetadata (textureInternal : TextureInternal) (context : VulkanContext) =
         if  textureMetadata.TextureWidth <> textureInternal.TextureMetadata_.TextureWidth ||
             textureMetadata.TextureHeight <> textureInternal.TextureMetadata_.TextureHeight then
-            let textureWrapper = TextureWrapper.create textureInternal.PixelFormat_ textureInternal.ImageFormat_ textureMetadata textureInternal.MipLevels_ textureInternal.AttachmentMode_ textureInternal.TextureType_ textureInternal.ImageUsages_ context
+            let textureWrapper = TextureWrapper.create textureInternal.Name_ textureInternal.PixelFormat_ textureInternal.ImageFormat_ textureMetadata textureInternal.MipLevels_ textureInternal.AttachmentMode_ textureInternal.TextureType_ textureInternal.ImageUsages_ context
             ConcurrentCommandQueue.waitIdle context.RenderQueue // frames in flight may still be using the old texture
             TextureWrapper.destroy textureInternal.TextureWrapper_ context
             textureInternal.TextureWrapper_ <- textureWrapper
@@ -894,7 +902,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
         match textureInternal.AttachmentMode_ with
         | AttachmentNone ->
             let uploadSize = ImageFormat.getImageSize metadata.TextureWidth metadata.TextureHeight textureInternal.ImageFormat_ * metadata.TextureDepth
-            let stagingBuffer = VulkanBuffer.stageData uploadSize pixels context
+            let stagingBuffer = VulkanBuffer.stageData (textureInternal.Name_ + " Staging") uploadSize pixels context
             textureInternal.TextureWrapper_.StagingBuffers.Add stagingBuffer
             if textureInternal.TextureType_.IsTexture3d
             then Hl.recordCopyBufferToImage3d commandBuffer metadata.TextureWidth metadata.TextureHeight metadata.TextureDepth mipLevel stagingBuffer.VkBuffer textureInternal.Image
@@ -907,7 +915,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
 
         // upload pixel data
         let (queue, pool, fence) = TextureLoadThread.getResources thread context
-        let commandBuffer = Hl.createTransientCommandBuffer pool
+        let commandBuffer = Hl.createTransientCommandBuffer "Texture Upload" pool
         TextureInternal.uploadAsync commandBuffer metadata mipLevel layer pixels textureInternal context
         ConcurrentCommandQueue.runTransient commandBuffer pool fence queue
 
@@ -932,7 +940,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
     static member generateMipmaps metadata layer thread (textureInternal : TextureInternal) (context : VulkanContext) =
         if textureInternal.MipLevels > 1 then
             let (queue, pool, fence) = TextureLoadThread.getResources thread context
-            let commandBuffer = Hl.createTransientCommandBuffer pool
+            let commandBuffer = Hl.createTransientCommandBuffer "Mipmap Generation" pool
             Hl.recordGenerateMipmaps commandBuffer metadata.TextureWidth metadata.TextureHeight textureInternal.MipLevels layer textureInternal.Image
             ConcurrentCommandQueue.runTransient commandBuffer pool fence queue
         else Log.warn "Mipmap generation attempted on texture with only one mip level."
@@ -1135,7 +1143,7 @@ type TextureClient (lazyTextureQueuesOpt : ConcurrentDictionary<_, _> option) =
         | (false, _) ->
             match tryCreateTextureData () with
             | Some textureData ->
-                let texture = EagerTexture (TextureInternal.createFromData true Uncompressed textureData thread context)
+                let texture = EagerTexture (TextureInternal.createFromData key true Uncompressed textureData thread context)
                 textures.Add (key, texture)
                 Right texture
             | None -> Left ("Unloadable texture '" + textureFilePath + "' embedded in '" + modelFilePath + "'.")

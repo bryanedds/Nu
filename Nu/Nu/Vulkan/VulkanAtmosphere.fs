@@ -40,8 +40,8 @@ module Atmosphere =
     let createAtmosphereLookups context =
         let transmittanceResolution = Constants.Render.AtmosphereTransmittanceResolution
         let multiScatteringResolution = Constants.Render.AtmosphereMultiScatteringResolution
-        let transmittanceTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba transmittanceResolution.X transmittanceResolution.Y context
-        let multiScatteringTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba multiScatteringResolution.X multiScatteringResolution.Y context
+        let transmittanceTexture = Attachment.createColorAttachment "Transmittance" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba transmittanceResolution.X transmittanceResolution.Y context
+        let multiScatteringTexture = Attachment.createColorAttachment "Multi Scattering" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba multiScatteringResolution.X multiScatteringResolution.Y context
         let cloudNoiseTexture =
             let extension = match Constants.Render.TextureBlockCompression with BcCompression -> ".dds" | AstcCompression -> ".ktx"
             match TextureInternal.tryCreate false true Uncompressed ("Assets/Default/CloudNoise3d" + extension) RenderThread context with
@@ -50,8 +50,8 @@ module Atmosphere =
         { TransmittanceTexture = transmittanceTexture
           MultiScatteringTexture = multiScatteringTexture
           CloudNoiseTexture = cloudNoiseTexture
-          CloudTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context
-          CloudDistanceTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context }
+          CloudTexture = Attachment.createColorAttachment "Cloud" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context
+          CloudDistanceTexture = Attachment.createColorAttachment "Cloud Distance" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context }
 
     /// Update the size of the attachments the clouds render to.
     let updateAtmosphereCloudAttachmentsSize resolutionX resolutionY lookups context =
@@ -68,7 +68,7 @@ module Atmosphere =
 
     /// Create the pipeline that renders the transmittance lookup table.
     let createAtmosphereTransmittancePipeline colorAttachmentFormat context : AtmosphereLookupPipeline =
-        let atmosphereUniform = VulkanBuffer.create Uniform sizeof<AtmosphereStruct> context
+        let atmosphereUniform = VulkanBuffer.create "Atmosphere Transmittance Atmosphere Uniform" Uniform sizeof<AtmosphereStruct> context
         let pipeline =
             Pipeline.create
                 Constants.Paths.AtmosphereTransmittanceShaderFilePath
@@ -82,7 +82,7 @@ module Atmosphere =
 
     /// Create the pipeline that renders the multiple scattering lookup table.
     let createAtmosphereMultiScatteringPipeline colorAttachmentFormat context : AtmosphereLookupPipeline =
-        let atmosphereUniform = VulkanBuffer.create Uniform sizeof<AtmosphereStruct> context
+        let atmosphereUniform = VulkanBuffer.create "Atmosphere Multi Scattering Atmosphere Uniform" Uniform sizeof<AtmosphereStruct> context
         let pipeline =
             Pipeline.create
                 Constants.Paths.AtmosphereMultiScatteringShaderFilePath
@@ -99,8 +99,8 @@ module Atmosphere =
 
     /// Create the pipeline that renders the clouds at a fraction of the screen's resolution.
     let createAtmosphereCloudsPipeline cloudFormat cloudDistanceFormat context : AtmosphereCloudsPipeline =
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let atmosphereUniform = VulkanBuffer.create Uniform sizeof<AtmosphereStruct> context
+        let eyeUniform = VulkanBuffer.create "Atmosphere Clouds Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let atmosphereUniform = VulkanBuffer.create "Atmosphere Clouds Atmosphere Uniform" Uniform sizeof<AtmosphereStruct> context
         let pipeline =
             Pipeline.create
                 Constants.Paths.AtmosphereCloudsShaderFilePath

@@ -1018,7 +1018,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
                                     let metadata = TextureMetadata.make textSurfaceWidth textSurfaceHeight
                                     let textTextureInternal =
                                         TextureInternal.create
-                                            MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None
+                                            "Text Texture" MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None
                                             Uncompressed.ImageFormat Uncompressed.PixelFormat metadata renderer.VulkanContext
                                     TextureInternal.uploadAsync renderer.VulkanContext.RenderCommandBuffer metadata 0 0 textSurface.pixels textTextureInternal renderer.VulkanContext
                                     let textTexture = EagerTexture textTextureInternal
@@ -1234,8 +1234,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
     static member make viewport resolveTexture (context : VulkanContext) =
 
         // create samplers
-        let unfilteredSampler = Sampler.create VkSamplerAddressMode.Repeat VkFilter.Nearest VkFilter.Nearest false context
-        let filteredSampler = Sampler.create VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear true context
+        let unfilteredSampler = Sampler.create "Unfiltered Sampler" VkSamplerAddressMode.Repeat VkFilter.Nearest VkFilter.Nearest false context
+        let filteredSampler = Sampler.create "Filtered Sampler" VkSamplerAddressMode.Repeat VkFilter.Linear VkFilter.Linear true context
 
         // create text resources
         let spriteSingletonPipeline = SpriteSingleton.createSpriteSingletonPipeline Constants.Paths.SpriteSingletonShaderFilePath resolveTexture context

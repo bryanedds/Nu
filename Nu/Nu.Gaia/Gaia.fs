@@ -243,75 +243,87 @@ Size=1280,54
 Collapsed=0
 DockId=0x0000000F,0
 
+[Window][Chat]
+Pos=352,434
+Size=281,286
+Collapsed=0
+DockId=0x0000000E,4
+
+[Window][Block Editor]
+Pos=290,844
+Size=665,236
+Collapsed=0
+DockId=0x0000000E,4
+
 [Window][Propagation Sources]
-Pos=290,484
-Size=345,236
+Pos=352,434
+Size=281,286
 Collapsed=0
 DockId=0x0000000E,3
 
 [Window][Edit Overlayer]
-Pos=290,484
-Size=345,236
+Pos=352,434
+Size=281,286
 Collapsed=0
 DockId=0x0000000E,2
 
 [Window][Edit Asset Graph]
-Pos=290,484
-Size=345,236
+Pos=352,434
+Size=281,286
 Collapsed=0
 DockId=0x0000000E,1
 
 [Window][Edit Property]
-Pos=290,484
-Size=345,236
+Pos=352,434
+Size=281,286
 Collapsed=0
 DockId=0x0000000E,0
 
 [Window][Log]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,7
 
 [Window][Metrics]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,6
 
 [Window][Interactive]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,5
 
 [Window][Event Tracing]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,4
 
 [Window][Renderer]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,3
 
 [Window][Audio Player]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,2
 
 [Window][Editor]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,1
 
 [Window][Asset Viewer]
-Pos=637,484
-Size=346,236
+Pos=635,434
+Size=278,286
 Collapsed=0
 DockId=0x00000002,0
 
@@ -345,41 +357,49 @@ Pos=0,0
 Size=1280,720
 Collapsed=0
 
+[Window][Mcp]
+Pos=0,56
+Size=350,509
+Collapsed=0
+DockId=0x00000009,2
+
+[Window][Gpu Timings]
+Pos=0,56
+Size=350,509
+Collapsed=0
+DockId=0x00000009,1
+
 [Window][Entity Hierarchy]
 Pos=0,56
-Size=288,509
+Size=350,509
 Collapsed=0
 DockId=0x00000009,0
 
 [Window][Timeline]
 Pos=0,567
-Size=288,153
+Size=350,153
 Collapsed=0
 DockId=0x0000000A,0
 
-[Window][Entity Properties]
-Pos=985,56
-Size=295,664
+[Window][Entity## Properties]
+Pos=1625,56
+Size=295,786
 Collapsed=0
-DockId=0x00000001,3
 
-[Window][Group Properties]
-Pos=985,56
-Size=295,664
+[Window][Group## Properties]
+Pos=1625,56
+Size=295,786
 Collapsed=0
-DockId=0x00000001,2
 
-[Window][Screen Properties]
-Pos=985,56
-Size=295,664
+[Window][Screen## Properties]
+Pos=1625,56
+Size=295,786
 Collapsed=0
-DockId=0x00000001,1
 
-[Window][Game Properties]
-Pos=985,56
-Size=295,664
+[Window][Game## Properties]
+Pos=1625,56
+Size=295,786
 Collapsed=0
-DockId=0x00000001,0
 
 [Window][Dear ImGui Debug Log]
 Pos=293,58
@@ -391,9 +411,9 @@ Pos=699,495
 Size=524,138
 Collapsed=0
 
-[Window][Choose a project... *EDITOR RESTART REQUIRED!*]
-Pos=434,298
-Size=411,123
+[Window][Choose a project .dll... *EDITOR RESTART REQUIRED!*]
+Pos=628,476
+Size=674,128
 Collapsed=0
 
 [Window][Create a group...]
@@ -407,8 +427,8 @@ Size=747,398
 Collapsed=0
 
 [Window][Save a nugroup file...]
-Pos=613,358
-Size=664,399
+Pos=190,110
+Size=900,500
 Collapsed=0
 
 [Window][Choose an Asset...]
@@ -436,19 +456,14 @@ Pos=734,514
 Size=444,94
 Collapsed=0
 
-[Window][Gaia Inputs]
-Pos=448,180
-Size=1024,720
-Collapsed=0
-
 [Window][Reloading assets...]
 Pos=700,500
 Size=520,110
 Collapsed=0
 
 [Window][Reloading code...]
-Pos=700,500
-Size=520,110
+Pos=699,516
+Size=521,48
 Collapsed=0
 
 [Window][Reloading assets and code...]
@@ -485,43 +500,64 @@ Pos=1377,435
 Size=280,323
 Collapsed=0
 
-[Window][Block Editor]
-Pos=290,844
-Size=665,236
+[Window][Entity Properties]
+Pos=915,56
+Size=365,664
 Collapsed=0
-DockId=0x0000000E,4
+DockId=0x00000001,3
+
+[Window][Group Properties]
+Pos=915,56
+Size=365,664
+Collapsed=0
+DockId=0x00000001,2
+
+[Window][Screen Properties]
+Pos=915,56
+Size=365,664
+Collapsed=0
+DockId=0x00000001,1
+
+[Window][Game Properties]
+Pos=915,56
+Size=365,664
+Collapsed=0
+DockId=0x00000001,0
+
+[Window][Choose a project... *EDITOR RESTART REQUIRED!*]
+Pos=434,298
+Size=411,123
+Collapsed=0
+
+[Window][Gaia Inputs]
+Pos=448,180
+Size=1024,720
+Collapsed=0
 
 [Window][Highlighting modified entities...]
 Pos=699,516
 Size=521,48
 Collapsed=0
 
-[Window][Mcp]
-Pos=0,56
-Size=288,509
+[Window][Entity deletion confirmation...]
+Pos=365,293
+Size=550,134
 Collapsed=0
-DockId=0x00000009,1
-
-[Window][Chat]
-Pos=290,484
-Size=345,236
-Collapsed=0
-DockId=0x0000000E,4
 
 [Docking][Data]
 DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=Y
   DockNode          ID=0x0000000F Parent=0x7C6B3D9B SizeRef=1920,54 HiddenTabBar=1 Selected=0x48908BE7
   DockNode          ID=0x00000010 Parent=0x7C6B3D9B SizeRef=1920,1024 Split=X
-    DockNode        ID=0x0000000C Parent=0x00000010 SizeRef=983,1080 Split=X
-      DockNode      ID=0x00000004 Parent=0x0000000C SizeRef=288,1080 Split=Y
+    DockNode        ID=0x0000000C Parent=0x00000010 SizeRef=1553,1080 Split=X
+      DockNode      ID=0x00000004 Parent=0x0000000C SizeRef=350,1080 Split=Y
         DockNode    ID=0x00000009 Parent=0x00000004 SizeRef=284,786 Selected=0xAE464409
         DockNode    ID=0x0000000A Parent=0x00000004 SizeRef=284,236 Selected=0x0F18B61B
-      DockNode      ID=0x0000000B Parent=0x0000000C SizeRef=693,1080 Split=Y
-        DockNode    ID=0x0000000D Parent=0x0000000B SizeRef=1327,426 CentralNode=1 Selected=0xB80FFB58
-        DockNode    ID=0x00000003 Parent=0x0000000B SizeRef=1327,236 Split=X Selected=0xB205577F
-          DockNode  ID=0x0000000E Parent=0x00000003 SizeRef=345,205 Selected=0x9CF3CB04
-          DockNode  ID=0x00000002 Parent=0x00000003 SizeRef=346,205 Selected=0xD92922EC
-    DockNode        ID=0x00000001 Parent=0x00000010 SizeRef=295,1080 Selected=0xD5116FF8
+      DockNode      ID=0x0000000B Parent=0x0000000C SizeRef=1201,1080 Split=Y
+        DockNode    ID=0x0000000D Parent=0x0000000B SizeRef=1327,376 CentralNode=1 Selected=0xB80FFB58
+        DockNode    ID=0x00000003 Parent=0x0000000B SizeRef=1327,286 Split=X Selected=0xB205577F
+          DockNode  ID=0x0000000E Parent=0x00000003 SizeRef=603,205 Selected=0x9CF3CB04
+          DockNode  ID=0x00000002 Parent=0x00000003 SizeRef=596,205 Selected=0xD92922EC
+    DockNode        ID=0x00000001 Parent=0x00000010 SizeRef=365,1080 Selected=0xD5116FF8
 
 """
 
@@ -3321,7 +3357,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
          "  Update: " + String.Format ("{0:f3}", updateMilliseconds)
          "  Render messages: " + String.Format ("{0:f3}", timers.RenderMessagesTimer.Elapsed.TotalMilliseconds)
          "  ImGui: " + String.Format ("{0:f3}", timers.ImGuiTime.TotalMilliseconds)
-         "  Main thread: " + String.Format ("{0:f3}", timers.MainThreadTime.TotalMilliseconds)]
+         "  Main thread: " + String.Format ("{0:f3}", timers.MainThreadTime.TotalMilliseconds)
+         match Vulkan.Hl.getGpuTimings () with
+         | [||] -> "Last frame gpu milliseconds: unavailable (measured only when RenderDebug is enabled)"
+         | gpuTimings ->
+            "Last frame gpu milliseconds:\n" +
+            (gpuTimings
+             |> Array.map (fun gpuTiming ->
+                String (' ', 2 + gpuTiming.Depth * 2) + gpuTiming.Name + ": " + String.Format ("{0:f3}", gpuTiming.Milliseconds))
+             |> String.join "\n")]
         |> String.join "\n"
 
     let private captureViewport (args : McpArguments.CaptureViewport) world =
@@ -3449,7 +3493,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             getAssetMetadata args), false)
          (McpTool.make<McpArguments.ReadLog> "read_log" "Read Gaia's log since a cursor, getting a cursor to read on from." McpRead (fun args _ ->
             McpText (getLogSince (Option.defaultValue 0L args.Cursor) + "\n[Cursor: " + string LogCharactersTotal + "]")), false)
-         (McpTool.make<unit> "get_metrics" "Get the frame rate, draw counts and the last frame's timings, as Gaia's Metrics window shows them." McpRead (fun () world ->
+         (McpTool.make<unit> "get_metrics" "Get the frame rate, draw counts and the last frame's timings, as Gaia's Metrics and Gpu Timings windows show them." McpRead (fun () world ->
             McpText (getMetrics world)), false)
          (McpTool.make<McpArguments.CaptureViewport> "capture_viewport" "Capture the viewport, or the whole window, as a PNG image." McpRead (fun args world ->
             captureViewport args world), false)
@@ -5905,6 +5949,51 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | Some _ | None -> ()
         ImGui.End ()
 
+    let private imGuiGpuTimingsWindow () =
+
+        // gpu timings window
+        let windowName = "Gpu Timings"
+        if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
+
+            // store focus
+            if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
+
+            // gpu timings of the latest frame measured as a tree of regions, each expandable to the regions within it,
+            // the first levels starting expanded
+            match Vulkan.Hl.getGpuTimings () with
+            | [||] -> ImGui.TextWrapped "Gpu timings are measured only when RenderDebug is enabled."
+            | gpuTimings ->
+                if ImGui.BeginTable ("GpuTimings", 2, ImGuiTableFlags.RowBg ||| ImGuiTableFlags.SizingStretchProp) then
+                    ImGui.TableSetupColumn "Region"
+                    ImGui.TableSetupColumn "Milliseconds"
+                    ImGui.TableHeadersRow ()
+                    let mutable index = 0
+                    while index < gpuTimings.Length do
+                        let gpuTiming = gpuTimings[index]
+                        let branch = index + 1 < gpuTimings.Length && gpuTimings[index + 1].Depth > gpuTiming.Depth
+                        ImGui.TableNextRow ()
+                        ImGui.TableNextColumn () |> ignore<bool>
+                        let treeNodeFlags =
+                            (if branch then ImGuiTreeNodeFlags.None else ImGuiTreeNodeFlags.Leaf ||| ImGuiTreeNodeFlags.NoTreePushOnOpen) |||
+                            (if gpuTiming.Depth < Constants.Gaia.GpuTimingsDepthExpanded then ImGuiTreeNodeFlags.DefaultOpen else ImGuiTreeNodeFlags.None) |||
+                            ImGuiTreeNodeFlags.SpanFullWidth
+                        let expanded = ImGui.TreeNodeEx (gpuTiming.Name, treeNodeFlags)
+                        ImGui.TableNextColumn () |> ignore<bool>
+                        ImGui.Text (String.Format ("{0:f3}", gpuTiming.Milliseconds))
+                        index <- inc index
+
+                        // skip the regions within a collapsed region
+                        if branch && not expanded then
+                            while index < gpuTimings.Length && gpuTimings[index].Depth > gpuTiming.Depth do
+                                index <- inc index
+
+                        // pop the tree nodes of the expanded regions that the next region isn't within
+                        let depthOpen = if branch && expanded then inc gpuTiming.Depth else gpuTiming.Depth
+                        let depthNext = if index < gpuTimings.Length then gpuTimings[index].Depth else 0
+                        for _ in depthNext .. dec depthOpen do ImGui.TreePop ()
+                    ImGui.EndTable ()
+        ImGui.End ()
+
     let private imGuiMetricsWindow (world : World) =
 
         // metrics window
@@ -7464,6 +7553,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         imGuiEventTracingWindow world
                         imGuiInteractiveWindow world
                         imGuiMetricsWindow world
+                        imGuiGpuTimingsWindow ()
                         imGuiLogWindow world
                         imGuiMcpWindow world
                         imGuiChatWindow world

@@ -60,6 +60,7 @@ module Vulkan =
     let [<Literal>] RenderCommandBufferCountDefault = 32
     let [<Literal>] DescriptorSetCountDefault = 32
     let [<Literal>] SwapchainImageMax = 32 // NOTE: assuming this is a conservative maximum of the number of swapchain images available.
+    let [<Literal>] GpuTimeStampCountMax = 4096
 
 [<RequireQualifiedAccess>]
 module ImGui =

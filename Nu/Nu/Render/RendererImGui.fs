@@ -106,13 +106,13 @@ type VulkanRendererImGui
 
             // create the font atlas texture
             let metadata = TextureMetadata.make fontWidth fontHeight
-            let textureInternal = TextureInternal.create MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None Uncompressed.ImageFormat Rgba metadata context
+            let textureInternal = TextureInternal.create "ImGui Font Atlas" MipmapNone AttachmentNone Texture2d VkImageUsageFlags.None Uncompressed.ImageFormat Rgba metadata context
             TextureInternal.upload metadata 0 0 pixels RenderThread textureInternal context
             fontTexture <- EagerTexture textureInternal
             
             // create samplers
-            fontSampler <- Sampler.create VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
-            assetSampler <- Sampler.create VkSamplerAddressMode.Repeat VkFilter.Nearest VkFilter.Nearest false context
+            fontSampler <- Sampler.create "Font Sampler" VkSamplerAddressMode.ClampToEdge VkFilter.Linear VkFilter.Linear false context
+            assetSampler <- Sampler.create "Asset Sampler" VkSamplerAddressMode.Repeat VkFilter.Nearest VkFilter.Nearest false context
 
             // set font atlas TexId
             fonts.SetTexID (nativeint fontTexture.Id)
@@ -121,8 +121,8 @@ type VulkanRendererImGui
             fonts.ClearTexData ()
 
             // create vertex and index buffers
-            vertexBuffer <- VulkanBuffer.create (Vertex true) vertexBufferSize context
-            indexBuffer <- VulkanBuffer.create (Index true) indexBufferSize context
+            vertexBuffer <- VulkanBuffer.create "ImGui Vertex Buffer" (Vertex true) vertexBufferSize context
+            indexBuffer <- VulkanBuffer.create "ImGui Index Buffer" (Index true) indexBufferSize context
 
             // create pipeline
             pipeline <-

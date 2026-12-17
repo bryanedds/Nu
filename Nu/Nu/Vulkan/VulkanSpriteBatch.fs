@@ -94,8 +94,8 @@ module SpriteBatch =
     let private createSpriteBatchPipeline shaderPath resolveTextureFormat (context : VulkanContext) =
 
         // create uniforms
-        let spritesUniform = VulkanBuffer.create Uniform (Constants.Render.SpriteBatchSize * sizeof<SpriteStruct>) context
-        let viewProjectionUniform = VulkanBuffer.create Uniform sizeof<ViewProjectionStruct> context
+        let spritesUniform = VulkanBuffer.create "Sprite Batch Sprites Uniform" Uniform (Constants.Render.SpriteBatchSize * sizeof<SpriteStruct>) context
+        let viewProjectionUniform = VulkanBuffer.create "Sprite Batch View Projection Uniform" Uniform sizeof<ViewProjectionStruct> context
         
         // create sprite batch pipeline
         let pipeline =

@@ -59,7 +59,7 @@ module LightMap =
         let mips = inc (int (MathF.Log2 (single resolution)))
         let reflectionCubeMapInternal =
             TextureInternal.create
-                (MipmapManual mips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst)
+                "Reflection Map" (MipmapManual mips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst)
                 Rgba16f Rgba metadata context
         let reflectionCubeMap = EagerTexture reflectionCubeMapInternal
 
@@ -121,8 +121,8 @@ module LightMap =
     let createIrradiancePipeline shaderPath colorAttachmentFormat (context : VulkanContext) =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let irradianceUniform = VulkanBuffer.create Uniform sizeof<IrradianceStruct> context
+        let eyeUniform = VulkanBuffer.create "Irradiance Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let irradianceUniform = VulkanBuffer.create "Irradiance Uniform" Uniform sizeof<IrradianceStruct> context
 
         // create pipeline
         let pipeline =
@@ -243,7 +243,7 @@ module LightMap =
         let metadata = TextureMetadata.make resolution.X resolution.Y
         let irradianceMapInternal =
             TextureInternal.create
-                MipmapNone (AttachmentColor false) Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
+                "Irradiance Map" MipmapNone (AttachmentColor false) Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
                 colorFormat Rgba metadata context
         let irradianceMap = EagerTexture irradianceMapInternal
 
@@ -274,8 +274,8 @@ module LightMap =
     let createEnvironmentFilterPipeline shaderPath colorAttachmentFormat (context : VulkanContext) =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let environmentFilterUniform = VulkanBuffer.create Uniform sizeof<EnvironmentFilterStruct> context
+        let eyeUniform = VulkanBuffer.create "Environment Filter Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let environmentFilterUniform = VulkanBuffer.create "Environment Filter Uniform" Uniform sizeof<EnvironmentFilterStruct> context
 
         // create pipeline
         let pipeline =
@@ -391,7 +391,7 @@ module LightMap =
         let metadata = TextureMetadata.make resolution resolution
         let cubeMapInternal =
             TextureInternal.create
-                (MipmapManual Constants.Render.EnvironmentFilterMips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
+                "Environment Filter Map" (MipmapManual Constants.Render.EnvironmentFilterMips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
                 colorFormat Rgba metadata context
         let cubeMap = EagerTexture cubeMapInternal
         
@@ -480,7 +480,7 @@ module LightMap =
         let irradianceMetadata = TextureMetadata.make irradianceWidth 1
         let irradianceMapInternal =
             TextureInternal.create
-                MipmapNone AttachmentNone Texture2d VkImageUsageFlags.TransferSrc
+                "Irradiance Map" MipmapNone AttachmentNone Texture2d VkImageUsageFlags.TransferSrc
                 irradianceFormat Rgba irradianceMetadata context
         Hl.recordCopyBufferToImage commandBuffer irradianceWidth 1 0 0 0UL vkBuffer irradianceMapInternal.Image
 
@@ -489,7 +489,7 @@ module LightMap =
         let environmentFilterMetadata = TextureMetadata.make environmentFilterResolution environmentFilterResolution
         let environmentFilterMapInternal =
             TextureInternal.create
-                (MipmapManual Constants.Render.EnvironmentFilterMips) AttachmentNone TextureCubeMap VkImageUsageFlags.TransferSrc
+                "Environment Filter Map" (MipmapManual Constants.Render.EnvironmentFilterMips) AttachmentNone TextureCubeMap VkImageUsageFlags.TransferSrc
                 environmentFilterFormat Rgba environmentFilterMetadata context
         for mip in 0 .. dec Constants.Render.EnvironmentFilterMips do
             let mipResolution = environmentFilterResolution >>> mip

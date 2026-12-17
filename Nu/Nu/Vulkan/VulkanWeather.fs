@@ -104,9 +104,9 @@ module Weather =
 
     /// Create the pipeline that renders rain and snow.
     let createPrecipitationPipeline colorAttachmentFormat depthAttachmentFormat context : PrecipitationPipeline =
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let precipitationUniform = VulkanBuffer.create Uniform sizeof<PrecipitationStruct> context
-        let lightsUniform = VulkanBuffer.create Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
+        let eyeUniform = VulkanBuffer.create "Precipitation Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let precipitationUniform = VulkanBuffer.create "Precipitation Uniform" Uniform sizeof<PrecipitationStruct> context
+        let lightsUniform = VulkanBuffer.create "Precipitation Lights Uniform" Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
         let pipeline =
             Pipeline.create
                 Constants.Paths.PrecipitationShaderFilePath
@@ -287,8 +287,8 @@ module Weather =
 
     /// Create the pipeline that renders lightning bolts.
     let createLightningPipeline colorAttachmentFormat depthAttachmentFormat context : LightningPipeline =
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let lightningUniform = VulkanBuffer.create Uniform sizeof<LightningStruct> context
+        let eyeUniform = VulkanBuffer.create "Lightning Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let lightningUniform = VulkanBuffer.create "Lightning Uniform" Uniform sizeof<LightningStruct> context
         let pipeline =
             Pipeline.create
                 Constants.Paths.LightningShaderFilePath
@@ -385,10 +385,10 @@ module Weather =
 
     /// Create the geometry buffers that weathered surfaces are written to, matching the formats of the originals.
     let createSurfaceWeatherAttachments resolutionX resolutionY context : SurfaceWeatherAttachments =
-        { WeatheredAlbedoPlusTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
-          WeatheredMaterialTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
-          WeatheredNormalPlusTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
-          WeatheredClearCoatPlusTexture = Attachment.createColorAttachment Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context }
+        { WeatheredAlbedoPlusTexture = Attachment.createColorAttachment "Weathered Albedo Plus" Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
+          WeatheredMaterialTexture = Attachment.createColorAttachment "Weathered Material" Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba resolutionX resolutionY context
+          WeatheredNormalPlusTexture = Attachment.createColorAttachment "Weathered Normal Plus" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+          WeatheredClearCoatPlusTexture = Attachment.createColorAttachment "Weathered Clear Coat Plus" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context }
 
     /// Update the size of the geometry buffers that weathered surfaces are written to.
     let updateSurfaceWeatherAttachmentsSize resolutionX resolutionY (attachments : SurfaceWeatherAttachments) context =
@@ -406,8 +406,8 @@ module Weather =
 
     /// Create the pipeline that wets surfaces and covers them in snow.
     let createSurfaceWeatherPipeline (attachments : SurfaceWeatherAttachments) context : SurfaceWeatherPipeline =
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let surfaceWeatherUniform = VulkanBuffer.create Uniform sizeof<SurfaceWeatherStruct> context
+        let eyeUniform = VulkanBuffer.create "Surface Weather Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let surfaceWeatherUniform = VulkanBuffer.create "Surface Weather Uniform" Uniform sizeof<SurfaceWeatherStruct> context
         let pipeline =
             Pipeline.create
                 Constants.Paths.SurfaceWeatherShaderFilePath

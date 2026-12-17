@@ -45,8 +45,8 @@ type Primitive2dPipeline<'p when 'p : unmanaged> =
 module Primitive2d =
 
     let private createPipeline<'p when 'p : unmanaged> shaderFilePath resolveTextureFormat context : 'p Primitive2dPipeline =
-        let primitive2dUniform = VulkanBuffer.create Uniform sizeof<Primitive2dStruct> context
-        let primitive2dStorage = VulkanBuffer.create Storage sizeof<'p> context
+        let primitive2dUniform = VulkanBuffer.create "Primitive2d Uniform" Uniform sizeof<Primitive2dStruct> context
+        let primitive2dStorage = VulkanBuffer.create "Primitive2d Storage" Storage sizeof<'p> context
         let pipeline =
             Pipeline.create
                 shaderFilePath

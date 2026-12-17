@@ -52,9 +52,9 @@ module Decal =
     /// Create the geometry buffers that decals are written to.
     let createSurfaceDecalAttachments resolutionX resolutionY context : SurfaceDecalAttachments =
         let usage = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst
-        { DecalAlbedoPlusTexture = Attachment.createColorAttachment Texture2d usage Rgba8 Rgba resolutionX resolutionY context
-          DecalMaterialTexture = Attachment.createColorAttachment Texture2d usage Rgba8 Rgba resolutionX resolutionY context
-          DecalNormalPlusTexture = Attachment.createColorAttachment Texture2d usage Rgba16f Rgba resolutionX resolutionY context }
+        { DecalAlbedoPlusTexture = Attachment.createColorAttachment "Decal Albedo Plus" Texture2d usage Rgba8 Rgba resolutionX resolutionY context
+          DecalMaterialTexture = Attachment.createColorAttachment "Decal Material" Texture2d usage Rgba8 Rgba resolutionX resolutionY context
+          DecalNormalPlusTexture = Attachment.createColorAttachment "Decal Normal Plus" Texture2d usage Rgba16f Rgba resolutionX resolutionY context }
 
     /// Update the size of the geometry buffers that decals are written to.
     let updateSurfaceDecalAttachmentsSize resolutionX resolutionY (attachments : SurfaceDecalAttachments) context =
@@ -70,8 +70,8 @@ module Decal =
 
     /// Create the pipeline that projects decals onto static surfaces.
     let createSurfaceDecalPipeline (attachments : SurfaceDecalAttachments) context : SurfaceDecalPipeline =
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let surfaceDecalUniform = VulkanBuffer.create Uniform sizeof<SurfaceDecalStruct> context
+        let eyeUniform = VulkanBuffer.create "Surface Decal Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let surfaceDecalUniform = VulkanBuffer.create "Surface Decal Uniform" Uniform sizeof<SurfaceDecalStruct> context
         let pipeline =
             Pipeline.create
                 Constants.Paths.SurfaceDecalShaderFilePath

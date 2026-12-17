@@ -86,7 +86,7 @@ module CubeMap =
                             | Some textureInternal -> textureInternal
                             | None ->
                                 TextureInternal.create
-                                    MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
+                                    faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     Uncompressed.ImageFormat Uncompressed.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.uploadArray metadata 0 i bytes thread textureInternal context
@@ -99,7 +99,7 @@ module CubeMap =
                             | None ->
                                 let compression = if compressed then ColorCompression else Uncompressed
                                 TextureInternal.create
-                                    MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
+                                    faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     compression.ImageFormat compression.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.uploadArray metadata 0 i bytes thread textureInternal context
@@ -110,7 +110,7 @@ module CubeMap =
                             | Some textureInternal -> textureInternal
                             | None ->
                                 TextureInternal.create
-                                    MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
+                                    faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     Uncompressed.ImageFormat Uncompressed.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.upload metadata 0 i bytesPtr thread textureInternal context
@@ -203,8 +203,8 @@ module CubeMap =
             if renderable then
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory vertexData context
-                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory indexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Cube Map Geometry From Mesh Vertex Buffer" vertexData context
+                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Cube Map Geometry From Mesh Index Buffer" indexData context
 
                 // fin
                 ([||], vertexBuffer, indexBuffer)
@@ -249,7 +249,7 @@ module CubeMap =
     let createCubeMapPipeline shaderPath colorAttachmentFormat (context : VulkanContext) =
 
         // create eye buffer
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
+        let eyeUniform = VulkanBuffer.create "Cube Map Eye Uniform" Uniform sizeof<Eye3dStruct> context
 
         // create pipeline
         let pipeline =
