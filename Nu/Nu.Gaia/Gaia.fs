@@ -6149,7 +6149,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                       FxaaSpanMax = fxaaSpanMax
                       FxaaReduceMinDivisor = fxaaReduceMinDivisor
                       FxaaReduceMulDivisor = fxaaReduceMulDivisor
-                      ChromaticAberrationEnabled = chromaticAberrationEnabled }
+                      ChromaticAberrationEnabled = chromaticAberrationEnabled
+                      AreaResolveEnabled = renderer3dConfig.AreaResolveEnabled }
                 World.enqueueRenderMessage3d (ConfigureRenderer3d renderer3dConfig) world
         ImGui.End ()
 

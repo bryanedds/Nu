@@ -1347,7 +1347,8 @@ type [<SymbolicExpansion>] Renderer3dConfig =
       FxaaSpanMax : single
       FxaaReduceMinDivisor : single
       FxaaReduceMulDivisor : single
-      ChromaticAberrationEnabled : bool }
+      ChromaticAberrationEnabled : bool
+      AreaResolveEnabled : bool }
 
     static member val defaultConfig =
         { SkyBoxEnabled = Constants.Render.SkyBoxEnabledDefault
@@ -1376,7 +1377,8 @@ type [<SymbolicExpansion>] Renderer3dConfig =
           FxaaSpanMax = Constants.Render.FxaaSpanMaxDefault
           FxaaReduceMinDivisor = Constants.Render.FxaaReduceMinDivisorDefault
           FxaaReduceMulDivisor = Constants.Render.FxaaReduceMulDivisorDefault
-          ChromaticAberrationEnabled = Constants.Render.ChromaticAberrationEnabledGlobalDefault }
+          ChromaticAberrationEnabled = Constants.Render.ChromaticAberrationEnabledGlobalDefault
+          AreaResolveEnabled = Constants.Render.AreaResolveEnabledDefault }
 
 /// A message to the 3d renderer.
 type RenderMessage3d =
@@ -7797,6 +7799,25 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
 
+        // debug primitives need a color attachment that matches the full-sized depth buffer
+        let segments = renderTasks.Segments3d
+        let triangles = renderTasks.Triangles3d
+        let mutable primitivesExist = false
+        if topLevelRender then
+            for entry in segments do if entry.Value.Count > 0 then primitivesExist <- true
+            for entry in triangles do if entry.Value.Count > 0 then primitivesExist <- true
+
+        // resolve supersampled scenes in linear light before gamma correction, using the upper left of the
+        // existing attachment. Larger footprints would require more than three texels along an axis.
+        let targetResolution = v2i (int targetBounds.extent.width) (int targetBounds.extent.height)
+        let intermediateResolution =
+            if  topLevelRender && renderer.RendererConfig.AreaResolveEnabled && not primitivesExist &&
+                targetResolution.X > 0 && targetResolution.Y > 0 && geometryResolution <> targetResolution &&
+                geometryResolution.X >= targetResolution.X && geometryResolution.Y >= targetResolution.Y &&
+                geometryResolution.X <= 2 * targetResolution.X && geometryResolution.Y <= 2 * targetResolution.Y
+            then targetResolution
+            else geometryResolution
+
         // run gamma-correction pass, including color grade, when needed
         let intermediateTexture =
             if topLevelRender then
@@ -7816,17 +7837,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite gammaCorrectionTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawFilterGammaCorrectionSurface
                     colorGradeStrength colorGradeLutTexture renderer.FilteredSampler
-                    toneMappingTexture renderer.UnfilteredSampler gammaCorrectionTexture geometryResolution
+                    toneMappingTexture renderer.UnfilteredSampler gammaCorrectionTexture intermediateResolution
                     renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGammaCorrectionPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead gammaCorrectionTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // draw triangles then points and segments over the scene, after its post-processing so that their
                 // colors stay as given
-                let segments = renderTasks.Segments3d
-                let triangles = renderTasks.Triangles3d
-                let mutable primitivesExist = false
-                for entry in segments do if entry.Value.Count > 0 then primitivesExist <- true
-                for entry in triangles do if entry.Value.Count > 0 then primitivesExist <- true
                 if primitivesExist then
                     Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite gammaCorrectionTexture renderer.VulkanContext.RenderCommandBuffer
                     Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
@@ -7847,9 +7863,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // when not top-level) needs GL's bottom-up rows to match the cube map sampling convention, so we invert it here.
         Texture.recordTransitionLayout ColorAttachmentRead TransferSrc intermediateTexture renderer.VulkanContext.RenderCommandBuffer
         Hl.recordTransitionLayout true 1 targetLayer 1 VkImageAspectFlags.Color ColorAttachmentWrite TransferDst targetImage renderer.VulkanContext.RenderCommandBuffer
-        let geometryBounds = VkRect2D (0, 0, uint geometryResolution.X, uint geometryResolution.Y)
-        let mutable region = Hl.makeBlit (not topLevelRender) 0 0 0 targetLayer geometryBounds targetBounds
-        let filter = if uint geometryResolution.X = targetBounds.extent.width && uint geometryResolution.Y = targetBounds.extent.height then VkFilter.Nearest else VkFilter.Linear
+        let intermediateBounds = VkRect2D (0, 0, uint intermediateResolution.X, uint intermediateResolution.Y)
+        let mutable region =
+            Hl.makeBlit (not topLevelRender) 0 0 0 targetLayer intermediateBounds targetBounds
+        let filter = if intermediateResolution = targetResolution then VkFilter.Nearest else VkFilter.Linear
         DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, intermediateTexture.Image, TransferSrc.VkImageLayout, targetImage, TransferDst.VkImageLayout, 1u, &&region, filter)
         Texture.recordTransitionLayout TransferSrc ColorAttachmentRead intermediateTexture renderer.VulkanContext.RenderCommandBuffer
         Hl.recordTransitionLayout true 1 targetLayer 1 VkImageAspectFlags.Color TransferDst ColorAttachmentWrite targetImage renderer.VulkanContext.RenderCommandBuffer
