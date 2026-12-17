@@ -6496,6 +6496,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let mutable fxaaReduceMinDivisor = renderer3dConfig.FxaaReduceMinDivisor
             let mutable fxaaReduceMulDivisor = renderer3dConfig.FxaaReduceMulDivisor
             let mutable chromaticAberrationEnabled = renderer3dConfig.ChromaticAberrationEnabled
+            let mutable areaResolveEnabled = renderer3dConfig.AreaResolveEnabled
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Occlusion Culling Enabled", &occlusionCullingEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Sky Box / Atmos. Enabled", &skyBoxEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Mapping Enabled", &lightMappingEnabled) || renderer3dEdited
@@ -6524,6 +6525,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             renderer3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fxaa Reduce Min Divisor", &fxaaReduceMinDivisor) || renderer3dEdited
             renderer3dEdited <- ImGui.InputFloat (ImGui.LabelLeft "Fxaa Reduce Mul Divisor", &fxaaReduceMulDivisor) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
+            renderer3dEdited <-
+                ImGui.Checkbox (ImGui.LabelLeft "Area Resolve Enabled", &areaResolveEnabled) || renderer3dEdited
+            if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                ImGui.Text "Resolve supersampled scenes in linear light without changing resolution."
+                ImGui.EndTooltip ()
             if renderer3dEdited then
                 let renderer3dConfig =
                     { OcclusionCullingEnabled = occlusionCullingEnabled
@@ -6553,7 +6559,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                       FxaaSpanMax = fxaaSpanMax
                       FxaaReduceMinDivisor = fxaaReduceMinDivisor
                       FxaaReduceMulDivisor = fxaaReduceMulDivisor
-                      ChromaticAberrationEnabled = chromaticAberrationEnabled }
+                      ChromaticAberrationEnabled = chromaticAberrationEnabled
+                      AreaResolveEnabled = areaResolveEnabled }
                 World.enqueueRenderMessage3d (ConfigureRenderer3d renderer3dConfig) world
         ImGui.End ()
 
