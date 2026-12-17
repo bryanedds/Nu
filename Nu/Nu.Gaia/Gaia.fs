@@ -3493,7 +3493,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             getAssetMetadata args), false)
          (McpTool.make<McpArguments.ReadLog> "read_log" "Read Gaia's log since a cursor, getting a cursor to read on from." McpRead (fun args _ ->
             McpText (getLogSince (Option.defaultValue 0L args.Cursor) + "\n[Cursor: " + string LogCharactersTotal + "]")), false)
-         (McpTool.make<unit> "get_metrics" "Get the frame rate, draw counts and the last frame's timings, as Gaia's Metrics and Gpu Timings windows show them." McpRead (fun () world ->
+         (McpTool.make<unit> "get_metrics" "Get the frame rate averaged over the last second and the draw counts and timings of single recent frames, as Gaia's Metrics and Gpu Timings windows show them. Calls sent together run in the same frame, so this reads frames from before any change sent with it, and repeated reads in one frame match. Draw counts trail the frame the call runs in by a frame or two and gpu timings by a few, so after a change, step several frames before reading, and compare readings taken in separate frames." McpRead (fun () world ->
             McpText (getMetrics world)), false)
          (McpTool.make<McpArguments.CaptureViewport> "capture_viewport" "Capture the viewport, or the whole window, as a PNG image." McpRead (fun args world ->
             captureViewport args world), false)

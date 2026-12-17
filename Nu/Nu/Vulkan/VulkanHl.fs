@@ -412,11 +412,15 @@ module Hl =
     let mutable private GpuTimingsLock = obj ()
     let mutable private GpuTimings : GpuTiming array = [||]
 
-    // draw counters
+    // draw counters, running for the frame being rendered and latched for the last frame rendered so that they can be
+    // read from another thread without catching a frame partway through
     let mutable private DrawCountersLock = obj ()
     let mutable private DrawInstanceCount = 0
+    let mutable private DrawInstanceCountLast = 0
     let mutable private DrawCallCount = 0
+    let mutable private DrawCallCountLast = 0
     let mutable private DrawScopeCount = 0
+    let mutable private DrawScopeCountLast = 0
 
     /// Check the given Vulkan operation result, logging on non-Success.
     let check (result : VkResult) =
@@ -523,24 +527,27 @@ module Hl =
     let getGpuTimings () =
         lock GpuTimingsLock (fun () -> GpuTimings)
 
-    /// Reset the running counts of draw events.
+    /// Reset the running counts of draw events, latching them as the counts of the last frame rendered.
     let resetDrawCounters () =
         lock DrawCountersLock (fun () ->
+            DrawInstanceCountLast <- DrawInstanceCount
+            DrawCallCountLast <- DrawCallCount
+            DrawScopeCountLast <- DrawScopeCount
             DrawInstanceCount <- 0
             DrawCallCount <- 0
             DrawScopeCount <- 0)
 
-    /// Get the running number of draw scopes.
+    /// Get the number of draw scopes of the last frame rendered.
     let getDrawScopeCount () =
-        lock DrawCountersLock (fun () -> DrawScopeCount)
+        lock DrawCountersLock (fun () -> DrawScopeCountLast)
 
-    /// Get the running number of draw calls.
+    /// Get the number of draw calls of the last frame rendered.
     let getDrawCallCount () =
-        lock DrawCountersLock (fun () -> DrawCallCount)
+        lock DrawCountersLock (fun () -> DrawCallCountLast)
 
-    /// Get the running number of draw calls.
+    /// Get the number of draw instances of the last frame rendered.
     let getDrawInstanceCount () =
-        lock DrawCountersLock (fun () -> DrawInstanceCount)
+        lock DrawCountersLock (fun () -> DrawInstanceCountLast)
 
     /// Determine whether format is supported for use as an attachment.
     let supportsAttachment vkPhysicalDevice format =
