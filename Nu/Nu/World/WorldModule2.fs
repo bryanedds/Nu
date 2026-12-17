@@ -2288,22 +2288,23 @@ module WorldModule2 =
                                                                     World.clearEditDeferrals world
                                                                     world.Timers.ImGuiTimer.Stop ()
 
-                                                                    // compute window properties
-                                                                    let windowProperties =
-                                                                        match World.tryGetWindowProperties world with
-                                                                        | Some windowProperties -> windowProperties
-                                                                        | None -> WindowProperties.empty
-
                                                                     // ensure window viewport is sensible before
                                                                     // rendering since SDL's window resize callback can
-                                                                    // come in a frame late
-                                                                    if  windowProperties.WidthPixels < world.WindowViewport.Bounds.Width ||
-                                                                        windowProperties.HeightPixels < world.WindowViewport.Bounds.Height ||
-                                                                        world.WindowViewport.Inner.Width > world.WindowViewport.Bounds.Width ||
-                                                                        world.WindowViewport.Inner.Height > world.WindowViewport.Bounds.Height ||
-                                                                        world.WindowViewport.Bounds.Width > world.WindowViewport.Outer.Width ||
-                                                                        world.WindowViewport.Bounds.Height > world.WindowViewport.Outer.Height then
-                                                                        World.processWindowResize world
+                                                                    // come in a frame late, computing the window
+                                                                    // properties again since the resize may change the
+                                                                    // window's size, which the renderer sizes its
+                                                                    // resolve texture by to fit the viewport
+                                                                    let windowProperties =
+                                                                        let windowProperties = Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
+                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Bounds.Width ||
+                                                                            windowProperties.HeightPixels < world.WindowViewport.Bounds.Height ||
+                                                                            world.WindowViewport.Inner.Width > world.WindowViewport.Bounds.Width ||
+                                                                            world.WindowViewport.Inner.Height > world.WindowViewport.Bounds.Height ||
+                                                                            world.WindowViewport.Bounds.Width > world.WindowViewport.Outer.Width ||
+                                                                            world.WindowViewport.Bounds.Height > world.WindowViewport.Outer.Height then
+                                                                            World.processWindowResize world
+                                                                            Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
+                                                                        else windowProperties
 
                                                                     // process rendering (2/2)
                                                                     rendererProcess.SubmitMessages
