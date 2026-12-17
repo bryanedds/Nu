@@ -944,6 +944,11 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                             characterCollisionMask &&& body2UserData.BodyCollisionCategories <> 0UL
                     | (false, _) -> true))
 
+            // see dynamic bodies as moving only linearly so the character isn't carried by their spin, which otherwise feeds
+            // back into them as the character pushes them, as with a ball rolling underfoot
+            character.add_OnAdjustBodyVelocity (CharacterVirtual.AdjustBodyVelocityHandler (fun _ body2 _ angularVelocity ->
+                if body2.IsDynamic then angularVelocity <- v3Zero))
+
             // create character contact add events
             character.add_OnCharacterContactAdded (CharacterVirtual.CharacterContactAddedPersistedHandler (fun character contact _ ->
                 let character2ID = contact.CharacterIDB
