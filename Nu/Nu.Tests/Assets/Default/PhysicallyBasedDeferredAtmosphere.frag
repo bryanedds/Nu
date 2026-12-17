@@ -17,6 +17,7 @@ const vec2 TRANSMITTANCE_RESOLUTION = vec2(256.0, 64.0);
 const vec2 MULTI_SCATTERING_RESOLUTION = vec2(32.0, 32.0);
 const int SKY_STEPS = 32;
 const int AERIAL_STEPS = 16;
+const float AERIAL_STEP_LENGTH = 0.25; // in kilometers, preferred where steps are below their max
 const float SUN_RADIANCE_MAX = 32000.0; // keeps the sun's disc within half-float range
 const float STAR_CELLS = 220.0; // cells across the star field, each holding at most one star
 const float EYE_ALTITUDE_MIN = 0.0001; // keeps the eye above the ground, in kilometers
@@ -356,7 +357,7 @@ void main()
     float sunMiePhase = miePhase(sunCos, atmosphere.mieAsymmetry);
     float moonRayleighPhase = rayleighPhase(moonCos);
     float moonMiePhase = miePhase(moonCos, atmosphere.mieAsymmetry);
-    int steps = scene ? AERIAL_STEPS : SKY_STEPS;
+    int steps = scene ? clamp(int(ceil(distanceMax / AERIAL_STEP_LENGTH)), 1, AERIAL_STEPS) : SKY_STEPS;
     float stepLength = distanceMax / float(steps);
     vec3 luminance = vec3(0.0);
     vec3 throughput = vec3(1.0);

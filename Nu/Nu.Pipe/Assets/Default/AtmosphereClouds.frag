@@ -218,7 +218,15 @@ vec4 sampleCloudNoise(vec3 position, float lod)
     return textureLod(sampler3D(cloudNoiseTexture, cloudSampler), position, lod);
 }
 
-float sampleCloudDensity(vec2 horizontal, float altitude, float lod, bool detailed)
+float sampleCloudCoverage(vec2 horizontal)
+{
+    // the coverage varying across the sky with a large-scale noise, slowly enough to be shared by nearby samples
+    vec2 drifted = horizontal + atmosphere.cloudOffset.xz;
+    float weather = valueNoise(vec3(drifted / (atmosphere.cloudScale * 2.0), 0.5));
+    return clamp(atmosphere.cloudCoverage + (weather - 0.5) * 0.4, 0.0, 1.0);
+}
+
+float sampleCloudDensity(vec2 horizontal, float altitude, float coverage, float lod, bool detailed)
 {
     // the cloud layer's density as a fraction of cloudDensity at a horizontal position and altitude in kilometers,
     // with Perlin-Worley noise for shapes, a large-scale noise varying coverage across the sky, a height profile giving
@@ -227,8 +235,6 @@ float sampleCloudDensity(vec2 horizontal, float altitude, float lod, bool detail
     if (layer <= 0.0 || layer >= 1.0) return 0.0;
     float profile = smoothstep(0.0, 0.07, layer) * smoothstep(1.0, 0.35, layer);
     vec2 drifted = horizontal + atmosphere.cloudOffset.xz;
-    float weather = valueNoise(vec3(drifted / (atmosphere.cloudScale * 2.0), 0.5));
-    float coverage = clamp(atmosphere.cloudCoverage + (weather - 0.5) * 0.4, 0.0, 1.0);
     vec3 position = vec3(drifted.x, altitude + atmosphere.cloudOffset.y, drifted.y) / atmosphere.cloudScale;
     vec4 noise = sampleCloudNoise(position, lod);
     float lowFrequencyFbm = noise.g * 0.625 + noise.b * 0.25 + noise.a * 0.125;
@@ -321,7 +327,8 @@ void computeClouds(
         float altitude = groundOffset / (positionRadius + groundRadius);
         float lod = log2(max(distance * pixelAngle / texelLength, 1.0));
         float fade = 1.0 - smoothstep(CLOUD_DISTANCE_MAX * 0.6, CLOUD_DISTANCE_MAX, distance);
-        float density = sampleCloudDensity(position.xz + eyeHorizontal, altitude, lod, true) * fade;
+        float coverage = sampleCloudCoverage(position.xz + eyeHorizontal);
+        float density = sampleCloudDensity(position.xz + eyeHorizontal, altitude, coverage, lod, true) * fade;
         if (density <= 0.0) continue;
         float extinction = density * atmosphere.cloudDensity;
 
@@ -336,7 +343,7 @@ void computeClouds(
             vec3 lightPosition = position + lightDirection * sampleDistance;
             float lightGroundOffset = groundOffset + sampleDistance * (2.0 * positionLightB + sampleDistance);
             float lightAltitude = lightGroundOffset / (sqrt(groundRadius * groundRadius + lightGroundOffset) + groundRadius);
-            float lightDensity = sampleCloudDensity(lightPosition.xz + eyeHorizontal, lightAltitude, lod + float(j), false);
+            float lightDensity = sampleCloudDensity(lightPosition.xz + eyeHorizontal, lightAltitude, coverage, lod + float(j), false);
             opticalDepth += lightDensity * atmosphere.cloudDensity * lightStepLength;
             lightDistance += lightStepLength;
             lightStepLength *= CLOUD_LIGHT_STEP_GROWTH;
@@ -393,7 +400,7 @@ void computeClouds(
                     float sourceAltitudeSample = length(sourcePosition) - groundRadius;
                     bool detailed = j < LIGHTNING_LIGHT_STEPS_DETAILED;
                     vec2 sourceHorizontalSample = sourcePosition.xz + eyeHorizontal;
-                    float sourceDensity = sampleCloudDensity(sourceHorizontalSample, sourceAltitudeSample, lod + float(j), detailed);
+                    float sourceDensity = sampleCloudDensity(sourceHorizontalSample, sourceAltitudeSample, coverage, lod + float(j), detailed);
                     sourceOpticalDepth += sourceDensity * atmosphere.cloudDensity * stepLengthClamped;
                     sourceMarched += stepLengthClamped;
                     sourceStepLength *= LIGHTNING_LIGHT_STEP_GROWTH;
@@ -413,12 +420,12 @@ void computeClouds(
 
                 // add the rim, finding the cloud's surface from how its density changes around the sample
                 vec2 rimHorizontal = position.xz + eyeHorizontal;
-                float rimDensity = sampleCloudDensity(rimHorizontal, altitude, lod + 1.0, false);
+                float rimDensity = sampleCloudDensity(rimHorizontal, altitude, coverage, lod + 1.0, false);
                 float rimStep = LIGHTNING_RIM_GRADIENT_STEP;
                 vec3 rimGradient =
-                    vec3(sampleCloudDensity(rimHorizontal + vec2(rimStep, 0.0), altitude, lod + 1.0, false) - rimDensity,
-                         sampleCloudDensity(rimHorizontal, altitude + rimStep, lod + 1.0, false) - rimDensity,
-                         sampleCloudDensity(rimHorizontal + vec2(0.0, rimStep), altitude, lod + 1.0, false) - rimDensity) /
+                    vec3(sampleCloudDensity(rimHorizontal + vec2(rimStep, 0.0), altitude, coverage, lod + 1.0, false) - rimDensity,
+                         sampleCloudDensity(rimHorizontal, altitude + rimStep, coverage, lod + 1.0, false) - rimDensity,
+                         sampleCloudDensity(rimHorizontal + vec2(0.0, rimStep), altitude, coverage, lod + 1.0, false) - rimDensity) /
                     rimStep;
                 float rimGradientLength = length(rimGradient);
                 if (rimGradientLength > LIGHTNING_RIM_GRADIENT_MIN)
