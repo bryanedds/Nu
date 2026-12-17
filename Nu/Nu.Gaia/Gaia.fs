@@ -4720,6 +4720,24 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                 | Some property when (property.PropertyValue :? BodyType) -> (property.PropertyValue :?> BodyType) = Vehicle
                                 | Some _ | None -> true
                             | _ -> true
+                        | nameof Entity.AttenuationLinear
+                        | nameof Entity.AttenuationQuadratic
+                        | nameof Entity.AutoAttenuate ->
+                            match simulant with
+                            | :? Entity as entity ->
+                                match entity.TryGetProperty (nameof Entity.LightType) world with
+                                | Some property when (property.PropertyValue :? LightType) -> (property.PropertyValue :?> LightType).IsLocalLight
+                                | Some _ | None -> true
+                            | _ -> true
+                        | nameof Entity.Terrain
+                        | nameof Entity.VariantName
+                        | nameof Entity.VistaShadowsStale ->
+                            match simulant with
+                            | :? Entity as entity ->
+                                match entity.TryGetProperty (nameof Entity.LightType) world with
+                                | Some property when (property.PropertyValue :? LightType) -> (property.PropertyValue :?> LightType).IsCascadedLight
+                                | Some _ | None -> true
+                            | _ -> true
                         | _ -> true)
                     |> Seq.sortBy (fun pd ->
                         match pd.PropertyName with

@@ -3513,7 +3513,7 @@ type Light3dFacet () =
     override this.Edit (op, entity, world) =
         match op with
         | AppendProperties ap ->
-            if ImGuiNET.ImGui.Button "Normalize Attenutation" then
+            if (entity.GetLightType world).IsLocalLight && ImGuiNET.ImGui.Button "Normalize Attenutation" then
                 ap.EditContext.Snapshot NormalizeAttenuation world
                 entity.NormalizeAttenuation world
             if (entity.GetLightType world).IsCascadedLight && ImGuiNET.ImGui.Button "Rerender Vista Shadows" then
