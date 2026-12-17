@@ -294,6 +294,9 @@ type BlockBody2dDispatcher () =
         [typeof<RigidBodyFacet>
          typeof<StaticSpriteFacet>]
 
+    static member Properties =
+        [define Entity.StaticImage Assets.Default.Box]
+
 /// Gives an entity the base behavior of a 2d box body using Dynamic physics.
 type BoxBody2dDispatcher () =
     inherit Entity2dDispatcher (true, false, false)
@@ -305,7 +308,8 @@ type BoxBody2dDispatcher () =
     static member Properties =
         [define Entity.MountOpt None
          define Entity.BodyType Dynamic
-         define Entity.BodyShape (BoxShape { Size = v3One; TransformOpt = None; PropertiesOpt = None })]
+         define Entity.BodyShape (BoxShape { Size = v3One; TransformOpt = None; PropertiesOpt = None })
+         define Entity.StaticImage Assets.Default.Box]
 
 /// Gives an entity the base behavior of a 2d orb body using Static physics.
 type OrbBody2dDispatcher () =
@@ -1431,6 +1435,9 @@ type BlockBody3dDispatcher () =
          typeof<StaticModelFacet>
          typeof<NavBodyFacet>]
 
+    static member Properties =
+        [define Entity.StaticModel Assets.Default.BoxModel]
+
 /// Gives an entity the base behavior of a 3d box body using Dynamic physics.
 type BoxBody3dDispatcher () =
     inherit Entity3dDispatcher (true, false, false)
@@ -1442,7 +1449,8 @@ type BoxBody3dDispatcher () =
 
     static member Properties =
         [define Entity.MountOpt None
-         define Entity.BodyType Dynamic]
+         define Entity.BodyType Dynamic
+         define Entity.StaticModel Assets.Default.BoxModel]
 
 /// Gives an entity the base behavior of a 3d orb body using Static physics.
 type OrbBody3dDispatcher () =
