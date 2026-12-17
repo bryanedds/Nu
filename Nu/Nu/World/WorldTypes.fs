@@ -275,6 +275,7 @@ and NavId =
 and Nav3dBody =
     | StaticModelNavBody of StaticModel AssetTag
     | StaticModelSurfaceNavBody of StaticModel AssetTag * int
+    | StaticModelInstancesNavBody of StaticModel AssetTag * int Set * Matrix4x4 array // surface indices, instances
     | HeightMapNavBody of HeightMap
 
 /// Represents 3d navigation capabilies for a screen.

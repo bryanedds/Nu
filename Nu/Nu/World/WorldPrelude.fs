@@ -77,7 +77,8 @@ type RunMode =
 
 /// Configure the construction of 3d navigation meshes.
 type [<SymbolicExpansion>] Nav3dConfig =
-    { CellSize : single
+    { Bounds : Box3 // the box within which navigation is built
+      CellSize : single
       CellHeight : single
       AgentHeight : single
       AgentRadius : single
@@ -97,7 +98,8 @@ type [<SymbolicExpansion>] Nav3dConfig =
 
     /// The default 3d navigation configuration.
     static member val defaultConfig =
-        { CellSize = 0.1f
+        { Bounds = box3 (v3Dup -32.0f) (v3Dup 64.0f)
+          CellSize = 0.1f
           CellHeight = 0.1f
           AgentHeight = 1.5f
           AgentRadius = 0.3f

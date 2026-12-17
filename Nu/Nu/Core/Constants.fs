@@ -573,7 +573,6 @@ module Physics =
 [<RequireQualifiedAccess>]
 module Nav =
     
-    let [<Literal>] Bounds3dMagnitudeMax = 256.0f
     let [<Literal>] Mesh3dRenderAlpha = 0.35f // the opacity of a nav mesh's triangles as they're rendered.
     let [<Literal>] Mesh3dBorderRenderAlpha = 0.85f // the opacity of a nav mesh's borders as they're rendered.
     let [<Literal>] Mesh3dBorderRenderWidth = 2.0f // the width in pixels of a nav mesh's borders as they're rendered.

@@ -1,6 +1,6 @@
-# Test tree generated for Terra Firma foliage. Base at y = 0, height 1. One surface using TreeAlbedo.
+# Test tree generated for Terra Firma foliage. Base at y = 0, height 1. Two surfaces using TreeAlbedo: 0 is the trunk, 1 the canopy.
 mtllib Tree.mtl
-o Tree
+o Trunk
 v 0.00000 0.00091 -0.05748 0.7523 0.7523 0.7523
 v -0.02874 0.00224 -0.04982 0.7556 0.7556 0.7556
 v -0.04978 0.00373 -0.02880 0.7593 0.7593 0.7593
@@ -6396,6 +6396,9 @@ f 76/76/76 77/77/77 89/89/89
 f 77/77/77 90/90/90 89/89/89
 f 77/77/77 78/78/78 90/90/90
 f 78/78/78 91/91/91 90/90/90
+o Canopy
+usemtl Tree
+s off
 f 92/92/92 93/93/93 101/101/101
 f 93/93/93 102/102/102 101/101/101
 f 93/93/93 94/94/94 102/102/102
