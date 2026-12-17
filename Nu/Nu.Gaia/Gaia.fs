@@ -757,32 +757,37 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     with exn -> Log.warn ("Failed to delete cache file '" + filePath + "' due to: " + scstring exn)
             | None -> ()
 
+    let private duplicateEntity propagate entityNameOpt (parent : Simulant) (entity : Entity) world =
+        let entityDescriptor = World.writeEntity false false EntityDescriptor.empty entity world
+        let entityName =
+            match entityNameOpt with
+            | Some entityName -> entityName
+            | None -> World.generateEntitySequentialName entityDescriptor.EntityDispatcherName entity.Group world
+        let duplicate = World.readEntity false false entityDescriptor (Some entityName) parent world
+        if not propagate then
+            duplicate.SetPropagationSourceOpt None world
+        elif Option.isNone (duplicate.GetPropagationSourceOpt world) then
+            duplicate.SetPropagationSourceOpt (Some entity) world
+        let rec getDescendantPairs source entity world =
+            [for child in World.getEntityChildren entity world do
+                let childSource = source / child.Name
+                yield (childSource, child)
+                yield! getDescendantPairs childSource child world]
+        for (descendantSource, descendantDuplicate) in getDescendantPairs entity duplicate world do
+            if descendantDuplicate.GetExists world then
+                descendantDuplicate.SetPropagatedDescriptorOpt None world
+                if descendantSource.GetExists world && descendantSource.HasPropagationTargets world then
+                    descendantDuplicate.SetPropagationSourceOpt (Some descendantSource) world
+        if duplicate.Has<Freezer3dFacet> world then duplicate.SetFrozen false world
+        duplicate
+
     let private duplicateEntities propagate (parentOpt : Simulant option) (entities : Entity list) world =
         [for entity in entities do
-            let entityDescriptor = World.writeEntity false false EntityDescriptor.empty entity world
-            let dispatcherName = entityDescriptor.EntityDispatcherName
-            let entityName = World.generateEntitySequentialName dispatcherName entity.Group world
             let parent =
                 match parentOpt with
                 | Some parent -> parent
                 | None -> NewEntityParentOpt |> Option.map cast<Simulant> |> Option.defaultValue entity.Group
-            let duplicate = World.readEntity false false entityDescriptor (Some entityName) parent world
-            if not propagate then
-                duplicate.SetPropagationSourceOpt None world
-            elif Option.isNone (duplicate.GetPropagationSourceOpt world) then
-                duplicate.SetPropagationSourceOpt (Some entity) world
-            let rec getDescendantPairs source entity world =
-                [for child in World.getEntityChildren entity world do
-                    let childSource = source / child.Name
-                    yield (childSource, child)
-                    yield! getDescendantPairs childSource child world]
-            for (descendantSource, descendantDuplicate) in getDescendantPairs entity duplicate world do
-                if descendantDuplicate.GetExists world then
-                    descendantDuplicate.SetPropagatedDescriptorOpt None world
-                    if descendantSource.GetExists world && descendantSource.HasPropagationTargets world then
-                        descendantDuplicate.SetPropagationSourceOpt (Some descendantSource) world
-            if duplicate.Has<Freezer3dFacet> world then duplicate.SetFrozen false world
-            (entity, duplicate)]
+            (entity, duplicateEntity propagate None parent entity world)]
 
     let private getReplacement (entity : Entity) (replacements : (Entity * Entity) list) =
         replacements
@@ -2244,53 +2249,100 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         | None -> Left ("'" + getAddressStr simulant + "' has no property '" + propertyName + "'.")
 
     let private tryCreateEntityOfCreation (creation : McpArguments.EntityCreation) world =
-        if (World.getEntityDispatchers world).ContainsKey creation.Dispatcher then
-            let parentEir =
-                match creation.Parent with
-                | Some address -> tryDeriveSimulant address world
-                | None -> Right (SelectedGroup :> Simulant)
-            match parentEir with
-            | Right parent ->
-                let groupOpt =
+        let sourceEir =
+            match (creation.Dispatcher, creation.Template) with
+            | (Some dispatcherName, None) ->
+                if (World.getEntityDispatchers world).ContainsKey dispatcherName
+                then Right (Left dispatcherName)
+                else Left ("No entity dispatcher '" + dispatcherName + "' exists; list_dispatchers lists them.")
+            | (None, Some templateAddress) -> tryDeriveEntity templateAddress world |> Either.mapRight Right
+            | (Some _, Some _) | (None, None) -> Left "Give either a dispatcher or a template."
+        let parentEir =
+            match creation.Parent with
+            | Some address -> tryDeriveSimulant address world
+            | None -> Right (SelectedGroup :> Simulant)
+        let rotationOptEir =
+            match (creation.Rotation, creation.Turns) with
+            | (Some _, Some _) -> Left "Give either a rotation or turns, not both."
+            | (Some rotation, None) -> Right (Some rotation.Normalized)
+            | (None, Some turns) ->
+                if List.forall (fun (turn : McpArguments.Turn) -> turn.Axis.MagnitudeSquared > 0.0f) turns then
+                    turns
+                    |> List.fold (fun rotation (turn : McpArguments.Turn) ->
+                        Quaternion.Concatenate (rotation, Quaternion.CreateFromAxisAngle (turn.Axis.Normalized, turn.Angle))) // the turn after the rotation
+                        quatIdentity
+                    |> Some
+                    |> Right
+                else Left "A turn's axis can't be zero."
+            | (None, None) -> Right None
+        match (sourceEir, parentEir, rotationOptEir) with
+        | (Right source, Right parent, Right rotationOpt) ->
+            let groupOpt =
+                match parent with
+                | :? Entity as entity -> Some entity.Group
+                | :? Group as group -> Some group
+                | _ -> None
+            match groupOpt with
+            | Some group ->
+                let name =
+                    match (creation.Name, source) with
+                    | (Some name, _) -> name
+                    | (None, Left dispatcherName) -> World.generateEntitySequentialName dispatcherName group world
+                    | (None, Right template) -> World.generateEntitySequentialName (getDispatcherName template world) group world
+                let surnames =
                     match parent with
-                    | :? Entity as entity -> Some entity.Group
-                    | :? Group as group -> Some group
-                    | _ -> None
-                match groupOpt with
-                | Some group ->
-                    let name =
-                        match creation.Name with
-                        | Some name -> name
-                        | None -> World.generateEntitySequentialName creation.Dispatcher group world
-                    let surnames =
-                        match parent with
-                        | :? Entity as parent -> Array.add name parent.Surnames
-                        | _ -> [|name|]
-                    if String.IsNullOrEmpty name || not (Address.validateIdentifierName name) || name.Contains '"' then
-                        Left ("'" + name + "' isn't a valid entity name.")
-                    elif (Nu.Entity (Array.append group.GroupAddress.Names surnames)).GetExists world then
-                        Left ("An entity named '" + name + "' already exists there.")
-                    else
-                        let overlayNameDescriptor =
-                            match creation.Overlay with
-                            | Some "" -> NoOverlay
-                            | Some overlayName -> ExplicitOverlay overlayName
-                            | None -> DefaultOverlay
-                        let entity = World.createEntity7 false creation.Dispatcher (Some Address.parent) overlayNameDescriptor (Some surnames) group world
-                        if entity.Has<LightProbeFacet> world then // cache when the group has a file
-                            entity.SetGroupFilePathOpt (tryGetGroupFilePath group) world
-                        inductEntity false entity world
-                        let errors =
-                            [for property in Option.defaultValue [] creation.Properties do
-                                match trySetPropertyValueStr property.PropertyName property.Value entity world with
-                                | Right () -> ()
-                                | Left error -> error]
-                        match errors with
-                        | [] -> Right entity
-                        | _ :: _ -> Left (String.join "\n" errors)
-                | None -> Left ("'" + getAddressStr parent + "' is neither a group nor an entity.")
-            | Left error -> Left error
-        else Left ("No entity dispatcher '" + creation.Dispatcher + "' exists; list_dispatchers lists them.")
+                    | :? Entity as parent -> Array.add name parent.Surnames
+                    | _ -> [|name|]
+                if String.IsNullOrEmpty name || not (Address.validateIdentifierName name) || name.Contains '"' then
+                    Left ("'" + name + "' isn't a valid entity name.")
+                elif (Nu.Entity (Array.append group.GroupAddress.Names surnames)).GetExists world then
+                    Left ("An entity named '" + name + "' already exists there.")
+                else
+
+                    // create the entity from its dispatcher, placed as gaia places new entities, or copy its template
+                    let entity =
+                        match source with
+                        | Left dispatcherName ->
+                            let overlayNameDescriptor =
+                                match creation.Overlay with
+                                | Some "" -> NoOverlay
+                                | Some overlayName -> ExplicitOverlay overlayName
+                                | None -> DefaultOverlay
+                            let entity = World.createEntity7 false dispatcherName (Some Address.parent) overlayNameDescriptor (Some surnames) group world
+                            if entity.Has<LightProbeFacet> world then // cache when the group has a file
+                                entity.SetGroupFilePathOpt (tryGetGroupFilePath group) world
+                            inductEntity false entity world
+                            entity
+                        | Right template ->
+                            let entity = duplicateEntity false (Some name) parent template world
+                            prepareCopiedCachingEntities [entity] world
+                            if  entity.Surnames.Length > 1 &&
+                                Option.isNone (entity.GetMountOpt world) &&
+                                World.getEntityAllowedToMount entity world then
+                                entity.SetMountOptWithAdjustment true (Some Address.parent) world
+                            entity
+
+                    // place the entity relative to what it's mounted to, if anything
+                    let mounted = Option.isSome (entity.GetMountOpt world)
+                    match creation.Position with
+                    | Some position -> if mounted then entity.SetPositionLocal position world else entity.SetPosition position world
+                    | None -> ()
+                    match rotationOpt with
+                    | Some rotation -> if mounted then entity.SetRotationLocal rotation world else entity.SetRotation rotation world
+                    | None -> ()
+
+                    // set the given properties
+                    let errors =
+                        [for property in Option.defaultValue [] creation.Properties do
+                            match trySetPropertyValueStr property.PropertyName property.Value entity world with
+                            | Right () -> ()
+                            | Left error -> error]
+                    match errors with
+                    | [] -> Right entity
+                    | _ :: _ -> Left (String.join "\n" errors)
+
+            | None -> Left ("'" + getAddressStr parent + "' is neither a group nor an entity.")
+        | (Left error, _, _) | (_, Left error, _) | (_, _, Left error) -> Left error
 
     let private tryDeleteEntities addresses wipePropagationTargetsOpt world =
         match tryDeriveEntities addresses world with
@@ -3410,7 +3462,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | Left error -> McpError error), true)
          (McpTool.make<McpArguments.Edits> "apply_edits" "Create entities, set properties and delete entities as one undo step, applying none if any fails." McpWrite (fun args world ->
             applyEdits args world), true)
-         (McpTool.make<McpArguments.EntityCreation> "create_entity" "Create an entity from a dispatcher, placed as Gaia places new entities, with optional properties." McpWrite (fun args world ->
+         (McpTool.make<McpArguments.EntityCreation> "create_entity" "Create an entity from a dispatcher or by copying a template entity with its children, optionally at a position and rotation (a quaternion or turns about axes) relative to the parent entity it's mounted to, and with properties set." McpWrite (fun args world ->
             match tryCreateEntityOfCreation args world with
             | Right entity ->
                 selectEntities false (Set.singleton entity) world
@@ -3618,11 +3670,23 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
          (McpTool.make<unit> "frame_selection" "Move the eye to look at the selected entities." McpWrite (fun () world ->
             frameEntities (List.ofSeq SelectedEntities) world
             McpText ("Eye 3d center: " + scstring world.Eye3dCenter + ", eye 2d center: " + scstring world.Eye2dCenter + ".")), false)
-         (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and rotation." McpWrite (fun args world ->
-            match args.Center2d with Some center -> World.setEye2dCenter center world | None -> ()
-            match args.Center3d with Some center -> World.setEye3dCenter center world | None -> ()
-            match args.Rotation3d with Some rotation -> World.setEye3dRotation rotation world | None -> ()
-            McpText "Set the eye."), false)
+         (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and either its rotation or a point for it to face." McpWrite (fun args world ->
+            match (args.Rotation3d, args.LookAt3d) with
+            | (Some _, Some _) -> McpError "Give either a 3d rotation or a point to face, not both."
+            | (_, _) ->
+                match args.Center2d with Some center -> World.setEye2dCenter center world | None -> ()
+                match args.Center3d with Some center -> World.setEye3dCenter center world | None -> ()
+                match args.Rotation3d with Some rotation -> World.setEye3dRotation rotation world | None -> ()
+                match args.LookAt3d with
+                | Some target ->
+                    let direction = target - world.Eye3dCenter
+                    if direction.MagnitudeSquared > 0.0f then
+                        let direction = direction.Normalized
+                        let pitch = MathF.Asin (Math.Clamp (direction.Y, -1.0f, 1.0f))
+                        let yaw = MathF.Atan2 (-direction.X, -direction.Z) // the eye's unrotated forward being -z
+                        World.setEye3dRotation (v3 pitch yaw 0.0f).YawPitchRoll world
+                | None -> ()
+                McpText "Set the eye."), false)
          (McpTool.make<McpArguments.SetTimeAdvancing> "set_time_advancing" "Advance or halt time, as Gaia's Advance and Halt buttons do." McpWrite (fun args world ->
             if world.TimeAdvancing <> args.Advancing then toggleTimeAdvancing world
             McpFrameEnded <- true // NOTE: time advancing changes at the frame's end, so later calls await the next.

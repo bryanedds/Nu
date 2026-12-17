@@ -68,13 +68,22 @@ module McpArguments =
         { [<Description "The property's name.">] PropertyName : string
           [<Description "The property's value in Nu symbolic text, as get_property gives it.">] Value : string }
 
+    /// A turn about an axis given to an MCP tool.
+    type Turn =
+        { [<Description "The axis to turn about as [x y z], which needn't be normalized.">] Axis : Vector3
+          [<Description "The angle to turn by in radians, counterclockwise when looking down the axis toward its origin.">] Angle : single }
+
     /// The arguments of an MCP tool that creates an entity.
     type EntityCreation =
-        { [<Description "The entity dispatcher's name, as list_dispatchers gives it.">] Dispatcher : string
+        { [<Description "The entity dispatcher's name, as list_dispatchers gives it; give this or a template.">] Dispatcher : string option
+          [<Description "The address of an entity to copy with its children, as a template; give this or a dispatcher.">] Template : string option
           [<Description "The entity's name; one is generated when absent.">] Name : string option
-          [<Description "The address of the group or entity to create it in; the selected group when absent.">] Parent : string option
-          [<Description "The overlay's name; the dispatcher's default overlay when absent, none when empty.">] Overlay : string option
-          [<Description "Properties to set on the entity once it's created.">] Properties : PropertyValue list option }
+          [<Description "The address of the group or entity to create it in, mounted to an entity; the selected group when absent.">] Parent : string option
+          [<Description "The overlay's name for a dispatcher; the dispatcher's default overlay when absent, none when empty.">] Overlay : string option
+          [<Description "The position in meters, relative to the parent entity when created in one; when absent, a dispatcher's entity is placed in front of the eye and a template's copy keeps the template's position.">] Position : Vector3 option
+          [<Description "The rotation as a quaternion [x y z w], relative to the parent entity when created in one; when absent along with turns, a dispatcher's entity is unrotated and a template's copy keeps the template's rotation.">] Rotation : Quaternion option
+          [<Description "Turns to build the rotation from instead of a quaternion, each about a fixed axis, relative to the parent entity when created in one, applied in order.">] Turns : Turn list option
+          [<Description "Properties to set on the entity once it's created and placed, overriding the above.">] Properties : PropertyValue list option }
 
     /// The arguments of an MCP tool that applies several edits as one undo step.
     type Edits =
@@ -217,7 +226,8 @@ module McpArguments =
     type SetEye =
         { [<Description "The 2d eye's center.">] Center2d : Vector2 option
           [<Description "The 3d eye's center in meters.">] Center3d : Vector3 option
-          [<Description "The 3d eye's rotation.">] Rotation3d : Quaternion option }
+          [<Description "The 3d eye's rotation.">] Rotation3d : Quaternion option
+          [<Description "A point in meters for the 3d eye to face, upright, from its center; instead of a rotation.">] LookAt3d : Vector3 option }
 
     /// The arguments of an MCP tool that sets whether time advances.
     type SetTimeAdvancing =
