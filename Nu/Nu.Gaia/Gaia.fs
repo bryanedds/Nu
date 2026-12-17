@@ -3184,6 +3184,16 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         | Some (_, entity) -> McpText (getAddressStr entity + " [" + getDispatcherName entity world + "]")
         | None -> McpText ("No entity of the selected group (" + getAddressStr SelectedGroup + ") is at that position.")
 
+    let private getMetadataKind metadata =
+        match metadata with
+        | RawMetadata -> "Raw"
+        | TextureMetadata _ -> "Image"
+        | TileMapMetadata _ -> "TileMap"
+        | StaticModelMetadata _ -> "StaticModel"
+        | AnimatedModelMetadata _ -> "AnimatedModel"
+        | SoundMetadata -> "Sound"
+        | SongMetadata -> "Song"
+
     let private listAssets (args : McpArguments.ListAssets) =
         let packages = Metadata.getMetadataPackagesLoaded () |> Array.sortWith (fun a b -> String.Compare (a.Key, b.Key, true))
         match args.PackageName with
@@ -3192,21 +3202,50 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | Some package ->
                 package.Value
                 |> Array.sortWith (fun a b -> String.Compare (a.Key, b.Key, true))
-                |> Array.map (fun assetEntry ->
-                    let kind =
-                        match __c assetEntry.Value with
-                        | RawMetadata -> "Raw"
-                        | TextureMetadata _ -> "Image"
-                        | TileMapMetadata _ -> "TileMap"
-                        | StaticModelMetadata _ -> "StaticModel"
-                        | AnimatedModelMetadata _ -> "AnimatedModel"
-                        | SoundMetadata -> "Sound"
-                        | SongMetadata -> "Song"
-                    packageName + "/" + assetEntry.Key + " [" + kind + "]")
+                |> Array.map (fun assetEntry -> packageName + "/" + assetEntry.Key + " [" + getMetadataKind (__c assetEntry.Value) + "]")
                 |> String.join "\n"
                 |> McpText
             | None -> McpError ("No package '" + packageName + "' is loaded.")
         | None -> packages |> Array.map _.Key |> String.join "\n" |> McpText
+
+    let private getAssetMetadata (args : McpArguments.GetAssetMetadata) =
+        let packages = Metadata.getMetadataPackagesLoaded ()
+        match Array.tryFind (fun (package : KeyValuePair<_, _>) -> package.Key = args.PackageName) packages with
+        | Some package ->
+            match Array.tryFind (fun (assetEntry : KeyValuePair<_, _>) -> assetEntry.Key = args.AssetName) package.Value with
+            | Some assetEntry ->
+                let metadata = __c assetEntry.Value
+                let header = args.PackageName + "/" + args.AssetName + " [" + getMetadataKind metadata + "]"
+                let details =
+                    match metadata with
+                    | TextureMetadata texture ->
+                        ["Size: " + string texture.TextureWidth + " x " + string texture.TextureHeight + (if texture.TextureDepth > 1 then " x " + string texture.TextureDepth else "")]
+                    | TileMapMetadata tileMap ->
+                        let map = tileMap.TileMap
+                        ["Size: " + string map.Width + " x " + string map.Height + " tiles"
+                         "TileSize: " + string map.TileWidth + " x " + string map.TileHeight
+                         "Layers: " + (map.Layers |> Seq.map _.Name |> String.join ", ")
+                         "Tilesets: " + (map.Tilesets |> Seq.map _.Name |> String.join ", ")]
+                    | StaticModelMetadata model | AnimatedModelMetadata model ->
+                        ["Bounds: " + scstring model.Bounds
+                         "Surfaces:"
+                         for surfaceIndex in 0 .. dec model.Surfaces.Length do
+                            let surface = model.Surfaces[surfaceIndex]
+                            "  " + string surfaceIndex + ": " + (surface.SurfaceNames |> String.join "/") +
+                            " | MaterialIndex " + string surface.SurfaceMaterialIndex +
+                            " | Bounds " + scstring (if surface.SurfaceMatrixIsIdentity then surface.SurfaceBounds else surface.SurfaceBounds.Transform surface.SurfaceMatrix)
+                         match model.SceneOpt with
+                         | Some scene when scene.Animations.Count > 0 ->
+                            "Animations:"
+                            for animation in Seq.rev scene.Animations do // NOTE: Assimp seems to store animations in reverse order.
+                                match scene.TryGetClipDuration animation.Name with
+                                | ValueSome duration -> "  " + animation.Name + " | " + duration.ToString "0.###" + " s"
+                                | ValueNone -> "  " + animation.Name
+                         | Some _ | None -> ()]
+                    | RawMetadata | SoundMetadata | SongMetadata -> []
+                McpText (header :: details |> String.join "\n")
+            | None -> McpError ("No asset '" + args.AssetName + "' is in package '" + args.PackageName + "'.")
+        | None -> McpError ("No package '" + args.PackageName + "' is loaded.")
 
     let private getMetrics (world : World) =
         let fps =
@@ -3354,6 +3393,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             McpText (World.getOverlayNames world |> Seq.sort |> String.join "\n")), false)
          (McpTool.make<McpArguments.ListAssets> "list_assets" "List the loaded asset packages, or a package's assets with their kinds, as Package/Asset." McpRead (fun args _ ->
             listAssets args), false)
+         (McpTool.make<McpArguments.GetAssetMetadata> "get_asset_metadata" "Get an asset's metadata: an image's size; a tile map's size, tile size, layers and tilesets; a model's bounds and its surfaces' indices, names, material indices and bounds in model space (as [min size]), along with an animated model's animations and their durations." McpRead (fun args _ ->
+            getAssetMetadata args), false)
          (McpTool.make<McpArguments.ReadLog> "read_log" "Read Gaia's log since a cursor, getting a cursor to read on from." McpRead (fun args _ ->
             McpText (getLogSince (Option.defaultValue 0L args.Cursor) + "\n[Cursor: " + string LogCharactersTotal + "]")), false)
          (McpTool.make<unit> "get_metrics" "Get the frame rate, draw counts and the last frame's timings, as Gaia's Metrics window shows them." McpRead (fun () world ->

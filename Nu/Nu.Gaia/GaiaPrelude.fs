@@ -107,6 +107,11 @@ module McpArguments =
     type ListAssets =
         { [<Description "The package to list the assets of; the packages when absent.">] PackageName : string option }
 
+    /// The arguments of an MCP tool that gets an asset's metadata.
+    type GetAssetMetadata =
+        { [<Description "The package of the asset.">] PackageName : string
+          [<Description "The name of the asset within its package.">] AssetName : string }
+
     /// The arguments of an MCP tool that reads the log.
     type ReadLog =
         { [<Description "The cursor a previous read_log gave, to read only what was logged since.">] Cursor : int64 option }
