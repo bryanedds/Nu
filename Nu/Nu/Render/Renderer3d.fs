@@ -2256,6 +2256,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           RenderPackages : Packages<RenderAsset, AssetClient>
           mutable RenderPasses : OrderedDictionary<RenderPass, RenderTasks> // render passes are ordered since shadow passes must be processed in the order they were received
           mutable RenderPasses2 : OrderedDictionary<RenderPass, RenderTasks>
+          RenderPassesUtilized : RenderPass HashSet
+          RenderPassesUnutilized : RenderPass List
           mutable RenderPackageCachedOpt : RenderPackageCached
           mutable RenderAssetCached : RenderAssetCached
           mutable ReloadAssetsRequested : bool
@@ -3004,6 +3006,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         | (false, _) -> ()
 
     static member private getRenderTasks renderPass renderer =
+        renderer.RenderPassesUtilized.Add renderPass |> ignore<bool>
         let mutable renderTasks = Unchecked.defaultof<RenderTasks> // OPTIMIZATION: seems like TryGetValue allocates here if we use the tupling idiom (this may only be the case in Debug builds tho).
         if renderer.RenderPasses.TryGetValue (renderPass, &renderTasks)
         then renderTasks
@@ -5384,8 +5387,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanRenderer3d.handleReloadRenderAssets renderer
             renderer.ReloadAssetsRequested <- false
 
-        // categorize messages
+        // categorize messages, noting the render passes they utilize
+        renderer.RenderPassesUtilized.Clear ()
         VulkanRenderer3d.categorize frustumInterior frustumExterior eyeCenter eyeRotation renderMessages renderer
+
+        // forget the render passes that no message utilized, except the normal pass, since a pass that stops being sent
+        // would otherwise linger with empty tasks in the render passes it was last utilized in, to be rendered every
+        // other frame as the render passes are swapped
+        for renderPass in renderer.RenderPasses.Keys do
+            if not renderPass.IsNormalPass && not (renderer.RenderPassesUtilized.Contains renderPass) then
+                renderer.RenderPassesUnutilized.Add renderPass
+        for renderPass in renderer.RenderPassesUnutilized do
+            renderer.RenderPasses.Remove renderPass |> ignore<bool>
+        renderer.RenderPassesUnutilized.Clear ()
 
     /// Begin the frames of the instance buffers and pipelines drawn with since they were last begun, recycling the
     /// per-draw resources of draws that have executed.
@@ -8561,6 +8575,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               RenderPackages = dictPlus StringComparer.Ordinal []
               RenderPasses = renderPasses
               RenderPasses2 = renderPasses2
+              RenderPassesUtilized = hashSetPlus HashIdentity.Structural []
+              RenderPassesUnutilized = List ()
               RenderPackageCachedOpt = Unchecked.defaultof<_>
               RenderAssetCached = { CachedAssetTagOpt = Unchecked.defaultof<_>; CachedRenderAsset = Unchecked.defaultof<_> }
               ReloadAssetsRequested = false
