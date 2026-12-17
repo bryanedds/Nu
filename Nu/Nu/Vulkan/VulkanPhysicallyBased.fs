@@ -1182,8 +1182,7 @@ module PhysicallyBased =
               Pipeline.attribute 16 Single4 (36 * sizeof<single>)
               Pipeline.attribute 17 Single4 (40 * sizeof<single>)
               Pipeline.attribute 18 Single4 (44 * sizeof<single>)
-              Pipeline.attribute 19 Single4 (48 * sizeof<single>)
-              Pipeline.attribute 20 Single4 (52 * sizeof<single>)|]|]
+              Pipeline.attribute 19 Single4 (48 * sizeof<single>)|]|]
 
     // animated vertex definition
     let AnimatedVertexFieldCount = 27
@@ -1211,8 +1210,7 @@ module PhysicallyBased =
               Pipeline.attribute 18 Single4 (36 * sizeof<single>)
               Pipeline.attribute 19 Single4 (40 * sizeof<single>)
               Pipeline.attribute 20 Single4 (44 * sizeof<single>)
-              Pipeline.attribute 21 Single4 (48 * sizeof<single>)
-              Pipeline.attribute 22 Single4 (52 * sizeof<single>)|]|]
+              Pipeline.attribute 21 Single4 (48 * sizeof<single>)|]|]
 
     // terrain vertex definition, the vertices being read from storage by the vertex shader at the points of its
     // quadtree patches' grids, which it finds from their indices
@@ -1231,8 +1229,7 @@ module PhysicallyBased =
               Pipeline.attribute 15 Single4 (36 * sizeof<single>)
               Pipeline.attribute 16 Single4 (40 * sizeof<single>)
               Pipeline.attribute 17 Single4 (44 * sizeof<single>)
-              Pipeline.attribute 18 Single4 (48 * sizeof<single>)
-              Pipeline.attribute 19 Single4 (52 * sizeof<single>)|]|]
+              Pipeline.attribute 18 Single4 (48 * sizeof<single>)|]|]
 
     /// Create the attachments required for physically-based rendering.
     let createPhysicallyBasedAttachments (geometryViewport : Viewport) context =
