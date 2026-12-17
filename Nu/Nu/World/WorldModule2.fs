@@ -2059,9 +2059,10 @@ module WorldModule2 =
                                 | Some _ | None -> ()
                             light.SetVistaShadowsStale false world
 
-                // render the obstruction pass around the eye looking straight down when requested while rendering the
-                // last frame, snapping its center to its texels in its own plane so that what it shelters doesn't
-                // shimmer as the eye moves
+                // render the obstruction pass looking straight down when requested while rendering the last frame,
+                // centered ahead of the eye by a portion of its span as the eye faces horizontally, leading less as it
+                // looks up or down, so that less of it is wasted behind the eye, and snapping its center to its texels
+                // in its own plane so that what it shelters doesn't shimmer as the eye moves
                 match obstructionRenderRequestOpt with
                 | Some (obstructionSpan, obstructionHeight) ->
                     let obstructionForward = v3Down
@@ -2069,10 +2070,12 @@ module WorldModule2 =
                     let obstructionRight = (obstructionForward.Cross obstructionUp).Normalized
                     let texelLength = obstructionSpan / single (max Constants.Render.ObstructionResolution 1)
                     let snap (value : single) = MathF.Round (value / texelLength) * texelLength
-                    let eyeCenter = world.Eye3dCenter
-                    let alongRight = eyeCenter.Dot obstructionRight
-                    let alongUp = eyeCenter.Dot obstructionUp
-                    let obstructionCenter = eyeCenter + obstructionRight * (snap alongRight - alongRight) + obstructionUp * (snap alongUp - alongUp)
+                    let eyeForward = world.Eye3dRotation.Forward
+                    let eyeFacing = v3 eyeForward.X 0.0f eyeForward.Z
+                    let leadCenter = world.Eye3dCenter + eyeFacing * (obstructionSpan * Constants.Render.ObstructionLead)
+                    let alongRight = leadCenter.Dot obstructionRight
+                    let alongUp = leadCenter.Dot obstructionUp
+                    let obstructionCenter = leadCenter + obstructionRight * (snap alongRight - alongRight) + obstructionUp * (snap alongUp - alongUp)
                     let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
                     let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
                     let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
