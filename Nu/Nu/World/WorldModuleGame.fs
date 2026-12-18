@@ -496,7 +496,6 @@ module WorldModuleGame =
         static member getLights3dInView set (world : World) =
             let predicate = fun (element : Entity Octelement) -> element.Light && element.VisibleInView
             Octree.getElementsInFrustum predicate world.Eye3dFrustumInterior set world.Octree
-            Octree.getElementsInFrustum predicate world.Eye3dFrustumExterior set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all 3d light entities in the given frustum, including all uncullable lights.
