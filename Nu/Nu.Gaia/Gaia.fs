@@ -7189,9 +7189,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                    [|("Double click a propagation source", "Move the eye to it.")
                      ("Ctrl+Enter / Ctrl+Shift+Enter", "Eval / enter, in the interactive window.")|])
                   ("Keyboard Shortcuts",
-                   [|("I", "Show or hide this list.")
-                     ("H", "Highlight modified entities.")
-                     ("Shift+H", "Clear the highlighting of modified entities.")
+                   [|("H / Shift+H", "Highlight modified entities / clear highlighting.")
+                     ("I", "Show or hide this list.")
                      ("M", "Toggle manipulation between world and object space.")
                      ("Delete", "Delete the selected entity.")
                      ("Escape", "Clear search / deselect.")
