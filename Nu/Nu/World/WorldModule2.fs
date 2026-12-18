@@ -1920,8 +1920,7 @@ module WorldModule2 =
                         // use a finally block to free cached values
                         try
 
-                            // gather simulants for rendering
-                            // OPTIMIZATION: gather simulants for all cascades once, then cull them per cascade below.
+                            // gather for all cascades for rendering once, then cull them per cascade below
                             world.Timers.RenderGatherTimer.Restart ()
                             let game = Nu.Game.Handle
                             let screenOpt = World.getSelectedScreenOpt world

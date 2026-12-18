@@ -244,8 +244,8 @@ Collapsed=0
 DockId=0x0000000F,0
 
 [Window][Chat]
-Pos=352,434
-Size=281,286
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,4
 
@@ -256,74 +256,74 @@ Collapsed=0
 DockId=0x0000000E,4
 
 [Window][Propagation Sources]
-Pos=352,434
-Size=281,286
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,3
 
 [Window][Edit Overlayer]
-Pos=352,434
-Size=281,286
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,2
 
 [Window][Edit Asset Graph]
-Pos=352,434
-Size=281,286
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,1
 
 [Window][Edit Property]
-Pos=352,434
-Size=281,286
+Pos=290,484
+Size=345,236
 Collapsed=0
 DockId=0x0000000E,0
 
 [Window][Log]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,7
 
 [Window][Metrics]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,6
 
 [Window][Interactive]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,5
 
 [Window][Event Tracing]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,4
 
 [Window][Renderer]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,3
 
 [Window][Audio Player]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,2
 
 [Window][Editor]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,1
 
 [Window][Asset Viewer]
-Pos=635,434
-Size=278,286
+Pos=637,484
+Size=346,236
 Collapsed=0
 DockId=0x00000002,0
 
@@ -343,7 +343,7 @@ Size=694,406
 Collapsed=0
 
 [Window][Are you okay with exiting Gaia?]
-Pos=516,324
+Pos=836,504
 Size=247,71
 Collapsed=0
 
@@ -359,25 +359,25 @@ Collapsed=0
 
 [Window][Mcp]
 Pos=0,56
-Size=350,509
+Size=288,509
 Collapsed=0
 DockId=0x00000009,2
 
 [Window][Gpu Timings]
 Pos=0,56
-Size=350,509
+Size=288,509
 Collapsed=0
 DockId=0x00000009,1
 
 [Window][Entity Hierarchy]
 Pos=0,56
-Size=350,509
+Size=288,509
 Collapsed=0
 DockId=0x00000009,0
 
 [Window][Timeline]
 Pos=0,567
-Size=350,153
+Size=288,153
 Collapsed=0
 DockId=0x0000000A,0
 
@@ -427,8 +427,8 @@ Size=747,398
 Collapsed=0
 
 [Window][Save a nugroup file...]
-Pos=190,110
-Size=900,500
+Pos=613,358
+Size=664,399
 Collapsed=0
 
 [Window][Choose an Asset...]
@@ -462,8 +462,8 @@ Size=520,110
 Collapsed=0
 
 [Window][Reloading code...]
-Pos=699,516
-Size=521,48
+Pos=700,500
+Size=520,110
 Collapsed=0
 
 [Window][Reloading assets and code...]
@@ -501,26 +501,26 @@ Size=280,323
 Collapsed=0
 
 [Window][Entity Properties]
-Pos=915,56
-Size=365,664
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,3
 
 [Window][Group Properties]
-Pos=915,56
-Size=365,664
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,2
 
 [Window][Screen Properties]
-Pos=915,56
-Size=365,664
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,1
 
 [Window][Game Properties]
-Pos=915,56
-Size=365,664
+Pos=985,56
+Size=295,664
 Collapsed=0
 DockId=0x00000001,0
 
@@ -548,16 +548,16 @@ Collapsed=0
 DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=Y
   DockNode          ID=0x0000000F Parent=0x7C6B3D9B SizeRef=1920,54 HiddenTabBar=1 Selected=0x48908BE7
   DockNode          ID=0x00000010 Parent=0x7C6B3D9B SizeRef=1920,1024 Split=X
-    DockNode        ID=0x0000000C Parent=0x00000010 SizeRef=1553,1080 Split=X
-      DockNode      ID=0x00000004 Parent=0x0000000C SizeRef=350,1080 Split=Y
+    DockNode        ID=0x0000000C Parent=0x00000010 SizeRef=983,1080 Split=X
+      DockNode      ID=0x00000004 Parent=0x0000000C SizeRef=288,1080 Split=Y
         DockNode    ID=0x00000009 Parent=0x00000004 SizeRef=284,786 Selected=0xAE464409
         DockNode    ID=0x0000000A Parent=0x00000004 SizeRef=284,236 Selected=0x0F18B61B
-      DockNode      ID=0x0000000B Parent=0x0000000C SizeRef=1201,1080 Split=Y
-        DockNode    ID=0x0000000D Parent=0x0000000B SizeRef=1327,376 CentralNode=1 Selected=0xB80FFB58
-        DockNode    ID=0x00000003 Parent=0x0000000B SizeRef=1327,286 Split=X Selected=0xB205577F
-          DockNode  ID=0x0000000E Parent=0x00000003 SizeRef=603,205 Selected=0x9CF3CB04
-          DockNode  ID=0x00000002 Parent=0x00000003 SizeRef=596,205 Selected=0xD92922EC
-    DockNode        ID=0x00000001 Parent=0x00000010 SizeRef=365,1080 Selected=0xD5116FF8
+      DockNode      ID=0x0000000B Parent=0x0000000C SizeRef=693,1080 Split=Y
+        DockNode    ID=0x0000000D Parent=0x0000000B SizeRef=1327,426 CentralNode=1 Selected=0xB80FFB58
+        DockNode    ID=0x00000003 Parent=0x0000000B SizeRef=1327,236 Split=X Selected=0xB205577F
+          DockNode  ID=0x0000000E Parent=0x00000003 SizeRef=345,205 Selected=0x9CF3CB04
+          DockNode  ID=0x00000002 Parent=0x00000003 SizeRef=346,205 Selected=0xD92922EC
+    DockNode        ID=0x00000001 Parent=0x00000010 SizeRef=295,1080 Selected=0xD5116FF8
 
 """
 
