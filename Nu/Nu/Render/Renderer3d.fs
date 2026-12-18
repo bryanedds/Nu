@@ -7668,7 +7668,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     eyeCenter view geometryProjection
                     precipitation.Wind precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
                     precipitation.WindOffset precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.Illuminance precipitation.CeilingOpt renderer.LightingConfig.LightCutoffMargin
-                    lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters (min lightIds.Length renderTasks.Lights.Count) renderer.ObstructionOpt renderer.ObstructionColorTexture renderer.UnfilteredSampler
+                    lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
+                    renderer.ShadowMatricesFlipped renderer.ObstructionOpt renderer.ObstructionColorTexture shadowTextureArray shadowMapArray renderer.UnfilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.QuadGeometry renderer.PrecipitationPipeline renderer.VulkanContext
             | None -> ()
         endRegion ()

@@ -46,6 +46,7 @@ type PrecipitationPipeline =
     { Eye3dUniform : VulkanBuffer
       PrecipitationUniform : VulkanBuffer
       Light3dsUniform : VulkanBuffer
+      ShadowMatricesUniform : VulkanBuffer
       Pipeline : Pipeline }
 
 /// A lightning bolt's uniform values, laid out as the lightning shaders' LightningStruct.
@@ -107,6 +108,7 @@ module Weather =
         let eyeUniform = VulkanBuffer.create "Precipitation Eye Uniform" Uniform sizeof<Eye3dStruct> context
         let precipitationUniform = VulkanBuffer.create "Precipitation Uniform" Uniform sizeof<PrecipitationStruct> context
         let lightsUniform = VulkanBuffer.create "Precipitation Lights Uniform" Uniform (Constants.Render.LightsMaxDeferred * sizeof<Light3dStruct>) context
+        let shadowMatricesUniform = VulkanBuffer.create "Precipitation Shadow Matrices Uniform" Uniform (Constants.Render.ShadowMatricesMax * sizeof<Matrix4x4>) context
         let pipeline =
             Pipeline.create
                 Constants.Paths.PrecipitationShaderFilePath
@@ -118,14 +120,18 @@ module Weather =
                     [|Pipeline.descriptor 0 UniformBuffer VertexStage 1 // eye
                       Pipeline.descriptor 1 UniformBuffer VertexAndFragmentStage 1 // precipitation
                       Pipeline.descriptor 2 SampledImage VertexStage 1 // obstructionTexture
-                      Pipeline.descriptor 3 UniformBuffer VertexStage 1|] // lights
+                      Pipeline.descriptor 3 UniformBuffer VertexStage 1 // lights
+                      Pipeline.descriptor 4 UniformBuffer VertexStage 1 // shadowMatrices
+                      Pipeline.descriptor 5 SampledImage VertexStage 1 // shadowTextures
+                      Pipeline.descriptor 6 SampledImage VertexStage 1|] // shadowMaps
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler VertexStage 1|]|] // unfilteredSampler
                 [||] [|colorAttachmentFormat|] (Some depthAttachmentFormat)
-                [|eyeUniform; precipitationUniform; lightsUniform|]
+                [|eyeUniform; precipitationUniform; lightsUniform; shadowMatricesUniform|]
         { Eye3dUniform = eyeUniform
           PrecipitationUniform = precipitationUniform
           Light3dsUniform = lightsUniform
+          ShadowMatricesUniform = shadowMatricesUniform
           Pipeline = pipeline }
 
     /// Destroy the pipeline that renders rain and snow.
@@ -160,9 +166,13 @@ module Weather =
         (lightTypes : int array)
         (lightConeInners : single array)
         (lightConeOuters : single array)
+        (lightShadowIndices : int array)
         (lightsCount : int)
+        (shadowMatrices : Matrix4x4 array)
         (obstructionOpt : struct (Matrix4x4 * single) voption)
         (obstructionTexture : Texture)
+        (shadowTextureArray : Texture)
+        (shadowMapArray : Texture)
         (unfilteredSampler : Sampler)
         (colorAttachment : Texture)
         (depthAttachment : Texture)
@@ -265,10 +275,19 @@ module Weather =
                                 light.lightType <- lightTypes[i]
                                 light.coneInner <- lightConeInners[i]
                                 light.coneOuter <- lightConeOuters[i]
+                                light.shadowIndex <- lightShadowIndices[i]
                             else light <- Unchecked.defaultof<_>
                             VulkanBuffer.writeSubdata (i * sizeof<Light3dStruct>) 0 sizeof<Light3dStruct> 1 (NativeInterop.NativePtr.toNativeInt lightPtr) pipeline.Light3dsUniform context
                         VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> Constants.Render.LightsMaxDeferred pipeline.Light3dsUniform context
                         Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.Light3dsUniform vkSet
+
+                        // specify the shadows that the lights cast
+                        use shadowMatricesPin = new ArrayPin<_> (shadowMatrices)
+                        let shadowMatricesCount = min shadowMatrices.Length Constants.Render.ShadowMatricesMax
+                        VulkanBuffer.uploadData sizeof<Matrix4x4> shadowMatricesCount shadowMatricesPin.NativeInt pipeline.ShadowMatricesUniform context
+                        Pipeline.writeDescriptorUniformBuffer 4 0 pipeline.ShadowMatricesUniform vkSet
+                        Pipeline.writeDescriptorSampledTexture 5 0 shadowTextureArray vkSet
+                        Pipeline.writeDescriptorSampledTexture 6 0 shadowMapArray vkSet
 
                     // draw
                     DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)

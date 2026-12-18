@@ -8,7 +8,8 @@
 // that the obstruction map shows to be sheltered from the sky are collapsed so that nothing falls beneath a roof, and
 // particles fade out as they rise through the clouds they fall from so that nothing falls above them. Each particle
 // is lit once at its center, by the sun, moon, and lightning evenly and by the point and spot lights around it
-// through a Henyey-Greenstein phase so that rain glints as it passes before a light.
+// through a Henyey-Greenstein phase so that rain glints as it passes before a light, but not where a shadowing light's
+// shadow shows something to stand between them.
 
 const float RAIN_VOLUME = 20.0; // the size of the volume of rain around the eye
 const float SNOW_VOLUME = 16.0; // the size of the volume of snow around the eye
@@ -23,6 +24,10 @@ const float OBSTRUCTION_BIAS = 0.1; // the depth below an obstructor before a pa
 const float TWO_PI = 6.28318530718;
 const float ATTENUATION_CONSTANT = 1.0; // must match the deferred lighting shaders
 const int LIGHTS_MAX = 96; // must match Constants.Render.LightsMaxDeferred
+const int SHADOW_TEXTURES_MAX = 24;
+const int SHADOW_CASCADES_MAX = 1;
+const int SHADOW_CASCADE_LEVELS = 3;
+const int SHADOW_MATRICES_MAX = SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS + SHADOW_CASCADES_MAX; // the vista matrix of each cascaded shadow follows the cascade matrices
 const float RAIN_ASYMMETRY = 0.8; // how far rain scatters point and spot light forward, from -1 to 1
 const float SNOW_ASYMMETRY = 0.5; // how far snow scatters point and spot light forward, from -1 to 1
 
@@ -87,6 +92,9 @@ layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 layout(set = 0, binding = 1) uniform PrecipitationUniform { PrecipitationStruct precipitation; };
 layout(set = 0, binding = 2) uniform texture2D obstructionTexture;
 layout(set = 0, binding = 3) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
+layout(set = 0, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
+layout(set = 0, binding = 5) uniform texture2DArray shadowTextures;
+layout(set = 0, binding = 6) uniform textureCubeArray shadowMaps;
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 
@@ -104,6 +112,30 @@ vec3 hash3(uint seed)
     v ^= v >> 16u;
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
     return vec3(v) * (1.0 / 4294967295.0);
+}
+
+bool computeLightShadowed(vec3 center, Light3dStruct light)
+{
+    // a light without a shadow shadows nothing
+    int shadowIndex = light.shadowIndex;
+    if (shadowIndex < 0) return false;
+
+    // a point light's shadow map holds the distance from the light to what's nearest it along each direction
+    if (light.lightType == 0)
+    {
+        vec3 positionShadow = center - light.origin;
+        float shadowZ = length(positionShadow);
+        float shadowDepth = textureLod(samplerCubeArray(shadowMaps, unfilteredSampler), vec4(positionShadow, float(shadowIndex - SHADOW_TEXTURES_MAX)), 0.0).x;
+        return shadowZ > shadowDepth && shadowDepth != 0.0;
+    }
+
+    // a spot light's shadow texture holds the depth of what's nearest it, shadowing nothing outside of it
+    vec4 positionShadowClip = shadowMatrices[shadowIndex] * vec4(center, 1.0);
+    vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
+    vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
+    if (shadowTexCoords.x < 0.0 || shadowTexCoords.x >= 1.0 || shadowTexCoords.y < 0.0 || shadowTexCoords.y >= 1.0) return false;
+    float shadowDepth = textureLod(sampler2DArray(shadowTextures, unfilteredSampler), vec3(shadowTexCoords, float(shadowIndex)), 0.0).x;
+    return shadowTexCoordsProj.z > shadowDepth && shadowDepth != 0.0;
 }
 
 vec3 computeLightScatter(vec3 center, vec3 toEye, float asymmetry)
@@ -132,6 +164,9 @@ vec3 computeLightScatter(vec3 center, vec3 toEye, float asymmetry)
             float halfConeInner = lightCurrent.coneInner * 0.5;
             halfConeScalar = clamp(1.0 - (acos(cosAngle) - halfConeInner) / (halfConeOuter - halfConeInner), 0.0, 1.0);
         }
+
+        // skip lights whose shadow shows something between them and the particle
+        if (computeLightShadowed(center, lightCurrent)) continue;
 
         // scatter by the phase between the light's travel and the way to the eye, scaled to be one when even
         float cutoffScalar = 1.0 - smoothstep(lightCurrent.cutoff * (1.0 - precipitation.lightCutoffMargin), lightCurrent.cutoff, distance);
