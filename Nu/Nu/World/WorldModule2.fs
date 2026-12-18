@@ -1697,7 +1697,9 @@ module WorldModule2 =
                     let shadowCasting = World.getShadowCasting shadowInterior dynamicShadowing
                     World.getElements3dInFrustum shadowCasting shadowFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ObstructionPass (_, _, _, obstructionFrustum) ->
-                    World.getElements3dInFrustum (Octelement.visibleInView false true) obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                    World.getElements3dInFrustum
+                        (fun element -> Octelement.shadowCaster element && Octelement.visibleInView false true element)
+                        obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ReflectionPass (_, _) ->
                     () // nothing qualifies here yet
                 | NormalPass ->
