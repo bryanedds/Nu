@@ -3165,6 +3165,7 @@ type LightProbeFacet () =
         [define Entity.Size (v3Dup 0.25f)
          define Entity.Presence Omnipresent
          define Entity.Static true
+         define Entity.CastShadow false
          define Entity.AmbientColor Color.White
          define Entity.AmbientBrightness 0.5f
          define Entity.ExcludeGlobalLights false
@@ -3415,6 +3416,7 @@ type Light3dFacet () =
     static member Properties =
         [define Entity.Size (v3Dup (Constants.Render.LightCutoffDefault * 2.0f))
          define Entity.Static true
+         define Entity.CastShadow false
          define Entity.Color Color.White
          define Entity.Brightness Constants.Render.BrightnessDefault
          define Entity.AttenuationLinear Constants.Render.AttenuationLinearDefault

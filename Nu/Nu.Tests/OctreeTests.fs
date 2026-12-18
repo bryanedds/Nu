@@ -29,9 +29,9 @@ module OctreeTests =
     let makeTestElement id name =
         { Id = id; Name = name }
     
-    let makeTestOctelement id name static_ visibleInView presence bounds =
+    let makeTestOctelement id name static_ visibleInView castShadow presence bounds =
         let element = makeTestElement id name
-        Octelement.make static_ visibleInView presence bounds element
+        Octelement.make static_ visibleInView castShadow presence bounds element
 
     // Helper to create a standard test tree
     let makeTestTree depth size =
@@ -77,7 +77,7 @@ module OctreeTests =
 
         let tree = makeTestTree 3 16.0f
         let bounds = box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f)
-        let element = makeTestOctelement 1 "test1" false true Presence.Exterior bounds
+        let element = makeTestOctelement 1 "test1" false true true Presence.Exterior bounds
         Octree.addElement Presence.Exterior bounds element tree
         
         let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
@@ -88,9 +88,9 @@ module OctreeTests =
     let ``Adding multiple elements with different presence types`` () =
         
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestOctelement 1 "exterior" false true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f))
-        let element2 = makeTestOctelement 2 "interior" false true Presence.Interior (box3 (v3 5.0f 5.0f 5.0f) (v3 2.0f 2.0f 2.0f))
-        let element3 = makeTestOctelement 3 "omnipresent" false true Presence.Omnipresent (box3 (v3 10.0f 10.0f 10.0f) (v3 1.0f 1.0f 1.0f))
+        let element1 = makeTestOctelement 1 "exterior" false true true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f))
+        let element2 = makeTestOctelement 2 "interior" false true true Presence.Interior (box3 (v3 5.0f 5.0f 5.0f) (v3 2.0f 2.0f 2.0f))
+        let element3 = makeTestOctelement 3 "omnipresent" false true true Presence.Omnipresent (box3 (v3 10.0f 10.0f 10.0f) (v3 1.0f 1.0f 1.0f))
         Octree.addElement Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f)) element1 tree
         Octree.addElement Presence.Interior (box3 (v3 5.0f 5.0f 5.0f) (v3 2.0f 2.0f 2.0f)) element2 tree
         Octree.addElement Presence.Omnipresent (box3 (v3 10.0f 10.0f 10.0f) (v3 1.0f 1.0f 1.0f)) element3 tree
@@ -105,7 +105,7 @@ module OctreeTests =
         // add then remove
         let tree = makeTestTree 3 16.0f
         let bounds = box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f)
-        let element = makeTestOctelement 1 "test1" false true Presence.Exterior bounds
+        let element = makeTestOctelement 1 "test1" false true true Presence.Exterior bounds
         Octree.addElement Presence.Exterior bounds element tree
         Octree.removeElement Presence.Exterior bounds element tree
         
@@ -120,8 +120,8 @@ module OctreeTests =
         let tree = makeTestTree 4 32.0f
         let boundsOld = box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f)
         let boundsNew = box3 (v3 10.0f 10.0f 10.0f) (v3 2.0f 2.0f 2.0f)
-        let element = makeTestOctelement 1 "moving" false true Presence.Exterior boundsOld
-        let elementNew = makeTestOctelement 1 "moving" false true Presence.Exterior boundsNew
+        let element = makeTestOctelement 1 "moving" false true true Presence.Exterior boundsOld
+        let elementNew = makeTestOctelement 1 "moving" false true true Presence.Exterior boundsNew
         Octree.addElement Presence.Exterior boundsOld element tree
         
         // update to new position
@@ -141,8 +141,8 @@ module OctreeTests =
     let ``Query at point returns correct elements`` () =
         
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestOctelement 1 "at-origin" false true Presence.Exterior (box3 (v3 -1.0f -1.0f -1.0f) (v3 2.0f 2.0f 2.0f))
-        let element2 = makeTestOctelement 2 "far-away" false true Presence.Exterior (box3 (v3 10.0f 10.0f 10.0f) (v3 2.0f 2.0f 2.0f))
+        let element1 = makeTestOctelement 1 "at-origin" false true true Presence.Exterior (box3 (v3 -1.0f -1.0f -1.0f) (v3 2.0f 2.0f 2.0f))
+        let element2 = makeTestOctelement 2 "far-away" false true true Presence.Exterior (box3 (v3 10.0f 10.0f 10.0f) (v3 2.0f 2.0f 2.0f))
         Octree.addElement Presence.Exterior (box3 (v3 -1.0f -1.0f -1.0f) (v3 2.0f 2.0f 2.0f)) element1 tree
         Octree.addElement Presence.Exterior (box3 (v3 10.0f 10.0f 10.0f) (v3 2.0f 2.0f 2.0f)) element2 tree
         
@@ -157,9 +157,9 @@ module OctreeTests =
     let ``Query in bounds returns intersecting elements`` () =
         
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestOctelement 1 "inside" false true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f))
-        let element2 = makeTestOctelement 2 "outside" false true Presence.Exterior (box3 (v3 20.0f 20.0f 20.0f) (v3 2.0f 2.0f 2.0f))
-        let element3 = makeTestOctelement 3 "overlapping" false true Presence.Exterior (box3 (v3 4.0f 4.0f 4.0f) (v3 2.0f 2.0f 2.0f))
+        let element1 = makeTestOctelement 1 "inside" false true true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f))
+        let element2 = makeTestOctelement 2 "outside" false true true Presence.Exterior (box3 (v3 20.0f 20.0f 20.0f) (v3 2.0f 2.0f 2.0f))
+        let element3 = makeTestOctelement 3 "overlapping" false true true Presence.Exterior (box3 (v3 4.0f 4.0f 4.0f) (v3 2.0f 2.0f 2.0f))
         Octree.addElement Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f)) element1 tree
         Octree.addElement Presence.Exterior (box3 (v3 12.0f 12.0f 12.0f) (v3 2.0f 2.0f 2.0f)) element2 tree
         Octree.addElement Presence.Exterior (box3 (v3 4.0f 4.0f 4.0f) (v3 2.0f 2.0f 2.0f)) element3 tree
@@ -177,8 +177,8 @@ module OctreeTests =
     let ``Query in frustum returns intersecting elements`` () =
         
         let tree = makeTestTree 5 64.0f
-        let element1 = makeTestOctelement 1 "in-frustum" false true Presence.Exterior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f))
-        let element2 = makeTestOctelement 2 "out-of-frustum" false true Presence.Exterior (box3 (v3 50.0f 50.0f 50.0f) (v3 1.0f 1.0f 1.0f))
+        let element1 = makeTestOctelement 1 "in-frustum" false true true Presence.Exterior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f))
+        let element2 = makeTestOctelement 2 "out-of-frustum" false true true Presence.Exterior (box3 (v3 50.0f 50.0f 50.0f) (v3 1.0f 1.0f 1.0f))
         Octree.addElement Presence.Exterior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f)) element1 tree
         Octree.addElement Presence.Exterior (box3 (v3 50.0f 50.0f 50.0f) (v3 1.0f 1.0f 1.0f)) element2 tree
         
@@ -192,8 +192,8 @@ module OctreeTests =
     let ``Query in view box returns only visible elements`` () =
 
         let tree = makeTestTree 4 32.0f
-        let element1 = makeTestOctelement 1 "visible" false true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f))
-        let element2 = makeTestOctelement 2 "invisible" false false Presence.Exterior (box3 (v3 3.0f 3.0f 3.0f) (v3 2.0f 2.0f 2.0f))
+        let element1 = makeTestOctelement 1 "visible" false true true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f))
+        let element2 = makeTestOctelement 2 "invisible" false false true Presence.Exterior (box3 (v3 3.0f 3.0f 3.0f) (v3 2.0f 2.0f 2.0f))
         Octree.addElement Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 2.0f 2.0f 2.0f)) element1 tree
         Octree.addElement Presence.Exterior (box3 (v3 3.0f 3.0f 3.0f) (v3 2.0f 2.0f 2.0f)) element2 tree
         
@@ -208,8 +208,8 @@ module OctreeTests =
     let ``Query elements in view with frustums`` () =
 
         let tree = makeTestTree 5 64.0f
-        let interiorElement = makeTestOctelement 1 "interior" false true Presence.Interior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f))
-        let exteriorElement = makeTestOctelement 2 "exterior" false true Presence.Exterior (box3 (v3 2.0f 2.0f 2.0f) (v3 1.0f 1.0f 1.0f))
+        let interiorElement = makeTestOctelement 1 "interior" false true true Presence.Interior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f))
+        let exteriorElement = makeTestOctelement 2 "exterior" false true true Presence.Exterior (box3 (v3 2.0f 2.0f 2.0f) (v3 1.0f 1.0f 1.0f))
         Octree.addElement Presence.Interior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f)) interiorElement tree
         Octree.addElement Presence.Exterior (box3 (v3 2.0f 2.0f 2.0f) (v3 1.0f 1.0f 1.0f)) exteriorElement tree
         
@@ -225,7 +225,7 @@ module OctreeTests =
     let ``Omnipresent elements appear in all queries`` () =
 
         let tree = makeTestTree 4 32.0f
-        let element = makeTestOctelement 1 "omnipresent" false true Presence.Omnipresent (box3 (v3 100.0f 100.0f 100.0f) (v3 1.0f 1.0f 1.0f))
+        let element = makeTestOctelement 1 "omnipresent" false true true Presence.Omnipresent (box3 (v3 100.0f 100.0f 100.0f) (v3 1.0f 1.0f 1.0f))
         Octree.addElement Presence.Omnipresent (box3 (v3 100.0f 100.0f 100.0f) (v3 1.0f 1.0f 1.0f)) element tree
         
         // query at different locations should all return the omnipresent element
@@ -241,7 +241,7 @@ module OctreeTests =
         // create element larger than the magnitude threshold
         let tree = makeTestTree 4 32.0f
         let largeBounds = box3 (v3 0.0f 0.0f 0.0f) (v3 1000.0f 1000.0f 1000.0f)
-        let element = makeTestOctelement 1 "large" false true Presence.Exterior largeBounds
+        let element = makeTestOctelement 1 "large" false true true Presence.Exterior largeBounds
         Octree.addElement Presence.Exterior largeBounds element tree
         
         // should still be queryable
@@ -256,7 +256,7 @@ module OctreeTests =
         let tree = makeTestTree 3 16.0f
         let bounds = Octree.getBounds tree
         let outsideBounds = box3 (v3 (bounds.Max.X + 10.0f) (bounds.Max.Y + 10.0f) (bounds.Max.Z + 10.0f)) (v3 2.0f 2.0f 2.0f)
-        let element = makeTestOctelement 1 "outside" false true Presence.Exterior outsideBounds
+        let element = makeTestOctelement 1 "outside" false true true Presence.Exterior outsideBounds
         Octree.addElement Presence.Exterior outsideBounds element tree
         
         // should still be queryable
@@ -265,14 +265,30 @@ module OctreeTests =
         Assert.Equal (1, results.Count)
 
     [<Test>]
+    let ``Shadow casting query excludes non-shadow-casting elements`` () =
+
+        let tree = makeTestTree 4 32.0f
+        let caster = makeTestOctelement 1 "caster" false true true Presence.Exterior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f))
+        let nonCaster = makeTestOctelement 2 "non-caster" false true false Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f))
+        Octree.addElement Presence.Exterior (box3 (v3 0.0f 0.0f 0.0f) (v3 1.0f 1.0f 1.0f)) caster tree
+        Octree.addElement Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)) nonCaster tree
+
+        let queryBox = box3 (v3 -1.0f -1.0f -1.0f) (v3 5.0f 5.0f 5.0f)
+        let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
+        Octree.getElementsInBounds (fun element -> element.CastShadow && Octelement.visibleInView true true element) queryBox results tree
+        let elements = collectElements results
+        Assert.Equal (1, elements.Length)
+        Assert.Equal (1, elements[0].Entry.Id)
+
+    [<Test>]
     let ``Clear removes all elements`` () =
         
         // add multiple elements with different presences
         let tree = makeTestTree 4 32.0f
-        let regular = makeTestOctelement 1 "regular" false true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f))
-        let second = makeTestOctelement 2 "second" false true Presence.Exterior (box3 (v3 2.0f 2.0f 2.0f) (v3 1.0f 1.0f 1.0f))
-        let third = makeTestOctelement 3 "third" false true Presence.Exterior (box3 (v3 3.0f 3.0f 3.0f) (v3 1.0f 1.0f 1.0f))
-        let omnipresent = makeTestOctelement 4 "omnipresent" false true Presence.Omnipresent (box3 (v3 4.0f 4.0f 4.0f) (v3 1.0f 1.0f 1.0f))
+        let regular = makeTestOctelement 1 "regular" false true true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f))
+        let second = makeTestOctelement 2 "second" false true true Presence.Exterior (box3 (v3 2.0f 2.0f 2.0f) (v3 1.0f 1.0f 1.0f))
+        let third = makeTestOctelement 3 "third" false true true Presence.Exterior (box3 (v3 3.0f 3.0f 3.0f) (v3 1.0f 1.0f 1.0f))
+        let omnipresent = makeTestOctelement 4 "omnipresent" false true true Presence.Omnipresent (box3 (v3 4.0f 4.0f 4.0f) (v3 1.0f 1.0f 1.0f))
         
         // add elements to tree
         Octree.addElement Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)) regular tree
@@ -298,7 +314,7 @@ module OctreeTests =
         
         // add element to create internal structure
         let tree = makeTestTree 4 32.0f
-        let element = makeTestOctelement 1 "temporary" false true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f))
+        let element = makeTestOctelement 1 "temporary" false true true Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f))
         Octree.addElement Presence.Exterior (box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)) element tree
         
         // remove element to leave empty nodes
@@ -318,7 +334,7 @@ module OctreeTests =
         // add same element multiple times
         let tree = makeTestTree 4 32.0f
         let bounds = box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)
-        let element = makeTestOctelement 1 "duplicate" false true Presence.Exterior bounds
+        let element = makeTestOctelement 1 "duplicate" false true true Presence.Exterior bounds
         Octree.addElement Presence.Exterior bounds element tree
         Octree.addElement Presence.Exterior bounds element tree
         Octree.addElement Presence.Exterior bounds element tree
@@ -334,7 +350,7 @@ module OctreeTests =
         // remove element that was never added
         let tree = makeTestTree 4 32.0f
         let bounds = box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)
-        let element = makeTestOctelement 1 "nonexistent" false true Presence.Exterior bounds
+        let element = makeTestOctelement 1 "nonexistent" false true true Presence.Exterior bounds
         Octree.removeElement Presence.Exterior bounds element tree
         
         // tree should still be functional
@@ -348,8 +364,8 @@ module OctreeTests =
         // add as exterior
         let tree = makeTestTree 4 32.0f
         let bounds = box3 (v3 1.0f 1.0f 1.0f) (v3 1.0f 1.0f 1.0f)
-        let elementExterior = makeTestOctelement 1 "changing" false true Presence.Exterior bounds
-        let elementOmnipresent = makeTestOctelement 1 "changing" false true Presence.Omnipresent bounds
+        let elementExterior = makeTestOctelement 1 "changing" false true true Presence.Exterior bounds
+        let elementOmnipresent = makeTestOctelement 1 "changing" false true true Presence.Omnipresent bounds
         Octree.addElement Presence.Exterior bounds elementExterior tree
         
         // update to omnipresent
@@ -372,7 +388,7 @@ module OctreeTests =
             let z = (single (i * 13) % 60.0f) - 30.0f
             let bounds = box3 (v3 x y z) (v3 1.0f 1.0f 1.0f)
             let presence = if i % 20 = 0 then Presence.Omnipresent else Presence.Exterior
-            let element = makeTestOctelement i ("stress" + string i) false true presence bounds
+            let element = makeTestOctelement i ("stress" + string i) false true true presence bounds
             Octree.addElement presence bounds element tree
         
         // verify all elements were added

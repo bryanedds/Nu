@@ -16,6 +16,7 @@ module OctelementMasks =
     // OPTIMIZATION: Octelement flag bit-masks for performance.
     let [<Literal>] StaticMask =        0b0001u
     let [<Literal>] VisibleInViewMask = 0b0010u
+    let [<Literal>] CastShadowMask =    0b0100u
 
 // NOTE: opening this in order to make the Octelement property implementations reasonably succinct.
 open OctelementMasks
@@ -35,17 +36,19 @@ module Octelement =
               Entry_ : 'e }
         member this.Static = this.Flags_ &&& StaticMask <> 0u
         member this.VisibleInView = this.Flags_ &&& VisibleInViewMask <> 0u
+        member this.CastShadow = this.Flags_ &&& CastShadowMask <> 0u
         member this.Presence = this.Presence_
         member this.Bounds = this.Bounds_
         member this.Entry = this.Entry_
         override this.GetHashCode () = this.HashCode_
         override this.Equals that = match that with :? Octelement<'e> as that -> this.Entry_.Equals that.Entry_ | _ -> false
 
-    let make static_ visibleInView presence bounds (entry : 'e) =
+    let make static_ visibleInView castShadow presence bounds (entry : 'e) =
         let hashCode = entry.GetHashCode ()
         let flags =
             (if static_ then StaticMask else 0u) |||
-            (if visibleInView then VisibleInViewMask else 0u)
+            (if visibleInView then VisibleInViewMask else 0u) |||
+            (if castShadow then CastShadowMask else 0u)
         { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; Bounds_ = bounds; Entry_ = entry }
 
     /// Check that an element is visible in a view seeing interior and / or exterior elements, where seeing interior

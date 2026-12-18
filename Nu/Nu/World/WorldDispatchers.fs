@@ -1038,6 +1038,9 @@ type LightProbeDispatcher () =
     static member Facets =
         [typeof<LightProbeFacet>]
 
+    static member Properties =
+        [define Entity.CastShadow false]
+
     override this.GetAttributesInferred (_, _) =
         AttributesInferred.important (v3Dup 0.25f) v3Zero
 
@@ -1047,6 +1050,9 @@ type Light3dDispatcher () =
 
     static member Facets =
         [typeof<Light3dFacet>]
+
+    static member Properties =
+        [define Entity.CastShadow false]
 
     override this.GetAttributesInferred (_, _) =
         AttributesInferred.important (v3Dup 0.25f) v3Zero

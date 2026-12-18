@@ -826,7 +826,7 @@ module WorldModule2 =
             if SList.notEmpty entities3d then
                 for entity in entities3d do
                     let entityState = World.getEntityState entity world
-                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.Presence entityState.Bounds entity
+                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.CastShadow entityState.Presence entityState.Bounds entity
                     Octree.addElement entityState.Presence entityState.Bounds element world.Octree
             if SList.exists (fun (entity : Entity) -> entity.Has<LightProbeFacet> world && entity.GetProbeStale world) entities3d then
                 World.requestLightMapRender world
@@ -843,7 +843,7 @@ module WorldModule2 =
             if SArray.notEmpty entities3d then
                 for entity in entities3d do
                     let entityState = World.getEntityState entity world
-                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.Presence entityState.Bounds entity
+                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.CastShadow entityState.Presence entityState.Bounds entity
                     Octree.removeElement entityState.Presence entityState.Bounds element world.Octree
 
         static member internal registerScreenPhysics screen world =
@@ -1603,6 +1603,7 @@ module WorldModule2 =
         /// Check that an element is gathered by a shadow - a visible shadow caster seen by its light, only a static one
         /// when its shadowing is static since then its shadow is kept rather than re-rendered.
         static member private getShadowCasting shadowInterior dynamicShadowing (element : Entity Octelement) =
+            element.CastShadow &&
             Octelement.visibleInView shadowInterior true element &&
             (dynamicShadowing || element.Static)
 
@@ -1687,7 +1688,7 @@ module WorldModule2 =
                     let shadowCasting = World.getShadowCasting shadowInterior dynamicShadowing
                     World.getElements3dInFrustum shadowCasting shadowFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ObstructionPass (_, _, _, obstructionFrustum) ->
-                    World.getElements3dInFrustum (Octelement.visibleInView false true) obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                    World.getElements3dInFrustum (fun element -> element.CastShadow && Octelement.visibleInView false true element) obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ReflectionPass (_, _) ->
                     () // nothing qualifies here yet
                 | NormalPass ->
@@ -1930,7 +1931,7 @@ module WorldModule2 =
                                 then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
                                 else hashSetPlus HashIdentity.Structural []
                             let shadowInterior = LightType.shouldShadowInterior CascadedLight
-                            World.getElements3dInFrustum (Octelement.visibleInView shadowInterior true) cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                            World.getElements3dInFrustum (fun element -> element.CastShadow && Octelement.visibleInView shadowInterior true element) cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
                             World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
                             world.Timers.RenderGatherTimer.Stop ()
 
@@ -3515,6 +3516,7 @@ module WorldModule3 =
                     | Some index ->
                         let staticOld = entityState.Static
                         let visibleInViewOld = entityState.VisibleInView
+                        let castShadowOld = entityState.CastShadow
                         let presenceOld = entityState.Presence
                         let boundsOld = entityState.Bounds
                         World.unregisterEntityIndex (getType entityState.Facets[index]) entity world
@@ -3526,7 +3528,7 @@ module WorldModule3 =
                             let entityState = { entityState with Facets = facets }
                             World.setEntityState entityState entity world
                         World.registerEntityIndex (getType facet) entity world
-                        World.updateEntityInEntityTree staticOld visibleInViewOld presenceOld boundsOld entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                         World.attachEntityMissingProperties entity world
                         World.refreshEntityComputedProperties entity world
                     | None -> ()
@@ -3534,6 +3536,7 @@ module WorldModule3 =
                     if getTypeName entityState.Dispatcher = getTypeName dispatcher then
                         let staticOld = entityState.Static
                         let visibleInViewOld = entityState.VisibleInView
+                        let castShadowOld = entityState.CastShadow
                         let presenceOld = entityState.Presence
                         let boundsOld = entityState.Bounds
                         let intrinsicFacetNamesOld = World.getEntityIntrinsicFacetNames entityState
@@ -3545,7 +3548,7 @@ module WorldModule3 =
                             World.setEntityState entityState entity world
                         World.registerEntityIndex (getType dispatcher) entity world
                         World.updateEntityUpdatingOrProcessing entity world
-                        World.updateEntityInEntityTree staticOld visibleInViewOld presenceOld boundsOld entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                         let entityState = World.getEntityState entity world
                         let intrinsicFacetNamesNew = World.getEntityIntrinsicFacetNames entityState
                         let intrinsicFacetNamesAdded = Set.difference intrinsicFacetNamesNew intrinsicFacetNamesOld
