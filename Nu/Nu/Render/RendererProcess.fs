@@ -423,6 +423,7 @@ type RendererInline (windowProperties) =
                 renderer2d.CleanUp ()
                 rendererImGui.CleanUp ()
                 TextureInternal.destroy TextureInternal.empty context
+                Hl.cleanUpEmptyTexture ()
                 Texture.destroy resolveTexture context
                 VulkanContext.cleanUp context
                 dependenciesOpt <- None
@@ -777,6 +778,7 @@ type RendererThread (windowProperties) =
         renderer2d.CleanUp ()
         rendererImGui.CleanUp ()
         TextureInternal.destroy TextureInternal.empty context
+        Hl.cleanUpEmptyTexture ()
         Texture.destroy resolveTexture context
 
     interface RendererProcess with
