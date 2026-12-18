@@ -1128,12 +1128,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 entity.SetVistaShadowsStale true world
         World.requestVistaShadowRender world // requested directly since their vista shadows may already be stale
 
-    let private rerenderLighting world =
+    let private rerenderLighting rerenderLightMaps world =
 
-        // set light probes and the vista shadows of cascaded lights to stale
-        for entity in getSelectedScreenEntities world do
-            if entity.Has<LightProbeFacet> world then
-                entity.SetProbeStale true world
+        // set light probes, when desired, and the vista shadows of cascaded lights to stale
+        if rerenderLightMaps then
+            for entity in getSelectedScreenEntities world do
+                if entity.Has<LightProbeFacet> world then
+                    entity.SetProbeStale true world
         setVistaShadowsStale world
 
         // request atmosphere light map render
@@ -3619,7 +3620,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             synchronizeNav world
             McpText ("Rebuilt the navigation of " + getAddressStr SelectedScreen + ".")), false)
          (McpTool.make<unit> "rerender_lighting" "Rerender the selected screen's light probes, vista shadows, atmosphere light map and static shadows, as Gaia's Relight does; needed after moving lights or static geometry. Not an undo step." McpWrite (fun () world ->
-            rerenderLighting world
+            rerenderLighting true world
             McpText ("Requested rerendering the lighting of " + getAddressStr SelectedScreen + ".")), false)
          (McpTool.make<McpArguments.Addresses> "recenter_in_probe_bounds" "Move light probes to the centers of their probe bounds, keeping the bounds." McpWrite (fun args world ->
             match tryDeriveEntitiesWhere (fun entity -> entity.Has<LightProbeFacet> world) "a light probe" args.Addresses world with
@@ -4398,7 +4399,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             elif ImGui.IsKeyPressed ImGuiKey.F && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then freezeEntities world
             elif ImGui.IsKeyPressed ImGuiKey.T && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then thawEntities world
             elif ImGui.IsKeyPressed ImGuiKey.N && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then synchronizeNav world
-            elif ImGui.IsKeyPressed ImGuiKey.L && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then rerenderLighting world
+            elif ImGui.IsKeyPressed ImGuiKey.L && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then rerenderLighting true world
             elif ImGui.IsKeyPressed ImGuiKey.I && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then tryMoveSelectedEntityToOrigin false world |> ignore<bool>
             elif ImGui.IsKeyPressed ImGuiKey.Escape && SelectedWindowOpt = Some "Edit Property" && not (String.IsNullOrWhiteSpace PropertyValueSearchStr) then
                 PropertyValueSearchStr <- ""
@@ -4413,6 +4414,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 elif ImGui.IsKeyPressed ImGuiKey.Delete then tryDeleteSelectedEntity world |> ignore<bool>
                 elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then HighlightModifiedEntitiesRequested <- 1
                 elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then EntityModificationsOpt <- None
+                elif ImGui.IsKeyPressed ImGuiKey.L && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then rerenderLighting false world
                 elif ImGui.IsKeyPressed ImGuiKey.M && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ManipulationWorld <- not ManipulationWorld
                 elif ImGui.IsKeyPressed ImGuiKey.I && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () && not world.TimeAdvancing then ShowInputsDialog <- true
                 elif ImGui.IsKeyPressed ImGuiKey.Escape then
@@ -5300,7 +5302,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if ImGui.MenuItem ("Thaw Entities", "Ctrl+Shift+T") then thawEntities world
                     if ImGui.MenuItem ("Freeze Entities", "Ctrl+Shift+F") then freezeEntities world
                     if ImGui.MenuItem ("Rebuild Navigation", "Ctrl+Shift+N") then synchronizeNav world
-                    if ImGui.MenuItem ("Rerender Lighting", "Ctrl+Shift+L") then rerenderLighting world
+                    if ImGui.MenuItem ("Rerender Light Shadows", "Shift+L") then rerenderLighting false world
+                    if ImGui.MenuItem ("Rerender Light Shadows / Maps", "Ctrl+Shift+L") then rerenderLighting true world
                     ImGui.EndMenu ()
 
                 // group menu
@@ -5468,9 +5471,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ImGui.Text "Rebuild navigation mesh. (Ctrl+Shift+N)"
                 ImGui.EndTooltip ()
             ImGui.SameLine ()
-            if ImGui.Button "Relight" then rerenderLighting world
+            if ImGui.Button "Relight" then rerenderLighting true world
             if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
-                ImGui.Text "Rerender all light maps and vista shadows. (Ctrl+Shift+L)"
+                ImGui.Text "Rerender light shadows and light maps. (Ctrl+Shift+L)"
                 ImGui.EndTooltip ()
             ImGui.SameLine ()
             ImGui.Text "|"
@@ -7207,7 +7210,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                      ("Ctrl+F", "Search the entity hierarchy, or property values when the property editor is focused.")
                      ("Ctrl+Shift+F / Ctrl+Shift+T", "Freeze / thaw all entities.")
                      ("Ctrl+Shift+N", "Rebuild navigation.")
-                     ("Ctrl+Shift+L", "Rerender lighting (light maps and vista shadows).")
+                     ("Shift+L / Ctrl+Shift+L", "Rerender light shadows / rerender all lighting.")
                      ("Ctrl+Z / Ctrl+Y", "Undo / redo.")
                      ("Ctrl+X / Ctrl+C", "Cut / copy the selected entity.")
                      ("Ctrl+V", "Paste an entity where the eye looks.")
