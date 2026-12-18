@@ -1091,7 +1091,7 @@ type [<CustomEquality; NoComparison>] Texture =
 
 /// Memoizes and optionally threads texture loads.
 type TextureClient (lazyTextureQueuesOpt : ConcurrentDictionary<_, _> option) =
-    let textures = Dictionary<string, Texture> HashIdentity.Structural
+    let textures = Dictionary<string, Texture> StringComparer.Ordinal
     let lazyTextureQueue = ConcurrentQueue ()
     do  match lazyTextureQueuesOpt with
         | Some lazyTextureQueues -> lazyTextureQueues.TryAdd (lazyTextureQueue, lazyTextureQueue) |> ignore<bool>

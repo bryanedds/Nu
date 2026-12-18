@@ -175,13 +175,13 @@ module Metadata =
                 |> Array.definitize
                 |> Map.ofArray
                 |> Array.ofSeq
-                |> fun assets -> ConcurrentDictionary (-1, assets, HashIdentity.Structural)
+                |> fun assets -> ConcurrentDictionary (-1, assets, StringComparer.Ordinal)
             package
 
         // log error and return empty dictionary
         | Left error ->
             Log.info ("Could not load asset metadata for package '" + packageName + "' due to: " + error)
-            ConcurrentDictionary (-1, Seq.empty, HashIdentity.Structural)
+            ConcurrentDictionary (-1, Seq.empty, StringComparer.Ordinal)
 
     /// Attempt to load the given metadata package.
     /// Thread-safe.

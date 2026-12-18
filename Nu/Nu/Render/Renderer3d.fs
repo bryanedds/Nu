@@ -2251,6 +2251,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable InstanceFields : single array
           mutable UserDefinedStaticModelFields : single array
           UserDefinedStaticModelsToDestroy : StaticModel AssetTag SList
+          DeferredPreBatchesComparer : IComparer<struct (single * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int)>
+          DeferredPreBatchesSortBuffer : struct (single * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int) List
+          mutable DeferredPreBatchItemsOrder : int array
+          mutable DeferredPreBatchItemsDepths : single array
           ForwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>
           ForwardSurfacesSortBuffer : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int) List
           RenderPackages : Packages<RenderAsset, AssetClient>
@@ -4928,6 +4932,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private renderPhysicallyBasedDeferredSurfacePreBatch
         frustumInterior frustumExterior renderPass morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array)
+        (order : int array) (orderStart : int) (orderCount : int) (culled : bool)
         (propertiesOverride : MaterialProperties voption) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
@@ -4964,10 +4969,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let userDefinedSetting7Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.UserDefinedSetting7Opt | ValueNone -> ValueNone
 
         // blit parameters to instance fields
+        // NOTE: an empty order means the items in their own order.
         let mutable i = 0
-        for j in 0 .. dec parameters.Length do
-            let item = &parameters[j]
-            if VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds then
+        let itemCount = if order.Length = 0 then parameters.Length else orderCount
+        for j in 0 .. dec itemCount do
+            let item = &parameters[if order.Length = 0 then j else order[orderStart + j]]
+            if culled || VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds then
                 item.ModelMatrix.ToArray (renderer.InstanceFields, i * Constants.Render.InstanceFieldCount)
                 renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16] <- item.Inset.Min.X
                 renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 1] <- item.Inset.Min.Y
@@ -5110,6 +5117,51 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
+
+    /// Render deferred surface pre-batches front to back, their items nearest first and the pre-batches by their nearest
+    /// items, so that early depth testing rejects more of the fragments hidden behind what's already drawn.
+    static member private renderPhysicallyBasedDeferredSurfacePreBatchesSorted
+        frustumInterior frustumExterior renderPass (eyeCenter : Vector3) (eyeForward : Vector3)
+        (preBatches : Dictionary<Guid, struct (PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>)
+        eyeDescriptorSet samplerDescriptorSet pipeline renderer =
+
+        // cull the items of each pre-batch, sorting those that remain by depth
+        let sortBuffer = renderer.DeferredPreBatchesSortBuffer
+        sortBuffer.Clear ()
+        let mutable itemCount = 0
+        for entry in preBatches do
+            let struct (surface, preBatch) = entry.Value
+
+            // ensure we have large enough item order and depth arrays
+            let mutable length = renderer.DeferredPreBatchItemsOrder.Length
+            while itemCount + preBatch.Length > length do length <- length * 2
+            if renderer.DeferredPreBatchItemsOrder.Length < length then
+                let order = Array.zeroCreate<int> length
+                let depths = Array.zeroCreate<single> length
+                Array.blit renderer.DeferredPreBatchItemsOrder 0 order 0 itemCount
+                Array.blit renderer.DeferredPreBatchItemsDepths 0 depths 0 itemCount
+                renderer.DeferredPreBatchItemsOrder <- order
+                renderer.DeferredPreBatchItemsDepths <- depths
+
+            // cull and sort items
+            let itemStart = itemCount
+            for i in 0 .. dec preBatch.Length do
+                let item = &preBatch[i]
+                if VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds then
+                    renderer.DeferredPreBatchItemsOrder[itemCount] <- i
+                    renderer.DeferredPreBatchItemsDepths[itemCount] <- (item.Bounds.Center - eyeCenter).Dot eyeForward
+                    itemCount <- inc itemCount
+            let preBatchItemCount = itemCount - itemStart
+            if preBatchItemCount > 0 then
+                Array.Sort (renderer.DeferredPreBatchItemsDepths, renderer.DeferredPreBatchItemsOrder, itemStart, preBatchItemCount)
+                sortBuffer.Add struct (renderer.DeferredPreBatchItemsDepths[itemStart], surface, preBatch, itemStart, preBatchItemCount)
+
+        // render pre-batches nearest first
+        sortBuffer.Sort renderer.DeferredPreBatchesComparer
+        for struct (_, surface, preBatch, itemStart, preBatchItemCount) in sortBuffer do
+            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch
+                frustumInterior frustumExterior renderPass [||] [||] preBatch renderer.DeferredPreBatchItemsOrder itemStart preBatchItemCount true
+                ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
 
     static member private endPhysicallyBasedDeferredSurfaces pipeline context =
         PhysicallyBased.endPhysicallyBasedDeferredSurfaces pipeline context
@@ -6936,6 +6988,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // deferred static surface rendering
         // TODO: consider getting rid of frame-based allocation here.
+        let eyeForward = -view.Forward
         let pipelineNames =
             renderTasks.DeferredStatic.Keys
             |> Seq.append renderTasks.DeferredStaticPreBatches.Keys
@@ -6968,12 +7021,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
-            // render deferred static surface pre-batches
+            // render deferred static surface pre-batches front to back
             match renderTasks.DeferredStaticPreBatches.TryGetValue pipelineName with
             | (true, item) ->
-                for entry in item do
-                    let struct (surface, preBatch) = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatchesSorted
+                    frustumInterior frustumExterior renderPass eyeCenter eyeForward item eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred static surface rendering
@@ -7015,12 +7067,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
         
-            // render deferred static surface clipped pre-batches
+            // render deferred static surface clipped pre-batches front to back
             match renderTasks.DeferredStaticClippedPreBatches.TryGetValue pipelineName with
             | (true, item) ->
-                for entry in item do
-                    let struct (surface, preBatch) = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatchesSorted
+                    frustumInterior frustumExterior renderPass eyeCenter eyeForward item eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred static surface clipped rendering
@@ -7065,7 +7116,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (true, item) ->
                 for entry in item do
                     let struct (surface, propertiesOverride, preBatch) = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch [||] 0 0 false propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred foliage rendering
@@ -8453,6 +8504,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               Blend = Transparent
               PipelineName = Constants.Render.PipelineNameDefault
               Names = "" }
+
+        // create deferred pre-batches comparer, ordering pre-batches by the depth of their nearest drawn items
+        let deferredPreBatchesComparer =
+            { new IComparer<struct (single * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int)> with
+                member this.Compare ((depth, _, _, _, _), (depth2, _, _, _, _)) = depth.CompareTo depth2 }
         
         // create forward surfaces comparer
         let forwardSurfacesComparer =
@@ -8570,6 +8626,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               InstanceFields = Array.zeroCreate<single> (Constants.Render.InstanceFieldCount * Constants.Render.InstanceBatchPrealloc)
               UserDefinedStaticModelFields = [||]
               UserDefinedStaticModelsToDestroy = SList.make ()
+              DeferredPreBatchesComparer = deferredPreBatchesComparer
+              DeferredPreBatchesSortBuffer = List ()
+              DeferredPreBatchItemsOrder = Array.zeroCreate Constants.Render.InstanceBatchPrealloc
+              DeferredPreBatchItemsDepths = Array.zeroCreate Constants.Render.InstanceBatchPrealloc
               ForwardSurfacesComparer = forwardSurfacesComparer
               ForwardSurfacesSortBuffer = List ()
               RenderPackages = dictPlus StringComparer.Ordinal []

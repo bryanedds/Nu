@@ -250,9 +250,11 @@ type [<ReferenceEquality>] ConcurrentCommandQueue =
     static member runTransient commandBuffer commandPool finishFence (commandQueue : ConcurrentCommandQueue) =
 
         // lock to get access to vulkan queue then run commands
-        let mutable commandBuffer = commandBuffer
-        let mutable finishFence = finishFence
         ConcurrentCommandQueue.withLock commandQueue $ fun vkQueue ->
+
+            // make mutable local copies
+            let mutable commandBuffer = commandBuffer
+            let mutable finishFence = finishFence
 
             // end command buffer
             DeviceApi.vkEndCommandBuffer commandBuffer |> Hl.check
