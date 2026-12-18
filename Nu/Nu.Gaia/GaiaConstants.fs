@@ -67,6 +67,7 @@ module Constants =
         let [<Literal>] TerrainMapNoiseOctavesDefault = 4 // how many octaves a terrain map's noise edit has by default.
         let [<Literal>] TerrainMapReliefAmbient = 0.35f // the least brightness of a terrain map view's relief shading.
         let [<Literal>] TerrainMapReliefShadeMax = 1.3f // the most brightness of a terrain map view's relief shading.
+        let [<Literal>] ChatTranscriptCharactersMax = 131072 // how much of the latest transcript the chat window shows. NOTE: this will likely hit the LOH, which will trigger the GcDebug logging.
         let [<Literal>] ChatAgentCommandDefault = "npx -y @agentclientprotocol/claude-agent-acp" // as Unreal uses.
         let [<Literal>] ChatAgentSignInArguments = " --cli auth login --claudeai" // a Claude subscription sign-in.
         let [<Literal>] ChatAgentInstallNote = // NOTE: no characters special to cmd since its sign-in terminal echoes it.

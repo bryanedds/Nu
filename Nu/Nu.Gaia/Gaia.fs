@@ -6579,9 +6579,27 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         // selected and copied
                         let style = ImGui.GetStyle ()
                         let width = ImGui.GetContentRegionAvail().X - style.FramePadding.X * 2.0f - style.ScrollbarSize
+
+
+                        // show only the latest entries that fit within the transcript's character limit, always at
+                        // least the last, so that a long conversation doesn't slow the window down, forgetting the
+                        // wrapping of the entries left out
+                        let getEntryText entry = getSpeaker entry + " (" + entry.ChatEntryTime.ToString "HH:mm:ss" + "):\n" + entry.ChatEntryText
+                        let mutable entriesShownStart = entries.Length
+                        let mutable charactersShown = 0
+                        while entriesShownStart > 0 &&
+                              (entriesShownStart = entries.Length ||
+                               charactersShown + (getEntryText entries[dec entriesShownStart]).Length + 2 <= Constants.Gaia.ChatTranscriptCharactersMax) do
+                            entriesShownStart <- dec entriesShownStart
+                            charactersShown <- charactersShown + (getEntryText entries[entriesShownStart]).Length + 2
+                        if ChatEntriesWrapped.Count > entries.Length - entriesShownStart then
+                            for entry in Seq.take entriesShownStart entries do
+                                ChatEntriesWrapped.Remove entry.ChatEntryIndex |> ignore<bool>
+                        if entriesShownStart > 0 then
+                            ImGui.TextColored (Color.Gray.V4, string entriesShownStart + " earlier entries are left out to keep the window fast.")
                         let entriesWrapped =
-                            [|for entry in entries do
-                                let entryText = getSpeaker entry + " (" + entry.ChatEntryTime.ToString "HH:mm:ss" + "):\n" + entry.ChatEntryText
+                            [|for entry in Seq.skip entriesShownStart entries do
+                                let entryText = getEntryText entry
                                 match ChatEntriesWrapped.TryGetValue entry.ChatEntryIndex with
                                 | (true, (widthWrapped, text, wrapped, unwrapped)) when widthWrapped = width && text = entryText -> (wrapped, unwrapped)
                                 | (_, _) ->
