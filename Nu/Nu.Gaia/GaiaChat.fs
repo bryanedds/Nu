@@ -214,6 +214,7 @@ module GaiaChat =
     let private AgentErrorLines = Queue<string> ()
     let mutable private AgentProcessOpt = Option<Diagnostics.Process>.None
     let mutable private AgentSessionIdOpt = Option<string>.None
+    let mutable private AgentSessionServers : ChatServer list = [] // the services attached to the agent's session
     let mutable private AgentRequestId = 0
     let mutable private AgentAuthRequired = false
     let mutable private AgentStarting = false // whether the agent's starting, which may first install it
@@ -460,16 +461,20 @@ module GaiaChat =
                 server["url"] <- mcpUrl
                 server["headers"] <- JsonArray [|header :> JsonNode|]
                 let serversJson = JsonArray [|server :> JsonNode|]
+                let sessionServers = List ()
                 for chatServer in servers do
                     if String.IsNullOrWhiteSpace chatServer.ServerTarget then ()
                     elif not (getChatServerNameValid chatServer.ChatServerName) then
                         addEntry ChatError ("Left out the service '" + chatServer.ChatServerName + "', as its name must be letters, digits, _ or - and not '" + Constants.Gaia.ChatMcpServerName + "'.")
-                    else serversJson.Add (makeChatServerJson chatServer)
+                    else
+                        serversJson.Add (makeChatServerJson chatServer)
+                        sessionServers.Add chatServer
                 let parameters = JsonObject ()
                 parameters["cwd"] <- cwd
                 parameters["mcpServers"] <- serversJson
                 let! result = requestAgentAsync "session/new" parameters cancellationToken
                 AgentSessionIdOpt <- Some (getString result "sessionId")
+                AgentSessionServers <- List.ofSeq sessionServers
                 AgentAuthRequired <- false
 
             // prompt, the agent's updates arriving meanwhile
@@ -621,6 +626,12 @@ module GaiaChat =
             parameters["sessionId"] <- sessionId
             notifyAgent "session/cancel" parameters
         | None -> ()
+
+    /// Attempt to get the services attached to the agent's current session, if it has one.
+    let tryGetSessionServers () =
+        match AgentSessionIdOpt with
+        | Some _ -> Some AgentSessionServers
+        | None -> None
 
     /// Start a new conversation, unless a message is being answered.
     let clear () =

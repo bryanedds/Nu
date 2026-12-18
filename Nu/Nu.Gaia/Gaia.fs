@@ -3487,6 +3487,28 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             McpText ((World.getFacets world).Keys |> Seq.sort |> String.join "\n")), false)
          (McpTool.make<unit> "list_overlays" "List the overlays that entities can use." McpRead (fun () world ->
             McpText (World.getOverlayNames world |> Seq.sort |> String.join "\n")), false)
+         (McpTool.make<unit> "list_chat_services" "List the services (MCP servers such as for 3D asset generation like Meshy) that the user added in Gaia Chat's Add'l Services, with whether Chat's current conversation has each attached. An attached service's tools are your own, under the service's name as their MCP server, and use the key the user entered there. Call this when the user mentions a service, Meshy, or a tool you don't see." McpRead (fun () _ ->
+            let settings = GaiaMcp.getSettings ()
+            let sessionServersOpt = GaiaChat.tryGetSessionServers ()
+            let servers = settings.ChatServers |> List.filter (fun server -> String.notEmpty server.ServerTarget)
+            if List.isEmpty servers then McpText "No services were added in Gaia Chat's Add'l Services."
+            else
+                let describe (server : ChatServer) =
+                    let kindStr = if server.Remote then "remote at " else "local, run by "
+                    let keyStr = if String.notEmpty server.ServerKeyProtected then ", with a key" else ", without a key"
+                    let statusStr =
+                        if settings.ChatViaApi then
+                            "not attached, as Chat sends through the Anthropic API, which attaches no services; switch Chat to Claude Code to use it."
+                        else
+                            match sessionServersOpt with
+                            | Some sessionServers when List.contains server sessionServers ->
+                                "attached to Chat's current conversation as the MCP server '" + server.ChatServerName + "'."
+                            | Some _ ->
+                                "not attached to Chat's current conversation, since services are attached when a conversation starts; Chat's New button starts one that has it."
+                            | None ->
+                                "attached when Chat's next conversation starts."
+                    server.ChatServerName + " (" + kindStr + server.ServerTarget + keyStr + "): " + statusStr
+                McpText (servers |> List.map describe |> String.join "\n")), false)
          (McpTool.make<McpArguments.ListAssets> "list_assets" "List the loaded asset packages, or a package's assets with their kinds, as Package/Asset." McpRead (fun args _ ->
             listAssets args), false)
          (McpTool.make<McpArguments.GetAssetMetadata> "get_asset_metadata" "Get an asset's metadata: an image's size; a tile map's size, tile size, layers and tilesets; a model's bounds and its surfaces' indices, names, material indices and bounds in model space (as [min size]), along with an animated model's animations and their durations." McpRead (fun args _ ->
