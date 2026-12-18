@@ -435,11 +435,13 @@ module Hl =
 
     /// Initialize the empty texture value.
     let internal initEmptyTexture emptyTexture =
-        EmptyTextureOpt_ <- Some emptyTexture
+        if EmptyTextureOpt_.IsNone then
+            EmptyTextureOpt_ <- Some emptyTexture
 
     /// Clean=up the empty texture value.
     let internal cleanUpEmptyTexture () =
-        EmptyTextureOpt_ <- None
+        if EmptyTextureOpt_.IsSome then
+            EmptyTextureOpt_ <- None
 
     /// Set the window properties coming in from SDL.
     let internal setWindowProperties windowProperties =
