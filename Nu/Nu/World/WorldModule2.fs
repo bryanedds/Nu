@@ -31,7 +31,6 @@ module internal WorldModuleInternal2 =
     let internal EntitiesCached = List<Entity> ()
     let internal HashSet2dNormalCached = HashSet (QuadelementEqualityComparer ())
     let internal HashSet3dNormalCached = HashSet (OctelementEqualityComparer ())
-    let internal HashSet3dShadowCached = HashSet (OctelementEqualityComparer ())
     let internal HashSet3dCascadeCached = HashSet (OctelementEqualityComparer ())
     let internal HashSet3dShadowFaceCached = HashSet (OctelementEqualityComparer ())
 
@@ -64,14 +63,6 @@ module WorldModule2 =
         /// Set the override for the rate at which world time proceeds.
         static member setTickDeltaOverride tickDeltaOverride (world : World) =
             World.mapAmbientState (AmbientState.setTickDeltaOverride tickDeltaOverride) world
-
-        /// Get all the light probes in a group.
-        static member getLightProbes (group : Group) (world : World) : Entity seq =
-            World.getEntitiesWith<LightProbeFacet> group world
-
-        /// Get all the 3d lights in a group.
-        static member getLights3d (group : Group) (world : World) : Entity seq =
-            World.getEntitiesWith<Light3dFacet> group world
 
         /// Select the given screen without transitioning, even if another transition is taking place.
         static member internal selectScreenOpt transitionStateAndScreenOpt world =
@@ -835,7 +826,7 @@ module WorldModule2 =
             if SList.notEmpty entities3d then
                 for entity in entities3d do
                     let entityState = World.getEntityState entity world
-                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.LightProbe entityState.Light entityState.Presence entityState.Bounds entity
+                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.Presence entityState.Bounds entity
                     Octree.addElement entityState.Presence entityState.Bounds element world.Octree
             if SList.exists (fun (entity : Entity) -> entity.Has<LightProbeFacet> world && entity.GetProbeStale world) entities3d then
                 World.requestLightMapRender world
@@ -852,7 +843,7 @@ module WorldModule2 =
             if SArray.notEmpty entities3d then
                 for entity in entities3d do
                     let entityState = World.getEntityState entity world
-                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.LightProbe entityState.Light entityState.Presence entityState.Bounds entity
+                    let element = Octelement.make entityState.Static entityState.VisibleInView entityState.Presence entityState.Bounds entity
                     Octree.removeElement entityState.Presence entityState.Bounds element world.Octree
 
         static member internal registerScreenPhysics screen world =
@@ -1612,7 +1603,6 @@ module WorldModule2 =
         /// Check that an element is gathered by a shadow - a visible shadow caster seen by its light, only a static one
         /// when its shadowing is static since then its shadow is kept rather than re-rendered.
         static member private getShadowCasting shadowInterior dynamicShadowing (element : Entity Octelement) =
-            Octelement.shadowCaster element &&
             Octelement.visibleInView shadowInterior true element &&
             (dynamicShadowing || element.Static)
 
@@ -1690,16 +1680,14 @@ module WorldModule2 =
                         (fun element ->
                             element.VisibleInView &&
                             element.Static &&
-                            not (excludeGlobalLights && element.Light && (element.Entry.GetLightType world).IsGlobalLight))
+                            not (excludeGlobalLights && element.Entry.Has<Light3dFacet> world && (element.Entry.GetLightType world).IsGlobalLight))
                         lightMapBounds WorldModuleInternal2.HashSet3dNormalCached world
                 | ShadowPass (_, _, lightType, dynamicShadowing, _, shadowFrustum) ->
                     let shadowInterior = LightType.shouldShadowInterior lightType
                     let shadowCasting = World.getShadowCasting shadowInterior dynamicShadowing
                     World.getElements3dInFrustum shadowCasting shadowFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ObstructionPass (_, _, _, obstructionFrustum) ->
-                    World.getElements3dInFrustum
-                        (fun element -> Octelement.shadowCaster element && Octelement.visibleInView false true element)
-                        obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                    World.getElements3dInFrustum (Octelement.visibleInView false true) obstructionFrustum WorldModuleInternal2.HashSet3dNormalCached world
                 | ReflectionPass (_, _) ->
                     () // nothing qualifies here yet
                 | NormalPass ->
@@ -1724,218 +1712,119 @@ module WorldModule2 =
 
         static member private renderSimulants lightMapRenderRequested vistaShadowRenderRequested obstructionRenderRequestOpt world =
 
-            // use a finally block to free cached values
-            try
+            // render light maps
+            if lightMapRenderRequested then
+                let lightProbes = World.getLightProbesInView world
+                let lightProbesStale = Seq.filter (fun (lightProbe : Entity) -> lightProbe.GetProbeStale world) lightProbes
+                for lightProbe in lightProbesStale do
+                    let id = lightProbe.GetId world
+                    let excludeGlobalLights = lightProbe.GetExcludeGlobalLights world
+                    let bounds = lightProbe.GetProbeBounds world
+                    let boundsPlus = bounds.ScaleUniform 4.0f // TODO: allow user to specify bounds scalar?
+                    let renderPass = LightMapPass (id, boundsPlus)
+                    World.renderSimulantsInternal excludeGlobalLights renderPass world
 
-                // render light maps
-                if lightMapRenderRequested then
-                    let lightProbes = World.getLightProbesInView (HashSet HashIdentity.Structural) world // NOTE: this may not be the optimal way to query.
-                    let lightProbesStale = Seq.filter (fun (lightProbe : Entity) -> lightProbe.GetProbeStale world) lightProbes
-                    for lightProbe in lightProbesStale do
-                        let id = lightProbe.GetId world
-                        let excludeGlobalLights = lightProbe.GetExcludeGlobalLights world
-                        let bounds = lightProbe.GetProbeBounds world
-                        let boundsPlus = bounds.ScaleUniform 4.0f // TODO: allow user to specify bounds scalar?
-                        let renderPass = LightMapPass (id, boundsPlus)
-                        World.renderSimulantsInternal excludeGlobalLights renderPass world
+                    // render the probe's obstruction pass looking straight down over its capture bounds when
+                    // surface weather wants obstruction so that what the probe captures is sheltered like the scene
+                    match obstructionRenderRequestOpt with
+                    | Some (_, obstructionHeight) ->
+                        let obstructionCenter = boundsPlus.Center
+                        let obstructionForward = v3Down
+                        let obstructionUp = obstructionForward.OrthonormalUp
+                        let obstructionSpan = max boundsPlus.Size.X boundsPlus.Size.Z
+                        let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
+                        let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
+                        let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
+                        World.renderSimulantsInternal false (ObstructionPass (Some id, obstructionView, obstructionProjection, obstructionFrustum)) world
+                    | None -> ()
 
-                        // render the probe's obstruction pass looking straight down over its capture bounds when
-                        // surface weather wants obstruction so that what the probe captures is sheltered like the scene
-                        match obstructionRenderRequestOpt with
-                        | Some (_, obstructionHeight) ->
-                            let obstructionCenter = boundsPlus.Center
-                            let obstructionForward = v3Down
-                            let obstructionUp = obstructionForward.OrthonormalUp
-                            let obstructionSpan = max boundsPlus.Size.X boundsPlus.Size.Z
-                            let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
-                            let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
-                            let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
-                            World.renderSimulantsInternal false (ObstructionPass (Some id, obstructionView, obstructionProjection, obstructionFrustum)) world
-                        | None -> ()
+                    // render the light map
+                    World.enqueueRenderMessage3d (RenderLightMap (RenderSkyBoxLightMap { LightProbeId = id; RenderPass = renderPass })) world
+                    lightProbe.SetProbeStale false world
 
-                        // render the light map
-                        World.enqueueRenderMessage3d (RenderLightMap (RenderSkyBoxLightMap { LightProbeId = id; RenderPass = renderPass })) world
-                        lightProbe.SetProbeStale false world
-
-                // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them
-                let eyeCenter = World.getEye3dCenter world
-                let lightShadowingEnabled = (World.getRenderer3dConfig world).LightShadowingEnabled
-                let lights = World.getLights3dInView WorldModuleInternal2.HashSet3dShadowCached world // NOTE: this may not be the optimal way to query.
-                let shadowPassDescriptorsSortable =
-                    [|for light in lights do
-                        let shadowingType = light.GetShadowingType world
-                        if lightShadowingEnabled && shadowingType.IsShadowing then
-                            let shadowFrustum =
-                                light.ComputeShadowFrustum world
-                            let shadowInView =
-                                let frustumInterior = world.Eye3dFrustumInterior
-                                let frustumExterior = world.Eye3dFrustumExterior
-                                match light.GetPresence world with
-                                | Interior -> frustumInterior.Intersects shadowFrustum
-                                | Exterior -> frustumExterior.Intersects shadowFrustum || frustumInterior.Intersects shadowFrustum
-                                | Omnipresent -> true
-                            if shadowInView then
-                                let distanceSquared = eyeCenter.DistanceSquared (light.ComputeLightOrigin world)
-                                (distanceSquared :> IComparable, (shadowFrustum, light))|] // OPTIMIZATION: boxing here to avoid it downstream.
-
-                // sort shadow pass descriptors
-                let shadowPassDescriptors =
-                    shadowPassDescriptorsSortable
-                    |> Array.sortWith (fun (frustum, _) (frustum2, _) -> frustum.CompareTo frustum2)
-                    |> Array.map snd
-
-                // render simulant shadows
-                let staticShadowPasses = world.WorldExtension.StaticShadowPasses
-                let mutable shadowTexturesCount = 0
-                let mutable shadowMapsCount = 0
-                let mutable shadowCascadesCount = 0
-                for (shadowFrustum, light : Entity) in shadowPassDescriptors do
-                    let lightType = light.GetLightType world
+            // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them
+            let eyeCenter = World.getEye3dCenter world
+            let lightShadowingEnabled = (World.getRenderer3dConfig world).LightShadowingEnabled
+            let lights = World.getLights3dInView world
+            let shadowPassDescriptorsSortable =
+                [|for light in lights do
                     let shadowingType = light.GetShadowingType world
-                    match lightType with
-                    | PointLight _ ->
-                        if shadowMapsCount < Constants.Render.ShadowMapsMax then
+                    if lightShadowingEnabled && shadowingType.IsShadowing then
+                        let shadowFrustum =
+                            light.ComputeShadowFrustum world
+                        let shadowInView =
+                            let frustumInterior = world.Eye3dFrustumInterior
+                            let frustumExterior = world.Eye3dFrustumExterior
+                            match light.GetPresence world with
+                            | Interior -> frustumInterior.Intersects shadowFrustum
+                            | Exterior -> frustumExterior.Intersects shadowFrustum || frustumInterior.Intersects shadowFrustum
+                            | Omnipresent -> true
+                        if shadowInView then
+                            let distanceSquared = eyeCenter.DistanceSquared (light.ComputeLightOrigin world)
+                            (distanceSquared :> IComparable, (shadowFrustum, light))|] // OPTIMIZATION: boxing here to avoid it downstream.
 
-                            // grab light info
-                            let lightId = light.GetId world
-                            let shadowOrigin = light.GetPosition world
-                            let shadowNearDistance = Constants.Render.NearPlaneDistanceInterior
-                            let shadowFarDistance = max (light.GetLightCutoff world) (shadowNearDistance * 2.0f)
+            // sort shadow pass descriptors
+            let shadowPassDescriptors =
+                shadowPassDescriptorsSortable
+                |> Array.sortWith (fun (frustum, _) (frustum2, _) -> frustum.CompareTo frustum2)
+                |> Array.map snd
 
-                            // construct eye rotations
-                            let eyeRotations =
-                                [|(v3Right, v3Down)     // (+x) right
-                                  (v3Left, v3Down)      // (-x) left
-                                  (v3Up, v3Back)        // (+y) top
-                                  (v3Down, v3Forward)   // (-y) bottom
-                                  (v3Back, v3Down)      // (+z) back
-                                  (v3Forward, v3Down)|] // (-z) front
+            // render simulant shadows
+            let staticShadowPasses = world.WorldExtension.StaticShadowPasses
+            let mutable shadowTexturesCount = 0
+            let mutable shadowMapsCount = 0
+            let mutable shadowCascadesCount = 0
+            for (shadowFrustum, light : Entity) in shadowPassDescriptors do
+                let lightType = light.GetLightType world
+                let shadowingType = light.GetShadowingType world
+                match lightType with
+                | PointLight _ ->
+                    if shadowMapsCount < Constants.Render.ShadowMapsMax then
 
-                            // construct projection
-                            let shadowProjection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, shadowNearDistance, shadowFarDistance)
+                        // grab light info
+                        let lightId = light.GetId world
+                        let shadowOrigin = light.GetPosition world
+                        let shadowNearDistance = Constants.Render.NearPlaneDistanceInterior
+                        let shadowFarDistance = max (light.GetLightCutoff world) (shadowNearDistance * 2.0f)
 
-                            // construct face passes
-                            let shadowPasses =
-                                Array.init 6 (fun i ->
-                                    let (eyeForward, eyeUp) = eyeRotations[i]
-                                    let shadowRotation = Quaternion.CreateLookAt (eyeForward, eyeUp)
-                                    let shadowView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + eyeForward, eyeUp)
-                                    let shadowFrustum = Frustum (shadowView * shadowProjection)
-                                    ShadowPass (lightId, Some (i, shadowView, shadowProjection), lightType, shadowingType.IsDynamicShadowing, shadowRotation, shadowFrustum))
+                        // construct eye rotations
+                        let eyeRotations =
+                            [|(v3Right, v3Down)     // (+x) right
+                              (v3Left, v3Down)      // (-x) left
+                              (v3Up, v3Back)        // (+y) top
+                              (v3Down, v3Forward)   // (-y) bottom
+                              (v3Back, v3Down)      // (+z) back
+                              (v3Forward, v3Down)|] // (-z) front
 
-                            // send just the face passes of a static shadow whose casters the renderer keeps
-                            let mutable shadowKept = not shadowingType.IsDynamicShadowing
-                            if shadowKept then
-                                for shadowPass in shadowPasses do
-                                    shadowKept <- staticShadowPasses.Send shadowPass && shadowKept
-                            if shadowKept then
-                                for shadowPass in shadowPasses do
-                                    World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
+                        // construct projection
+                        let shadowProjection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, shadowNearDistance, shadowFarDistance)
 
-                            // otherwise send the face passes with their casters, using a finally block to free cached
-                            // values
-                            else
-                                try
+                        // construct face passes
+                        let shadowPasses =
+                            Array.init 6 (fun i ->
+                                let (eyeForward, eyeUp) = eyeRotations[i]
+                                let shadowRotation = Quaternion.CreateLookAt (eyeForward, eyeUp)
+                                let shadowView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + eyeForward, eyeUp)
+                                let shadowFrustum = Frustum (shadowView * shadowProjection)
+                                ShadowPass (lightId, Some (i, shadowView, shadowProjection), lightType, shadowingType.IsDynamicShadowing, shadowRotation, shadowFrustum))
 
-                                    // gather simulants for rendering
-                                    // OPTIMIZATION: gather simulants for all faces once over the cube the faces span,
-                                    // then cull them per face below.
-                                    world.Timers.RenderGatherTimer.Restart ()
-                                    let game = Nu.Game.Handle
-                                    let screenOpt = World.getSelectedScreenOpt world
-                                    let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
-                                    let groupsInvisible =
-                                        if world.Accompanied
-                                        then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
-                                        else hashSetPlus HashIdentity.Structural []
-                                    let shadowBox = box3 (shadowOrigin - v3Dup shadowFarDistance) (v3Dup (shadowFarDistance * 2.0f))
-                                    let shadowInterior = LightType.shouldShadowInterior lightType
-                                    World.getElements3dInBounds
-                                        (World.getShadowCasting shadowInterior shadowingType.IsDynamicShadowing)
-                                        shadowBox WorldModuleInternal2.HashSet3dNormalCached world
-                                    world.Timers.RenderGatherTimer.Stop ()
+                        // send just the face passes of a static shadow whose casters the renderer keeps
+                        let mutable shadowKept = not shadowingType.IsDynamicShadowing
+                        if shadowKept then
+                            for shadowPass in shadowPasses do
+                                shadowKept <- staticShadowPasses.Send shadowPass && shadowKept
+                        if shadowKept then
+                            for shadowPass in shadowPasses do
+                                World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
 
-                                    // render faces
-                                    for shadowPass in shadowPasses do
-
-                                        // grab face frustum
-                                        let shadowFrustum = match shadowPass with ShadowPass (_, _, _, _, _, frustum) -> frustum | _ -> failwithumf ()
-
-                                        // cull the gathered casters to this face, keeping Omnipresent casters in every
-                                        // face just as the gather above does since their bounds don't describe where
-                                        // they render
-                                        for element in WorldModuleInternal2.HashSet3dNormalCached do
-                                            let presence = element.Presence
-                                            if presence.IsOmnipresent || shadowFrustum.Intersects element.Bounds then
-                                                WorldModuleInternal2.HashSet3dShadowFaceCached.Add element |> ignore<bool>
-
-                                        // render
-                                        World.renderSimulantsInternal8
-                                            game screenOpt groups groupsInvisible
-                                            WorldModuleInternal2.HashSet3dShadowFaceCached WorldModuleInternal2.HashSet2dNormalCached
-                                            shadowPass world
-                                        WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
-
-                                // free cached values
-                                finally
-                                    WorldModuleInternal2.HashSet3dNormalCached.Clear ()
-                                    WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
-
-                            // fin
-                            shadowMapsCount <- inc shadowMapsCount
-
-                    | SpotLight (_, _, _) ->
-                        if shadowTexturesCount < Constants.Render.ShadowTexturesMax then
-
-                            // send just the pass of a static shadow whose casters the renderer keeps, otherwise
-                            // the pass with its casters
-                            let shadowPass = ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)
-                            if not shadowingType.IsDynamicShadowing && staticShadowPasses.Send shadowPass
-                            then World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
-                            else World.renderSimulantsInternal false shadowPass world
-                            shadowTexturesCount <- inc shadowTexturesCount
-
-                    | DirectionalLight _ ->
-                        if shadowTexturesCount < Constants.Render.ShadowTexturesMax then
-                            World.renderSimulantsInternal false (ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)) world
-                            shadowTexturesCount <- inc shadowTexturesCount
-
-                    | CascadedLight ->
-                        if shadowCascadesCount < Constants.Render.ShadowCascadesMax then
-
-                            // compute shadow info
-                            let lightId = light.GetId world
-                            let shadowOrigin = world.Eye3dCenter
-                            let shadowCutoff = light.GetLightCutoff world
-                            let shadowRotation = light.GetRotation world
-                            let shadowForward = shadowRotation.Down
-                            let shadowUp = shadowForward.OrthonormalUp
-                            let shadowNearDistance = Constants.Render.NearPlaneDistanceInterior
-                            let shadowFarDistance = max shadowCutoff (shadowNearDistance * 2.0f)
-
-                            // compute eye values
-                            let eyeRotation = World.getEye3dRotation world
-                            let eyeForward = eyeRotation.Forward
-                            let eyeUp = eyeForward.OrthonormalUp
-                            let eyeView = Matrix4x4.CreateLookAt (eyeCenter, eyeCenter + eyeForward, eyeUp)
-                            let eyeFov = World.getEye3dFieldOfView world
-                            let eyeAspectRatio = World.getEye3dAspectRatio world
-
-                            // compute cull frustum
-                            // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, and casters toward
-                            // the light (which get pancaked onto cascade near planes) must be included, so the cull volume
-                            // is padded.
-                            let cascadeDepthExtension = shadowFarDistance * Constants.Render.ShadowCascadeDepthExtension
-                            let cullWidth = (shadowFarDistance + shadowFarDistance * Constants.Render.ShadowCascadeCullExtension) * 2.0f
-                            let cullView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + shadowForward, shadowUp)
-                            let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - shadowFarDistance, cascadeDepthExtension + shadowFarDistance)
-                            let cullFrustum = Frustum (cullView * cullProjection)
-
-                            // use a finally block to free cached values
+                        // otherwise send the face passes with their casters, using a finally block to free cached
+                        // values
+                        else
                             try
 
                                 // gather simulants for rendering
-                                // OPTIMIZATION: gather simulants for all cascades once, then cull them per cascade below.
+                                // OPTIMIZATION: gather simulants for all faces once over the cube the faces span,
+                                // then cull them per face below.
                                 world.Timers.RenderGatherTimer.Restart ()
                                 let game = Nu.Game.Handle
                                 let screenOpt = World.getSelectedScreenOpt world
@@ -1944,152 +1833,240 @@ module WorldModule2 =
                                     if world.Accompanied
                                     then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
                                     else hashSetPlus HashIdentity.Structural []
-                                let shadowInterior = LightType.shouldShadowInterior CascadedLight
-                                World.getElements3dInFrustum
-                                    (fun element ->
-                                        Octelement.shadowCaster element &&
-                                        Octelement.visibleInView shadowInterior true element)
-                                    cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
-                                World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
+                                let shadowBox = box3 (shadowOrigin - v3Dup shadowFarDistance) (v3Dup (shadowFarDistance * 2.0f))
+                                let shadowInterior = LightType.shouldShadowInterior lightType
+                                World.getElements3dInBounds
+                                    (World.getShadowCasting shadowInterior shadowingType.IsDynamicShadowing)
+                                    shadowBox WorldModuleInternal2.HashSet3dNormalCached world
                                 world.Timers.RenderGatherTimer.Stop ()
 
-                                // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
-                                // doesn't change as the eye rotates (which would make shadows swim and change resolution)
-                                let sections =
-                                    [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
-                                        let sectionNear =
-                                            match i with
-                                            | 0 -> Constants.Render.NearPlaneDistanceInterior
-                                            | _ -> Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, dec i, Constants.Render.ShadowCascadeLevels)
-                                        let sectionFar = Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, i, Constants.Render.ShadowCascadeLevels)
-                                        let sectionProjection = Matrix4x4.CreatePerspectiveFieldOfView (eyeFov, eyeAspectRatio, sectionNear, sectionFar)
-                                        let sectionFrustum = Frustum (eyeView * sectionProjection)
-                                        let sectionCornersWorld = sectionFrustum.Corners
-                                        let sectionCenterWorld = Array.sum sectionCornersWorld / single sectionCornersWorld.Length
-                                        let mutable sectionRadius = 0.0f
-                                        for corner in sectionCornersWorld do
-                                            sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
-                                        let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
-                                        (sectionCenterWorld, sectionRadius)|]
+                                // render faces
+                                for shadowPass in shadowPasses do
 
-                                // every cascade maps depth with the same scale so that exponential shadow depths (and thus
-                                // shadow darkness) match across cascades; the scale spans the largest cascade plus the gather
-                                // extent toward the light so that gathered casters keep their true depths rather than being
-                                // pancaked onto a near plane right next to what they shadow (which would erase the depth
-                                // difference that exponential shadows need)
-                                let cascadeDiameterMax = sections |> Array.map (fun (_, radius) -> radius * 2.0f) |> Array.max
-                                let cascadeDepthScale = cascadeDiameterMax + cascadeDepthExtension
+                                    // grab face frustum
+                                    let shadowFrustum = match shadowPass with ShadowPass (_, _, _, _, _, frustum) -> frustum | _ -> failwithumf ()
 
-                                // render cascades
-                                for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
-
-                                    // snap the section center to whole shadow texels in light space so that static shadows
-                                    // don't shimmer as the eye translates
-                                    // https://learn.microsoft.com/en-us/windows/win32/dxtecharts/common-techniques-to-improve-shadow-depth-maps
-                                    let (sectionCenterWorld, sectionRadius) = sections[i]
-                                    let shadowResolution = world.GeometryViewport.ShadowCascadeResolution
-                                    let shadowTexelSize = sectionRadius * 2.0f / single shadowResolution.X
-                                    let lightView = Matrix4x4.CreateLookAt (v3Zero, shadowForward, shadowUp)
-                                    let sectionCenterLight = sectionCenterWorld.Transform lightView
-                                    let sectionCenterLightSnapped =
-                                        v3
-                                            (floor (sectionCenterLight.X / shadowTexelSize) * shadowTexelSize)
-                                            (floor (sectionCenterLight.Y / shadowTexelSize) * shadowTexelSize)
-                                            sectionCenterLight.Z
-                                    let sectionCenterSnapped = sectionCenterLightSnapped.Transform lightView.Inverted
-
-                                    // compute ortho view and projection; depth starts at the light-facing end of the cascade's cull
-                                    // volume (the gather extent past its sphere's edge, as the view looks along the light) and spans
-                                    // the shared scale, so only casters beyond the gather extent would ever be pancaked
-                                    let sectionViewOrtho = Matrix4x4.CreateLookAt (sectionCenterSnapped, sectionCenterSnapped + shadowForward, shadowUp)
-                                    let sectionDepthNear = -sectionRadius - cascadeDepthExtension
-                                    let sectionProjectionOrtho =
-                                        Matrix4x4.CreateOrthographicOffCenter
-                                            (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, sectionDepthNear, sectionDepthNear + cascadeDepthScale)
-
-                                    // compute this cascade's cull frustum - its square in light space, reaching toward the light by
-                                    // the gather extent (since casters there can shadow it) and ending at the far side of its
-                                    // sphere (since nothing beyond can shadow inside it)
-                                    let cascadeCullProjection =
-                                        Matrix4x4.CreateOrthographicOffCenter
-                                            (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, -sectionRadius - cascadeDepthExtension, sectionRadius)
-                                    let cascadeCullFrustum = Frustum (sectionViewOrtho * cascadeCullProjection)
-
-                                    // cull the gathered casters to this cascade so smaller cascades don't draw everything, keeping
-                                    // Omnipresent casters in every cascade just as the gather above does since their bounds don't
-                                    // describe where they render
+                                    // cull the gathered casters to this face, keeping Omnipresent casters in every
+                                    // face just as the gather above does since their bounds don't describe where
+                                    // they render
                                     for element in WorldModuleInternal2.HashSet3dNormalCached do
                                         let presence = element.Presence
-                                        if presence.IsOmnipresent || cascadeCullFrustum.Intersects element.Bounds then
-                                            WorldModuleInternal2.HashSet3dCascadeCached.Add element |> ignore<bool>
+                                        if presence.IsOmnipresent || shadowFrustum.Intersects element.Bounds then
+                                            WorldModuleInternal2.HashSet3dShadowFaceCached.Add element |> ignore<bool>
 
                                     // render
                                     World.renderSimulantsInternal8
                                         game screenOpt groups groupsInvisible
-                                        WorldModuleInternal2.HashSet3dCascadeCached WorldModuleInternal2.HashSet2dNormalCached
-                                        (ShadowPass (lightId, Some (i, sectionViewOrtho, sectionProjectionOrtho), lightType, shadowingType.IsDynamicShadowing, shadowRotation, cascadeCullFrustum)) world
-                                    WorldModuleInternal2.HashSet3dCascadeCached.Clear ()
+                                        WorldModuleInternal2.HashSet3dShadowFaceCached WorldModuleInternal2.HashSet2dNormalCached
+                                        shadowPass world
+                                    WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
 
                             // free cached values
                             finally
                                 WorldModuleInternal2.HashSet3dNormalCached.Clear ()
+                                WorldModuleInternal2.HashSet3dShadowFaceCached.Clear ()
+
+                        // fin
+                        shadowMapsCount <- inc shadowMapsCount
+
+                | SpotLight (_, _, _) ->
+                    if shadowTexturesCount < Constants.Render.ShadowTexturesMax then
+
+                        // send just the pass of a static shadow whose casters the renderer keeps, otherwise
+                        // the pass with its casters
+                        let shadowPass = ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)
+                        if not shadowingType.IsDynamicShadowing && staticShadowPasses.Send shadowPass
+                        then World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
+                        else World.renderSimulantsInternal false shadowPass world
+                        shadowTexturesCount <- inc shadowTexturesCount
+
+                | DirectionalLight _ ->
+                    if shadowTexturesCount < Constants.Render.ShadowTexturesMax then
+                        World.renderSimulantsInternal false (ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)) world
+                        shadowTexturesCount <- inc shadowTexturesCount
+
+                | CascadedLight ->
+                    if shadowCascadesCount < Constants.Render.ShadowCascadesMax then
+
+                        // compute shadow info
+                        let lightId = light.GetId world
+                        let shadowOrigin = world.Eye3dCenter
+                        let shadowCutoff = light.GetLightCutoff world
+                        let shadowRotation = light.GetRotation world
+                        let shadowForward = shadowRotation.Down
+                        let shadowUp = shadowForward.OrthonormalUp
+                        let shadowNearDistance = Constants.Render.NearPlaneDistanceInterior
+                        let shadowFarDistance = max shadowCutoff (shadowNearDistance * 2.0f)
+
+                        // compute eye values
+                        let eyeRotation = World.getEye3dRotation world
+                        let eyeForward = eyeRotation.Forward
+                        let eyeUp = eyeForward.OrthonormalUp
+                        let eyeView = Matrix4x4.CreateLookAt (eyeCenter, eyeCenter + eyeForward, eyeUp)
+                        let eyeFov = World.getEye3dFieldOfView world
+                        let eyeAspectRatio = World.getEye3dAspectRatio world
+
+                        // compute cull frustum
+                        // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, and casters toward
+                        // the light (which get pancaked onto cascade near planes) must be included, so the cull volume
+                        // is padded.
+                        let cascadeDepthExtension = shadowFarDistance * Constants.Render.ShadowCascadeDepthExtension
+                        let cullWidth = (shadowFarDistance + shadowFarDistance * Constants.Render.ShadowCascadeCullExtension) * 2.0f
+                        let cullView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + shadowForward, shadowUp)
+                        let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - shadowFarDistance, cascadeDepthExtension + shadowFarDistance)
+                        let cullFrustum = Frustum (cullView * cullProjection)
+
+                        // use a finally block to free cached values
+                        try
+
+                            // gather simulants for rendering
+                            // OPTIMIZATION: gather simulants for all cascades once, then cull them per cascade below.
+                            world.Timers.RenderGatherTimer.Restart ()
+                            let game = Nu.Game.Handle
+                            let screenOpt = World.getSelectedScreenOpt world
+                            let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
+                            let groupsInvisible =
+                                if world.Accompanied
+                                then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
+                                else hashSetPlus HashIdentity.Structural []
+                            let shadowInterior = LightType.shouldShadowInterior CascadedLight
+                            World.getElements3dInFrustum (Octelement.visibleInView shadowInterior true) cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                            World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
+                            world.Timers.RenderGatherTimer.Stop ()
+
+                            // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
+                            // doesn't change as the eye rotates (which would make shadows swim and change resolution)
+                            let sections =
+                                [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
+                                    let sectionNear =
+                                        match i with
+                                        | 0 -> Constants.Render.NearPlaneDistanceInterior
+                                        | _ -> Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, dec i, Constants.Render.ShadowCascadeLevels)
+                                    let sectionFar = Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, i, Constants.Render.ShadowCascadeLevels)
+                                    let sectionProjection = Matrix4x4.CreatePerspectiveFieldOfView (eyeFov, eyeAspectRatio, sectionNear, sectionFar)
+                                    let sectionFrustum = Frustum (eyeView * sectionProjection)
+                                    let sectionCornersWorld = sectionFrustum.Corners
+                                    let sectionCenterWorld = Array.sum sectionCornersWorld / single sectionCornersWorld.Length
+                                    let mutable sectionRadius = 0.0f
+                                    for corner in sectionCornersWorld do
+                                        sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
+                                    let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
+                                    (sectionCenterWorld, sectionRadius)|]
+
+                            // every cascade maps depth with the same scale so that exponential shadow depths (and thus
+                            // shadow darkness) match across cascades; the scale spans the largest cascade plus the gather
+                            // extent toward the light so that gathered casters keep their true depths rather than being
+                            // pancaked onto a near plane right next to what they shadow (which would erase the depth
+                            // difference that exponential shadows need)
+                            let cascadeDiameterMax = sections |> Array.map (fun (_, radius) -> radius * 2.0f) |> Array.max
+                            let cascadeDepthScale = cascadeDiameterMax + cascadeDepthExtension
+
+                            // render cascades
+                            for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
+
+                                // snap the section center to whole shadow texels in light space so that static shadows
+                                // don't shimmer as the eye translates
+                                // https://learn.microsoft.com/en-us/windows/win32/dxtecharts/common-techniques-to-improve-shadow-depth-maps
+                                let (sectionCenterWorld, sectionRadius) = sections[i]
+                                let shadowResolution = world.GeometryViewport.ShadowCascadeResolution
+                                let shadowTexelSize = sectionRadius * 2.0f / single shadowResolution.X
+                                let lightView = Matrix4x4.CreateLookAt (v3Zero, shadowForward, shadowUp)
+                                let sectionCenterLight = sectionCenterWorld.Transform lightView
+                                let sectionCenterLightSnapped =
+                                    v3
+                                        (floor (sectionCenterLight.X / shadowTexelSize) * shadowTexelSize)
+                                        (floor (sectionCenterLight.Y / shadowTexelSize) * shadowTexelSize)
+                                        sectionCenterLight.Z
+                                let sectionCenterSnapped = sectionCenterLightSnapped.Transform lightView.Inverted
+
+                                // compute ortho view and projection; depth starts at the light-facing end of the cascade's cull
+                                // volume (the gather extent past its sphere's edge, as the view looks along the light) and spans
+                                // the shared scale, so only casters beyond the gather extent would ever be pancaked
+                                let sectionViewOrtho = Matrix4x4.CreateLookAt (sectionCenterSnapped, sectionCenterSnapped + shadowForward, shadowUp)
+                                let sectionDepthNear = -sectionRadius - cascadeDepthExtension
+                                let sectionProjectionOrtho =
+                                    Matrix4x4.CreateOrthographicOffCenter
+                                        (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, sectionDepthNear, sectionDepthNear + cascadeDepthScale)
+
+                                // compute this cascade's cull frustum - its square in light space, reaching toward the light by
+                                // the gather extent (since casters there can shadow it) and ending at the far side of its
+                                // sphere (since nothing beyond can shadow inside it)
+                                let cascadeCullProjection =
+                                    Matrix4x4.CreateOrthographicOffCenter
+                                        (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, -sectionRadius - cascadeDepthExtension, sectionRadius)
+                                let cascadeCullFrustum = Frustum (sectionViewOrtho * cascadeCullProjection)
+
+                                // cull the gathered casters to this cascade so smaller cascades don't draw everything, keeping
+                                // Omnipresent casters in every cascade just as the gather above does since their bounds don't
+                                // describe where they render
+                                for element in WorldModuleInternal2.HashSet3dNormalCached do
+                                    let presence = element.Presence
+                                    if presence.IsOmnipresent || cascadeCullFrustum.Intersects element.Bounds then
+                                        WorldModuleInternal2.HashSet3dCascadeCached.Add element |> ignore<bool>
+
+                                // render
+                                World.renderSimulantsInternal8
+                                    game screenOpt groups groupsInvisible
+                                    WorldModuleInternal2.HashSet3dCascadeCached WorldModuleInternal2.HashSet2dNormalCached
+                                    (ShadowPass (lightId, Some (i, sectionViewOrtho, sectionProjectionOrtho), lightType, shadowingType.IsDynamicShadowing, shadowRotation, cascadeCullFrustum)) world
                                 WorldModuleInternal2.HashSet3dCascadeCached.Clear ()
-                                WorldModuleInternal2.HashSet2dNormalCached.Clear ()
 
-                            // fin
-                            shadowCascadesCount <- inc shadowCascadesCount
+                        // free cached values
+                        finally
+                            WorldModuleInternal2.HashSet3dNormalCached.Clear ()
+                            WorldModuleInternal2.HashSet3dCascadeCached.Clear ()
+                            WorldModuleInternal2.HashSet2dNormalCached.Clear ()
 
-                // finish sending static shadow passes
-                staticShadowPasses.Finish ()
+                        // fin
+                        shadowCascadesCount <- inc shadowCascadesCount
 
-                // render the vista shadows of cascaded lights as requested, each covering its terrain as seen along the
-                // light from static casters alone, so that a static scene stays shadowed past the light's cascades
-                if vistaShadowRenderRequested then
-                    for light in lights do
-                        if light.GetVistaShadowsStale world then
-                            if (light.GetLightType world).IsCascadedLight then
-                                match tryResolve (light.GetTerrain world) light with
-                                | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world ->
-                                    let terrainBounds = terrain.GetBounds world
-                                    if terrainBounds.Size.X > 0.0f && terrainBounds.Size.Z > 0.0f then
-                                        let lightId = light.GetId world
-                                        let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow terrainBounds world
-                                        let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
-                                        let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
-                                        World.renderSimulantsInternal false renderPass world
-                                        World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
-                                | Some _ | None -> ()
-                            light.SetVistaShadowsStale false world
+            // finish sending static shadow passes
+            staticShadowPasses.Finish ()
 
-                // render the obstruction pass looking straight down when requested while rendering the last frame,
-                // centered ahead of the eye by a portion of its span as the eye faces horizontally, leading less as it
-                // looks up or down, so that less of it is wasted behind the eye, and snapping its center to its texels
-                // in its own plane so that what it shelters doesn't shimmer as the eye moves
-                match obstructionRenderRequestOpt with
-                | Some (obstructionSpan, obstructionHeight) ->
-                    let obstructionForward = v3Down
-                    let obstructionUp = obstructionForward.OrthonormalUp
-                    let obstructionRight = (obstructionForward.Cross obstructionUp).Normalized
-                    let texelLength = obstructionSpan / single (max Constants.Render.ObstructionResolution 1)
-                    let snap (value : single) = MathF.Round (value / texelLength) * texelLength
-                    let eyeForward = world.Eye3dRotation.Forward
-                    let eyeFacing = v3 eyeForward.X 0.0f eyeForward.Z
-                    let leadCenter = world.Eye3dCenter + eyeFacing * (obstructionSpan * Constants.Render.ObstructionLead)
-                    let alongRight = leadCenter.Dot obstructionRight
-                    let alongUp = leadCenter.Dot obstructionUp
-                    let obstructionCenter = leadCenter + obstructionRight * (snap alongRight - alongRight) + obstructionUp * (snap alongUp - alongUp)
-                    let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
-                    let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
-                    let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
-                    World.renderSimulantsInternal false (ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum)) world
-                | None -> ()
+            // render the vista shadows of cascaded lights as requested, each covering its terrain as seen along the
+            // light from static casters alone, so that a static scene stays shadowed past the light's cascades
+            if vistaShadowRenderRequested then
+                for light in lights do
+                    if light.GetVistaShadowsStale world then
+                        if (light.GetLightType world).IsCascadedLight then
+                            match tryResolve (light.GetTerrain world) light with
+                            | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world ->
+                                let terrainBounds = terrain.GetBounds world
+                                if terrainBounds.Size.X > 0.0f && terrainBounds.Size.Z > 0.0f then
+                                    let lightId = light.GetId world
+                                    let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow terrainBounds world
+                                    let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
+                                    let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
+                                    World.renderSimulantsInternal false renderPass world
+                                    World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
+                            | Some _ | None -> ()
+                        light.SetVistaShadowsStale false world
 
-                // render simulants normally
-                World.renderSimulantsInternal false NormalPass world
+            // render the obstruction pass looking straight down when requested while rendering the last frame,
+            // centered ahead of the eye by a portion of its span as the eye faces horizontally, leading less as it
+            // looks up or down, so that less of it is wasted behind the eye, and snapping its center to its texels
+            // in its own plane so that what it shelters doesn't shimmer as the eye moves
+            match obstructionRenderRequestOpt with
+            | Some (obstructionSpan, obstructionHeight) ->
+                let obstructionForward = v3Down
+                let obstructionUp = obstructionForward.OrthonormalUp
+                let obstructionRight = (obstructionForward.Cross obstructionUp).Normalized
+                let texelLength = obstructionSpan / single (max Constants.Render.ObstructionResolution 1)
+                let snap (value : single) = MathF.Round (value / texelLength) * texelLength
+                let eyeForward = world.Eye3dRotation.Forward
+                let eyeFacing = v3 eyeForward.X 0.0f eyeForward.Z
+                let leadCenter = world.Eye3dCenter + eyeFacing * (obstructionSpan * Constants.Render.ObstructionLead)
+                let alongRight = leadCenter.Dot obstructionRight
+                let alongUp = leadCenter.Dot obstructionUp
+                let obstructionCenter = leadCenter + obstructionRight * (snap alongRight - alongRight) + obstructionUp * (snap alongUp - alongUp)
+                let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
+                let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
+                let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
+                World.renderSimulantsInternal false (ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum)) world
+            | None -> ()
 
-            // free cached values
-            finally
-                WorldModuleInternal2.HashSet3dShadowCached.Clear ()
+            // render simulants normally
+            World.renderSimulantsInternal false NormalPass world
 
         static member private processInput (world : World) =
             if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_EVENTS <> LanguagePrimitives.EnumOfValue 0u then
@@ -2365,8 +2342,8 @@ module WorldModule2 =
 module EntityDispatcherModule =
 
     /// The ImSim dispatcher for entities.
-    type [<AbstractClass>] EntityDispatcherImSim (is2d, physical, lightProbe, light) =
-        inherit EntityDispatcher (is2d, physical, lightProbe, light)
+    type [<AbstractClass>] EntityDispatcherImSim (is2d, physical) =
+        inherit EntityDispatcher (is2d, physical)
 
         override this.TryProcess (zeroDelta, entity, world) =
             let context = world.ContextImSim
@@ -2394,15 +2371,15 @@ module EntityDispatcherModule =
         default this.Process (_, _) = ()
 
     /// An ImSim 2d entity dispatcher.
-    type [<AbstractClass>] Entity2dDispatcherImSim (physical, lightProbe, light) =
-        inherit EntityDispatcherImSim (true, physical, lightProbe, light)
+    type [<AbstractClass>] Entity2dDispatcherImSim (physical) =
+        inherit EntityDispatcherImSim (true, physical)
 
         static member Properties =
             [define Entity.Size Constants.Engine.Entity2dSizeDefault]
 
     /// An ImSim 2d contour dispatcher.
-    type [<AbstractClass>] Contour2dDispatcherImSim (physical, lightProbe, light) =
-        inherit EntityDispatcherImSim (true, physical, lightProbe, light)
+    type [<AbstractClass>] Contour2dDispatcherImSim (physical) =
+        inherit EntityDispatcherImSim (true, physical)
 
         static member Properties =
             [define Entity.OverflowAbsolute true
@@ -2411,7 +2388,7 @@ module EntityDispatcherModule =
 
     /// An ImSim gui entity dispatcher.
     type [<AbstractClass>] GuiDispatcherImSim () =
-        inherit EntityDispatcherImSim (true, false, false, false)
+        inherit EntityDispatcherImSim (true, false)
 
         static member Facets =
             [typeof<LayoutFacet>]
@@ -2429,15 +2406,15 @@ module EntityDispatcherModule =
              define Entity.GridPosition v2iZero]
 
     /// An ImSim 3d entity dispatcher.
-    type [<AbstractClass>] Entity3dDispatcherImSim (physical, lightProbe, light) =
-        inherit EntityDispatcherImSim (false, physical, lightProbe, light)
+    type [<AbstractClass>] Entity3dDispatcherImSim (physical) =
+        inherit EntityDispatcherImSim (false, physical)
 
         static member Properties =
             [define Entity.Size Constants.Engine.Entity3dSizeDefault]
 
     /// An ImSim vui dispatcher (gui in 3d).
     type [<AbstractClass>] VuiDispatcherImSim () =
-        inherit EntityDispatcherImSim (false, false, false, false)
+        inherit EntityDispatcherImSim (false, false)
 
         static member Properties =
             [define Entity.Size Constants.Engine.EntityVuiSizeDefault]
@@ -2459,11 +2436,11 @@ module EntityDispatcherModule =
 
     /// The MMCC dispatcher for entities.
     and [<AbstractClass>] EntityDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command>
-        (is2d, physical, lightProbe, light, makeInitial : World -> 'model) =
-        inherit EntityDispatcher (is2d, physical, lightProbe, light)
+        (is2d, physical, makeInitial : World -> 'model) =
+        inherit EntityDispatcher (is2d, physical)
 
-        new (is2d, physical, lightProbe, light, initial : 'model) =
-            EntityDispatcher<'model, 'message, 'command> (is2d, physical, lightProbe, light, fun _ -> initial)
+        new (is2d, physical, initial : 'model) =
+            EntityDispatcher<'model, 'message, 'command> (is2d, physical, fun _ -> initial)
 
         /// Get the entity's model.
         member this.GetModel (entity : Entity) world : 'model =
@@ -2592,21 +2569,21 @@ module EntityDispatcherModule =
         default this.UntruncateModel (_, incoming) = incoming
 
     /// A 2d entity dispatcher.
-    type [<AbstractClass>] Entity2dDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (physical, lightProbe, light, makeInitial : World -> 'model) =
-        inherit EntityDispatcher<'model, 'message, 'command> (true, physical, lightProbe, light, makeInitial)
+    type [<AbstractClass>] Entity2dDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (physical, makeInitial : World -> 'model) =
+        inherit EntityDispatcher<'model, 'message, 'command> (true, physical, makeInitial)
 
-        new (physical, lightProbe, light, initial : 'model) =
-            Entity2dDispatcher<'model, 'message, 'command> (physical, lightProbe, light, fun _ -> initial)
+        new (physical, initial : 'model) =
+            Entity2dDispatcher<'model, 'message, 'command> (physical, fun _ -> initial)
 
         static member Properties =
             [define Entity.Size Constants.Engine.Entity2dSizeDefault]
 
     /// A 2d contour dispatcher.
-    type [<AbstractClass>] Contour2dDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (physical, lightProbe, light, makeInitial : World -> 'model) =
-        inherit EntityDispatcher<'model, 'message, 'command> (true, physical, lightProbe, light, makeInitial)
+    type [<AbstractClass>] Contour2dDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (physical, makeInitial : World -> 'model) =
+        inherit EntityDispatcher<'model, 'message, 'command> (true, physical, makeInitial)
 
-        new (physical, lightProbe, light, initial : 'model) =
-            Contour2dDispatcher<'model, 'message, 'command> (physical, lightProbe, light, fun _ -> initial)
+        new (physical, initial : 'model) =
+            Contour2dDispatcher<'model, 'message, 'command> (physical, fun _ -> initial)
 
         static member Properties =
             [define Entity.OverflowAbsolute true
@@ -2615,7 +2592,7 @@ module EntityDispatcherModule =
 
     /// A gui entity dispatcher.
     type [<AbstractClass>] GuiDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (makeInitial : World -> 'model) =
-        inherit EntityDispatcher<'model, 'message, 'command> (true, false, false, false, makeInitial)
+        inherit EntityDispatcher<'model, 'message, 'command> (true, false, makeInitial)
 
         new (initial : 'model) =
             GuiDispatcher<'model, 'message, 'command> (fun _ -> initial)
@@ -2636,18 +2613,18 @@ module EntityDispatcherModule =
              define Entity.GridPosition v2iZero]
 
     /// A 3d entity dispatcher.
-    type [<AbstractClass>] Entity3dDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (physical, lightProbe, light, makeInitial : World -> 'model) =
-        inherit EntityDispatcher<'model, 'message, 'command> (false, physical, lightProbe, light, makeInitial)
+    type [<AbstractClass>] Entity3dDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (physical, makeInitial : World -> 'model) =
+        inherit EntityDispatcher<'model, 'message, 'command> (false, physical, makeInitial)
 
-        new (physical, lightProbe, light, initial : 'model) =
-            Entity3dDispatcher<'model, 'message, 'command> (physical, lightProbe, light, fun _ -> initial)
+        new (physical, initial : 'model) =
+            Entity3dDispatcher<'model, 'message, 'command> (physical, fun _ -> initial)
 
         static member Properties =
             [define Entity.Size Constants.Engine.Entity3dSizeDefault]
 
     /// A vui dispatcher (gui in 3d).
     type [<AbstractClass>] VuiDispatcher<'model, 'message, 'command when 'message :> Message and 'command :> Command> (makeInitial : World -> 'model) =
-        inherit EntityDispatcher<'model, 'message, 'command> (false, false, false, false, makeInitial)
+        inherit EntityDispatcher<'model, 'message, 'command> (false, false, makeInitial)
 
         static member Properties =
             [define Entity.Size Constants.Engine.EntityVuiSizeDefault]
@@ -2708,8 +2685,6 @@ module EntityPropertyDescriptor =
         | nameof Entity.RotationLocal
         | nameof Entity.Angles
         | nameof Entity.AnglesLocal
-        | nameof Entity.Light
-        | nameof Entity.LightProbe
         | nameof Entity.PermafrozenPreBatches
         | nameof Entity.PermafrozenNavShapes
         | nameof Entity.PermafrozenBodyShapes -> false
@@ -3540,8 +3515,6 @@ module WorldModule3 =
                     | Some index ->
                         let staticOld = entityState.Static
                         let visibleInViewOld = entityState.VisibleInView
-                        let lightProbeOld = entityState.LightProbe
-                        let lightOld = entityState.Light
                         let presenceOld = entityState.Presence
                         let boundsOld = entityState.Bounds
                         World.unregisterEntityIndex (getType entityState.Facets[index]) entity world
@@ -3553,7 +3526,7 @@ module WorldModule3 =
                             let entityState = { entityState with Facets = facets }
                             World.setEntityState entityState entity world
                         World.registerEntityIndex (getType facet) entity world
-                        World.updateEntityInEntityTree staticOld visibleInViewOld lightProbeOld lightOld presenceOld boundsOld entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld presenceOld boundsOld entity world
                         World.attachEntityMissingProperties entity world
                         World.refreshEntityComputedProperties entity world
                     | None -> ()
@@ -3561,8 +3534,6 @@ module WorldModule3 =
                     if getTypeName entityState.Dispatcher = getTypeName dispatcher then
                         let staticOld = entityState.Static
                         let visibleInViewOld = entityState.VisibleInView
-                        let lightProbeOld = entityState.LightProbe
-                        let lightOld = entityState.Light
                         let presenceOld = entityState.Presence
                         let boundsOld = entityState.Bounds
                         let intrinsicFacetNamesOld = World.getEntityIntrinsicFacetNames entityState
@@ -3574,7 +3545,7 @@ module WorldModule3 =
                             World.setEntityState entityState entity world
                         World.registerEntityIndex (getType dispatcher) entity world
                         World.updateEntityUpdatingOrProcessing entity world
-                        World.updateEntityInEntityTree staticOld visibleInViewOld lightProbeOld lightOld presenceOld boundsOld entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld presenceOld boundsOld entity world
                         let entityState = World.getEntityState entity world
                         let intrinsicFacetNamesNew = World.getEntityIntrinsicFacetNames entityState
                         let intrinsicFacetNamesAdded = Set.difference intrinsicFacetNamesNew intrinsicFacetNamesOld

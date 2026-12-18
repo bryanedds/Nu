@@ -16,8 +16,6 @@ module OctelementMasks =
     // OPTIMIZATION: Octelement flag bit-masks for performance.
     let [<Literal>] StaticMask =        0b0001u
     let [<Literal>] VisibleInViewMask = 0b0010u
-    let [<Literal>] LightProbeMask =    0b0100u
-    let [<Literal>] LightMask =         0b1000u
 
 // NOTE: opening this in order to make the Octelement property implementations reasonably succinct.
 open OctelementMasks
@@ -37,21 +35,17 @@ module Octelement =
               Entry_ : 'e }
         member this.Static = this.Flags_ &&& StaticMask <> 0u
         member this.VisibleInView = this.Flags_ &&& VisibleInViewMask <> 0u
-        member this.LightProbe = this.Flags_ &&& LightProbeMask <> 0u
-        member this.Light = this.Flags_ &&& LightMask <> 0u
         member this.Presence = this.Presence_
         member this.Bounds = this.Bounds_
         member this.Entry = this.Entry_
         override this.GetHashCode () = this.HashCode_
         override this.Equals that = match that with :? Octelement<'e> as that -> this.Entry_.Equals that.Entry_ | _ -> false
 
-    let make static_ visibleInView lightProbe light presence bounds (entry : 'e) =
+    let make static_ visibleInView presence bounds (entry : 'e) =
         let hashCode = entry.GetHashCode ()
         let flags =
             (if static_ then StaticMask else 0u) |||
-            (if visibleInView then VisibleInViewMask else 0u) |||
-            (if lightProbe then LightProbeMask else 0u) |||
-            (if light then LightMask else 0u)
+            (if visibleInView then VisibleInViewMask else 0u)
         { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; Bounds_ = bounds; Entry_ = entry }
 
     /// Check that an element is visible in a view seeing interior and / or exterior elements, where seeing interior
@@ -62,10 +56,6 @@ module Octelement =
         (presence.IsOmnipresent ||
          interior && (presence.IsInterior || presence.IsExterior) ||
          exterior && presence.IsExterior)
-
-    /// Check that an element can cast a shadow, which lights and light probes never do.
-    let shadowCaster (element : 'e Octelement) =
-        not element.Light && not element.LightProbe
 
 /// An element in an octree.
 type Octelement<'e when 'e : equality> = Octelement.Octelement<'e>

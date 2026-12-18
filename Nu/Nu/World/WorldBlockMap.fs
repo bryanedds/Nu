@@ -101,7 +101,7 @@ module BlockMapDispatcherExtensions =
         member this.BlockMap = lens (nameof BlockMap) this this.GetBlockMap this.SetBlockMap
 
 type BlockMapDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Properties =
         [define Entity.Presence Omnipresent

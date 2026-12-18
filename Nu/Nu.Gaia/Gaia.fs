@@ -1167,13 +1167,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         entitiesInGroup
 
     let private getPickCandidates3d world =
-        let elements = HashSet (OctelementEqualityComparer ())
-        World.getEntities3dInView elements world |> ignore<_>
-        World.getLightProbesInFrustum world.Eye3dFrustumView elements world |> ignore<_>
-        World.getLights3dInFrustum world.Eye3dFrustumView elements world |> ignore<_>
+        let entities = World.getEntities3dInView (HashSet (OctelementEqualityComparer ())) world
+        let lightProbes = World.getLightProbesInFrustum world.Eye3dFrustumView world
+        let lights = World.getLights3dInFrustum world.Eye3dFrustumView world
         let entitiesInGroup =
-            elements
-            |> Seq.map (fun element -> element.Entry)
+            Seq.concat [entities; lightProbes; lights]
+            |> Seq.distinct
             |> Seq.filter (fun entity -> entity.Group = SelectedGroup && entity.Group.GetEditing world)
             |> Seq.toArray
         entitiesInGroup
@@ -7681,7 +7680,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
             // render light probes of the selected group in view
             let eyeFrustum = world.Eye3dFrustumView
-            let entities = World.getLightProbesInFrustum eyeFrustum (HashSet ()) world
+            let entities = World.getLightProbesInFrustum eyeFrustum world
             let lightProbeModels =
                 entities
                 |> Seq.filter (fun entity -> entity.Group = SelectedGroup && entity.Group.GetEditing world && eyeFrustum.Intersects (entity.GetBounds world))
@@ -7697,7 +7696,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     world
 
             // render lights of the selected group in play
-            let entities = World.getLights3dInFrustum eyeFrustum (HashSet ()) world
+            let entities = World.getLights3dInFrustum eyeFrustum world
             let lightModels =
                 entities
                 |> Seq.filter (fun entity -> entity.Group = SelectedGroup && entity.Group.GetEditing world && eyeFrustum.Intersects (entity.GetBounds world))

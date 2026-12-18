@@ -83,7 +83,7 @@ module CharacterExtensions =
         member this.DeathEvent = Events.DeathEvent --> this
 
 type CharacterDispatcher () =
-    inherit Entity3dDispatcherImSim (true, false, false)
+    inherit Entity3dDispatcherImSim (true)
 
     static let computeTraversalAnimation (entity : Entity) world =
         match entity.GetActionState world with

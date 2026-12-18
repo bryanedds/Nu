@@ -14,7 +14,7 @@ module EnemyExtensions =
         member this.DeathEvent = Events.DeathEvent --> this
 
 type EnemyDispatcher () =
-    inherit Entity2dDispatcherImSim (true, false, false)
+    inherit Entity2dDispatcherImSim (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>

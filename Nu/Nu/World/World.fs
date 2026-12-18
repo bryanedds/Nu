@@ -410,9 +410,9 @@ module WorldModule4 =
             |> Array.filter (fun ty -> ty.GetConstructors () |> Seq.exists (fun ctor -> ctor.GetParameters().Length = 0))
             |> Array.map (fun ty -> Activator.CreateInstance ty :?> EntityDispatcher)
             |> flip Array.append // TODO: utilize Array.prepend if it becomes available.
-                [|EntityDispatcher (true, false, false, false)
-                  Entity2dDispatcher (false, false, false)
-                  Entity3dDispatcher (false, false, false)|]
+                [|EntityDispatcher (true, false)
+                  Entity2dDispatcher (false)
+                  Entity3dDispatcher (false)|]
             |> Map.ofArrayBy World.pairWithName
 
         static member private makeDefaultFacets () =
@@ -421,7 +421,7 @@ module WorldModule4 =
             |> Array.filter (fun ty -> not ty.IsAbstract)
             |> Array.filter (fun ty -> ty.GetConstructors () |> Seq.exists (fun ctor -> ctor.GetParameters().Length = 0))
             |> Array.map (fun ty -> Activator.CreateInstance ty :?> Facet)
-            |> Array.cons (Facet (false, false, false))
+            |> Array.cons (Facet (false))
             |> Map.ofArrayBy World.pairWithName
 
         /// Update late bindings internally stored by the engine from types found in the given assemblies, adding any

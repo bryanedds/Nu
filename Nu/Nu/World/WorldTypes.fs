@@ -645,7 +645,7 @@ and GroupDispatcher () =
     default this.TryUntruncateModel (_, _, _) = None
 
 /// The default dispatcher for entities.
-and EntityDispatcher (is2d, physical, lightProbe, light) =
+and EntityDispatcher (is2d, physical) =
     inherit SimulantDispatcher ()
 
     static member Properties =
@@ -763,15 +763,9 @@ and EntityDispatcher (is2d, physical, lightProbe, light) =
     /// Whether the dispatcher participates directly in a physics system (not counting its facets).
     member this.Physical = physical
 
-    /// Whether the dispatcher participates directly in light mapping (not counting its facets).
-    member this.LightProbe = lightProbe
-
-    /// Whether the dispatcher participates directly in lighting (not counting its facets).
-    member this.Light = light
-
 /// Dynamically augments an entity's behavior in a composable way.
 and [<DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicMethods ||| DynamicallyAccessedMemberTypes.NonPublicMethods)>]
-    Facet (physical, lightProbe, light) =
+    Facet (physical) =
 
     /// Register a facet when adding it to an entity.
     abstract Register : entity : Entity * world : World -> unit
@@ -811,12 +805,6 @@ and [<DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicMethods |
 
     /// Whether a facet participates in a physics system.
     member this.Physical = physical
-
-    /// Whether a facet participates in light mapping.
-    member this.LightProbe = lightProbe
-
-    /// Whether a facet participates in lighting.
-    member this.Light = light
 
     interface LateBindings
 
@@ -1274,8 +1262,6 @@ and [<ReferenceEquality; CLIMutable>] EntityState =
     member this.Is2d = this.Dispatcher.Is2d
     member this.Is3d = this.Dispatcher.Is3d
     member this.Physical = this.Dispatcher.Physical || Array.exists (fun (facet : Facet) -> facet.Physical) this.Facets
-    member this.LightProbe = this.Dispatcher.LightProbe || Array.exists (fun (facet : Facet) -> facet.LightProbe) this.Facets
-    member this.Light = this.Dispatcher.Light || Array.exists (fun (facet : Facet) -> facet.Light) this.Facets
     member this.Static with get () = this.Transform.Static and set value = this.Transform.Static <- value
     member this.Optimized imperative = this.Transform.Optimized imperative
     member internal this.VisibleInView = this.Visible || this.AlwaysRender

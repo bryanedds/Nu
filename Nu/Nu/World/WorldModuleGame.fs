@@ -407,12 +407,12 @@ module WorldModuleGame =
             let eyeFieldOfView = World.getEye3dFieldOfView world
             Viewport.position2dToRay3d eyeCenter eyeRotation eyeFieldOfView position windowViewport
 
-        /// Check that the given bounds is within the 3d eye's sight (or a light probe that may be lighting something within it).
-        static member boundsInView3d lightProbe presence (bounds : Box3) world =
+        /// Check that the given bounds is within the 3d eye's sight.
+        static member boundsInView3d presence (bounds : Box3) world =
             Presence.intersects3d
                 (ValueSome (World.getGameEye3dFrustumInterior Game.Handle world))
                 (World.getGameEye3dFrustumExterior Game.Handle world)
-                lightProbe presence bounds
+                presence bounds
 
         /// Query the octree's spatial bounds for 3D entities.
         static member getSpatialBounds3d (world : World) =
@@ -470,38 +470,6 @@ module WorldModuleGame =
         /// Get all viewable 3d entities in the current 3d view, including all uncullable entities.
         static member getEntities3dInView set (world : World) =
             World.getElements3dInView set world
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable light probe entities in the given view frustum, including all uncullable light probes.
-        static member getLightProbesInViewFrustum frustum set (world : World) =
-            Octree.getElementsInFrustum (fun element -> element.LightProbe && element.VisibleInView) frustum set world.Octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable light probe entities in the current 3d view, including all uncullable lights.
-        static member getLightProbesInView set (world : World) =
-            Octree.getElements (fun element -> element.LightProbe && element.VisibleInView) set world.Octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all light probe entities in the current 3d view, including all uncullable lights.
-        static member getLightProbesInFrustum frustum set (world : World) =
-            Octree.getElementsInFrustum _.LightProbe frustum set world.Octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable 3d light entities in the given view frustum, including all uncullable lights.
-        static member getLights3dInViewFrustum frustum set (world : World) =
-            Octree.getElementsInFrustum (fun element -> element.Light && element.VisibleInView) frustum set world.Octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable 3d light entities in the current 3d view, including all uncullable entities.
-        static member getLights3dInView set (world : World) =
-            let predicate = fun (element : Entity Octelement) -> element.Light && element.VisibleInView
-            Octree.getElementsInFrustum predicate world.Eye3dFrustumInterior set world.Octree
-            Octree.getElementsInFrustum predicate world.Eye3dFrustumExterior set world.Octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all 3d light entities in the given frustum, including all uncullable lights.
-        static member getLights3dInFrustum frustum set (world : World) =
-            Octree.getElementsInFrustum _.Light frustum set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Fetch an asset with the given tag and convert it to a value of type 'a.

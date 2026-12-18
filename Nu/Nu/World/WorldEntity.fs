@@ -74,8 +74,6 @@ module WorldEntityModule =
         let mutable Is3d = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Static = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Physical = Unchecked.defaultof<Lens<bool, Entity>>
-        let mutable LightProbe = Unchecked.defaultof<Lens<bool, Entity>>
-        let mutable Light = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Optimized = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Destroying = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable OverlayNameOpt = Unchecked.defaultof<Lens<string option, Entity>>
@@ -241,10 +239,6 @@ module WorldEntityModule =
         member this.Static = if notNull (this :> obj) then lens (nameof this.Static) this this.GetStatic this.SetStatic else Cached.Static
         member this.GetPhysical world = World.getEntityPhysical this world
         member this.Physical = if notNull (this :> obj) then lensReadOnly (nameof this.Physical) this this.GetPhysical else Cached.Physical
-        member this.GetLightProbe world = World.getEntityLightProbe this world
-        member this.LightProbe = if notNull (this :> obj) then lensReadOnly (nameof this.LightProbe) this this.GetLightProbe else Cached.LightProbe
-        member this.GetLight world = World.getEntityLight this world
-        member this.Light = if notNull (this :> obj) then lensReadOnly (nameof this.Light) this this.GetLight else Cached.Light
         member this.GetDestroying world = World.getEntityDestroying this world
         member this.Destroying = if notNull (this :> obj) then lensReadOnly (nameof this.Destroying) this this.GetDestroying else Cached.Destroying
         member this.GetOverlayNameOpt world = World.getEntityOverlayNameOpt this world
@@ -315,8 +309,6 @@ module WorldEntityModule =
             Cached.Is3d <- lensReadOnly (nameof Cached.Is3d) Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Static <- lens (nameof Cached.Static) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Physical <- lensReadOnly (nameof Cached.Physical) Unchecked.defaultof<_> Unchecked.defaultof<_>
-            Cached.LightProbe <- lens (nameof Cached.LightProbe) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
-            Cached.Light <- lens (nameof Cached.Light) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Optimized <- lensReadOnly (nameof Cached.Optimized) Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Destroying <- lensReadOnly (nameof Cached.Destroying) Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.OverlayNameOpt <- lensReadOnly (nameof Cached.OverlayNameOpt) Unchecked.defaultof<_> Unchecked.defaultof<_>

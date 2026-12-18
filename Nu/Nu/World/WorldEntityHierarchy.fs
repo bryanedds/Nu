@@ -472,23 +472,23 @@ module Permafreezer3dDispatcherExtensions =
             let intersects =
                 let interiorOpt = ValueSome (World.getGameEye3dFrustumInterior Game world)
                 let exterior = World.getGameEye3dFrustumExterior Game world
-                fun probe light presence (bounds : Box3) ->
+                fun presence (bounds : Box3) ->
                     match renderPass with
-                    | LightMapPass (_, lightMapBounds) -> not probe && not light && lightMapBounds.Intersects bounds
-                    | ShadowPass (_, _, _, _, _, frustum) -> not probe && not light && frustum.Intersects bounds
-                    | ObstructionPass (_, _, _, frustum) -> not probe && not light && frustum.Intersects bounds
+                    | LightMapPass (_, lightMapBounds) -> lightMapBounds.Intersects bounds
+                    | ShadowPass (_, _, _, _, _, frustum) -> frustum.Intersects bounds
+                    | ObstructionPass (_, _, _, frustum) -> frustum.Intersects bounds
                     | ReflectionPass (_, _) -> false
-                    | NormalPass -> Presence.intersects3d interiorOpt exterior probe presence bounds
+                    | NormalPass -> Presence.intersects3d interiorOpt exterior presence bounds
 
             // render unculled surfaces
-            if intersects false false presenceConferred bounds then
+            if intersects presenceConferred bounds then
                 let preBatches = getFrozenPreBatches entity world
                 let message = RenderStaticModelSurfacePreBatches { StaticModelSurfacePreBatches = preBatches; RenderPass = renderPass }
                 World.enqueueRenderMessage3d message world
 
 /// Gives an entity the base behavior of a permafrozen hierarchy of potentially-rigid model surfaces.
 type Permafreezer3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Properties =
         [define Entity.PermafrozenPreBatches [||]
@@ -593,7 +593,7 @@ module Freezer3dFacetExtensions =
 
 /// Gives an entity the ability to freeze hierarchies of 3D entities.
 type Freezer3dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let handleUpdateFrozenHierarchy (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -653,7 +653,7 @@ module StaticModelHierarchyDispatcherExtensions =
 
 /// Gives an entity the base behavior of hierarchy of indexed static models.
 type StaticModelHierarchyDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static let updateLoadedHierarchy (entity : Entity) world =
         for child in entity.GetChildren world do
@@ -702,7 +702,7 @@ module RigidModelHierarchyDispatcherExtensions =
 
 /// Gives an entity the base behavior of a hierarchy of indexed, physics-driven rigid models.
 type RigidModelHierarchyDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static let updateLoadedHierarchy (entity : Entity) world =
         for child in entity.GetChildren world do

@@ -66,7 +66,7 @@ module StaticSpriteFacetExtensions =
 
 /// Augments an entity with a static sprite.
 type StaticSpriteFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.InsetOpt None
@@ -128,7 +128,7 @@ module AnimatedSpriteFacetExtensions =
 
 /// Augments an entity with an animated sprite.
 type AnimatedSpriteFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let getSpriteInsetOpt (entity : Entity) world =
         let startTime = entity.GetStartTime world
@@ -235,7 +235,7 @@ module BasicStaticSpriteEmitterFacetExtensions =
 
 /// Augments an entity with a basic static sprite emitter.
 type BasicStaticSpriteEmitterFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let tryMakeEmitter (entity : Entity) (world : World) =
         World.tryMakeEmitter
@@ -486,7 +486,7 @@ module TextFacetExtensions =
 
 /// Augments an entity with text.
 type TextFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.Text ""
@@ -543,7 +543,7 @@ module BackdroppableFacetExtensions =
 
 /// Augments an entity with optional backdrop behavior.
 type BackdroppableFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.PipelineName Constants.Render.PipelineNameDefault
@@ -599,7 +599,7 @@ module ButtonFacetExtensions =
 
 /// Augments an entity with button behavior.
 type ButtonFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let handleMouseLeftDown (evt : Event<MouseButtonData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -704,7 +704,7 @@ module ToggleButtonFacetExtensions =
 
 /// Augments an entity with toggle button behavior.
 type ToggleButtonFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
     
     static let handleMouseLeftDown (evt : Event<MouseButtonData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -814,7 +814,7 @@ module RadioButtonFacetExtensions =
 
 /// Augments an entity with radio button behavior.
 type RadioButtonFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let handleMouseLeftDown (evt : Event<MouseButtonData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -925,7 +925,7 @@ module FillBarFacetExtensions =
 
 /// Augments an entity with fill bar behavior.
 type FillBarFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.PipelineName Constants.Render.PipelineNameDefault
@@ -993,7 +993,7 @@ module FeelerFacetExtensions =
 /// Augments an entity with feeler behavior, acting as little invisible pane that produces touch events in response
 /// to left mouse input.
 type FeelerFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let handleMouseLeftDown (evt : Event<MouseButtonData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1078,7 +1078,7 @@ module TextBoxFacetExtensions =
 
 /// Augments an entity with text box behavior.
 type TextBoxFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let handleMouseLeftDown (evt : Event<MouseButtonData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1263,7 +1263,7 @@ module EffectFacetExtensions =
 
 /// Augments an entity with an effect.
 type EffectFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let setEffect effectSymbolOpt (entity : Entity) world =
         match effectSymbolOpt with
@@ -1491,7 +1491,7 @@ module RigidBodyFacetExtensions =
 /// else when CollisionCategories and CollisionMask bit-overlaps for both directions: collide;
 /// else: not collide
 type RigidBodyFacet () =
-    inherit Facet (true, false, false)
+    inherit Facet (true)
 
     static let getBodyShape (entity : Entity) world =
         let scalar = entity.GetScale world * entity.GetSize world
@@ -1684,7 +1684,7 @@ module BodyJointFacetExtensions =
 
 /// Augments an entity with a physics-driven joint.
 type BodyJointFacet () =
-    inherit Facet (true, false, false)
+    inherit Facet (true)
 
     static let tryGetBodyTargetIds (entity : Entity) world =
         match (tryResolve (entity.GetBodyJointTarget world) entity, tryResolve (entity.GetBodyJointTarget2 world) entity) with
@@ -1769,7 +1769,7 @@ module FluidEmitter2dFacetExtensions =
 
 /// Augments an entity with the behavior of fluid emission.
 type FluidEmitter2dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let makeFluidEmitterDescriptor (entity : Entity) (world : World) =
         match world.Subsystems.PhysicsEngine2d with
@@ -1855,7 +1855,7 @@ module TileMapFacetExtensions =
 
 /// Augments an entity with a asset-defined tile map.
 type TileMapFacet () =
-    inherit Facet (true, false, false)
+    inherit Facet (true)
 
     static let handlePropagatePhysics (evt : Event<ChangeData, Entity>) (world : World) =
         evt.Subscriber.PropagatePhysics world
@@ -1978,7 +1978,7 @@ module TmxMapFacetExtensions =
 
 /// Augments an entity with a user-defined tile map.
 type TmxMapFacet () =
-    inherit Facet (true, false, false)
+    inherit Facet (true)
 
     static let handlePropagatePhysics (evt : Event<ChangeData, Entity>) (world : World) =
         evt.Subscriber.PropagatePhysics world
@@ -2102,7 +2102,7 @@ module CircleContour2dExtensions =
 
 /// Augments an entity with the behavior of a 2d circle contour.
 type CircleContour2dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     // create a circle using cubic bezier curves. Uses a magic number for circle approximation with bezier curves in
     // [-1,1] space: 4/3 * (sqrt(2) - 1) = 0.5522847498, divided by 2 to account for radius of 0.5 in normalized space.
@@ -2148,7 +2148,7 @@ type CircleContour2dFacet () =
    
 /// Augments an entity with the behavior of a 2d rectangle contour.
 type RectangleContour2dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let Commands =
         [|MoveTo (v2 0.5f 0.5f)
@@ -2200,7 +2200,7 @@ module [<AutoOpen>] SpiralContour2dExtensions =
 
 /// Augments an entity with the behavior of a 2d polygon spiral contour.
 type SpiralContour2dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     // compute a polygonal spiral
     static let computeSpiralCommands (turns : single) (spacing : single) (pointsPerTurn : single) =
@@ -2285,7 +2285,7 @@ module WedgeContour2dExtensions =
 
 /// Augments an entity with the behavior of a 2d wedge (pie slice) contour.
 type WedgeContour2dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let computeWedgeCommands (angleBegin : single) (angleEnd : single) (radius : single) =
 
@@ -2391,7 +2391,7 @@ module RectangleRoundedContour2dExtensions =
 
 /// Augments an entity with the behavior of a 2d rounded rectangle contour.
 type RectangleRoundedContour2dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let K = 0.5522847498f // magic constant for circle approximation with cubic Bézier: 4/3 * tan(π/8) ≈ 0.5522847498
 
@@ -2475,7 +2475,7 @@ module LayoutFacetExtensions =
 
 /// Augments an entity with the capability to perform layout transformations on its children.
 type LayoutFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let rec flowRightward
         reentry leftX (margin : Vector2) wrapLimit (offsetX : single byref) (offsetY : single byref) (maximum : single byref) (child : Entity) world =
@@ -2842,7 +2842,7 @@ module SkyBoxFacetExtensions =
 
 /// Augments an entity with a sky box that dims and tints with its time of day and drives its sun and moon lights.
 type SkyBoxFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     // drive the sun and moon lights, tinting them through a default atmosphere since a sky box has none of its own
     static let driveLights (entity : Entity) world =
@@ -2952,7 +2952,7 @@ module AtmosphereFacetExtensions =
 /// Augments an entity with a physically-based atmosphere that draws the sky, sun, moon, and stars in place of any sky
 /// box, fogs the scene with aerial perspective, and drives its sun and moon lights as its time of day passes.
 type AtmosphereFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let driveLights (entity : Entity) world =
         let (sunDirection, moonDirection, _) = entity.ComputeCelestials world
@@ -3090,7 +3090,7 @@ module LightProbeFacetExtensions =
 
 /// Augments an entity with a light probe.
 type LightProbeFacet () =
-    inherit Facet (false, true, false)
+    inherit Facet (false)
 
     static let handleProbeStaleChange (evt : Event<ChangeData, Entity>) world =
         if evt.Data.Value :?> bool then World.requestLightMapRender world
@@ -3164,7 +3164,6 @@ type LightProbeFacet () =
     static member Properties =
         [define Entity.Size (v3Dup 0.25f)
          define Entity.Presence Omnipresent
-         define Entity.LightProbe true
          define Entity.Static true
          define Entity.AmbientColor Color.White
          define Entity.AmbientBrightness 0.5f
@@ -3187,23 +3186,24 @@ type LightProbeFacet () =
         unsubscribeMount entity (entity.GetMountOpt world) world
 
     override this.Render (renderPass, entity, world) =
-        let id = entity.GetId world
-        let enabled = entity.GetEnabled world
-        let position = entity.GetPosition world
-        let ambientColor = entity.GetAmbientColor world
-        let ambientBrightness = entity.GetAmbientBrightness world
-        let bounds = entity.GetProbeBounds world
-        let lightMapFilePathOpt = entity.GetCacheFilePathOpt (entity.GetVariantName world) world
-        let renderLightProbe =
-            { LightProbeId = id
-              LightMapFilePathOpt = lightMapFilePathOpt
-              Enabled = enabled
-              Origin = position
-              AmbientColor = ambientColor
-              AmbientBrightness = ambientBrightness
-              Bounds = bounds
-              RenderPass = renderPass }
-        World.enqueueRenderMessage3d (RenderLightProbe renderLightProbe) world
+        if not renderPass.IsShadowPass && not renderPass.IsObstructionPass then // a light probe never casts a shadow
+            let id = entity.GetId world
+            let enabled = entity.GetEnabled world
+            let position = entity.GetPosition world
+            let ambientColor = entity.GetAmbientColor world
+            let ambientBrightness = entity.GetAmbientBrightness world
+            let bounds = entity.GetProbeBounds world
+            let lightMapFilePathOpt = entity.GetCacheFilePathOpt (entity.GetVariantName world) world
+            let renderLightProbe =
+                { LightProbeId = id
+                  LightMapFilePathOpt = lightMapFilePathOpt
+                  Enabled = enabled
+                  Origin = position
+                  AmbientColor = ambientColor
+                  AmbientBrightness = ambientBrightness
+                  Bounds = bounds
+                  RenderPass = renderPass }
+            World.enqueueRenderMessage3d (RenderLightProbe renderLightProbe) world
 
     override this.RayCast (ray, entity, world) =
         let intersectionOpt = ray.Intersects (entity.GetBounds world)
@@ -3371,7 +3371,7 @@ module Light3dFacetExtensions =
 /// shadow exponent also calls for), shadowing a static scene past its cascades so that its light cutoff can be small. A
 /// vista shadow is rendered and used only while the renderer config and lighting config both enable it.
 type Light3dFacet () =
-    inherit Facet (false, false, true)
+    inherit Facet (false)
 
     static let handleLightingChange (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -3415,7 +3415,6 @@ type Light3dFacet () =
     static member Properties =
         [define Entity.Size (v3Dup (Constants.Render.LightCutoffDefault * 2.0f))
          define Entity.Static true
-         define Entity.Light true
          define Entity.Color Color.White
          define Entity.Brightness Constants.Render.BrightnessDefault
          define Entity.AttenuationLinear Constants.Render.AttenuationLinearDefault
@@ -3443,61 +3442,62 @@ type Light3dFacet () =
             if entity.GetVistaShadowsStale world then World.requestVistaShadowRender world
 
     override this.Render (renderPass, entity, world) =
-        let lightId = entity.GetId world
-        let rotation = entity.GetRotation world
-        let lightCutoff = entity.GetLightCutoff world
-        let lightType = entity.GetLightType world
-        let origin = entity.ComputeLightOrigin world
-        let direction = rotation.Down
-        let color = entity.GetColor world
-        let brightness = entity.GetBrightness world
-        let attenuationLinear = entity.GetAttenuationLinear world
-        let attenuationQuadratic = entity.GetAttenuationQuadratic world
-        let specularity = entity.GetSpecularity world
-        let shadowingType = entity.GetShadowingType world
-        let desireFog = entity.GetDesireFog world
-        let vistaShadowFilePathOpt = if lightType.IsCascadedLight then entity.GetCacheFilePathOpt (entity.GetVariantName world) world else None
+        if not renderPass.IsShadowPass && not renderPass.IsObstructionPass then // a light never casts a shadow
+            let lightId = entity.GetId world
+            let rotation = entity.GetRotation world
+            let lightCutoff = entity.GetLightCutoff world
+            let lightType = entity.GetLightType world
+            let origin = entity.ComputeLightOrigin world
+            let direction = rotation.Down
+            let color = entity.GetColor world
+            let brightness = entity.GetBrightness world
+            let attenuationLinear = entity.GetAttenuationLinear world
+            let attenuationQuadratic = entity.GetAttenuationQuadratic world
+            let specularity = entity.GetSpecularity world
+            let shadowingType = entity.GetShadowingType world
+            let desireFog = entity.GetDesireFog world
+            let vistaShadowFilePathOpt = if lightType.IsCascadedLight then entity.GetCacheFilePathOpt (entity.GetVariantName world) world else None
 
-        // when occlusion fading in the normal pass, fade the light's brightness from the start of the fade to nothing
-        // at its presence's limit distance from the eye, so that it dims out rather than popping out when culled
-        let fade =
-            match renderPass with
-            | NormalPass when entity.GetOcclusionFade world ->
-                let limitDistanceOpt =
-                    match entity.GetPresence world with
-                    | Interior -> ValueSome Constants.Render.FarPlaneDistanceInterior
-                    | Exterior -> ValueSome Constants.Render.FarPlaneDistanceExterior
-                    | Omnipresent -> ValueNone
-                match limitDistanceOpt with
-                | ValueSome limitDistance when limitDistance > 0.0f ->
-                    let fadeStart = limitDistance * Constants.Render.LightOcclusionFadeStart
-                    let distance = (origin - world.Eye3dCenter).Magnitude
-                    if distance <= fadeStart then 1.0f
-                    elif distance >= limitDistance then 0.0f
-                    else (limitDistance - distance) / (limitDistance - fadeStart)
-                | ValueSome _ | ValueNone -> 1.0f
-            | _ -> 1.0f
+            // when occlusion fading in the normal pass, fade the light's brightness from the start of the fade to nothing
+            // at its presence's limit distance from the eye, so that it dims out rather than popping out when culled
+            let fade =
+                match renderPass with
+                | NormalPass when entity.GetOcclusionFade world ->
+                    let limitDistanceOpt =
+                        match entity.GetPresence world with
+                        | Interior -> ValueSome Constants.Render.FarPlaneDistanceInterior
+                        | Exterior -> ValueSome Constants.Render.FarPlaneDistanceExterior
+                        | Omnipresent -> ValueNone
+                    match limitDistanceOpt with
+                    | ValueSome limitDistance when limitDistance > 0.0f ->
+                        let fadeStart = limitDistance * Constants.Render.LightOcclusionFadeStart
+                        let distance = (origin - world.Eye3dCenter).Magnitude
+                        if distance <= fadeStart then 1.0f
+                        elif distance >= limitDistance then 0.0f
+                        else (limitDistance - distance) / (limitDistance - fadeStart)
+                    | ValueSome _ | ValueNone -> 1.0f
+                | _ -> 1.0f
 
-        // render unless faded out
-        if fade > 0.0f then
-            World.enqueueRenderMessage3d
-                (RenderLight3d
-                    { LightId = lightId
-                      Origin = origin
-                      Rotation = rotation
-                      Direction = direction
-                      Color = color
-                      Brightness = brightness * fade
-                      AttenuationLinear = attenuationLinear
-                      AttenuationQuadratic = attenuationQuadratic
-                      Specularity = specularity
-                      LightCutoff = lightCutoff
-                      LightType = lightType
-                      ShadowingType = shadowingType
-                      DesireFog = desireFog
-                      VistaShadowFilePathOpt = vistaShadowFilePathOpt
-                      RenderPass = renderPass })
-                world
+            // render unless faded out
+            if fade > 0.0f then
+                World.enqueueRenderMessage3d
+                    (RenderLight3d
+                        { LightId = lightId
+                          Origin = origin
+                          Rotation = rotation
+                          Direction = direction
+                          Color = color
+                          Brightness = brightness * fade
+                          AttenuationLinear = attenuationLinear
+                          AttenuationQuadratic = attenuationQuadratic
+                          Specularity = specularity
+                          LightCutoff = lightCutoff
+                          LightType = lightType
+                          ShadowingType = shadowingType
+                          DesireFog = desireFog
+                          VistaShadowFilePathOpt = vistaShadowFilePathOpt
+                          RenderPass = renderPass })
+                    world
 
     override this.RayCast (ray, entity, world) =
         let boundsSize = v3Dup 0.25f
@@ -3551,7 +3551,7 @@ module StaticBillboardFacetExtensions =
 
 /// Augments an entity with a static billboard.
 type StaticBillboardFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.InsetOpt None
@@ -3606,7 +3606,7 @@ module DecalFacetExtensions =
 
 /// Augments an entity with a decal, projected along its box's local -z onto the static surfaces within the box.
 type DecalFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let getBoundsMatrix (entity : Entity) world =
         let mutable transform = entity.GetTransform world
@@ -3664,7 +3664,7 @@ type DecalFacet () =
 
 /// Augments an entity with an animated billboard.
 type AnimatedBillboardFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let getSpriteInsetOpt (entity : Entity) world =
         let startTime = entity.GetStartTime world
@@ -3752,7 +3752,7 @@ module BasicStaticBillboardEmitterFacetExtensions =
 
 /// Augments an entity with basic static billboard emitter.
 type BasicStaticBillboardEmitterFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let tryMakeEmitter (entity : Entity) (world : World) =
         World.tryMakeEmitter
@@ -4043,7 +4043,7 @@ module StaticModelFacetExtensions =
 
 /// Augments an entity with a static model.
 type StaticModelFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.InsetOpt None
@@ -4114,7 +4114,7 @@ module StaticModelSurfaceFacetExtensions =
 
 /// Augments an entity with an indexed static model surface.
 type StaticModelSurfaceFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.InsetOpt None
@@ -4460,7 +4460,7 @@ module AnimatedModelFacetExtensions =
 
 /// Augments an entity with an animated model.
 type AnimatedModelFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let animate (entity : Entity) world =
         if entity.GetAutoPose world then
@@ -4677,7 +4677,7 @@ module TerrainFacetExtensions =
 
 /// Augments an entity with a rigid 3d terrain.
 type TerrainFacet () =
-    inherit Facet (true, false, false)
+    inherit Facet (true)
 
     static let handlePropagatePhysics (evt : Event<ChangeData, Entity>) (world : World) =
         evt.Subscriber.PropagatePhysics world
@@ -4927,7 +4927,7 @@ module FoliageFacetExtensions =
 /// that the broad phase culls them by cell. With bodies, the field generates when physics registers rather than when
 /// the foliage first renders, and the bodies are rebuilt whenever a property they depend on changes.
 type FoliageFacet () =
-    inherit Facet (true, false, false)
+    inherit Facet (true)
 
     // attempt to get the terrain that this foliage covers
     static let tryGetTerrain (entity : Entity) world =
@@ -5854,7 +5854,7 @@ type FoliageFacet () =
                     let presenceConferred = entity.GetPresenceConferred world
                     let interiorOpt = ValueSome (World.getEye3dFrustumInterior world)
                     let exterior = World.getEye3dFrustumExterior world
-                    let intersects (cell : FoliageCell) = Presence.intersects3d interiorOpt exterior false presenceConferred cell.Bounds
+                    let intersects (cell : FoliageCell) = Presence.intersects3d interiorOpt exterior presenceConferred cell.Bounds
                     Some struct (eyeCenter, intersects, drawDistance, true, true, true)
                 | ShadowPass (_, shadowFaceInfoOpt, shadowLightType, _, _, shadowFrustum) ->
                     if entity.GetCastShadow world then
@@ -6033,7 +6033,7 @@ module WaterFacetExtensions =
 /// level, its waves travel and steepen with the wind, and its shallows, shoreline, and foam are measured from the depth
 /// of the water above the terrain that it surrounds.
 type WaterFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     // attempt to get the terrain that this water surrounds
     static let tryGetTerrain (entity : Entity) world =
@@ -6311,7 +6311,7 @@ module WeatherFacetExtensions =
 /// the light that its precipitation scatters and the ceiling that its precipitation falls from, which are otherwise set
 /// directly.
 type WeatherFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     // choose a strike's few return strokes, each as when it begins and how strongly it flashes
     static let chooseLightningStrokes () =
@@ -6666,7 +6666,7 @@ module TraversalInterpolatedFacetExtensions =
 /// Tracks interpolated values typically used for traversal. Requires LinearVelocity and AngularVelocity properties,
 /// for example from RigidBodyFacet.
 type TraversalInterpolatedFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [nonPersistent Entity.PositionHistory FQueue.empty
@@ -6717,7 +6717,7 @@ module NavBodyFacetExtensions =
 
 /// Augments an entity with a 3d navigation body.
 type NavBodyFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let propagateNavBody (entity : Entity) world =
         let navId = { NavIndex = -1; NavEntity = entity }
@@ -6848,7 +6848,7 @@ module FollowerFacetExtensions =
 
 /// Enables an entity to follow another entity (currently for 3D entities only).
 type FollowerFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.Following true
@@ -6896,3 +6896,72 @@ type FollowerFacet () =
                             entity.SetPosition followOutput.NavPosition world
                             entity.SetRotation followOutput.NavRotation world
             | _ -> ()
+
+[<AutoOpen>]
+module WorldLighting =
+
+    /// World extensions.
+    type World with
+
+        static member private getEntitiesInSelectedScreen (getEntities : Group -> World -> Entity seq) predicate world =
+            match World.getSelectedScreenOpt world with
+            | Some screen ->
+                [|for group in World.getGroups screen world do
+                    for entity in getEntities group world do
+                        if predicate entity then entity|] :> Entity seq
+            | None -> Seq.empty
+
+        static member private getEntityVisibleInView (entity : Entity) world =
+            entity.GetVisible world || entity.GetAlwaysRender world
+
+        static member private getEntityInFrustum (frustum : Frustum) (entity : Entity) world =
+            let presence = entity.GetPresence world
+            presence.IsOmnipresent || frustum.Intersects (entity.GetBounds world)
+
+        /// Get all the light probes in a group.
+        static member getLightProbes (group : Group) (world : World) : Entity seq =
+            World.getEntitiesWith<LightProbeFacet> group world
+
+        /// Get all the 3d lights in a group.
+        static member getLights3d (group : Group) (world : World) : Entity seq =
+            World.getEntitiesWith<Light3dFacet> group world
+
+        /// Get all viewable light probe entities in the given view frustum, including all uncullable light probes.
+        static member getLightProbesInViewFrustum frustum world =
+            World.getEntitiesInSelectedScreen World.getLightProbes (fun entity ->
+                World.getEntityVisibleInView entity world &&
+                World.getEntityInFrustum frustum entity world)
+                world
+
+        /// Get all viewable light probe entities in the current 3d view, including all uncullable light probes.
+        static member getLightProbesInView world =
+            World.getEntitiesInSelectedScreen World.getLightProbes (fun entity ->
+                World.getEntityVisibleInView entity world)
+                world
+
+        /// Get all light probe entities in the given frustum, including all uncullable light probes.
+        static member getLightProbesInFrustum frustum world =
+            World.getEntitiesInSelectedScreen World.getLightProbes (fun entity ->
+                World.getEntityInFrustum frustum entity world)
+                world
+
+        /// Get all viewable 3d light entities in the given view frustum, including all uncullable lights.
+        static member getLights3dInViewFrustum frustum world =
+            World.getEntitiesInSelectedScreen World.getLights3d (fun entity ->
+                World.getEntityVisibleInView entity world &&
+                World.getEntityInFrustum frustum entity world)
+                world
+
+        /// Get all viewable 3d light entities in the current 3d view, including all uncullable lights.
+        static member getLights3dInView (world : World) =
+            World.getEntitiesInSelectedScreen World.getLights3d (fun entity ->
+                World.getEntityVisibleInView entity world &&
+                (World.getEntityInFrustum world.Eye3dFrustumInterior entity world ||
+                 World.getEntityInFrustum world.Eye3dFrustumExterior entity world))
+                world
+
+        /// Get all 3d light entities in the given frustum, including all uncullable lights.
+        static member getLights3dInFrustum frustum world =
+            World.getEntitiesInSelectedScreen World.getLights3d (fun entity ->
+                World.getEntityInFrustum frustum entity world)
+                world

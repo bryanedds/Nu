@@ -18,7 +18,7 @@ module LineSegmentsExtensions =
 
 /// this is the dispatcher that defines the behavior of the line segments used to contain the fluid.
 type LineSegmentsDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static let handleLineSegmentsChange (event : Event<ChangeData, Entity>) (world : World) =
         let lineSegments = event.Subscriber : Entity

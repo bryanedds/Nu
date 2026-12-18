@@ -29,10 +29,8 @@ type [<StructuralEquality; StructuralComparison; Struct>] Presence =
         | Omnipresent -> right.IsOmnipresent
 
     /// Determines if a bounds intersection is taking place in the context of the given presence configuration.
-    static member intersects3d (frustumInteriorOpt : Frustum voption) (frustumExterior : Frustum) (lightProbe : bool) presence (bounds : Box3) =
-        if not lightProbe then
-            match presence with
-            | Interior -> match frustumInteriorOpt with ValueSome frustumInterior -> frustumInterior.Intersects bounds | ValueNone -> false
-            | Exterior -> frustumExterior.Intersects bounds || (match frustumInteriorOpt with ValueSome frustumInterior -> frustumInterior.Intersects bounds | ValueNone -> false)
-            | Omnipresent -> true
-        else true
+    static member intersects3d (frustumInteriorOpt : Frustum voption) (frustumExterior : Frustum) presence (bounds : Box3) =
+        match presence with
+        | Interior -> match frustumInteriorOpt with ValueSome frustumInterior -> frustumInterior.Intersects bounds | ValueNone -> false
+        | Exterior -> frustumExterior.Intersects bounds || (match frustumInteriorOpt with ValueSome frustumInterior -> frustumInterior.Intersects bounds | ValueNone -> false)
+        | Omnipresent -> true

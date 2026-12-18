@@ -12,15 +12,15 @@ open Prime
 open Nu
 
 /// A 2d entity dispatcher.
-type Entity2dDispatcher (physical, lightProbe, light) =
-    inherit EntityDispatcher (true, physical, lightProbe, light)
+type Entity2dDispatcher (physical) =
+    inherit EntityDispatcher (true, physical)
 
     static member Properties =
         [define Entity.Size Constants.Engine.Entity2dSizeDefault]
 
 /// A 2d contour dispatcher.
-type Contour2dDispatcher (physical, lightProbe, light) =
-    inherit EntityDispatcher (true, physical, lightProbe, light)
+type Contour2dDispatcher (physical) =
+    inherit EntityDispatcher (true, physical)
 
     static member Properties =
         [define Entity.OverflowAbsolute true
@@ -29,7 +29,7 @@ type Contour2dDispatcher (physical, lightProbe, light) =
 
 /// A gui entity dispatcher.
 type GuiDispatcher () =
-    inherit EntityDispatcher (true, false, false, false)
+    inherit EntityDispatcher (true, false)
 
     static member Facets =
         [typeof<LayoutFacet>]
@@ -47,15 +47,15 @@ type GuiDispatcher () =
          define Entity.GridPosition v2iZero]
 
 /// A 3d entity dispatcher.
-type Entity3dDispatcher (physical, lightProbe, light) =
-    inherit EntityDispatcher (false, physical, lightProbe, light)
+type Entity3dDispatcher (physical) =
+    inherit EntityDispatcher (false, physical)
 
     static member Properties =
         [define Entity.Size Constants.Engine.Entity3dSizeDefault]
 
 /// A vui dispatcher (gui in 3d).
 type VuiDispatcher () =
-    inherit EntityDispatcher (false, false, false, false)
+    inherit EntityDispatcher (false, false)
 
     static member Properties =
         [define Entity.Size Constants.Engine.EntityVuiSizeDefault
@@ -63,49 +63,49 @@ type VuiDispatcher () =
 
 /// Gives an entity the base behavior of a static sprite.
 type StaticSpriteDispatcher () =
-    inherit Entity2dDispatcher (false, false, false)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<StaticSpriteFacet>]
 
 /// Gives an entity the base behavior of an animated sprite.
 type AnimatedSpriteDispatcher () =
-    inherit Entity2dDispatcher (false, false, false)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<AnimatedSpriteFacet>]
 
 /// Gives an entity the base behavior of a 2d circle contour.
 type CircleContour2dDispatcher () =
-    inherit Contour2dDispatcher (false, false, false)
+    inherit Contour2dDispatcher (false)
 
     static member Facets =
         [typeof<CircleContour2dFacet>]
 
 /// Gives an entity the base behavior of a 2d rectangle contour.
 type RectangleContour2dDispatcher () =
-    inherit Contour2dDispatcher (false, false, false)
+    inherit Contour2dDispatcher (false)
 
     static member Facets =
         [typeof<RectangleContour2dFacet>]
 
 /// Gives an entity the base behavior of a 2d rounded rectangle contour.
 type RectangleRoundedContour2dDispatcher () =
-    inherit Contour2dDispatcher (false, false, false)
+    inherit Contour2dDispatcher (false)
 
     static member Facets =
         [typeof<RectangleRoundedContour2dFacet>]
 
 /// Gives an entity the base behavior of a 2d spiral contour.
 type SpiralContour2dDispatcher () =
-    inherit Contour2dDispatcher (false, false, false)
+    inherit Contour2dDispatcher (false)
 
     static member Facets =
         [typeof<SpiralContour2dFacet>]
 
 /// Gives an entity the base behavior of a 2d wedge (pie slice) contour.
 type WedgeContour2dDispatcher () =
-    inherit Contour2dDispatcher (false, false, false)
+    inherit Contour2dDispatcher (false)
 
     static member Facets =
         [typeof<WedgeContour2dFacet>]
@@ -265,7 +265,7 @@ type CursorDispatcher () =
 
 /// Gives an entity the base behavior of basic static sprite emitter.
 type BasicStaticSpriteEmitterDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<BasicStaticSpriteEmitterFacet>]
@@ -275,7 +275,7 @@ type BasicStaticSpriteEmitterDispatcher () =
 
 /// Gives an entity the base behavior of a 2d effect.
 type Effect2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<EffectFacet>]
@@ -288,7 +288,7 @@ type Effect2dDispatcher () =
 
 /// Gives an entity the base behavior of a 2d block body using Static physics.
 type BlockBody2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -299,7 +299,7 @@ type BlockBody2dDispatcher () =
 
 /// Gives an entity the base behavior of a 2d box body using Dynamic physics.
 type BoxBody2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -313,7 +313,7 @@ type BoxBody2dDispatcher () =
 
 /// Gives an entity the base behavior of a 2d orb body using Static physics.
 type OrbBody2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -325,7 +325,7 @@ type OrbBody2dDispatcher () =
 
 /// Gives an entity the base behavior of a 2d ball body using Dynamic physics.
 type BallBody2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -355,7 +355,7 @@ module Character2dDispatcherExtensions =
 
 /// Gives an entity the base behavior of 2d physics-driven character in a platformer.
 type Character2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static let computeWalkCelInset time delay (celSize : Vector2) (celRun : int) =
         let compressedTime =
@@ -438,7 +438,7 @@ type Character2dDispatcher () =
 
 /// Gives an entity the base behavior of a physics-driven 2d joint.
 type BodyJoint2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<BodyJointFacet>]
@@ -455,7 +455,7 @@ module FluidEmitterDispatcherExtensions =
 
 /// Gives an entity the base behavior of fluid emission.
 type FluidEmitter2dDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<FluidEmitter2dFacet>]
@@ -496,35 +496,35 @@ type FluidEmitter2dDispatcher () =
 
 /// Gives an entity the base behavior of an asset-defined tile map.
 type TileMapDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<TileMapFacet>]
 
 /// Gives an entity the base behavior of a user-defined tile map.
 type TmxMapDispatcher () =
-    inherit Entity2dDispatcher (true, false, false)
+    inherit Entity2dDispatcher (true)
 
     static member Facets =
         [typeof<TmxMapFacet>]
 
 /// Gives an entity the base behavior of sky box.
 type SkyBoxDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<SkyBoxFacet>]
 
 /// Gives an entity the base behavior of a physically-based atmosphere.
 type AtmosphereDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<AtmosphereFacet>]
 
 /// Gives an entity the base behavior of weather.
 type WeatherDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<WeatherFacet>]
@@ -538,14 +538,14 @@ module Lighting3dConfigDispatcherExtensions =
 
 /// Gives an entity the base behavior of a 3d lighting configuration.
 type Lighting3dConfigDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     // rerender vista shadows when their exponent changes since it's baked into them when they render
     static let handleLighting3dConfigChange (evt : Event<ChangeData, Entity>) world =
         let config = evt.Data.Value :?> Lighting3dConfig
         let configPrevious = evt.Data.Previous :?> Lighting3dConfig
         if config.LightShadowExponents.W <> configPrevious.LightShadowExponents.W then
-            for light in World.getLights3dInView (hashSetPlus HashIdentity.Structural []) world do
+            for light in World.getLights3dInView world do
                 if (light.GetLightType world).IsCascadedLight then
                     light.SetVistaShadowsStale true world
         Cascade
@@ -638,7 +638,7 @@ module EnvironmentDispatcherExtensions =
 /// of its atmosphere, its fog, its sky box, the wind of its foliages, and the waves of its water, along with the light
 /// that its weather's precipitation scatters and the ceiling that it falls from.
 type EnvironmentDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     // attempt to get the environment's weather
     static let tryGetWeather (entity : Entity) world =
@@ -1033,7 +1033,7 @@ type EnvironmentDispatcher () =
 
 /// Gives an entity the base behavior of a light probe.
 type LightProbeDispatcher () =
-    inherit Entity3dDispatcher (false, true, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<LightProbeFacet>]
@@ -1043,7 +1043,7 @@ type LightProbeDispatcher () =
 
 /// Gives an entity the base behavior of a 3d light.
 type Light3dDispatcher () =
-    inherit Entity3dDispatcher (false, false, true)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<Light3dFacet>]
@@ -1053,14 +1053,14 @@ type Light3dDispatcher () =
 
 /// Gives an entity the base behavior of a static billboard.
 type StaticBillboardDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<StaticBillboardFacet>]
 
 /// Gives an entity the base behavior of a decal.
 type DecalDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Properties =
         [define Entity.CastShadow false
@@ -1071,7 +1071,7 @@ type DecalDispatcher () =
 
 /// Gives an entity the base behavior of an animated billboard.
 type AnimatedBillboardDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Properties =
         [define Entity.ShadowObstructs false]
@@ -1081,7 +1081,7 @@ type AnimatedBillboardDispatcher () =
 
 /// Gives an entity the base behavior of a static model.
 type StaticModelDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static let updateBounds (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1105,7 +1105,7 @@ type StaticModelDispatcher () =
 
 /// Gives an entity the base behavior of an animated model.
 type AnimatedModelDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static let updateBounds (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1132,7 +1132,7 @@ type AnimatedModelDispatcher () =
 
 /// Gives an entity the base behavior of physics-driven sensor model.
 type SensorModelDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static let updateBounds (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1187,7 +1187,7 @@ type SensorModelDispatcher () =
 
 /// Gives an entity the base behavior of physics-driven rigid model.
 type RigidModelDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static let updateBounds (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1249,7 +1249,7 @@ type RigidModelDispatcher () =
 
 /// Gives an entity the base behavior of an indexed static model.
 type StaticModelSurfaceDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static let updateBounds (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1279,7 +1279,7 @@ type StaticModelSurfaceDispatcher () =
 
 /// Gives an entity the base behavior of an indexed, physics-driven sensor model.
 type SensorModelSurfaceDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static let updateBounds (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1342,7 +1342,7 @@ type SensorModelSurfaceDispatcher () =
 
 /// Gives an entity the base behavior of an indexed, physics-driven rigid model.
 type RigidModelSurfaceDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static let updateBounds (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -1405,7 +1405,7 @@ type RigidModelSurfaceDispatcher () =
 
 /// Gives an entity the base behavior of basic static billboard emitter.
 type BasicStaticBillboardEmitterDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<BasicStaticBillboardEmitterFacet>]
@@ -1415,7 +1415,7 @@ type BasicStaticBillboardEmitterDispatcher () =
 
 /// Gives an entity the base behavior of a 3d effect.
 type Effect3dDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<EffectFacet>]
@@ -1428,7 +1428,7 @@ type Effect3dDispatcher () =
 
 /// Gives an entity the base behavior of a 3d block body using Static physics.
 type BlockBody3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -1440,7 +1440,7 @@ type BlockBody3dDispatcher () =
 
 /// Gives an entity the base behavior of a 3d box body using Dynamic physics.
 type BoxBody3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -1454,7 +1454,7 @@ type BoxBody3dDispatcher () =
 
 /// Gives an entity the base behavior of a 3d orb body using Static physics.
 type OrbBody3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -1467,7 +1467,7 @@ type OrbBody3dDispatcher () =
 
 /// Gives an entity the base behavior of a 3d ball body using Dynamic physics.
 type BallBody3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -1482,7 +1482,7 @@ type BallBody3dDispatcher () =
 
 /// Gives an entity the base behavior of a 3d character.
 type Character3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>
@@ -1516,7 +1516,7 @@ type Character3dDispatcher () =
 
 /// Gives an entity the base behavior of a physics-driven 3d joint.
 type BodyJoint3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Facets =
         [typeof<BodyJointFacet>]
@@ -1530,7 +1530,7 @@ type BodyJoint3dDispatcher () =
 
 /// Gives an entity the base behavior of a 3d terrain body.
 type TerrainDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Facets =
         [typeof<TerrainFacet>]
@@ -1540,7 +1540,7 @@ type TerrainDispatcher () =
 
 /// Gives an entity the base behavior of wind-blown foliage covering a terrain.
 type FoliageDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Properties =
         [define Entity.CastShadow false]
@@ -1550,7 +1550,7 @@ type FoliageDispatcher () =
 
 /// Gives an entity the base behavior of a body of water surrounding a terrain.
 type WaterDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Properties =
         [define Entity.CastShadow false]
@@ -1567,7 +1567,7 @@ module Nav3dConfigDispatcherExtensions =
 
 /// Gives an entity the base behavior of a navigation mesh.
 type Nav3dConfigDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static let propagateNav3dConfig (entity : Entity) world =
         let config = entity.GetNav3dConfig world

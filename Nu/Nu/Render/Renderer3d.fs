@@ -3985,7 +3985,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     let unculled =
                         match renderPass with
                         | LightMapPass (_, _) -> true // TODO: see if we have enough context to cull here.
-                        | NormalPass -> Presence.intersects3d (ValueSome frustumInterior) frustumExterior false presence lightBounds
+                        | NormalPass -> Presence.intersects3d (ValueSome frustumInterior) frustumExterior presence lightBounds
                         | _ -> false
                     if unculled then
                         let struct (coneInner, coneOuter) = VulkanRenderer3d.computeLightCones light.LightType
