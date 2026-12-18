@@ -114,6 +114,7 @@ module Gaia =
     let private McpFrameTimes = Queue<DateTimeOffset> ()
     let mutable private ChatInputStr = ""
     let mutable private ChatServersShown = false
+    let mutable private ChatResumeAttempted = false
     let mutable private ChatEntryCount = 0 // the transcript entries last shown, for scrolling to new ones
     let private ChatEntriesWrapped = Dictionary<int, single * string * string * string> () // width, text, wrapped and unwrapped text by entry
     let private EntityHierarchyIndexed = List<Entity> () // indexed lookup of hierarchy's displayed entities
@@ -6411,6 +6412,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         ImGui.TreePop ()
         ImGui.End ()
 
+    let private getChatCwd () =
+        if File.Exists ProjectDllPath then Path.GetFullPath (TargetDir + "/../../..") else Directory.GetCurrentDirectory ()
+
     let private imGuiChatServers () =
         let settings = GaiaMcp.getSettings ()
         let setServers servers = GaiaMcp.setSettings { settings with ChatServers = servers }
@@ -6490,6 +6494,17 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let settings = GaiaMcp.getSettings ()
                 let busy = GaiaChat.getBusy ()
 
+                // resume the project's conversation from an earlier run, once, as soon as the chat shows
+                if not ChatResumeAttempted && not settings.ChatViaApi then
+                    ChatResumeAttempted <- true
+                    let cwd = getChatCwd ()
+                    if GaiaChat.getResumable cwd then
+                        if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
+                            GaiaMcp.tryStart ()
+                            publishMcpTools world
+                        if GaiaMcp.getRunning () then
+                            GaiaChat.resumeViaAgent settings.ChatAgentCommand cwd (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
+
                 // agent, or model and api key, each combo only as wide as its text so what follows shows in narrow docks
                 let getComboWidth (texts : string seq) =
                     Seq.max (Seq.map (fun (text : string) -> ImGui.CalcTextSize(text).X) texts) +
@@ -6542,7 +6557,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             ImGui.TextColored (Color.Yellow.V4, "Sign-in needed")
                     ImGui.SameLine ()
                     ImGui.BeginDisabled busy
-                    if ImGui.Button "New" then GaiaChat.clear ()
+                    if ImGui.Button "New" then GaiaChat.clear (getChatCwd ())
                     ImGui.EndDisabled ()
                     if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
                         ImGui.Text "Start a new conversation."
@@ -6646,7 +6661,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                 GaiaMcp.tryStart ()
                                 publishMcpTools world
                             if GaiaMcp.getRunning () then
-                                let cwd = if File.Exists ProjectDllPath then Path.GetFullPath (TargetDir + "/../../..") else Directory.GetCurrentDirectory ()
+                                let cwd = getChatCwd ()
                                 GaiaChat.sendViaAgent (ChatInputStr.Trim ()) settings.ChatAgentCommand cwd (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
                                 ChatInputStr <- ""
                             else GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")

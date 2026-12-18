@@ -59,7 +59,8 @@ type [<SymbolicExpansion>] McpSettings =
       ChatAgentCommand : string
       ChatModel : string
       ChatApiKey : string // NOTE: as protectSecret gives it; empty when none was entered; ANTHROPIC_API_KEY takes precedence.
-      ChatServers : ChatServer list }
+      ChatServers : ChatServer list
+      ChatAgentSessions : Map<string, string> } // NOTE: the agent's session id of each project folder's conversation.
 
     /// Check that tools of the given access are enabled.
     member this.AccessEnabled access =
@@ -82,7 +83,8 @@ type [<SymbolicExpansion>] McpSettings =
           ChatAgentCommand = Constants.Gaia.ChatAgentCommandDefault
           ChatModel = Constants.Gaia.ChatModelDefault
           ChatApiKey = ""
-          ChatServers = [] }
+          ChatServers = []
+          ChatAgentSessions = Map.empty }
 
 /// The standing of an MCP client with the Gaia editor.
 type McpClientStanding =
