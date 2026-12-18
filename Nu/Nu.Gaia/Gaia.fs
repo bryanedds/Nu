@@ -4399,6 +4399,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             elif ImGui.IsKeyPressed ImGuiKey.F && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then freezeEntities world
             elif ImGui.IsKeyPressed ImGuiKey.T && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then thawEntities world
             elif ImGui.IsKeyPressed ImGuiKey.N && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then synchronizeNav world
+            elif ImGui.IsKeyPressed ImGuiKey.L && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then rerenderLighting false world
             elif ImGui.IsKeyPressed ImGuiKey.L && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then rerenderLighting true world
             elif ImGui.IsKeyPressed ImGuiKey.I && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then tryMoveSelectedEntityToOrigin false world |> ignore<bool>
             elif ImGui.IsKeyPressed ImGuiKey.Escape && SelectedWindowOpt = Some "Edit Property" && not (String.IsNullOrWhiteSpace PropertyValueSearchStr) then
@@ -4414,7 +4415,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 elif ImGui.IsKeyPressed ImGuiKey.Delete then tryDeleteSelectedEntity world |> ignore<bool>
                 elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then HighlightModifiedEntitiesRequested <- 1
                 elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then EntityModificationsOpt <- None
-                elif ImGui.IsKeyPressed ImGuiKey.L && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then rerenderLighting false world
                 elif ImGui.IsKeyPressed ImGuiKey.M && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ManipulationWorld <- not ManipulationWorld
                 elif ImGui.IsKeyPressed ImGuiKey.I && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () && not world.TimeAdvancing then ShowInputsDialog <- true
                 elif ImGui.IsKeyPressed ImGuiKey.Escape then
@@ -5302,7 +5302,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if ImGui.MenuItem ("Thaw Entities", "Ctrl+Shift+T") then thawEntities world
                     if ImGui.MenuItem ("Freeze Entities", "Ctrl+Shift+F") then freezeEntities world
                     if ImGui.MenuItem ("Rebuild Navigation", "Ctrl+Shift+N") then synchronizeNav world
-                    if ImGui.MenuItem ("Rerender Light Shadows", "Shift+L") then rerenderLighting false world
+                    if ImGui.MenuItem ("Rerender Light Shadows", "Ctrl+L") then rerenderLighting false world
                     if ImGui.MenuItem ("Rerender Light Shadows / Maps", "Ctrl+Shift+L") then rerenderLighting true world
                     ImGui.EndMenu ()
 
@@ -7210,7 +7210,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                      ("Ctrl+F", "Search the entity hierarchy, or property values when the property editor is focused.")
                      ("Ctrl+Shift+F / Ctrl+Shift+T", "Freeze / thaw all entities.")
                      ("Ctrl+Shift+N", "Rebuild navigation.")
-                     ("Shift+L / Ctrl+Shift+L", "Rerender light shadows / rerender all lighting.")
+                     ("Ctrl+L / Ctrl+Shift+L", "Rerender light shadows / rerender all lighting.")
                      ("Ctrl+Z / Ctrl+Y", "Undo / redo.")
                      ("Ctrl+X / Ctrl+C", "Cut / copy the selected entity.")
                      ("Ctrl+V", "Paste an entity where the eye looks.")
