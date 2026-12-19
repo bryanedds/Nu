@@ -135,8 +135,6 @@ struct Lighting3dStruct
     int ssrlRefinementsMax;
     float ssrlRayThickness;
     float ssrlTowardEyeCutoff;
-    float ssrlDepthCutoff;
-    float ssrlDepthCutoffMargin;
     float ssrlDistanceCutoff;
     float ssrlDistanceCutoffMargin;
     float ssrlRoughnessCutoff;

@@ -1922,8 +1922,6 @@ module WorldImGui =
                 let mutable ssrlRefinementsMax = lighting3dConfig.SsrlRefinementsMax
                 let mutable ssrlRayThickness = lighting3dConfig.SsrlRayThickness
                 let mutable ssrlTowardEyeCutoff = lighting3dConfig.SsrlTowardEyeCutoff
-                let mutable ssrlDepthCutoff = lighting3dConfig.SsrlDepthCutoff
-                let mutable ssrlDepthCutoffMargin = lighting3dConfig.SsrlDepthCutoffMargin
                 let mutable ssrlDistanceCutoff = lighting3dConfig.SsrlDistanceCutoff
                 let mutable ssrlDistanceCutoffMargin = lighting3dConfig.SsrlDistanceCutoffMargin
                 let mutable ssrlRoughnessCutoff = lighting3dConfig.SsrlRoughnessCutoff
@@ -2058,8 +2056,6 @@ module WorldImGui =
                     lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssrl Refinements Max", &ssrlRefinementsMax, 0, 32) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Ray Thickness", &ssrlRayThickness, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Toward Eye Cutoff", &ssrlTowardEyeCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Depth Cutoff", &ssrlDepthCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Depth Cutoff Margin", &ssrlDepthCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Distance Cutoff", &ssrlDistanceCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Distance Cutoff Margin", &ssrlDistanceCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Roughness Cutoff", &ssrlRoughnessCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2170,8 +2166,6 @@ module WorldImGui =
                           SsrlRefinementsMax = ssrlRefinementsMax
                           SsrlRayThickness = ssrlRayThickness
                           SsrlTowardEyeCutoff = ssrlTowardEyeCutoff
-                          SsrlDepthCutoff = ssrlDepthCutoff
-                          SsrlDepthCutoffMargin = ssrlDepthCutoffMargin
                           SsrlDistanceCutoff = ssrlDistanceCutoff
                           SsrlDistanceCutoffMargin = ssrlDistanceCutoffMargin
                           SsrlRoughnessCutoff = ssrlRoughnessCutoff

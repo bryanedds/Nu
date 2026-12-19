@@ -187,19 +187,17 @@ type Lighting3dStruct =
     [<FieldOffset(188)>] val mutable ssrlRefinementsMax : int
     [<FieldOffset(192)>] val mutable ssrlRayThickness : single
     [<FieldOffset(196)>] val mutable ssrlTowardEyeCutoff : single
-    [<FieldOffset(200)>] val mutable ssrlDepthCutoff : single
-    [<FieldOffset(204)>] val mutable ssrlDepthCutoffMargin : single
-    [<FieldOffset(208)>] val mutable ssrlDistanceCutoff : single
-    [<FieldOffset(212)>] val mutable ssrlDistanceCutoffMargin : single
-    [<FieldOffset(216)>] val mutable ssrlRoughnessCutoff : single
-    [<FieldOffset(220)>] val mutable ssrlRoughnessCutoffMargin : single
-    [<FieldOffset(224)>] val mutable ssrlSlopeCutoff : single
-    [<FieldOffset(228)>] val mutable ssrlSlopeCutoffMargin : single
-    [<FieldOffset(232)>] val mutable ssrlEdgeHorizontalMargin : single
-    [<FieldOffset(236)>] val mutable ssrlEdgeVerticalMargin : single
-    [<FieldOffset(240)>] val mutable shadowNear : single
-    [<FieldOffset(244)>] val mutable shadowCascadeSplitLambda : single
-    [<FieldOffset(256)>] val mutable lightShadowExponents : Vector4
+    [<FieldOffset(200)>] val mutable ssrlDistanceCutoff : single
+    [<FieldOffset(204)>] val mutable ssrlDistanceCutoffMargin : single
+    [<FieldOffset(208)>] val mutable ssrlRoughnessCutoff : single
+    [<FieldOffset(212)>] val mutable ssrlRoughnessCutoffMargin : single
+    [<FieldOffset(216)>] val mutable ssrlSlopeCutoff : single
+    [<FieldOffset(220)>] val mutable ssrlSlopeCutoffMargin : single
+    [<FieldOffset(224)>] val mutable ssrlEdgeHorizontalMargin : single
+    [<FieldOffset(228)>] val mutable ssrlEdgeVerticalMargin : single
+    [<FieldOffset(232)>] val mutable shadowNear : single
+    [<FieldOffset(236)>] val mutable shadowCascadeSplitLambda : single
+    [<FieldOffset(240)>] val mutable lightShadowExponents : Vector4
 
 /// The fog obstruction's uniform values, laid out as the deferred composition shader's FogObstructionStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
@@ -6955,8 +6953,6 @@ module PhysicallyBased =
         (ssrlRefinementsMax : int)
         (ssrlRayThickness : single)
         (ssrlTowardEyeCutoff : single)
-        (ssrlDepthCutoff : single)
-        (ssrlDepthCutoffMargin : single)
         (ssrlDistanceCutoff : single)
         (ssrlDistanceCutoffMargin : single)
         (ssrlRoughnessCutoff : single)
@@ -7008,8 +7004,6 @@ module PhysicallyBased =
                 lighting.ssrlRefinementsMax <- ssrlRefinementsMax
                 lighting.ssrlRayThickness <- ssrlRayThickness
                 lighting.ssrlTowardEyeCutoff <- ssrlTowardEyeCutoff
-                lighting.ssrlDepthCutoff <- ssrlDepthCutoff
-                lighting.ssrlDepthCutoffMargin <- ssrlDepthCutoffMargin
                 lighting.ssrlDistanceCutoff <- ssrlDistanceCutoff
                 lighting.ssrlDistanceCutoffMargin <- ssrlDistanceCutoffMargin
                 lighting.ssrlRoughnessCutoff <- ssrlRoughnessCutoff

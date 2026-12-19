@@ -232,8 +232,6 @@
         [SsrlRefinementsMax 24]
         [SsrlRayThickness 0.025]
         [SsrlTowardEyeCutoff 0.9]
-        [SsrlDepthCutoff 24]
-        [SsrlDepthCutoffMargin 0.2]
         [SsrlDistanceCutoff 24]
         [SsrlDistanceCutoffMargin 0.2]
         [SsrlRoughnessCutoff 0.3]

@@ -1178,8 +1178,6 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       SsrlRefinementsMax : int
       SsrlRayThickness : single
       SsrlTowardEyeCutoff : single
-      SsrlDepthCutoff : single
-      SsrlDepthCutoffMargin : single
       SsrlDistanceCutoff : single
       SsrlDistanceCutoffMargin : single
       SsrlRoughnessCutoff : single
@@ -1284,8 +1282,6 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           SsrlRefinementsMax = Constants.Render.SsrlRefinementsMaxDefault
           SsrlRayThickness = Constants.Render.SsrlRayThicknessDefault
           SsrlTowardEyeCutoff = Constants.Render.SsrlTowardEyeCutoffDefault
-          SsrlDepthCutoff = Constants.Render.SsrlDepthCutoffDefault
-          SsrlDepthCutoffMargin = Constants.Render.SsrlDepthCutoffMarginDefault
           SsrlDistanceCutoff = Constants.Render.SsrlDistanceCutoffDefault
           SsrlDistanceCutoffMargin = Constants.Render.SsrlDistanceCutoffMarginDefault
           SsrlRoughnessCutoff = Constants.Render.SsrlRoughnessCutoffDefault
@@ -7499,7 +7495,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 PhysicallyBased.drawPhysicallyBasedDeferredSsrlSurface
                     eyeCenter view geometryProjection
                     renderer.LightingConfig.SsrlIntensity renderer.LightingConfig.SsrlDetail renderer.LightingConfig.SsrlRefinementsMax renderer.LightingConfig.SsrlRayThickness renderer.LightingConfig.SsrlTowardEyeCutoff
-                    renderer.LightingConfig.SsrlDepthCutoff renderer.LightingConfig.SsrlDepthCutoffMargin renderer.LightingConfig.SsrlDistanceCutoff renderer.LightingConfig.SsrlDistanceCutoffMargin
+                    renderer.LightingConfig.SsrlDistanceCutoff renderer.LightingConfig.SsrlDistanceCutoffMargin
                     renderer.LightingConfig.SsrlRoughnessCutoff renderer.LightingConfig.SsrlRoughnessCutoffMargin renderer.LightingConfig.SsrlSlopeCutoff renderer.LightingConfig.SsrlSlopeCutoffMargin
                     renderer.LightingConfig.SsrlEdgeHorizontalMargin renderer.LightingConfig.SsrlEdgeVerticalMargin
                     renderer.SsrlFrameIndex jitterEnabled
