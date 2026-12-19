@@ -14,32 +14,34 @@ open Prime
 module TransformMasks =
 
     // OPTIMIZATION: Transform flag bit-masks for performance.
-    let [<Literal>] ActiveMask =                    0b0000000000000000000000001u // for use as a component in an ECS or other data-oriented context
-    let [<Literal>] DirtyMask =                     0b0000000000000000000000010u // for use as a component in an ECS or other data-oriented context
-    let [<Literal>] InvalidatedMask =               0b0000000000000000000000100u
-    let [<Literal>] AbsoluteMask =                  0b0000000000000000000001000u
-    let [<Literal>] EnabledMask =                   0b0000000000000000000010000u
-    let [<Literal>] VisibleMask =                   0b0000000000000000000100000u
-    let [<Literal>] TimeScaledMask =                0b0000000000000000001000000u
-    let [<Literal>] CastShadowMask =                0b0000000000000000010000000u
-    let [<Literal>] ShadowObstructsMask =           0b0000000000000000100000000u
-    let [<Literal>] PickableMask =                  0b0000000000000001000000000u
-    let [<Literal>] AlwaysUpdateMask =              0b0000000000000010000000000u
-    let [<Literal>] AlwaysRenderMask =              0b0000000000000100000000000u
-    let [<Literal>] PublishChangeEventsMask =       0b0000000000001000000000000u
-    let [<Literal>] PublishUpdatesMask =            0b0000000000010000000000000u
-    let [<Literal>] PersistentMask =                0b0000000000100000000000000u
-    let [<Literal>] OverflowAbsoluteMask =          0b0000000001000000000000000u
-    let [<Literal>] MountedMask =                   0b0000000010000000000000000u
-    let [<Literal>] EnabledLocalMask =              0b0000000100000000000000000u
-    let [<Literal>] VisibleLocalMask =              0b0000001000000000000000000u
-    let [<Literal>] StaticMask =                    0b0000010000000000000000000u
-    let [<Literal>] AnglesDirtyMask =               0b0000100000000000000000000u
-    let [<Literal>] RotationMatrixDirtyMask =       0b0001000000000000000000000u
-    let [<Literal>] Bounds3dDirtyMask =             0b0010000000000000000000000u
-    let [<Literal>] ManualProtectionMask =          0b0100000000000000000000000u
-    let [<Literal>] DeclarativeProtectionMask =     0b1000000000000000000000000u
-    let [<Literal>] FlagsDefault =                  0b0000001100100001111110001u
+    let [<Literal>] ActiveMask =                    0b000000000000000000000000001u // for use as a component in an ECS or other data-oriented context
+    let [<Literal>] DirtyMask =                     0b000000000000000000000000010u // for use as a component in an ECS or other data-oriented context
+    let [<Literal>] InvalidatedMask =               0b000000000000000000000000100u
+    let [<Literal>] AbsoluteMask =                  0b000000000000000000000001000u
+    let [<Literal>] EnabledMask =                   0b000000000000000000000010000u
+    let [<Literal>] VisibleMask =                   0b000000000000000000000100000u
+    let [<Literal>] TimeScaledMask =                0b000000000000000000001000000u
+    let [<Literal>] CastShadowMask =                0b000000000000000000010000000u
+    let [<Literal>] ShadowObstructsMask =           0b000000000000000000100000000u
+    let [<Literal>] PickableMask =                  0b000000000000000001000000000u
+    let [<Literal>] AlwaysUpdateMask =              0b000000000000000010000000000u
+    let [<Literal>] AlwaysRenderMask =              0b000000000000000100000000000u
+    let [<Literal>] PublishChangeEventsMask =       0b000000000000001000000000000u
+    let [<Literal>] PublishPreUpdatesMask =         0b000000000000010000000000000u
+    let [<Literal>] PublishUpdatesMask =            0b000000000000100000000000000u
+    let [<Literal>] PublishPostUpdatesMask =        0b000000000001000000000000000u
+    let [<Literal>] PersistentMask =                0b000000000010000000000000000u
+    let [<Literal>] OverflowAbsoluteMask =          0b000000000100000000000000000u
+    let [<Literal>] MountedMask =                   0b000000001000000000000000000u
+    let [<Literal>] EnabledLocalMask =              0b000000010000000000000000000u
+    let [<Literal>] VisibleLocalMask =              0b000000100000000000000000000u
+    let [<Literal>] StaticMask =                    0b000001000000000000000000000u
+    let [<Literal>] AnglesDirtyMask =               0b000010000000000000000000000u
+    let [<Literal>] RotationMatrixDirtyMask =       0b000100000000000000000000000u
+    let [<Literal>] Bounds3dDirtyMask =             0b001000000000000000000000000u
+    let [<Literal>] ManualProtectionMask =          0b010000000000000000000000000u
+    let [<Literal>] DeclarativeProtectionMask =     0b100000000000000000000000000u
+    let [<Literal>] FlagsDefault =                  0b000000110010000001111110001u
 
 // opening masks for succinctness
 open TransformMasks
@@ -76,7 +78,9 @@ type [<NoEquality; NoComparison>] Transform =
     member this.Pickable                with get () = this.Flags_ &&& PickableMask <> 0u                and set value = this.Flags_ <- if value then this.Flags_ ||| PickableMask else this.Flags_ &&& ~~~PickableMask
     member this.AlwaysUpdate            with get () = this.Flags_ &&& AlwaysUpdateMask <> 0u            and set value = this.Flags_ <- if value then this.Flags_ ||| AlwaysUpdateMask else this.Flags_ &&& ~~~AlwaysUpdateMask
     member this.AlwaysRender            with get () = this.Flags_ &&& AlwaysRenderMask <> 0u            and set value = this.Flags_ <- if value then this.Flags_ ||| AlwaysRenderMask else this.Flags_ &&& ~~~AlwaysRenderMask
+    member this.PublishPreUpdates       with get () = this.Flags_ &&& PublishPreUpdatesMask <> 0u       and set value = this.Flags_ <- if value then this.Flags_ ||| PublishPreUpdatesMask else this.Flags_ &&& ~~~PublishPreUpdatesMask
     member this.PublishUpdates          with get () = this.Flags_ &&& PublishUpdatesMask <> 0u          and set value = this.Flags_ <- if value then this.Flags_ ||| PublishUpdatesMask else this.Flags_ &&& ~~~PublishUpdatesMask
+    member this.PublishPostUpdates      with get () = this.Flags_ &&& PublishPostUpdatesMask <> 0u      and set value = this.Flags_ <- if value then this.Flags_ ||| PublishPostUpdatesMask else this.Flags_ &&& ~~~PublishPostUpdatesMask
     member this.Persistent              with get () = this.Flags_ &&& PersistentMask <> 0u              and set value = this.Flags_ <- if value then this.Flags_ ||| PersistentMask else this.Flags_ &&& ~~~PersistentMask
     member this.Mounted                 with get () = this.Flags_ &&& MountedMask <> 0u                 and set value = this.Flags_ <- if value then this.Flags_ ||| MountedMask else this.Flags_ &&& ~~~MountedMask
     member this.EnabledLocal            with get () = this.Flags_ &&& EnabledLocalMask <> 0u            and set value = this.Flags_ <- if value then this.Flags_ ||| EnabledLocalMask else this.Flags_ &&& ~~~EnabledLocalMask
