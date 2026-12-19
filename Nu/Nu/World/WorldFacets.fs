@@ -6231,6 +6231,9 @@ module WeatherFacetExtensions =
         member this.GetWindVelocity world : Vector2 = this.Get (nameof this.WindVelocity) world
         member this.SetWindVelocity (value : Vector2) world = this.Set (nameof this.WindVelocity) value world
         member this.WindVelocity = lens (nameof this.WindVelocity) this this.GetWindVelocity this.SetWindVelocity
+        member this.GetWindOffset world : Vector2 = this.Get (nameof this.WindOffset) world
+        member this.SetWindOffset (value : Vector2) world = this.Set (nameof this.WindOffset) value world
+        member this.WindOffset = lens (nameof this.WindOffset) this this.GetWindOffset this.SetWindOffset
         member this.GetRain world : single = this.Get (nameof this.Rain) world
         member this.SetRain (value : single) world = this.Set (nameof this.Rain) value world
         member this.Rain = lens (nameof this.Rain) this this.GetRain this.SetRain
@@ -6249,15 +6252,12 @@ module WeatherFacetExtensions =
         member this.GetSnowSize world : single = this.Get (nameof this.SnowSize) world
         member this.SetSnowSize (value : single) world = this.Set (nameof this.SnowSize) value world
         member this.SnowSize = lens (nameof this.SnowSize) this this.GetSnowSize this.SetSnowSize
-        member this.GetWindOffset world : Vector2 = this.Get (nameof this.WindOffset) world
-        member this.SetWindOffset (value : Vector2) world = this.Set (nameof this.WindOffset) value world
-        member this.WindOffset = lens (nameof this.WindOffset) this this.GetWindOffset this.SetWindOffset
         member this.GetFallOffsets world : Vector2 = this.Get (nameof this.FallOffsets) world
         member this.SetFallOffsets (value : Vector2) world = this.Set (nameof this.FallOffsets) value world
         member this.FallOffsets = lens (nameof this.FallOffsets) this this.GetFallOffsets this.SetFallOffsets
-        member this.GetIlluminance world : Color = this.Get (nameof this.Illuminance) world
-        member this.SetIlluminance (value : Color) world = this.Set (nameof this.Illuminance) value world
-        member this.Illuminance = lens (nameof this.Illuminance) this this.GetIlluminance this.SetIlluminance
+        member this.GetCelestialLight world : Color = this.Get (nameof this.CelestialLight) world
+        member this.SetCelestialLight (value : Color) world = this.Set (nameof this.CelestialLight) value world
+        member this.CelestialLight = lens (nameof this.CelestialLight) this this.GetCelestialLight this.SetCelestialLight
         member this.GetPrecipitationCeilingOpt world : Vector2 option = this.Get (nameof this.PrecipitationCeilingOpt) world
         member this.SetPrecipitationCeilingOpt (value : Vector2 option) world = this.Set (nameof this.PrecipitationCeilingOpt) value world
         member this.PrecipitationCeilingOpt = lens (nameof this.PrecipitationCeilingOpt) this this.GetPrecipitationCeilingOpt this.SetPrecipitationCeilingOpt
@@ -6378,24 +6378,24 @@ type WeatherFacet () =
         World.publishPlus eventData entity.LightningStrikeEvent eventTrace entity false false world
 
     /// Compute the light that the weather's precipitation scatters, which an environment also lights its fog with, from
-    /// its illuminance and the flash of any current strike of lightning.
+    /// its celestial light and the flash of any current strike of lightning.
     static member computeLight (entity : Entity) world =
-        let illuminance = (entity.GetIlluminance world).V3
+        let celestialLight = (entity.GetCelestialLight world).V3
         let flash = (entity.GetLightningColor world).V3 * computeLightningBrightness entity world
-        illuminance + flash * Constants.Environment.WeatherLightScalar
+        celestialLight + flash * Constants.Environment.WeatherLightScalar
 
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.WindVelocity (v2 5.0f 2.0f) // horizontally along x and z, carrying precipitation
+         nonPersistent Entity.WindOffset v2Zero // how far the wind has carried precipitation
          define Entity.Rain 0.0f // from 0 to 1
          define Entity.RainColor (Color (0.6f, 0.6f, 0.6f, 0.25f)) // the albedo of rain, with alpha as its opacity
          define Entity.RainWidth 0.012f // the width of a rain streak
          define Entity.Snow 0.0f // from 0 to 1
          define Entity.SnowColor (Color (0.9f, 0.9f, 0.9f, 0.9f)) // albedo, alpha as opacity, also of settled snow
          define Entity.SnowSize 0.03f // the size of a snowflake
-         nonPersistent Entity.WindOffset v2Zero // how far the wind has carried precipitation
          nonPersistent Entity.FallOffsets v2Zero // how far rain and snow have fallen
-         define Entity.Illuminance Color.White // light from the sun and moon that precipitation scatters evenly
+         define Entity.CelestialLight Color.White // light from the sun and moon that precipitation scatters evenly
          define Entity.PrecipitationCeilingOpt None // where it fades
          define Entity.PrecipitationAccumulating true // whether wetness and snow accumulate, costing a pass
          define Entity.Wetness 0.0f // from 0 to 1, the wetness that surfaces accumulate toward
@@ -6476,22 +6476,22 @@ type WeatherFacet () =
 
             // render precipitation falling from beneath the ceiling
             if rain > 0.0f || snow > 0.0f then
-                let light = WeatherFacet.computeLight entity world
+                let skyLight = WeatherFacet.computeLight entity world
                 let wind = entity.GetWindVelocity world
                 let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
                 World.enqueueRenderMessage3d
                     (RenderPrecipitation
                         { Wind = v3 wind.X 0.0f wind.Y
+                          WindOffset = entity.GetWindOffset world
                           Rain = rain
                           RainColor = entity.GetRainColor world
                           RainWidth = entity.GetRainWidth world
                           Snow = snow
                           SnowColor = entity.GetSnowColor world
                           SnowSize = entity.GetSnowSize world
-                          WindOffset = entity.GetWindOffset world
                           FallOffsets = entity.GetFallOffsets world
                           SwayTime = gameTime % GameTime.ofSeconds Constants.Environment.PrecipitationSwayPeriodSeconds
-                          Illuminance = Color (light.X, light.Y, light.Z, 1.0f)
+                          SkyLight = Color (skyLight.X, skyLight.Y, skyLight.Z, 1.0f)
                           CeilingOpt = entity.GetPrecipitationCeilingOpt world
                           RenderPass = renderPass })
                     world

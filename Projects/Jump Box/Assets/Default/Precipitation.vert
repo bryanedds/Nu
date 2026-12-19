@@ -43,27 +43,27 @@ struct Eye3dStruct
 
 struct PrecipitationStruct
 {
+    vec3 wind;
+    float padding0;
+    vec2 windOffset;
+    float padding1;
+    float padding2;
     vec4 rainColor; // albedo with alpha as opacity
     float rainWidth;
     float rainFallSpeed;
     float rainFallOffset;
-    float padding0;
+    float padding3;
     vec4 snowColor; // albedo with alpha as opacity
     float snowSize;
     float snowFallSpeed;
     float snowFallOffset;
     float swayTime;
-    vec3 wind;
-    float padding1;
-    vec2 windOffset;
+    vec3 skyLight; // light from the sun, moon, and lightning, scattered evenly
     int lightsCount;
     float lightCutoffMargin;
-    vec3 illuminance;
     float lightScalar; // the portion of a light that precipitation scatters
     float ceilingBegin;
     float ceilingEnd;
-    float padding2;
-    float padding3;
     mat4 obstructionMatrix;
     float obstructionDepth;
     int obstructionEnabled;
@@ -140,7 +140,7 @@ bool computeLightShadowed(vec3 center, Light3dStruct light)
 
 vec3 computeLightScatter(vec3 center, vec3 toEye, float asymmetry)
 {
-    // scatter each point and spot light toward the eye, leaving directional lights to the even illuminance
+    // scatter each point and spot light toward the eye, leaving directional lights to the evenly scattered light
     float g = asymmetry;
     vec3 scatter = vec3(0.0);
     for (int i = 0; i < precipitation.lightsCount; ++i)
@@ -232,7 +232,7 @@ void main()
     // light the particle
     vec3 toEye = -fromEye / max(distance, 1e-4);
     float asymmetry = rain ? RAIN_ASYMMETRY : SNOW_ASYMMETRY;
-    light = precipitation.illuminance + computeLightScatter(center, toEye, asymmetry);
+    light = precipitation.skyLight + computeLightScatter(center, toEye, asymmetry);
 
     // expand the particle into a quad, rain along its velocity and snow facing the eye, widening distant rain a little
     // so that it doesn't alias away while dimming it to keep its brightness

@@ -102,7 +102,7 @@ type BloomUpSampleStruct =
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type BloomApplyStruct =
-    [<FieldOffset(0)>] val mutable strength : single
+    [<FieldOffset(0)>] val mutable intensity : single
 
 [<Struct; StructLayout (LayoutKind.Explicit, Size = 80)>]
 type ShadowVertStruct =
@@ -151,7 +151,7 @@ type Lighting3dStruct =
     [<FieldOffset(16)>] val mutable lightAmbientColor : Vector3
     [<FieldOffset(28)>] val mutable lightAmbientBrightness : single
     [<FieldOffset(32)>] val mutable lightAmbientBoostCutoff : single
-    [<FieldOffset(36)>] val mutable lightAmbientBoostScalar : single
+    [<FieldOffset(36)>] val mutable lightAmbientBoostIntensity : single
     [<FieldOffset(40)>] val mutable lightShadowSamples : int
     [<FieldOffset(44)>] val mutable lightShadowBias : single
     [<FieldOffset(48)>] val mutable lightShadowSampleScalar : single
@@ -334,7 +334,7 @@ type AtmosphereStruct =
     [<FieldOffset(208)>] val mutable ozoneAbsorption : Vector3
     [<FieldOffset(220)>] val mutable ozoneCenterAltitude : single
     [<FieldOffset(224)>] val mutable ozoneWidth : single
-    [<FieldOffset(228)>] val mutable aerialPerspectiveScalar : single
+    [<FieldOffset(228)>] val mutable aerialPerspectiveDistanceScalar : single
     [<FieldOffset(232)>] val mutable cloudsEnabled : int
     [<FieldOffset(236)>] val mutable cloudCoverage : single
     [<FieldOffset(240)>] val mutable cloudBottom : single
@@ -342,9 +342,9 @@ type AtmosphereStruct =
     [<FieldOffset(248)>] val mutable cloudDensity : single
     [<FieldOffset(252)>] val mutable cloudScale : single
     [<FieldOffset(256)>] val mutable cloudOffset : Vector3
-    [<FieldOffset(268)>] val mutable cloudAmbientScalar : single
-    [<FieldOffset(272)>] val mutable cloudDiffusionScalar : single
-    [<FieldOffset(276)>] val mutable cloudGroundBounceScalar : single
+    [<FieldOffset(268)>] val mutable cloudAmbientBrightness : single
+    [<FieldOffset(272)>] val mutable cloudDiffusionStrength : single
+    [<FieldOffset(276)>] val mutable cloudGroundBounceBrightness : single
     [<FieldOffset(288)>] val mutable lightningPosition : Vector3
     [<FieldOffset(304)>] val mutable lightningColor : Vector3
     [<FieldOffset(316)>] val mutable lightningBrightness : single
@@ -3567,7 +3567,7 @@ module PhysicallyBased =
 
     /// Draw the bloom apply filter pass of a physically-based surface.
     let drawFilterBloomApplySurface
-        (strength : single)
+        (intensity : single)
         (bloomApplyTexture : Texture)
         (compositionTexture : Texture)
         (inputSampler : Sampler)
@@ -3585,7 +3585,7 @@ module PhysicallyBased =
             let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
                 
                 // specify bloom apply
-                let bloomApply = BloomApplyStruct (strength = strength)
+                let bloomApply = BloomApplyStruct (intensity = intensity)
                 VulkanBuffer.uploadValue bloomApply pipeline.BloomApplyUniform context
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.BloomApplyUniform vkSet
 
@@ -7285,7 +7285,7 @@ module PhysicallyBased =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (lightAmbientBoostCutoff : single)
-        (lightAmbientBoostScalar : single)
+        (lightAmbientBoostIntensity : single)
         (ssrlEnabled : int)
         (depthTexture : Texture)
         (albedoPlusTexture : Texture)
@@ -7331,7 +7331,7 @@ module PhysicallyBased =
                 // specify lighting
                 let mutable lighting = Lighting3dStruct ()
                 lighting.lightAmbientBoostCutoff <- lightAmbientBoostCutoff
-                lighting.lightAmbientBoostScalar <- lightAmbientBoostScalar
+                lighting.lightAmbientBoostIntensity <- lightAmbientBoostIntensity
                 lighting.ssrlEnabled <- ssrlEnabled
                 VulkanBuffer.uploadValue lighting pipeline.Lighting3dUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting3dUniform vkSet
@@ -7713,7 +7713,7 @@ module PhysicallyBased =
         (lightAmbientColor : Color)
         (lightAmbientBrightness : single)
         (lightAmbientBoostCutoff : single)
-        (lightAmbientBoostScalar : single)
+        (lightAmbientBoostIntensity : single)
         (lightShadowSamples : int)
         (lightShadowBias : single)
         (lightShadowSampleScalar : single)
@@ -7775,7 +7775,7 @@ module PhysicallyBased =
             lighting.lightAmbientColor <- lightAmbientColor.V3
             lighting.lightAmbientBrightness <- lightAmbientBrightness
             lighting.lightAmbientBoostCutoff <- lightAmbientBoostCutoff
-            lighting.lightAmbientBoostScalar <- lightAmbientBoostScalar
+            lighting.lightAmbientBoostIntensity <- lightAmbientBoostIntensity
             lighting.lightShadowSamples <- lightShadowSamples
             lighting.lightShadowBias <- lightShadowBias
             lighting.lightShadowSampleScalar <- lightShadowSampleScalar

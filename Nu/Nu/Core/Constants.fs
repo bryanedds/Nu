@@ -190,6 +190,32 @@ module Engine =
 [<RequireQualifiedAccess>]
 module Render =
 
+    ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+    // Primer on Lighting Terminology in Nu -
+    //
+    // Light is in linear scene units, which have no absolute scale. No value is yet in a photometric unit such as lux,
+    // nits, or candelas, so light values are meaningful only relative to each other.
+    //
+    // * Color means a light's hue and relative amount per channel, before any brightness scales it.
+    //
+    // * Brightness means a unitless multiplier of a color, as with lights, the sun, moon, sky, stars, lightning, and
+    //   ambient light.
+    //
+    // * Light, as a quantity rather than an entity, means linear RGB scaled by its brightness, as one system hands it
+    //   to another, such as a weather's celestial light and sky light.
+    //
+    // * Radiance means linear RGB light along a direction, and irradiance means linear RGB light arriving at a point or
+    //   from a directional source such as the sun, both in scene units.
+    //
+    // * Luminance means relative luminance, the Rec.709-weighted sum (0.2126, 0.7152, 0.0722) of linear RGB, in scene
+    //   units, as auto-exposure meters and bloom thresholds. Luma means a weighted sum of gamma-encoded RGB, as SMAA
+    //   and the Karis averages of bloom and depth of field use.
+    //
+    // * Intensity means an unbounded multiplier of an effect, such as screen-space ambient occlusion or bloom.
+    //
+    // * Strength means a 0-1 amount of how fully an effect applies, such as auto-exposure or color grading.
+    ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
     let [<Uniform>] ResourceConstrained = OperatingSystem.IsAndroid () || OperatingSystem.IsIOS () // TODO: update this as we can determine more platforms that are memory-constrained.
     let [<Literal>] IgnoreLightMapsName = "IgnoreLightMaps"
     let [<Literal>] AnisotropyName = "Anisotropy"
@@ -307,7 +333,7 @@ module Render =
     let [<Literal>] LightMappingEnabledDefault = true
     let [<Literal>] LightCutoffMarginDefault = 0.4f
     let [<Literal>] LightAmbientBoostCutoffDefault = 0.3f
-    let [<Literal>] LightAmbientBoostScalarDefault = 0.5f
+    let [<Literal>] LightAmbientBoostIntensityDefault = 0.5f
     let [<Literal>] LightShadowingEnabledDefault = true
     let [<Literal>] LightShadowSamplesDefault = 3
     let [<Literal>] LightShadowBiasDefault = 0.025f
@@ -420,7 +446,7 @@ module Render =
     let [<Literal>] SsrrEdgeVerticalMarginDefault = 0.05f
     let [<Literal>] BloomEnabledGlobalDefault = true
     let [<Literal>] BloomEnabledLocalDefault = true
-    let [<Literal>] BloomStrengthDefault = 0.03f
+    let [<Literal>] BloomIntensityDefault = 0.03f
     let [<Literal>] BloomThresholdDefault = 0.5f
     let [<Literal>] BloomKarisAverageEnabledDefault = true
     let [<Literal>] BloomFilterRadiusDefault = 0.004f
@@ -482,7 +508,7 @@ module Environment =
     let [<Literal>] PrecipitationRainFallWrap = 400.0f // NOTE: FALL_SPEED_STEPS times RAIN_VOLUME.
     let [<Literal>] PrecipitationSnowFallWrap = 320.0f // NOTE: FALL_SPEED_STEPS times SNOW_VOLUME.
     let [<Literal>] PrecipitationSwayPeriodSeconds = 62.83185307179586 // NOTE: 20 pi, after which snow sway repeats.
-    let [<Literal>] WeatherLightScalar = 0.3f // portion of the sun and moon's light that precipitation and fog scatter
+    let [<Literal>] WeatherLightScalar = 0.3f // portion of the sun, moon, lightning, and lights that precipitation and fog scatter
     let [<Literal>] WeatherLightMin = 0.01f // light that precipitation and fog scatter with neither sun nor moon
     let [<Literal>] SkyBoxTwilightBegin = -0.1f // height of the sun's direction at which a sky box begins to brighten
     let [<Literal>] SkyBoxTwilightEnd = 0.1f // height of the sun's direction at which a sky box is fully bright

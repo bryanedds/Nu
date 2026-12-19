@@ -78,7 +78,7 @@ struct AtmosphereStruct
     vec3 ozoneAbsorption;
     float ozoneCenterAltitude;
     float ozoneWidth;
-    float aerialPerspectiveScalar;
+    float aerialPerspectiveDistanceScalar;
     int cloudsEnabled;
     float cloudCoverage;
     float cloudBottom;
@@ -86,9 +86,9 @@ struct AtmosphereStruct
     float cloudDensity;
     float cloudScale;
     vec3 cloudOffset;
-    float cloudAmbientScalar;
-    float cloudDiffusionScalar;
-    float cloudGroundBounceScalar;
+    float cloudAmbientBrightness;
+    float cloudDiffusionStrength;
+    float cloudGroundBounceBrightness;
     vec3 lightningPosition;
     vec3 lightningColor;
     float lightningBrightness;
@@ -250,10 +250,10 @@ float sampleCloudDensity(vec2 horizontal, float altitude, float coverage, float 
 
 void computeClouds(
     vec3 origin, vec3 direction, float originB, float originGroundOffset, float distanceLimit, float jitter,
-    float pixelHeight, out vec3 cloudLuminance, out float cloudTransmittance, out float cloudDistance)
+    float pixelHeight, out vec3 cloudRadiance, out float cloudTransmittance, out float cloudDistance)
 {
     // start clear
-    cloudLuminance = vec3(0.0);
+    cloudRadiance = vec3(0.0);
     cloudTransmittance = 1.0;
     cloudDistance = 0.0;
     if (atmosphere.cloudsEnabled == 0 || atmosphere.cloudCoverage <= 0.0) return;
@@ -286,17 +286,17 @@ void computeClouds(
     if (distanceEnd <= distanceBegin) return;
 
     // light the clouds with the sun, or with the moon once the sun is well below the horizon
-    vec3 sunIlluminance = atmosphere.sunColor * atmosphere.sunBrightness;
+    vec3 sunIrradiance = atmosphere.sunColor * atmosphere.sunBrightness;
     float moonLit = 0.5 * (1.0 - dot(atmosphere.sunDirection, atmosphere.moonDirection));
-    vec3 moonIlluminance = vec3(atmosphere.moonBrightness * moonLit);
+    vec3 moonIrradiance = vec3(atmosphere.moonBrightness * moonLit);
     bool sunPrimary = atmosphere.sunDirection.y > -0.1;
     vec3 lightDirection = sunPrimary ? atmosphere.sunDirection : atmosphere.moonDirection;
-    vec3 lightIlluminance = sunPrimary ? sunIlluminance : moonIlluminance;
+    vec3 lightIrradiance = sunPrimary ? sunIrradiance : moonIrradiance;
     float lightCos = dot(direction, lightDirection);
     float originLightB = dot(origin, lightDirection);
     vec3 groundBounce =
-        atmosphere.groundAlbedo / PI * sunIlluminance * max(atmosphere.sunDirection.y, 0.0) *
-        sampleTransmittance(groundRadius, 0.0, atmosphere.sunDirection.y) * 0.5 * atmosphere.cloudGroundBounceScalar;
+        atmosphere.groundAlbedo / PI * sunIrradiance * max(atmosphere.sunDirection.y, 0.0) *
+        sampleTransmittance(groundRadius, 0.0, atmosphere.sunDirection.y) * 0.5 * atmosphere.cloudGroundBounceBrightness;
     float phases[3];
     for (int k = 0; k < 3; ++k)
     {
@@ -358,7 +358,7 @@ void computeClouds(
         // add the light diffusing through thick cloud by many scatterings, which Beer's law alone would extinguish,
         // after the diffusion approximation's transmission through a slab of forward scattering particles
         float diffused = (1.0 - exp(-0.5 * opticalDepth)) / (4.0 * PI * (1.0 + 0.1125 * opticalDepth));
-        scattered += diffused * atmosphere.cloudDiffusionScalar;
+        scattered += diffused * atmosphere.cloudDiffusionStrength;
         float powder = 1.0 - exp(-extinction * 0.1);
         scattered *= mix(1.0, powder, 0.5 * (1.0 - max(lightCos, 0.0)));
 
@@ -368,11 +368,11 @@ void computeClouds(
         vec3 lightTransmittance = sampleTransmittance(positionRadius, groundOffset, dot(up, lightDirection)) * lightShadow;
         float layer = (altitude - atmosphere.cloudBottom) / (atmosphere.cloudTop - atmosphere.cloudBottom);
         vec3 ambient =
-            (sampleMultiScattering(positionRadius, dot(up, atmosphere.sunDirection)) * sunIlluminance +
-             sampleMultiScattering(positionRadius, dot(up, atmosphere.moonDirection)) * moonIlluminance) *
-            atmosphere.cloudAmbientScalar * mix(0.3, 1.0, layer) +
+            (sampleMultiScattering(positionRadius, dot(up, atmosphere.sunDirection)) * sunIrradiance +
+             sampleMultiScattering(positionRadius, dot(up, atmosphere.moonDirection)) * moonIrradiance) *
+            atmosphere.cloudAmbientBrightness * mix(0.3, 1.0, layer) +
             groundBounce * (1.0 - layer);
-        vec3 inScattering = extinction * (lightIlluminance * lightTransmittance * scattered + ambient);
+        vec3 inScattering = extinction * (lightIrradiance * lightTransmittance * scattered + ambient);
 
         // add the light of a lightning strike's flash within the clouds above it as a point light, shadowed by the
         // cloud between it and each sample so that it lights the cloud's thin edges and pockets near it and defines
@@ -442,15 +442,15 @@ void computeClouds(
                 float sourceRatio = sourceDistance / LIGHTNING_GLOW_RADIUS;
                 float sourceFade = 1.0 - smoothstep(LIGHTNING_REACH * LIGHTNING_REACH_FADE, LIGHTNING_REACH, sourceDistance);
                 float sourceFalloff = LIGHTNING_GLOW / (1.0 + sourceRatio * sourceRatio) * sourceFade;
-                vec3 sourceIlluminance = atmosphere.lightningColor * atmosphere.lightningBrightness * sourceFalloff;
-                inScattering += extinction * sourceIlluminance * sourceScattered;
+                vec3 sourceIrradiance = atmosphere.lightningColor * atmosphere.lightningBrightness * sourceFalloff;
+                inScattering += extinction * sourceIrradiance * sourceScattered;
             }
         }
 
         // integrate analytically over the step, tracking the clouds' transmittance-weighted distance
         float stepTransmittance = exp(-extinction * stepLength);
         float absorbed = cloudTransmittance * (1.0 - stepTransmittance);
-        cloudLuminance += inScattering * absorbed / max(extinction, 1e-6);
+        cloudRadiance += inScattering * absorbed / max(extinction, 1e-6);
         distanceSum += distance * absorbed;
         weightSum += absorbed;
         cloudTransmittance *= stepTransmittance;
@@ -493,12 +493,12 @@ void main()
     float distanceGround = rayGroundNear(originB, originGroundOffset);
     float distanceMax = max(distanceGround > 0.0 ? distanceGround : raySphereFar(origin, direction, topRadius), 0.0);
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    vec3 cloudLuminance;
+    vec3 cloudRadiance;
     float cloudTransmittance;
     float cloudDistance;
     computeClouds(
         origin, direction, originB, originGroundOffset, distanceMax, jitter, pixelHeight,
-        cloudLuminance, cloudTransmittance, cloudDistance);
-    cloud = vec4(cloudLuminance, cloudTransmittance);
+        cloudRadiance, cloudTransmittance, cloudDistance);
+    cloud = vec4(cloudRadiance, cloudTransmittance);
     cloudDistanceOut = vec4(cloudDistance, 0.0, 0.0, 0.0);
 }

@@ -15,27 +15,27 @@ open Nu
 /// The precipitation's uniform values, laid out as the precipitation shaders' PrecipitationStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type PrecipitationStruct =
-    [<FieldOffset(0)>] val mutable rainColor : Vector4
-    [<FieldOffset(16)>] val mutable rainWidth : single
-    [<FieldOffset(20)>] val mutable rainFallSpeed : single
-    [<FieldOffset(24)>] val mutable rainFallOffset : single
-    [<FieldOffset(28)>] val mutable padding0 : single
-    [<FieldOffset(32)>] val mutable snowColor : Vector4
-    [<FieldOffset(48)>] val mutable snowSize : single
-    [<FieldOffset(52)>] val mutable snowFallSpeed : single
-    [<FieldOffset(56)>] val mutable snowFallOffset : single
-    [<FieldOffset(60)>] val mutable swayTime : single
-    [<FieldOffset(64)>] val mutable wind : Vector3
-    [<FieldOffset(76)>] val mutable padding1 : single
-    [<FieldOffset(80)>] val mutable windOffset : Vector2
-    [<FieldOffset(88)>] val mutable lightsCount : int
-    [<FieldOffset(92)>] val mutable lightCutoffMargin : single
-    [<FieldOffset(96)>] val mutable illuminance : Vector3
-    [<FieldOffset(108)>] val mutable lightScalar : single
-    [<FieldOffset(112)>] val mutable ceilingBegin : single
-    [<FieldOffset(116)>] val mutable ceilingEnd : single
-    [<FieldOffset(120)>] val mutable padding2 : single
-    [<FieldOffset(124)>] val mutable padding3 : single
+    [<FieldOffset(0)>] val mutable wind : Vector3
+    [<FieldOffset(12)>] val mutable padding0 : single
+    [<FieldOffset(16)>] val mutable windOffset : Vector2
+    [<FieldOffset(24)>] val mutable padding1 : single
+    [<FieldOffset(28)>] val mutable padding2 : single
+    [<FieldOffset(32)>] val mutable rainColor : Vector4
+    [<FieldOffset(48)>] val mutable rainWidth : single
+    [<FieldOffset(52)>] val mutable rainFallSpeed : single
+    [<FieldOffset(56)>] val mutable rainFallOffset : single
+    [<FieldOffset(60)>] val mutable padding3 : single
+    [<FieldOffset(64)>] val mutable snowColor : Vector4
+    [<FieldOffset(80)>] val mutable snowSize : single
+    [<FieldOffset(84)>] val mutable snowFallSpeed : single
+    [<FieldOffset(88)>] val mutable snowFallOffset : single
+    [<FieldOffset(92)>] val mutable swayTime : single
+    [<FieldOffset(96)>] val mutable skyLight : Vector3
+    [<FieldOffset(108)>] val mutable lightsCount : int
+    [<FieldOffset(112)>] val mutable lightCutoffMargin : single
+    [<FieldOffset(116)>] val mutable lightScalar : single
+    [<FieldOffset(120)>] val mutable ceilingBegin : single
+    [<FieldOffset(124)>] val mutable ceilingEnd : single
     [<FieldOffset(128)>] val mutable obstructionMatrix : Matrix4x4
     [<FieldOffset(192)>] val mutable obstructionDepth : single
     [<FieldOffset(196)>] val mutable obstructionEnabled : int
@@ -144,16 +144,16 @@ module Weather =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (wind : Vector3)
+        (windOffset : Vector2)
         (rain : single)
         (rainColor : Color)
         (rainWidth : single)
         (snow : single)
         (snowColor : Color)
         (snowSize : single)
-        (windOffset : Vector2)
         (fallOffsets : Vector2)
         (swayTime : single)
-        (illuminance : Color)
+        (skyLight : Color)
         (ceilingOpt : Vector2 option)
         (lightCutoffMargin : single)
         (lightOrigins : Vector3 array)
@@ -235,7 +235,9 @@ module Weather =
                         let struct (obstructionMatrix, obstructionDepth, obstructionEnabled) = unpackObstruction obstructionOpt
                         let precipitation =
                             PrecipitationStruct
-                                (rainColor = rainColor.V4,
+                                (wind = wind,
+                                 windOffset = windOffset,
+                                 rainColor = rainColor.V4,
                                  rainWidth = rainWidth,
                                  rainFallSpeed = Constants.Environment.PrecipitationRainFallSpeed,
                                  rainFallOffset = fallOffsets.X,
@@ -244,11 +246,9 @@ module Weather =
                                  snowFallSpeed = Constants.Environment.PrecipitationSnowFallSpeed,
                                  snowFallOffset = fallOffsets.Y,
                                  swayTime = swayTime,
-                                 wind = wind,
-                                 windOffset = windOffset,
+                                 skyLight = skyLight.V3,
                                  lightsCount = lightsCount,
                                  lightCutoffMargin = lightCutoffMargin,
-                                 illuminance = illuminance.V3,
                                  lightScalar = Constants.Environment.WeatherLightScalar,
                                  ceilingBegin = ceiling.X,
                                  ceilingEnd = ceiling.Y,

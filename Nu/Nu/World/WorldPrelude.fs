@@ -271,7 +271,7 @@ type [<ReferenceEquality>] FoliageField =
 /// interpolation, with rain and snow blending into sleet and the fog type switching to the target's halfway through.
 type [<SymbolicExpansion>] WeatherState =
     { CloudCoverage : single // from 0 to 1
-      CloudDiffusion : single // light diffusing through thick cloud, which overcast skies want more of
+      CloudDiffusionStrength : single // light diffusing through thick cloud, which overcast skies want more of
       CloudEvolution : single // how quickly clouds change shape
       WindVelocity : Vector2 // horizontally along x and z
       WindStrength : single // how far gusts bend foliage
@@ -301,7 +301,7 @@ type [<SymbolicExpansion>] WeatherState =
         let lerp (x : single) (y : single) = x + (y - x) * progress
         let lerpColor (x : Color) (y : Color) = Color (lerp x.R y.R, lerp x.G y.G, lerp x.B y.B, lerp x.A y.A)
         { CloudCoverage = lerp a.CloudCoverage b.CloudCoverage
-          CloudDiffusion = lerp a.CloudDiffusion b.CloudDiffusion
+          CloudDiffusionStrength = lerp a.CloudDiffusionStrength b.CloudDiffusionStrength
           CloudEvolution = lerp a.CloudEvolution b.CloudEvolution
           WindVelocity = Vector2.Lerp (a.WindVelocity, b.WindVelocity, progress)
           WindStrength = lerp a.WindStrength b.WindStrength
@@ -328,7 +328,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Clear skies with a light breeze.
     static member val clear =
-        { CloudCoverage = 0.15f; CloudDiffusion = 0.0f; CloudEvolution = 0.3f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.1f
+        { CloudCoverage = 0.15f; CloudDiffusionStrength = 0.0f; CloudEvolution = 0.3f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.1f
           WaveHeight = 0.15f; WaveChoppiness = 0.2f
           Rain = 0.0f; Snow = 0.0f
           FogType = ExponentialSquaredFog; FogStart = 128.0f; FogFinish = 4096.0f; FogDensity = 0.0002f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.0f)
@@ -338,7 +338,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Scattered clouds with a moderate breeze.
     static member val cloudy =
-        { CloudCoverage = 0.25f; CloudDiffusion = 0.1f; CloudEvolution = 0.5f; WindVelocity = v2 5.0f 2.0f; WindStrength = 0.25f
+        { CloudCoverage = 0.25f; CloudDiffusionStrength = 0.1f; CloudEvolution = 0.5f; WindVelocity = v2 5.0f 2.0f; WindStrength = 0.25f
           WaveHeight = 0.4f; WaveChoppiness = 0.35f
           Rain = 0.0f; Snow = 0.0f
           FogType = ExponentialSquaredFog; FogStart = 96.0f; FogFinish = 2048.0f; FogDensity = 0.0005f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.1f)
@@ -348,7 +348,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// A sky mostly covered by cloud.
     static member val overcast =
-        { CloudCoverage = 0.5f; CloudDiffusion = 0.6f; CloudEvolution = 0.4f; WindVelocity = v2 6.0f 3.0f; WindStrength = 0.3f
+        { CloudCoverage = 0.5f; CloudDiffusionStrength = 0.6f; CloudEvolution = 0.4f; WindVelocity = v2 6.0f 3.0f; WindStrength = 0.3f
           WaveHeight = 0.6f; WaveChoppiness = 0.45f
           Rain = 0.0f; Snow = 0.0f
           FogType = ExponentialSquaredFog; FogStart = 64.0f; FogFinish = 1024.0f; FogDensity = 0.001f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.25f)
@@ -358,7 +358,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// A light sprinkle from scattered cloud with barely a breeze, leaving surfaces damp.
     static member val sprinkle =
-        { CloudCoverage = 0.35f; CloudDiffusion = 0.3f; CloudEvolution = 0.4f; WindVelocity = v2 1.5f 0.75f; WindStrength = 0.1f
+        { CloudCoverage = 0.35f; CloudDiffusionStrength = 0.3f; CloudEvolution = 0.4f; WindVelocity = v2 1.5f 0.75f; WindStrength = 0.1f
           WaveHeight = 0.12f; WaveChoppiness = 0.2f
           Rain = 0.15f; Snow = 0.0f
           FogType = ExponentialSquaredFog; FogStart = 64.0f; FogFinish = 1536.0f; FogDensity = 0.0008f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.15f)
@@ -368,7 +368,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Steady rain under heavy cloud.
     static member val rain =
-        { CloudCoverage = 0.5f; CloudDiffusion = 0.8f; CloudEvolution = 0.5f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.4f
+        { CloudCoverage = 0.5f; CloudDiffusionStrength = 0.8f; CloudEvolution = 0.5f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.4f
           WaveHeight = 0.3f; WaveChoppiness = 0.35f
           Rain = 0.5f; Snow = 0.0f
           FogType = ExponentialSquaredFog; FogStart = 24.0f; FogFinish = 512.0f; FogDensity = 0.004f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.5f)
@@ -378,7 +378,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Downpour, high winds, and lightning.
     static member val storm =
-        { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 1.0f; WindVelocity = v2 16.0f 8.0f; WindStrength = 0.8f
+        { CloudCoverage = 0.7f; CloudDiffusionStrength = 1.0f; CloudEvolution = 1.0f; WindVelocity = v2 16.0f 8.0f; WindStrength = 0.8f
           WaveHeight = 2.5f; WaveChoppiness = 0.85f
           Rain = 1.0f; Snow = 0.0f
           FogType = ExponentialSquaredFog; FogStart = 12.0f; FogFinish = 256.0f; FogDensity = 0.008f; FogColor = Color (0.55f, 0.57f, 0.62f, 0.7f)
@@ -388,7 +388,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Steady snowfall under heavy cloud.
     static member val snow =
-        { CloudCoverage = 0.5f; CloudDiffusion = 0.6f; CloudEvolution = 0.3f; WindVelocity = v2 4.0f 2.0f; WindStrength = 0.2f
+        { CloudCoverage = 0.5f; CloudDiffusionStrength = 0.6f; CloudEvolution = 0.3f; WindVelocity = v2 4.0f 2.0f; WindStrength = 0.2f
           WaveHeight = 0.35f; WaveChoppiness = 0.3f
           Rain = 0.0f; Snow = 0.5f
           FogType = ExponentialSquaredFog; FogStart = 16.0f; FogFinish = 384.0f; FogDensity = 0.005f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.5f)
@@ -398,7 +398,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Heavy snowfall driven by high winds.
     static member val blizzard =
-        { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 0.8f; WindVelocity = v2 18.0f 9.0f; WindStrength = 0.9f
+        { CloudCoverage = 0.7f; CloudDiffusionStrength = 1.0f; CloudEvolution = 0.8f; WindVelocity = v2 18.0f 9.0f; WindStrength = 0.9f
           WaveHeight = 2.5f; WaveChoppiness = 0.8f
           Rain = 0.0f; Snow = 1.0f
           FogType = ExponentialSquaredFog; FogStart = 2.0f; FogFinish = 48.0f; FogDensity = 0.04f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.9f)
@@ -408,7 +408,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Steady rain and snow together as sleet under heavy cloud, leaving surfaces soaked under thin patches of slush.
     static member val sleet =
-        { CloudCoverage = 0.5f; CloudDiffusion = 0.7f; CloudEvolution = 0.4f; WindVelocity = v2 3.0f 1.5f; WindStrength = 0.3f
+        { CloudCoverage = 0.5f; CloudDiffusionStrength = 0.7f; CloudEvolution = 0.4f; WindVelocity = v2 3.0f 1.5f; WindStrength = 0.3f
           WaveHeight = 0.3f; WaveChoppiness = 0.35f
           Rain = 0.5f; Snow = 0.5f
           FogType = ExponentialSquaredFog; FogStart = 20.0f; FogFinish = 448.0f; FogDensity = 0.0045f; FogColor = Color (0.7f, 0.72f, 0.76f, 0.5f)
@@ -418,7 +418,7 @@ type [<SymbolicExpansion>] WeatherState =
 
     /// Heavy rain and snow together as sleet, driven by high winds, leaving surfaces soaked under patchy slush.
     static member val sleetStorm =
-        { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 0.9f; WindVelocity = v2 14.0f 7.0f; WindStrength = 0.8f
+        { CloudCoverage = 0.7f; CloudDiffusionStrength = 1.0f; CloudEvolution = 0.9f; WindVelocity = v2 14.0f 7.0f; WindStrength = 0.8f
           WaveHeight = 2.0f; WaveChoppiness = 0.8f
           Rain = 1.0f; Snow = 1.0f
           FogType = ExponentialSquaredFog; FogStart = 6.0f; FogFinish = 128.0f; FogDensity = 0.016f; FogColor = Color (0.68f, 0.7f, 0.74f, 0.8f)

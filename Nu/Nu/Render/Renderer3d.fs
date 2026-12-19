@@ -432,7 +432,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
       OzoneAbsorptionPerKm : Vector3
       OzoneCenterAltitude : single
       OzoneWidth : single
-      AerialPerspectiveScalar : single
+      AerialPerspectiveDistanceScalar : single
       GroundAlbedo : Color
       GroundAltitude : single
       SkyBrightness : single
@@ -443,9 +443,9 @@ type [<SymbolicExpansion>] AtmosphereProperties =
       CloudAltitudeTop : single
       CloudDensity : single
       CloudScale : single
-      CloudAmbientScalar : single
-      CloudDiffusionScalar : single
-      CloudGroundBounceScalar : single }
+      CloudAmbientBrightness : single
+      CloudDiffusionStrength : single
+      CloudGroundBounceBrightness : single }
 
     /// Compute the extinction per kilometer at the given altitude in meters. Must match computeExtinction in the
     /// atmosphere shaders.
@@ -492,7 +492,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
           OzoneAbsorptionPerKm = v3 0.000650f 0.001881f 0.000085f
           OzoneCenterAltitude = 25000.0f
           OzoneWidth = 30000.0f
-          AerialPerspectiveScalar = 1.0f
+          AerialPerspectiveDistanceScalar = 1.0f
           GroundAlbedo = Color (0.3f, 0.3f, 0.3f, 1.0f)
           GroundAltitude = 0.0f
           SkyBrightness = Constants.Environment.SkyBrightnessDefault
@@ -503,9 +503,9 @@ type [<SymbolicExpansion>] AtmosphereProperties =
           CloudAltitudeTop = 4000.0f
           CloudDensity = 0.032f // extinction per meter at full density
           CloudScale = 12000.0f // the span over which the clouds' noise repeats
-          CloudAmbientScalar = 1.0f
-          CloudDiffusionScalar = 0.25f // light diffusing through thick cloud, which overcast skies want more of
-          CloudGroundBounceScalar = 0.25f } // light reflected onto cloud bases by the sunlit ground
+          CloudAmbientBrightness = 1.0f
+          CloudDiffusionStrength = 0.25f // light diffusing through thick cloud, which overcast skies want more of
+          CloudGroundBounceBrightness = 0.25f } // light reflected onto cloud bases by the sunlit ground
 
 /// A mutable light probe value.
 type [<Struct>] LightProbeValue =
@@ -835,16 +835,16 @@ type RenderDecal =
 /// Describes how to render rain and snow around the eye.
 type RenderPrecipitation =
     { Wind : Vector3
+      WindOffset : Vector2 // how far the wind has carried precipitation, wrapped seamlessly
       Rain : single
       RainColor : Color // the albedo of rain, with alpha as its opacity
       RainWidth : single // the width of a rain streak
       Snow : single
       SnowColor : Color // the albedo of snow, with alpha as its opacity
       SnowSize : single // the size of a snowflake
-      WindOffset : Vector2 // how far the wind has carried precipitation, wrapped seamlessly
       FallOffsets : Vector2 // how far rain and snow have fallen, wrapped seamlessly
       SwayTime : GameTime // the time that snow has swayed for, wrapped seamlessly
-      Illuminance : Color // light from the sun, moon, and lightning, scattered evenly
+      SkyLight : Color // light from the sun, moon, and lightning, scattered evenly
       CeilingOpt : Vector2 option // the heights between which precipitation fades out toward its clouds
       RenderPass : RenderPass }
 
@@ -1110,7 +1110,7 @@ type RenderTerrain =
 type [<SymbolicExpansion>] Lighting3dConfig =
     { LightCutoffMargin : single
       LightAmbientBoostCutoff : single
-      LightAmbientBoostScalar : single
+      LightAmbientBoostIntensity : single
       LightShadowSamples : int
       LightShadowBias : single
       LightShadowSampleScalar : single
@@ -1198,7 +1198,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       SsrrEdgeHorizontalMargin : single
       SsrrEdgeVerticalMargin : single
       BloomEnabled : bool
-      BloomStrength : single
+      BloomIntensity : single
       BloomThreshold : single
       BloomKarisAverageEnabled : bool
       BloomFilterRadius : single
@@ -1216,7 +1216,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
     static member val defaultConfig =
         { LightCutoffMargin = Constants.Render.LightCutoffMarginDefault
           LightAmbientBoostCutoff = Constants.Render.LightAmbientBoostCutoffDefault
-          LightAmbientBoostScalar = Constants.Render.LightAmbientBoostScalarDefault
+          LightAmbientBoostIntensity = Constants.Render.LightAmbientBoostIntensityDefault
           LightShadowSamples = Constants.Render.LightShadowSamplesDefault
           LightShadowBias = Constants.Render.LightShadowBiasDefault
           LightShadowSampleScalar = Constants.Render.LightShadowSampleScalarDefault
@@ -1304,7 +1304,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           SsrrEdgeHorizontalMargin = Constants.Render.SsrrEdgeHorizontalMarginDefault
           SsrrEdgeVerticalMargin = Constants.Render.SsrrEdgeVerticalMarginDefault
           BloomEnabled = Constants.Render.BloomEnabledLocalDefault
-          BloomStrength = Constants.Render.BloomStrengthDefault
+          BloomIntensity = Constants.Render.BloomIntensityDefault
           BloomThreshold = Constants.Render.BloomThresholdDefault
           BloomKarisAverageEnabled = Constants.Render.BloomKarisAverageEnabledDefault
           BloomFilterRadius = Constants.Render.BloomFilterRadiusDefault
@@ -3107,7 +3107,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
              ozoneAbsorption = properties.OzoneAbsorptionPerKm,
              ozoneCenterAltitude = properties.OzoneCenterAltitude * 0.001f,
              ozoneWidth = properties.OzoneWidth * 0.001f,
-             aerialPerspectiveScalar = properties.AerialPerspectiveScalar,
+             aerialPerspectiveDistanceScalar = properties.AerialPerspectiveDistanceScalar,
              cloudsEnabled = (if properties.CloudsEnabled then 1 else 0),
              cloudCoverage = atmosphere.CloudCoverage,
              cloudBottom = properties.CloudAltitudeBottom * 0.001f,
@@ -3115,9 +3115,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
              cloudDensity = properties.CloudDensity * 1000.0f,
              cloudScale = max properties.CloudScale 10.0f * 0.001f,
              cloudOffset = atmosphere.CloudOffset * 0.001f, // to kilometers
-             cloudAmbientScalar = properties.CloudAmbientScalar,
-             cloudDiffusionScalar = properties.CloudDiffusionScalar,
-             cloudGroundBounceScalar = properties.CloudGroundBounceScalar,
+             cloudAmbientBrightness = properties.CloudAmbientBrightness,
+             cloudDiffusionStrength = properties.CloudDiffusionStrength,
+             cloudGroundBounceBrightness = properties.CloudGroundBounceBrightness,
              lightningPosition = lightningPosition,
              lightningColor = lightningColor,
              lightningBrightness = lightningBrightness,
@@ -5167,11 +5167,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         PhysicallyBased.endPhysicallyBasedDeferredSurfaces pipeline context
 
     static member private beginPhysicallyBasedForwardSurfaces
-        eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostScalar lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
+        eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostIntensity lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
         fogEnabled fogType fogStart fogFinish fogDensity fogColor fogBaseHeight fogHeightFalloff ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
         depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context =
         PhysicallyBased.beginPhysicallyBasedForwardSurfaces
-            eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostScalar lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
+            eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostIntensity lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
             fogEnabled fogType fogStart fogFinish fogDensity fogColor fogBaseHeight fogHeightFalloff ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
             depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context
 
@@ -7560,7 +7560,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depth2Texture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredColoringSurface
-            eyeCenter view geometryProjection renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostScalar
+            eyeCenter view geometryProjection renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostIntensity
             (if ssrlEnabled then 1 else 0)
             depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture userDefinedBufferTexture lightAccumTexture renderer.BrdfTexture ambientTexture irradianceTexture environmentFilterTexture ssaoTexture ssgiTexture ssrlTexture
             renderer.UnfilteredSampler renderer.FilteredSampler [|colorTexture.ImageView; depth2Texture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredColoringPipeline renderer.VulkanContext
@@ -7619,7 +7619,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let forwardSsvfSteps = renderer.LightingConfig.SsvfSteps * 2 // HACK: need an increase in forward-rendered steps since they don't get a blur pass.
         let beginForwardSurfaces = fun pipeline ->
             VulkanRenderer3d.beginPhysicallyBasedForwardSurfaces
-                eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin lightAmbientColor lightAmbientBrightness renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostScalar
+                eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin lightAmbientColor lightAmbientBrightness renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostIntensity
                 renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowExponents renderer.LightingConfig.LightShadowDensity
                 fogEnabled fogType renderer.LightingConfig.FogStart renderer.LightingConfig.FogFinish renderer.LightingConfig.FogDensity renderer.LightingConfig.FogColor renderer.LightingConfig.FogBaseHeight fogHeightFalloff ssvfEnabled renderer.LightingConfig.SsvfIntensity forwardSsvfSteps renderer.LightingConfig.SsvfAsymmetry
                 ssrrEnabled renderer.LightingConfig.SsrrIntensity renderer.LightingConfig.SsrrDetail renderer.LightingConfig.SsrrRefinementsMax renderer.LightingConfig.SsrrRayThickness renderer.LightingConfig.SsrrDistanceCutoff renderer.LightingConfig.SsrrDistanceCutoffMargin renderer.LightingConfig.SsrrEdgeHorizontalMargin renderer.LightingConfig.SsrrEdgeVerticalMargin shadowNear
@@ -7666,8 +7666,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | Some precipitation ->
                 Weather.drawPrecipitation
                     eyeCenter view geometryProjection
-                    precipitation.Wind precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
-                    precipitation.WindOffset precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.Illuminance precipitation.CeilingOpt renderer.LightingConfig.LightCutoffMargin
+                    precipitation.Wind precipitation.WindOffset precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
+                    precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.SkyLight precipitation.CeilingOpt renderer.LightingConfig.LightCutoffMargin
                     lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
                     renderer.ShadowMatricesFlipped renderer.ObstructionOpt renderer.ObstructionColorTexture shadowTextureArray shadowMapArray renderer.UnfilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.QuadGeometry renderer.PrecipitationPipeline renderer.VulkanContext
@@ -7760,7 +7760,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let bloomApplyTexture = renderer.PhysicallyBasedAttachments.BloomApplyAttachment
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite bloomApplyTexture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterBloomApplySurface
-                renderer.LightingConfig.BloomStrength bloomSampleTextures[0] compositionTexture renderer.FilteredSampler bloomApplyTexture geometryResolution
+                renderer.LightingConfig.BloomIntensity bloomSampleTextures[0] compositionTexture renderer.FilteredSampler bloomApplyTexture geometryResolution
                 renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterBloomApplyPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead bloomApplyTexture renderer.VulkanContext.RenderCommandBuffer
 

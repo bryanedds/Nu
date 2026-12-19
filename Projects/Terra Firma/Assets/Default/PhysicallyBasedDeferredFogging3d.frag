@@ -35,7 +35,7 @@ struct Lighting3dStruct
     vec3 lightAmbientColor;
     float lightAmbientBrightness;
     float lightAmbientBoostCutoff;
-    float lightAmbientBoostScalar;
+    float lightAmbientBoostIntensity;
     int lightShadowSamples;
     float lightShadowBias;
     float lightShadowSampleScalar;
@@ -223,7 +223,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)
         // march over ray, accumulating fog light value without shadows
         for (int i = 0; i < lighting.ssvfSteps; ++i)
         {
-            // compute intensity inside light volume
+            // compute falloff inside light volume
             vec3 v = normalize(eye.center - currentPosition);
             vec3 d = light.origin - currentPosition;
             vec3 l = normalize(d);
@@ -238,15 +238,15 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)
             float halfConeDelta = halfConeOuter - halfConeInner;
             float halfConeBetween = angle - halfConeInner;
             float halfConeScalar = clamp(1.0 - halfConeBetween / halfConeDelta, 0.0, 1.0);
-            float intensity = attenuation * halfConeScalar * cutoffScalar;
+            float falloff = attenuation * halfConeScalar * cutoffScalar;
 
             // mie scattering approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
+            result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * falloff;
             
             // step
-            validSteps += intensity > 0.0 ? 1.0 : 0.0;
+            validSteps += falloff > 0.0 ? 1.0 : 0.0;
             currentPosition += step;
         }
     }
@@ -260,7 +260,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)
             float shadowZ = length(positionShadow);
             float shadowDepth = texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow, float(shadowIndex - SHADOW_TEXTURES_MAX))).x;
 
-            // compute intensity inside light volume
+            // compute falloff inside light volume
             vec3 v = normalize(eye.center - currentPosition);
             vec3 d = light.origin - currentPosition;
             vec3 l = normalize(d);
@@ -275,7 +275,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)
             float halfConeDelta = halfConeOuter - halfConeInner;
             float halfConeBetween = angle - halfConeInner;
             float halfConeScalar = clamp(1.0 - halfConeBetween / halfConeDelta, 0.0, 1.0);
-            float intensity = attenuation * halfConeScalar * cutoffScalar;
+            float falloff = attenuation * halfConeScalar * cutoffScalar;
 
             // step through ray, accumulating fog light moment
             if (shadowZ <= shadowDepth || shadowDepth == 0.0f)
@@ -283,11 +283,11 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)
                 // mie scattering approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
+                result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * falloff;
             }
             
             // step
-            validSteps += intensity > 0.0 ? 1.0 : 0.0;
+            validSteps += falloff > 0.0 ? 1.0 : 0.0;
             currentPosition += step;
         }
     }
@@ -331,7 +331,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light, float fogLodBias)
         // march over ray, accumulating fog light value without shadows
         for (int i = 0; i < lighting.ssvfSteps; ++i)
         {
-            // compute intensity inside light volume
+            // compute falloff inside light volume
             vec3 v = normalize(eye.center - currentPosition);
             vec3 d = light.origin - currentPosition;
             vec3 l = normalize(d);
@@ -346,15 +346,15 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light, float fogLodBias)
             float halfConeDelta = halfConeOuter - halfConeInner;
             float halfConeBetween = angle - halfConeInner;
             float halfConeScalar = clamp(1.0 - halfConeBetween / halfConeDelta, 0.0, 1.0);
-            float intensity = attenuation * halfConeScalar * cutoffScalar;
+            float falloff = attenuation * halfConeScalar * cutoffScalar;
 
             // mie scaterring approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
+            result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * falloff;
 
             // step
-            validSteps += intensity > 0.0 ? 1.0 : 0.0;
+            validSteps += falloff > 0.0 ? 1.0 : 0.0;
             currentPosition += step;
         }
     }
@@ -372,7 +372,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light, float fogLodBias)
             float shadowZ = shadowTexCoordsProj.z;
             float shadowDepth = shadowTexCoordsInRange ? texture(sampler2DArray(shadowTextures, filteredSampler), vec3(shadowTexCoords, float(shadowIndex))).x : 1.0;
 
-            // compute intensity inside light volume
+            // compute falloff inside light volume
             vec3 v = normalize(eye.center - currentPosition);
             vec3 d = light.origin - currentPosition;
             vec3 l = normalize(d);
@@ -387,7 +387,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light, float fogLodBias)
             float halfConeDelta = halfConeOuter - halfConeInner;
             float halfConeBetween = angle - halfConeInner;
             float halfConeScalar = clamp(1.0 - halfConeBetween / halfConeDelta, 0.0, 1.0);
-            float intensity = attenuation * halfConeScalar * cutoffScalar;
+            float falloff = attenuation * halfConeScalar * cutoffScalar;
 
             // step through ray, accumulating fog light moment
             if (shadowZ <= shadowDepth || shadowDepth == 0.0f)
@@ -395,11 +395,11 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light, float fogLodBias)
                 // mie scaterring approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * intensity;
+                result += computeFogDensity(currentPosition, fogLodBias) * fogMoment * falloff;
             }
 
             // step
-            validSteps += intensity > 0.0 ? 1.0 : 0.0;
+            validSteps += falloff > 0.0 ? 1.0 : 0.0;
             currentPosition += step;
         }
     }

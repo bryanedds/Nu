@@ -659,7 +659,7 @@ void main()
             Light3dStruct light = lights[i];
             bool lightPoint = light.lightType == 0;
             bool lightSpot = light.lightType == 1;
-            float hDotV, intensity, roughnessCompensation;
+            float hDotV, falloff, roughnessCompensation;
             vec3 l, h, radiance;
             if (lightPoint || lightSpot)
             {
@@ -695,9 +695,9 @@ void main()
                 hDotV = saturate(dot(h,  v));
                 float cutoffScalar = 1.0 - smoothstep(light.cutoff * (1.0 - lighting2.lightCutoffMargin), light.cutoff, distance);
                 float attenuation = 1.0 / (ATTENUATION_CONSTANT + light.attenuationLinear * distance + light.attenuationQuadratic * distanceSquared);
-                intensity = attenuation * halfConeScalar * cutoffScalar;
+                falloff = attenuation * halfConeScalar * cutoffScalar;
                 roughnessCompensation = exp(light.radius / 8.0) - 1.0;
-                radiance = light.color * light.brightness * intensity;
+                radiance = light.color * light.brightness * falloff;
             }
             else
             {
@@ -705,13 +705,13 @@ void main()
                 l = -light.direction;
                 h = normalize(v + l);
                 hDotV = saturate(dot(h, v));
-                intensity = 1.0;
+                falloff = 1.0;
                 roughnessCompensation = 0.0;
                 radiance = light.color * light.brightness;
             }
 
             // accumulate light
-            if (intensity > 0.0)
+            if (falloff > 0.0)
             {
                 // shadow scalar
                 int shadowIndex = light.shadowIndex;

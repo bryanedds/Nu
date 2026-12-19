@@ -6,27 +6,27 @@
 
 struct PrecipitationStruct
 {
+    vec3 wind;
+    float padding0;
+    vec2 windOffset;
+    float padding1;
+    float padding2;
     vec4 rainColor; // albedo with alpha as opacity
     float rainWidth;
     float rainFallSpeed;
     float rainFallOffset;
-    float padding0;
+    float padding3;
     vec4 snowColor; // albedo with alpha as opacity
     float snowSize;
     float snowFallSpeed;
     float snowFallOffset;
     float swayTime;
-    vec3 wind;
-    float padding1;
-    vec2 windOffset;
+    vec3 skyLight; // light from the sun, moon, and lightning, scattered evenly
     int lightsCount;
     float lightCutoffMargin;
-    vec3 illuminance;
     float lightScalar; // the portion of a light that precipitation scatters
     float ceilingBegin;
     float ceilingEnd;
-    float padding2;
-    float padding3;
     mat4 obstructionMatrix;
     float obstructionDepth;
     int obstructionEnabled;

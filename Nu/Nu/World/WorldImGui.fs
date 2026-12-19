@@ -1584,14 +1584,14 @@ module WorldImGui =
                 World.imGuiEditPropertyRecordPlus tryReplaceSettingOpt false name (typeof<MaterialProperties>) properties context world
             | :? AtmosphereProperties as atmosphereProperties ->
                 let mutable atmosphereEdited = false
-                let mutable aerialPerspectiveScalar = atmosphereProperties.AerialPerspectiveScalar
+                let mutable aerialPerspectiveDistanceScalar = atmosphereProperties.AerialPerspectiveDistanceScalar
                 let mutable atmosphereHeight = atmosphereProperties.AtmosphereHeight
                 let mutable cloudAltitudeBottom = atmosphereProperties.CloudAltitudeBottom
                 let mutable cloudAltitudeTop = atmosphereProperties.CloudAltitudeTop
-                let mutable cloudAmbientScalar = atmosphereProperties.CloudAmbientScalar
+                let mutable cloudAmbientBrightness = atmosphereProperties.CloudAmbientBrightness
                 let mutable cloudDensity = atmosphereProperties.CloudDensity
-                let mutable cloudDiffusionScalar = atmosphereProperties.CloudDiffusionScalar
-                let mutable cloudGroundBounceScalar = atmosphereProperties.CloudGroundBounceScalar
+                let mutable cloudDiffusionStrength = atmosphereProperties.CloudDiffusionStrength
+                let mutable cloudGroundBounceBrightness = atmosphereProperties.CloudGroundBounceBrightness
                 let mutable cloudScale = atmosphereProperties.CloudScale
                 let mutable cloudsEnabled = atmosphereProperties.CloudsEnabled
                 let mutable groundAlbedo = let color = atmosphereProperties.GroundAlbedo in color.V4
@@ -1609,14 +1609,14 @@ module WorldImGui =
                 let mutable skyBrightness = atmosphereProperties.SkyBrightness
                 let mutable starBrightness = atmosphereProperties.StarBrightness
                 let mutable starDensity = atmosphereProperties.StarDensity
-                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Aerial Perspective Scalar", &aerialPerspectiveScalar, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Aerial Perspective Distance Scalar", &aerialPerspectiveDistanceScalar, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Atmosphere Height", &atmosphereHeight, 1000.0f, 200000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Altitude Bottom", &cloudAltitudeBottom, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Altitude Top", &cloudAltitudeTop, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ambient Scalar", &cloudAmbientScalar, 0.0f, 4.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ambient Brightness", &cloudAmbientBrightness, 0.0f, 4.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Density", &cloudDensity, 0.0f, 0.128f, "%.4f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Scalar", &cloudDiffusionScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ground Bounce Scalar", &cloudGroundBounceScalar, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Strength", &cloudDiffusionStrength, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ground Bounce Brightness", &cloudGroundBounceBrightness, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Scale", &cloudScale, 100.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.Checkbox (ImGui.LabelLeft "Clouds Enabled", &cloudsEnabled) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Ground Albedo", &groundAlbedo) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1636,14 +1636,14 @@ module WorldImGui =
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Star Density", &starDensity, 0.0f, 0.2f, "%.3f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if atmosphereEdited then
                     let atmosphereProperties =
-                        { AerialPerspectiveScalar = aerialPerspectiveScalar
+                        { AerialPerspectiveDistanceScalar = aerialPerspectiveDistanceScalar
                           AtmosphereHeight = atmosphereHeight
                           CloudAltitudeBottom = cloudAltitudeBottom
                           CloudAltitudeTop = cloudAltitudeTop
-                          CloudAmbientScalar = cloudAmbientScalar
+                          CloudAmbientBrightness = cloudAmbientBrightness
                           CloudDensity = cloudDensity
-                          CloudDiffusionScalar = cloudDiffusionScalar
-                          CloudGroundBounceScalar = cloudGroundBounceScalar
+                          CloudDiffusionStrength = cloudDiffusionStrength
+                          CloudGroundBounceBrightness = cloudGroundBounceBrightness
                           CloudScale = cloudScale
                           CloudsEnabled = cloudsEnabled
                           GroundAlbedo = Color groundAlbedo
@@ -1666,7 +1666,7 @@ module WorldImGui =
             | :? WeatherState as weatherState ->
                 let mutable weatherEdited = false
                 let mutable cloudCoverage = weatherState.CloudCoverage
-                let mutable cloudDiffusion = weatherState.CloudDiffusion
+                let mutable cloudDiffusionStrength = weatherState.CloudDiffusionStrength
                 let mutable cloudEvolution = weatherState.CloudEvolution
                 let mutable fogColor = let color = weatherState.FogColor in color.V4
                 let mutable fogDensity = weatherState.FogDensity
@@ -1692,7 +1692,7 @@ module WorldImGui =
                 let mutable windVelocity = weatherState.WindVelocity
                 if ImGui.TreeNode name then
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Coverage", &cloudCoverage, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion", &cloudDiffusion, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Strength", &cloudDiffusionStrength, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Evolution", &cloudEvolution, 0.0f, 4.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Fog Color", &fogColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if fogType <> LinearFog.Enumerate then
@@ -1723,7 +1723,7 @@ module WorldImGui =
                 if weatherEdited then
                     let weatherState =
                         { CloudCoverage = cloudCoverage
-                          CloudDiffusion = cloudDiffusion
+                          CloudDiffusionStrength = cloudDiffusionStrength
                           CloudEvolution = cloudEvolution
                           FogColor = Color fogColor
                           FogDensity = fogDensity
@@ -1855,7 +1855,7 @@ module WorldImGui =
                 let mutable lighting3dEdited = false
                 let mutable lightCutoffMargin = lighting3dConfig.LightCutoffMargin
                 let mutable lightAmbientBoostCutoff = lighting3dConfig.LightAmbientBoostCutoff
-                let mutable lightAmbientBoostScalar = lighting3dConfig.LightAmbientBoostScalar
+                let mutable lightAmbientBoostIntensity = lighting3dConfig.LightAmbientBoostIntensity
                 let mutable lightShadowSamples = lighting3dConfig.LightShadowSamples
                 let mutable lightShadowBias = lighting3dConfig.LightShadowBias
                 let mutable lightShadowSampleScalar = lighting3dConfig.LightShadowSampleScalar
@@ -1942,7 +1942,7 @@ module WorldImGui =
                 let mutable ssrrEdgeHorizontalMargin = lighting3dConfig.SsrrEdgeHorizontalMargin
                 let mutable ssrrEdgeVerticalMargin = lighting3dConfig.SsrrEdgeVerticalMargin
                 let mutable bloomEnabled = lighting3dConfig.BloomEnabled
-                let mutable bloomStrength = lighting3dConfig.BloomStrength
+                let mutable bloomIntensity = lighting3dConfig.BloomIntensity
                 let mutable bloomThreshold = lighting3dConfig.BloomThreshold
                 let mutable bloomKarisAverageEnabled = lighting3dConfig.BloomKarisAverageEnabled
                 let mutable bloomFilterRadius = lighting3dConfig.BloomFilterRadius
@@ -1959,7 +1959,7 @@ module WorldImGui =
                 if ImGui.CollapsingHeader "Light and Shadows" then
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Cutoff Margin", &lightCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Ambient Boost Cutoff", &lightAmbientBoostCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Ambient Boost Scalar", &lightAmbientBoostScalar, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Ambient Boost Intensity", &lightAmbientBoostIntensity, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Light Shadow Samples", &lightShadowSamples, 0, 5) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Shadow Bias", &lightShadowBias, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Shadow Sample Scalar", &lightShadowSampleScalar, 0.0f, 0.05f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2080,7 +2080,7 @@ module WorldImGui =
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrr Edge Vertical Margin", &ssrrEdgeVerticalMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Bloom" then
                     lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Bloom Enabled", &bloomEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Strength", &bloomStrength, 0.0f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Intensity", &bloomIntensity, 0.0f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Threshold", &bloomThreshold, 0.0f, 5.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Bloom Karis Average Enabled", &bloomKarisAverageEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Filter Radius", &bloomFilterRadius, 0.0f, 0.01f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2102,7 +2102,7 @@ module WorldImGui =
                     let lighting3dConfig =
                         { LightCutoffMargin = lightCutoffMargin
                           LightAmbientBoostCutoff = lightAmbientBoostCutoff
-                          LightAmbientBoostScalar = lightAmbientBoostScalar
+                          LightAmbientBoostIntensity = lightAmbientBoostIntensity
                           LightShadowSamples = lightShadowSamples
                           LightShadowBias = lightShadowBias
                           LightShadowSampleScalar = lightShadowSampleScalar
@@ -2190,7 +2190,7 @@ module WorldImGui =
                           SsrrEdgeHorizontalMargin = ssrrEdgeHorizontalMargin
                           SsrrEdgeVerticalMargin = ssrrEdgeVerticalMargin
                           BloomEnabled = bloomEnabled
-                          BloomStrength = bloomStrength
+                          BloomIntensity = bloomIntensity
                           BloomThreshold = bloomThreshold
                           BloomKarisAverageEnabled = bloomKarisAverageEnabled
                           BloomFilterRadius = bloomFilterRadius

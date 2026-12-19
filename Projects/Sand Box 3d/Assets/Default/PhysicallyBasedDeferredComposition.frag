@@ -23,7 +23,7 @@ struct Lighting3dStruct
     vec3 lightAmbientColor;
     float lightAmbientBrightness;
     float lightAmbientBoostCutoff;
-    float lightAmbientBoostScalar;
+    float lightAmbientBoostIntensity;
     int lightShadowSamples;
     float lightShadowBias;
     float lightShadowSampleScalar;

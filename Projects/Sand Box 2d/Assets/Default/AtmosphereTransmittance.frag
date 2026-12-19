@@ -35,7 +35,7 @@ struct AtmosphereStruct
     vec3 ozoneAbsorption;
     float ozoneCenterAltitude;
     float ozoneWidth;
-    float aerialPerspectiveScalar;
+    float aerialPerspectiveDistanceScalar;
     int cloudsEnabled;
     float cloudCoverage;
     float cloudBottom;
@@ -43,9 +43,9 @@ struct AtmosphereStruct
     float cloudDensity;
     float cloudScale;
     vec3 cloudOffset;
-    float cloudAmbientScalar;
-    float cloudDiffusionScalar;
-    float cloudGroundBounceScalar;
+    float cloudAmbientBrightness;
+    float cloudDiffusionStrength;
+    float cloudGroundBounceBrightness;
     vec3 lightningPosition;
     vec3 lightningColor;
     float lightningBrightness;

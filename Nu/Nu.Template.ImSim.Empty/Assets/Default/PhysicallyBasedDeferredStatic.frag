@@ -62,9 +62,9 @@ layout(location = 7) out vec4 userDefinedBufferOut;
 // NOTE: algorithm from Chapter 16 of OpenGL Shading Language.
 vec3 saturate(vec3 rgb, float adjustment)
 {
-    const vec3 w = vec3(0.2125, 0.7154, 0.0721);
-    vec3 intensity = vec3(dot(rgb, w));
-    return mix(intensity, rgb, adjustment);
+    const vec3 w = vec3(0.2126, 0.7152, 0.0722);
+    vec3 luminance = vec3(dot(rgb, w));
+    return mix(luminance, rgb, adjustment);
 }
 
 vec3 decodeNormal(vec2 normalEncoded)

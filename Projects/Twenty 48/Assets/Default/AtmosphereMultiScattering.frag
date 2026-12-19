@@ -40,7 +40,7 @@ struct AtmosphereStruct
     vec3 ozoneAbsorption;
     float ozoneCenterAltitude;
     float ozoneWidth;
-    float aerialPerspectiveScalar;
+    float aerialPerspectiveDistanceScalar;
     int cloudsEnabled;
     float cloudCoverage;
     float cloudBottom;
@@ -48,9 +48,9 @@ struct AtmosphereStruct
     float cloudDensity;
     float cloudScale;
     vec3 cloudOffset;
-    float cloudAmbientScalar;
-    float cloudDiffusionScalar;
-    float cloudGroundBounceScalar;
+    float cloudAmbientBrightness;
+    float cloudDiffusionStrength;
+    float cloudGroundBounceBrightness;
     vec3 lightningPosition;
     vec3 lightningColor;
     float lightningBrightness;
@@ -127,7 +127,7 @@ void main()
 
     // integrate second-order scattering and the fraction of light scattered back toward the texel over a sphere of
     // directions
-    vec3 luminanceTotal = vec3(0.0);
+    vec3 radianceTotal = vec3(0.0);
     vec3 transferTotal = vec3(0.0);
     for (int i = 0; i < DIRECTION_SAMPLES_SQRT; ++i)
     {
@@ -149,7 +149,7 @@ void main()
             float stepLength = max(distanceMax, 0.0) / float(STEPS);
 
             // march, accumulating single-scattered sun light and the light transfer back toward the texel
-            vec3 luminance = vec3(0.0);
+            vec3 radiance = vec3(0.0);
             vec3 transfer = vec3(0.0);
             vec3 throughput = vec3(1.0);
             for (int k = 0; k < STEPS; ++k)
@@ -166,7 +166,7 @@ void main()
                 float planetShadow = rayGroundNear(originSunB + distance * sunCos, groundOffset) >= 0.0 ? 0.0 : 1.0;
                 vec3 sunTransmittance = sampleTransmittance(positionRadius, groundOffset, dot(up, sunDirection)) * planetShadow;
                 vec3 inScattering = sunTransmittance * scattering * isotropicPhase;
-                luminance += throughput * (inScattering - inScattering * stepTransmittance) / extinctionSafe;
+                radiance += throughput * (inScattering - inScattering * stepTransmittance) / extinctionSafe;
                 transfer += throughput * (scattering - scattering * stepTransmittance) / extinctionSafe;
                 throughput *= stepTransmittance;
             }
@@ -177,17 +177,17 @@ void main()
                 vec3 groundPosition = origin + direction * distanceGround;
                 vec3 groundUp = normalize(groundPosition);
                 vec3 groundSunTransmittance = sampleTransmittance(groundRadius, 0.0, dot(groundUp, sunDirection));
-                luminance += throughput * groundSunTransmittance * max(dot(groundUp, sunDirection), 0.0) * atmosphere.groundAlbedo / PI;
+                radiance += throughput * groundSunTransmittance * max(dot(groundUp, sunDirection), 0.0) * atmosphere.groundAlbedo / PI;
             }
 
             // accumulate, each direction representing an equal share of the sphere
             float weight = 1.0 / float(DIRECTION_SAMPLES_SQRT * DIRECTION_SAMPLES_SQRT);
-            luminanceTotal += luminance * weight;
+            radianceTotal += radiance * weight;
             transferTotal += transfer * weight;
         }
     }
 
     // extend to infinite scattering orders as a geometric series
-    vec3 multiScattering = luminanceTotal / max(vec3(1.0) - transferTotal, vec3(1e-4));
+    vec3 multiScattering = radianceTotal / max(vec3(1.0) - transferTotal, vec3(1e-4));
     frag = vec4(multiScattering, 1.0);
 }

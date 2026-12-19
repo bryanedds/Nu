@@ -59,7 +59,7 @@ struct AtmosphereStruct
     vec3 ozoneAbsorption;
     float ozoneCenterAltitude;
     float ozoneWidth;
-    float aerialPerspectiveScalar;
+    float aerialPerspectiveDistanceScalar;
     int cloudsEnabled;
     float cloudCoverage;
     float cloudBottom;
@@ -67,9 +67,9 @@ struct AtmosphereStruct
     float cloudDensity;
     float cloudScale;
     vec3 cloudOffset;
-    float cloudAmbientScalar;
-    float cloudDiffusionScalar;
-    float cloudGroundBounceScalar;
+    float cloudAmbientBrightness;
+    float cloudDiffusionStrength;
+    float cloudGroundBounceBrightness;
     vec3 lightningPosition;
     vec3 lightningColor;
     float lightningBrightness;
@@ -212,7 +212,7 @@ vec3 computeStars(vec3 direction)
     return stars * atmosphere.starBrightness * night;
 }
 
-vec3 computeSunDisc(vec3 direction, vec3 sunIlluminance)
+vec3 computeSunDisc(vec3 direction, vec3 sunIrradiance)
 {
     float cosAngle = dot(direction, atmosphere.sunDirection);
     float cosRadius = cos(atmosphere.sunAngularRadius);
@@ -221,7 +221,7 @@ vec3 computeSunDisc(vec3 direction, vec3 sunIlluminance)
     float radial = clamp(angle / atmosphere.sunAngularRadius, 0.0, 1.0);
     float limbDarkening = 1.0 - 0.6 * (1.0 - sqrt(1.0 - radial * radial));
     float solidAngle = PI * atmosphere.sunAngularRadius * atmosphere.sunAngularRadius;
-    return min(sunIlluminance / solidAngle * limbDarkening, vec3(SUN_RADIANCE_MAX));
+    return min(sunIrradiance / solidAngle * limbDarkening, vec3(SUN_RADIANCE_MAX));
 }
 
 vec3 computeMoonDisc(vec3 direction)
@@ -303,7 +303,7 @@ void main()
     rayView /= rayView.w;
     vec3 direction = normalize((eye.viewInverse * vec4(rayView.xyz, 0.0)).xyz);
     bool scene = depth > 0.0;
-    float sceneDistance = scene ? length(rayView.xyz * (depth / -rayView.z)) * 0.001 * atmosphere.aerialPerspectiveScalar : 0.0;
+    float sceneDistance = scene ? length(rayView.xyz * (depth / -rayView.z)) * 0.001 * atmosphere.aerialPerspectiveDistanceScalar : 0.0;
 
     // place the eye relative to the planet's center
     float groundRadius = atmosphere.planetRadius;
@@ -340,15 +340,15 @@ void main()
     // upsample the clouds, rendered at a fraction of the screen's resolution, to be composited where they lie along
     // the path, discarding those beyond it
     vec4 cloud = texture(sampler2D(cloudTexture, filteredSampler), texCoords);
-    vec3 cloudLuminance = cloud.rgb;
+    vec3 cloudRadiance = cloud.rgb;
     float cloudTransmittance = cloud.a;
     float cloudDistance = texture(sampler2D(cloudDistanceTexture, filteredSampler), texCoords).r;
     bool cloudComposited = cloudTransmittance >= 1.0 || cloudDistance >= distanceMax;
 
     // march the path, accumulating light scattered toward the eye from the sun and the moon
-    vec3 sunIlluminance = atmosphere.sunColor * atmosphere.sunBrightness;
+    vec3 sunIrradiance = atmosphere.sunColor * atmosphere.sunBrightness;
     float moonLit = 0.5 * (1.0 - dot(atmosphere.sunDirection, atmosphere.moonDirection));
-    vec3 moonIlluminance = vec3(atmosphere.moonBrightness * moonLit);
+    vec3 moonIrradiance = vec3(atmosphere.moonBrightness * moonLit);
     float sunCos = dot(direction, atmosphere.sunDirection);
     float moonCos = dot(direction, atmosphere.moonDirection);
     float originSunB = dot(origin, atmosphere.sunDirection);
@@ -359,7 +359,7 @@ void main()
     float moonMiePhase = miePhase(moonCos, atmosphere.mieAsymmetry);
     int steps = scene ? clamp(int(ceil(distanceMax / AERIAL_STEP_LENGTH)), 1, AERIAL_STEPS) : SKY_STEPS;
     float stepLength = distanceMax / float(steps);
-    vec3 luminance = vec3(0.0);
+    vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
     for (int i = 0; i < steps; ++i)
     {
@@ -379,7 +379,7 @@ void main()
         vec3 sunTransmittance = sampleTransmittance(positionRadius, groundOffset, sunZenithCos) * sunShadow;
         vec3 sunMultiScattering = sampleMultiScattering(positionRadius, sunZenithCos);
         vec3 sunInScattering =
-            sunIlluminance *
+            sunIrradiance *
             (sunTransmittance * (rayleighScattering * sunRayleighPhase + vec3(mieScattering * sunMiePhase)) +
              sunMultiScattering * scattering);
 
@@ -389,7 +389,7 @@ void main()
         vec3 moonTransmittance = sampleTransmittance(positionRadius, groundOffset, moonZenithCos) * moonShadow;
         vec3 moonMultiScattering = sampleMultiScattering(positionRadius, moonZenithCos);
         vec3 moonInScattering =
-            moonIlluminance *
+            moonIrradiance *
             (moonTransmittance * (rayleighScattering * moonRayleighPhase + vec3(mieScattering * moonMiePhase)) +
              moonMultiScattering * scattering);
 
@@ -401,30 +401,30 @@ void main()
         if (!cloudComposited && cloudDistance < float(i + 1) * stepLength)
             lengthBefore = clamp(cloudDistance - float(i) * stepLength, 0.0, stepLength);
         vec3 transmittanceBefore = exp(-extinction * lengthBefore);
-        luminance += throughput * (inScattering - inScattering * transmittanceBefore) / extinctionSafe;
+        radiance += throughput * (inScattering - inScattering * transmittanceBefore) / extinctionSafe;
         throughput *= transmittanceBefore;
         if (lengthBefore < stepLength)
         {
-            luminance += throughput * cloudLuminance;
+            radiance += throughput * cloudRadiance;
             throughput *= cloudTransmittance;
             cloudComposited = true;
             vec3 transmittanceAfter = exp(-extinction * (stepLength - lengthBefore));
-            luminance += throughput * (inScattering - inScattering * transmittanceAfter) / extinctionSafe;
+            radiance += throughput * (inScattering - inScattering * transmittanceAfter) / extinctionSafe;
             throughput *= transmittanceAfter;
         }
     }
     if (!cloudComposited)
     {
-        luminance += throughput * cloudLuminance;
+        radiance += throughput * cloudRadiance;
         throughput *= cloudTransmittance;
     }
-    luminance *= atmosphere.skyBrightness;
+    radiance *= atmosphere.skyBrightness;
 
     // where something was drawn, attenuate it by the path and add the scattered light
     if (scene)
     {
         float transmittance = dot(throughput, vec3(1.0 / 3.0));
-        frag = vec4(luminance, transmittance);
+        frag = vec4(radiance, transmittance);
         return;
     }
 
@@ -436,9 +436,9 @@ void main()
         vec3 groundUp = normalize(groundPosition);
         float groundSunCos = dot(groundUp, atmosphere.sunDirection);
         vec3 groundSunTransmittance = sampleTransmittance(groundRadius, 0.0, groundSunCos);
-        vec3 groundAmbient = sampleMultiScattering(groundRadius, groundSunCos) * sunIlluminance * PI;
-        background = atmosphere.groundAlbedo / PI * (groundSunTransmittance * sunIlluminance * max(groundSunCos, 0.0) + groundAmbient) * atmosphere.skyBrightness;
+        vec3 groundAmbient = sampleMultiScattering(groundRadius, groundSunCos) * sunIrradiance * PI;
+        background = atmosphere.groundAlbedo / PI * (groundSunTransmittance * sunIrradiance * max(groundSunCos, 0.0) + groundAmbient) * atmosphere.skyBrightness;
     }
-    else background = computeSunDisc(direction, sunIlluminance) + computeMoonDisc(direction) + computeStars(direction);
-    frag = vec4(fogSky(luminance + background * throughput, direction), 0.0);
+    else background = computeSunDisc(direction, sunIrradiance) + computeMoonDisc(direction) + computeStars(direction);
+    frag = vec4(fogSky(radiance + background * throughput, direction), 0.0);
 }

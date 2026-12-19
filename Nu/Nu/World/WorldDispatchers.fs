@@ -675,7 +675,7 @@ type EnvironmentDispatcher () =
 
     // compute the light from the sun and moon of the atmosphere, otherwise of the sky box, that precipitation and fog
     // scatter evenly, otherwise plain light when there's neither to find them by
-    static let computeIlluminance (entity : Entity) world =
+    static let computeCelestialLight (entity : Entity) world =
         let lightAddressesOpt =
             match tryGetAtmosphere entity world with
             | Some atmosphere -> Some (atmosphere, atmosphere.GetSun world, atmosphere.GetMoon world)
@@ -699,7 +699,7 @@ type EnvironmentDispatcher () =
     static let computeFogLight (entity : Entity) world =
         match tryGetWeather entity world with
         | Some weather -> WeatherFacet.computeLight weather world
-        | None -> computeIlluminance entity world
+        | None -> computeCelestialLight entity world
 
     // compute the given lighting configuration with the weather state's distance fog and the volumetric fog that lights
     // scatter through, lighting the distance fog with the state's fog color as its albedo
@@ -796,11 +796,11 @@ type EnvironmentDispatcher () =
         let state = entity.GetWeatherState world
         match tryGetWeather entity world with
         | Some weather ->
-            let illuminance = computeIlluminance entity world
+            let celestialLight = computeCelestialLight entity world
             weather.SetWindVelocity state.WindVelocity world
             weather.SetRain state.Rain world
             weather.SetSnow state.Snow world
-            weather.SetIlluminance (Color (illuminance.X, illuminance.Y, illuminance.Z, 1.0f)) world
+            weather.SetCelestialLight (Color (celestialLight.X, celestialLight.Y, celestialLight.Z, 1.0f)) world
             weather.SetPrecipitationCeilingOpt (tryComputePrecipitationCeiling entity world) world
             weather.SetWetness state.Wetness world
             weather.SetSnowCover state.SnowCover world
@@ -815,8 +815,8 @@ type EnvironmentDispatcher () =
             atmosphere.SetCloudCoverage state.CloudCoverage world
             atmosphere.SetCloudVelocity (v3 cloudWind.X state.CloudEvolution cloudWind.Y) world
             let properties = atmosphere.GetAtmosphereProperties world
-            if properties.CloudDiffusionScalar <> state.CloudDiffusion then
-                atmosphere.SetAtmosphereProperties { properties with CloudDiffusionScalar = state.CloudDiffusion } world
+            if properties.CloudDiffusionStrength <> state.CloudDiffusionStrength then
+                atmosphere.SetAtmosphereProperties { properties with CloudDiffusionStrength = state.CloudDiffusionStrength } world
         | None -> ()
 
         // drive the fog of the lighting configuration entity, if any, otherwise leaving rendering to configure lighting
