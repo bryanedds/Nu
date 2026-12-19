@@ -168,6 +168,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
           BodyConstraintBreakingPoints : Dictionary<BodyJointId, single>
           BodyConstraints : Dictionary<BodyJointId, TwoBodyConstraint>
           BodyConstraintsBroken : BodyJointId HashSet
+          BodyConstraintsSpringEnabled : BodyJointId HashSet
           IntegrationMessages : IntegrationMessage List }
 
     static member private sanitizeHeight (height : single) =
@@ -360,10 +361,30 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | BodyShapes _ ->
             None // TODO: implement?
 
-    static member private attachBoxShape (bodyProperties : BodyProperties) (boxShape : Nu.BoxShape) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private configureShapeDensity (bodyProperties : BodyProperties) (shapeSettings : ConvexShapeSettings) =
+        match bodyProperties.Substance with
+        | Density density -> shapeSettings.Density <- density
+        | Mass _ -> () // the body's mass is given instead, its shapes' densities only distributing it
+
+    // the mass properties of a body of the given substance and shape, as Jolt calculates them from the shape's convex
+    // parts, or for a shape without any (Jolt can't calculate mass properties for meshes and height fields), as for a
+    // solid box filling the shape's bounds
+    static member private computeMassProperties (substance : Substance) (shape : Shape) =
+        let mutable massProperties = shape.MassProperties
+        if massProperties.Mass <= 0.0f then
+            let mutable size = Vector3.Max (shape.LocalBounds.Max - shape.LocalBounds.Min, v3Dup 0.01f)
+            let density = match substance with Density density -> density | Mass _ -> 1.0f
+            massProperties.SetMassAndInertiaOfSolidBox (&size, density)
+        match substance with
+        | Mass mass -> massProperties.ScaleToMass mass
+        | Density _ -> ()
+        massProperties
+
+    static member private attachBoxShape (bodyProperties : BodyProperties) (boxShape : Nu.BoxShape) (scShapeSettings : StaticCompoundShapeSettings) =
         let extent = boxShape.Size |> JoltPhysicsEngine.sanitizeExtent
         let halfExtent = extent * 0.5f
         use shapeSettings = new BoxShapeSettings (&halfExtent)
+        JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
         let struct (center, rotation) =
             match boxShape.TransformOpt with
             | Some transform -> struct (transform.Translation, transform.Rotation)
@@ -379,17 +400,11 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             | None -> shapeSettings
         let bodyShapeId = match boxShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-        let mass =
-            match bodyProperties.Substance with
-            | Density density ->
-                let volume = extent.X * extent.Y * extent.Z
-                volume * density
-            | Mass mass -> mass
-        mass :: masses
 
-    static member private attachSphereShape (bodyProperties : BodyProperties) (sphereShape : Nu.SphereShape) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachSphereShape (bodyProperties : BodyProperties) (sphereShape : Nu.SphereShape) (scShapeSettings : StaticCompoundShapeSettings) =
         let radius = sphereShape.Radius |> JoltPhysicsEngine.sanitizeRadius
         use shapeSettings = new SphereShapeSettings (radius)
+        JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
         let struct (center, rotation) =
             match sphereShape.TransformOpt with
             | Some transform -> struct (transform.Translation, transform.Rotation)
@@ -405,19 +420,13 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             | None -> shapeSettings
         let bodyShapeId = match sphereShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-        let mass =
-            match bodyProperties.Substance with
-            | Density density ->
-                let volume = 4.0f / 3.0f * MathF.PI * pown radius 3
-                volume * density
-            | Mass mass -> mass
-        mass :: masses
 
-    static member private attachCapsuleShape (bodyProperties : BodyProperties) (capsuleShape : Nu.CapsuleShape) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachCapsuleShape (bodyProperties : BodyProperties) (capsuleShape : Nu.CapsuleShape) (scShapeSettings : StaticCompoundShapeSettings) =
         let height = capsuleShape.Height |> JoltPhysicsEngine.sanitizeHeight
         let halfHeight = height * 0.5f
         let radius = capsuleShape.Radius |> JoltPhysicsEngine.sanitizeRadius
         use shapeSettings = new CapsuleShapeSettings (halfHeight, radius)
+        JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
         let struct (center, rotation) =
             match capsuleShape.TransformOpt with
             | Some transform -> struct (transform.Translation, transform.Rotation)
@@ -433,30 +442,23 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             | None -> shapeSettings
         let bodyShapeId = match capsuleShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-        let mass =
-            match bodyProperties.Substance with
-            | Density density ->
-                let volume = MathF.PI * pown radius 2 * (4.0f / 3.0f * radius * height)
-                volume * density
-            | Mass mass -> mass
-        mass :: masses
 
-    static member private attachBoxRoundedShape (bodyProperties : BodyProperties) (boxRoundedShape : Nu.BoxRoundedShape) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachBoxRoundedShape (bodyProperties : BodyProperties) (boxRoundedShape : Nu.BoxRoundedShape) (scShapeSettings : StaticCompoundShapeSettings) =
         Log.info "Rounded box not yet implemented via JoltPhysicsEngine; creating a normal box instead."
         let boxShape = { Size = boxRoundedShape.Size; TransformOpt = boxRoundedShape.TransformOpt; PropertiesOpt = boxRoundedShape.PropertiesOpt }
-        JoltPhysicsEngine.attachBoxShape bodyProperties boxShape scShapeSettings masses
+        JoltPhysicsEngine.attachBoxShape bodyProperties boxShape scShapeSettings
 
-    static member private attachEdgeShape (bodyProperties : BodyProperties) (edgeShape : Nu.EdgeShape) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachEdgeShape (bodyProperties : BodyProperties) (edgeShape : Nu.EdgeShape) (scShapeSettings : StaticCompoundShapeSettings) =
         // TODO: implement this.
         Log.warnOnce "Jolt edge shapes are currently unsupported. Degrading to a convex points shape."
-        JoltPhysicsEngine.attachPointsShape bodyProperties { Points = [|edgeShape.Start; edgeShape.Stop|]; Profile = Convex; TransformOpt = edgeShape.TransformOpt; PropertiesOpt = edgeShape.PropertiesOpt } scShapeSettings masses
+        JoltPhysicsEngine.attachPointsShape bodyProperties { Points = [|edgeShape.Start; edgeShape.Stop|]; Profile = Convex; TransformOpt = edgeShape.TransformOpt; PropertiesOpt = edgeShape.PropertiesOpt } scShapeSettings
 
-    static member private attachContourShape (bodyProperties : BodyProperties) (contourShape : Nu.ContourShape) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachContourShape (bodyProperties : BodyProperties) (contourShape : Nu.ContourShape) (scShapeSettings : StaticCompoundShapeSettings) =
         // TODO: implement this. Untested AI attempt at implementation: https://github.com/bryanedds/Nu/pull/1113/commits/082ff7db1b05d691ebc6776ad32dd8965e7bbe4d#diff-7be7db6f2992557124644202960c26adb7192d0fb54ccacb3dcfc7b8d1a49deb
         Log.warnOnce "Jolt contour shapes are currently unsupported. Degrading to a convex points shape."
-        JoltPhysicsEngine.attachPointsShape bodyProperties { Points = contourShape.Links; Profile = Convex; TransformOpt = contourShape.TransformOpt; PropertiesOpt = contourShape.PropertiesOpt } scShapeSettings masses
+        JoltPhysicsEngine.attachPointsShape bodyProperties { Points = contourShape.Links; Profile = Convex; TransformOpt = contourShape.TransformOpt; PropertiesOpt = contourShape.PropertiesOpt } scShapeSettings
 
-    static member private attachBodyConvexHullShape (bodyProperties : BodyProperties) (points : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) masses (physicsEngine : JoltPhysicsEngine) =
+    static member private attachBodyConvexHullShape (bodyProperties : BodyProperties) (points : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) (physicsEngine : JoltPhysicsEngine) =
         let unscaledPointsKey = UnscaledPointsKey.make points
         let (optimized, unscaledPoints) =
             match physicsEngine.UnscaledPointsCache.TryGetValue unscaledPointsKey with
@@ -474,34 +476,25 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                 unscaledPoints
             else unscaledPoints
         use shapeSettings = new ConvexHullShapeSettings (unscaledPoints)
+        JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
         let struct (center, rotation) =
             match transformOpt with
             | Some transform -> struct (transform.Translation, transform.Rotation)
             | None -> (v3Zero, quatIdentity)
-        let (scale, shapeSettings) =
+        let shapeSettings =
             match transformOpt with
             | Some transform ->
                 let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                (shapeScale, (new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings))
+                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
             | None when bodyProperties.Scale <> v3One ->
                 let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                (shapeScale, new ScaledShapeSettings (shapeSettings, &shapeScale))
-            | None -> (v3One, shapeSettings)
+                new ScaledShapeSettings (shapeSettings, &shapeScale)
+            | None -> shapeSettings
         use shapeSettings = shapeSettings
         let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-        // NOTE: we approximate volume with the volume of a bounding box.
-        // TODO: use a more accurate volume calculation.
-        let box = box3 v3Zero ((Box3.Enclose points).Size * scale)
-        let mass =
-            match bodyProperties.Substance with
-            | Density density ->
-                let volume = box.Width * box.Height * box.Depth
-                volume * density
-            | Mass mass -> mass
-        mass :: masses
 
-    static member private attachBodyBvhTriangles (bodyProperties : BodyProperties) (vertices : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachBodyBvhTriangles (bodyProperties : BodyProperties) (vertices : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) =
         let triangles =
             vertices
             |> Seq.chunkBySize 3
@@ -513,77 +506,58 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             match transformOpt with
             | Some transform -> struct (transform.Translation, transform.Rotation)
             | None -> (v3Zero, quatIdentity)
-        let (scale, shapeSettings) =
+        let shapeSettings =
             match transformOpt with
             | Some transform ->
                 let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                (shapeScale, (new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings))
+                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
             | None when bodyProperties.Scale <> v3One ->
                 let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                (shapeScale, new ScaledShapeSettings (shapeSettings, &shapeScale))
-            | None -> (v3One, shapeSettings)
+                new ScaledShapeSettings (shapeSettings, &shapeScale)
+            | None -> shapeSettings
         use shapeSettings = shapeSettings
         let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-        // NOTE: we approximate volume with the volume of a bounding box.
-        // TODO: use a more accurate volume calculation.
-        let box = box3 v3Zero ((Box3.Enclose vertices).Size * scale)
-        let mass =
-            match bodyProperties.Substance with
-            | Density density ->
-                let volume = box.Width * box.Height * box.Depth
-                volume * density
-            | Mass mass -> mass
-        mass :: masses
 
-    static member private attachBodyBoundsShape (bodyProperties : BodyProperties) (points : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachBodyBoundsShape (bodyProperties : BodyProperties) (points : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) =
         let bounds = Box3.Enclose points
         use shapeSettings = new ConvexHullShapeSettings (bounds.Corners)
+        JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
         let struct (center, rotation) =
             match transformOpt with
             | Some transform -> struct (transform.Translation, transform.Rotation)
             | None -> (v3Zero, quatIdentity)
-        let (scale, shapeSettings) =
+        let shapeSettings =
             match transformOpt with
             | Some transform ->
                 let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                (shapeScale, (new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings))
+                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
             | None when bodyProperties.Scale <> v3One ->
                 let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                (shapeScale, new ScaledShapeSettings (shapeSettings, &shapeScale))
-            | None -> (v3One, shapeSettings)
+                new ScaledShapeSettings (shapeSettings, &shapeScale)
+            | None -> shapeSettings
         use shapeSettings = shapeSettings
         let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-        // NOTE: we approximate volume with the volume of a bounding box.
-        // TODO: use a more accurate volume calculation.
-        let box = box3 v3Zero ((Box3.Enclose points).Size * scale)
-        let mass =
-            match bodyProperties.Substance with
-            | Density density ->
-                let volume = box.Width * box.Height * box.Depth
-                volume * density
-            | Mass mass -> mass
-        mass :: masses
 
-    static member private attachPointsShape (bodyProperties : BodyProperties) (pointsShape : PointsShape) (scShapeSettings : StaticCompoundShapeSettings) masses physicsEngine =
+    static member private attachPointsShape (bodyProperties : BodyProperties) (pointsShape : PointsShape) (scShapeSettings : StaticCompoundShapeSettings) physicsEngine =
         match pointsShape.Profile with
-        | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties pointsShape.Points pointsShape.TransformOpt pointsShape.PropertiesOpt scShapeSettings masses physicsEngine
+        | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties pointsShape.Points pointsShape.TransformOpt pointsShape.PropertiesOpt scShapeSettings physicsEngine
         | Concave ->
             Log.warnOnce "Creating body bvh triangles with PointsShape; PointsShape generally specifies individual points rather than triangulated vertices, so unintended behavior may arise."
-            JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties pointsShape.Points pointsShape.TransformOpt pointsShape.PropertiesOpt scShapeSettings masses
-        | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties pointsShape.Points pointsShape.TransformOpt pointsShape.PropertiesOpt scShapeSettings masses
+            JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties pointsShape.Points pointsShape.TransformOpt pointsShape.PropertiesOpt scShapeSettings
+        | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties pointsShape.Points pointsShape.TransformOpt pointsShape.PropertiesOpt scShapeSettings
 
-    static member private attachGeometryShape bodyProperties (geometryShape : GeometryShape) scShapeSettings masses physicsEngine =
+    static member private attachGeometryShape bodyProperties (geometryShape : GeometryShape) scShapeSettings physicsEngine =
         match geometryShape.Profile with
-        | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties geometryShape.Vertices geometryShape.TransformOpt geometryShape.PropertiesOpt scShapeSettings masses physicsEngine
-        | Concave -> JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties geometryShape.Vertices geometryShape.TransformOpt geometryShape.PropertiesOpt scShapeSettings masses
-        | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties geometryShape.Vertices geometryShape.TransformOpt geometryShape.PropertiesOpt scShapeSettings masses
+        | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties geometryShape.Vertices geometryShape.TransformOpt geometryShape.PropertiesOpt scShapeSettings physicsEngine
+        | Concave -> JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties geometryShape.Vertices geometryShape.TransformOpt geometryShape.PropertiesOpt scShapeSettings
+        | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties geometryShape.Vertices geometryShape.TransformOpt geometryShape.PropertiesOpt scShapeSettings
 
-    static member private attachStaticModelShape (bodyProperties : BodyProperties) (staticModelShape : StaticModelShape) (scShapeSettings : StaticCompoundShapeSettings) masses physicsEngine =
+    static member private attachStaticModelShape (bodyProperties : BodyProperties) (staticModelShape : StaticModelShape) (scShapeSettings : StaticCompoundShapeSettings) physicsEngine =
         match Metadata.tryGetStaticModelMetadata staticModelShape.StaticModel with
         | ValueSome staticModel ->
-            Seq.fold (fun centerMassInertiaDisposes i ->
+            for i in 0 .. dec staticModel.Surfaces.Length do
                 let surface = staticModel.Surfaces[i]
                 let transform =
                     match staticModelShape.TransformOpt with
@@ -602,16 +576,13 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                         let transformOpt = staticModelSurfaceShape.TransformOpt
                         let propertiesOpt = staticModelSurfaceShape.PropertiesOpt
                         match staticModelSurfaceShape.Profile with
-                        | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings masses physicsEngine
-                        | Concave -> JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties geometry.Triangles transformOpt propertiesOpt scShapeSettings masses
-                        | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings masses
-                    else centerMassInertiaDisposes
-                | ValueNone -> centerMassInertiaDisposes)
-                masses
-                [0 .. dec staticModel.Surfaces.Length]
-        | ValueNone -> masses
+                        | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings physicsEngine
+                        | Concave -> JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties geometry.Triangles transformOpt propertiesOpt scShapeSettings
+                        | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings
+                | ValueNone -> ()
+        | ValueNone -> ()
 
-    static member private attachStaticModelShapeSurface (bodyProperties : BodyProperties) (staticModelSurfaceShape : StaticModelSurfaceShape) (scShapeSettings : StaticCompoundShapeSettings) masses physicsEngine =
+    static member private attachStaticModelShapeSurface (bodyProperties : BodyProperties) (staticModelSurfaceShape : StaticModelSurfaceShape) (scShapeSettings : StaticCompoundShapeSettings) physicsEngine =
         match Metadata.tryGetStaticModelMetadata staticModelSurfaceShape.StaticModel with
         | ValueSome staticModel ->
             if  staticModelSurfaceShape.SurfaceIndex > -1 &&
@@ -621,13 +592,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                 let transformOpt = staticModelSurfaceShape.TransformOpt
                 let propertiesOpt = staticModelSurfaceShape.PropertiesOpt
                 match staticModelSurfaceShape.Profile with
-                | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings masses physicsEngine
-                | Concave -> JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties geometry.Triangles transformOpt propertiesOpt scShapeSettings masses
-                | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings masses
-            else masses
-        | ValueNone -> masses
+                | Convex -> JoltPhysicsEngine.attachBodyConvexHullShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings physicsEngine
+                | Concave -> JoltPhysicsEngine.attachBodyBvhTriangles bodyProperties geometry.Triangles transformOpt propertiesOpt scShapeSettings
+                | Bounds -> JoltPhysicsEngine.attachBodyBoundsShape bodyProperties geometry.Vertices transformOpt propertiesOpt scShapeSettings
+        | ValueNone -> ()
 
-    static member private attachTerrainShape (bodyProperties : BodyProperties) (terrainShape : TerrainShape) (scShapeSettings : StaticCompoundShapeSettings) masses =
+    static member private attachTerrainShape (bodyProperties : BodyProperties) (terrainShape : TerrainShape) (scShapeSettings : StaticCompoundShapeSettings) =
         match HeightMap.tryGetMetadata Metadata.tryGetFilePath terrainShape.Bounds v2One terrainShape.HeightMap with
         | ValueSome heightMapMetadata ->
             if heightMapMetadata.Resolution = terrainShape.Resolution then
@@ -646,41 +616,34 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                     use shapeSettings = new HeightFieldShapeSettings (heights.AsSpan (), &offset, &tileSize, uint terrainShape.Resolution.X)
                     let bodyShapeId = match terrainShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
                     scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-                    0.0f :: masses // infinite mass
-                else
-                    Log.error ("Jolt Physics does not support non-square terrain resolution " + scstring terrainShape.Resolution + ".")
-                    masses
-            else
-                Log.error "Terrain shape resolution mismatch."
-                masses
-        | ValueNone -> masses
+                else Log.error ("Jolt Physics does not support non-square terrain resolution " + scstring terrainShape.Resolution + ".")
+            else Log.error "Terrain shape resolution mismatch."
+        | ValueNone -> ()
 
-    static member private attachBodyShapes bodyProperties bodyShapes scShapeSettings masses physicsEngine =
-        List.fold (fun masses bodyShape ->
-            let masses' = JoltPhysicsEngine.attachBodyShape bodyProperties bodyShape scShapeSettings masses physicsEngine
-            masses' @ masses)
-            masses
-            bodyShapes
+    static member private attachBodyShapes bodyProperties bodyShapes scShapeSettings physicsEngine =
+        for bodyShape in bodyShapes do
+            JoltPhysicsEngine.attachBodyShape bodyProperties bodyShape scShapeSettings physicsEngine
 
-    static member private attachBodyShape bodyProperties bodyShape scShapeSettings masses physicsEngine =
+    static member private attachBodyShape bodyProperties bodyShape scShapeSettings physicsEngine =
         JoltPhysicsEngine.validateBodyShape bodyShape
         match bodyShape with
-        | EmptyShape -> masses
-        | BoxShape boxShape -> JoltPhysicsEngine.attachBoxShape bodyProperties boxShape scShapeSettings masses
-        | SphereShape sphereShape -> JoltPhysicsEngine.attachSphereShape bodyProperties sphereShape scShapeSettings masses
-        | CapsuleShape capsuleShape -> JoltPhysicsEngine.attachCapsuleShape bodyProperties capsuleShape scShapeSettings masses
-        | BoxRoundedShape boxRoundedShape -> JoltPhysicsEngine.attachBoxRoundedShape bodyProperties boxRoundedShape scShapeSettings masses
-        | EdgeShape edgeShape -> JoltPhysicsEngine.attachEdgeShape bodyProperties edgeShape scShapeSettings masses physicsEngine
-        | ContourShape chainShape -> JoltPhysicsEngine.attachContourShape bodyProperties chainShape scShapeSettings masses physicsEngine
-        | PointsShape pointsShape -> JoltPhysicsEngine.attachPointsShape bodyProperties pointsShape scShapeSettings masses physicsEngine
-        | GeometryShape geometryShape -> JoltPhysicsEngine.attachGeometryShape bodyProperties geometryShape scShapeSettings masses physicsEngine
-        | StaticModelShape staticModelShape -> JoltPhysicsEngine.attachStaticModelShape bodyProperties staticModelShape scShapeSettings masses physicsEngine
-        | StaticModelSurfaceShape staticModelSurfaceShape -> JoltPhysicsEngine.attachStaticModelShapeSurface bodyProperties staticModelSurfaceShape scShapeSettings masses physicsEngine
-        | TerrainShape terrainShape -> JoltPhysicsEngine.attachTerrainShape bodyProperties terrainShape scShapeSettings masses
-        | BodyShapes bodyShapes -> JoltPhysicsEngine.attachBodyShapes bodyProperties bodyShapes scShapeSettings masses physicsEngine
+        | EmptyShape -> ()
+        | BoxShape boxShape -> JoltPhysicsEngine.attachBoxShape bodyProperties boxShape scShapeSettings
+        | SphereShape sphereShape -> JoltPhysicsEngine.attachSphereShape bodyProperties sphereShape scShapeSettings
+        | CapsuleShape capsuleShape -> JoltPhysicsEngine.attachCapsuleShape bodyProperties capsuleShape scShapeSettings
+        | BoxRoundedShape boxRoundedShape -> JoltPhysicsEngine.attachBoxRoundedShape bodyProperties boxRoundedShape scShapeSettings
+        | EdgeShape edgeShape -> JoltPhysicsEngine.attachEdgeShape bodyProperties edgeShape scShapeSettings physicsEngine
+        | ContourShape chainShape -> JoltPhysicsEngine.attachContourShape bodyProperties chainShape scShapeSettings physicsEngine
+        | PointsShape pointsShape -> JoltPhysicsEngine.attachPointsShape bodyProperties pointsShape scShapeSettings physicsEngine
+        | GeometryShape geometryShape -> JoltPhysicsEngine.attachGeometryShape bodyProperties geometryShape scShapeSettings physicsEngine
+        | StaticModelShape staticModelShape -> JoltPhysicsEngine.attachStaticModelShape bodyProperties staticModelShape scShapeSettings physicsEngine
+        | StaticModelSurfaceShape staticModelSurfaceShape -> JoltPhysicsEngine.attachStaticModelShapeSurface bodyProperties staticModelSurfaceShape scShapeSettings physicsEngine
+        | TerrainShape terrainShape -> JoltPhysicsEngine.attachTerrainShape bodyProperties terrainShape scShapeSettings
+        | BodyShapes bodyShapes -> JoltPhysicsEngine.attachBodyShapes bodyProperties bodyShapes scShapeSettings physicsEngine
 
-    static member private createBodyNonCharacter mass layer motionType (shapeSettings : ShapeSettings) (bodyId : BodyId) (bodyProperties : BodyProperties) (physicsEngine : JoltPhysicsEngine) =
-        use mutable bodyCreationSettings = new BodyCreationSettings (shapeSettings, &bodyProperties.Center, &bodyProperties.Rotation, motionType, layer)
+    static member private createBodyNonCharacter layer motionType (shapeSettings : ShapeSettings) (bodyId : BodyId) (bodyProperties : BodyProperties) (physicsEngine : JoltPhysicsEngine) =
+        use shape = shapeSettings.Create ()
+        use mutable bodyCreationSettings = new BodyCreationSettings (shape, &bodyProperties.Center, &bodyProperties.Rotation, motionType, layer)
         bodyCreationSettings.AllowSleeping <- bodyProperties.SleepingAllowed
         bodyCreationSettings.Friction <- bodyProperties.Friction
         bodyCreationSettings.Restitution <- bodyProperties.Restitution
@@ -693,9 +656,8 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             (if bodyProperties.AngularFactor.Y <> 0.0f then AllowedDOFs.RotationY else enum<_> 0) |||
             (if bodyProperties.AngularFactor.Z <> 0.0f then AllowedDOFs.RotationZ else enum<_> 0) |||
             AllowedDOFs.TranslationX ||| AllowedDOFs.TranslationY ||| AllowedDOFs.TranslationZ
-        let massProperties = MassProperties ()
-        massProperties.ScaleToMass mass
-        bodyCreationSettings.MassPropertiesOverride <- massProperties
+        bodyCreationSettings.MassPropertiesOverride <- JoltPhysicsEngine.computeMassProperties bodyProperties.Substance shape
+        bodyCreationSettings.OverrideMassProperties <- OverrideMassProperties.MassAndInertiaProvided
         bodyCreationSettings.GravityFactor <-
             match bodyProperties.Gravity with
             | GravityWorld -> 1.0f
@@ -882,7 +844,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         // create either a character or a non-character body, ensuring we have at least one shape child in order to
         // avoid jolt error
         use scShapeSettings = new StaticCompoundShapeSettings ()
-        let mass = JoltPhysicsEngine.attachBodyShape bodyProperties bodyProperties.BodyShape scShapeSettings [] physicsEngine |> List.sum
+        JoltPhysicsEngine.attachBodyShape bodyProperties bodyProperties.BodyShape scShapeSettings physicsEngine
         if scShapeSettings.NumSubShapes = 0u then
             let position = v3Zero
             let rotation = quatIdentity
@@ -900,7 +862,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | Choice1Of3 () ->
 
             // create body
-            let (_, body) = JoltPhysicsEngine.createBodyNonCharacter mass objectLayer motionType scShapeSettings bodyId bodyProperties physicsEngine
+            let (_, body) = JoltPhysicsEngine.createBodyNonCharacter objectLayer motionType scShapeSettings bodyId bodyProperties physicsEngine
             use body = body
             ()
 
@@ -910,12 +872,13 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             let characterSettings = CharacterVirtualSettings ()
             characterSettings.CharacterPadding <- characterProperties.CollisionPadding
             characterSettings.CollisionTolerance <- characterProperties.CollisionTolerance
+            characterSettings.MaxStrength <- characterProperties.PushForceMax
             characterSettings.EnhancedInternalEdgeRemoval <- true
             characterSettings.InnerBodyLayer <- objectLayer
-            characterSettings.Mass <- mass
             characterSettings.MaxSlopeAngle <- characterProperties.SlopeMax
             use characterShape = scShapeSettings.Create ()
             characterSettings.Shape <- characterShape
+            characterSettings.Mass <- (JoltPhysicsEngine.computeMassProperties bodyProperties.Substance characterShape).Mass
 
             // accept supporting contacts that touch the character's lower sphere, as in Jolt's CharacterVirtualTest
             // sample, taking its bottom to be rounded as for a capsule
@@ -926,7 +889,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
 
             // inner shape config (must be set after Shape property)
             use scShapeSettingsInner = new StaticCompoundShapeSettings ()
-            JoltPhysicsEngine.attachBodyShape bodyProperties bodyProperties.BodyShape scShapeSettingsInner [] physicsEngine |> ignore<single list>
+            JoltPhysicsEngine.attachBodyShape bodyProperties bodyProperties.BodyShape scShapeSettingsInner physicsEngine
             use innerBodyShape = scShapeSettingsInner.Create ()
             JoltPhysicsEngine.setBodyShapeUserData bodyProperties innerBodyShape
             characterSettings.InnerBodyShape <- innerBodyShape
@@ -940,7 +903,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                   BodyCollisionGroup = bodyProperties.CollisionGroup
                   BodyCollisionCategories = bodyProperties.CollisionCategories
                   BodyCollisionMask = bodyProperties.CollisionMask }
-            physicsEngine.CharacterVsCharacterCollision.Add character
+            if bodyProperties.Enabled then physicsEngine.CharacterVsCharacterCollision.Add character
             character.SetCharacterVsCharacterCollision physicsEngine.CharacterVsCharacterCollision
             physicsEngine.BodyUserData.Add (innerBodyID, bodyUserData)
             physicsEngine.Bodies.Add (bodyId, innerBodyID)
@@ -963,6 +926,28 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                                 characterUserData.CharacterCollisionMask &&& character2UserData.CharacterCollisionCategories <> 0UL
                         | (false, _) -> true
                     | (false, _) -> true))
+
+            // validate contact with bodies by group, category, and mask, as bodies validate contact with each other
+            let characterCollisionGroup = bodyProperties.CollisionGroup
+            let characterCollisionCategories = bodyProperties.CollisionCategories
+            let characterCollisionMask = bodyProperties.CollisionMask
+            character.add_OnContactValidate (CharacterVirtual.ContactValidateHandler (fun _ contact ->
+                let body2ID = contact.BodyB
+                lock physicsEngine.BodyContactLock $ fun () ->
+                    match physicsEngine.BodyUserData.TryGetValue body2ID with
+                    | (true, body2UserData) ->
+                        if  characterCollisionGroup <> 0 &&
+                            characterCollisionGroup = body2UserData.BodyCollisionGroup then
+                            characterCollisionGroup > 0
+                        else
+                            characterCollisionCategories &&& body2UserData.BodyCollisionMask <> 0UL &&
+                            characterCollisionMask &&& body2UserData.BodyCollisionCategories <> 0UL
+                    | (false, _) -> true))
+
+            // see dynamic bodies as moving only linearly so the character isn't carried by their spin, which otherwise feeds
+            // back into them as the character pushes them, as with a ball rolling underfoot
+            character.add_OnAdjustBodyVelocity (CharacterVirtual.AdjustBodyVelocityHandler (fun _ body2 _ angularVelocity ->
+                if body2.IsDynamic then angularVelocity <- v3Zero))
 
             // create character contact add events
             character.add_OnCharacterContactAdded (CharacterVirtual.CharacterContactAddedPersistedHandler (fun character contact _ ->
@@ -1015,7 +1000,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             use offsetComShapeSettings = new OffsetCenterOfMassShapeSettings (&offset, scShapeSettings)
 
             // create vehicle body, setting up body for disposal
-            let (bodyId, body) = JoltPhysicsEngine.createBodyNonCharacter mass objectLayer motionType offsetComShapeSettings bodyId bodyProperties physicsEngine
+            let (bodyId, body) = JoltPhysicsEngine.createBodyNonCharacter objectLayer motionType offsetComShapeSettings bodyId bodyProperties physicsEngine
             use body = body
             
             // create vehicle constraint
@@ -1181,6 +1166,29 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             JoltPhysicsEngine.destroyBody { BodyId = bodyId } physicsEngine)
             destroyBodiesMessage.BodyIds
 
+    static member private warnConstraintMotorless (constrain : TwoBodyConstraint) =
+        Log.warnOnce
+            ("Body joint motors are supported for hinge and slider constraints in JoltPhysicsEngine, as returned typed " +
+             "by their constructors (CreateConstraint returns them untyped), not for '" + scstring constrain.SubType + "'.")
+
+    static member private tryGetConstraintMotorState (constrain : TwoBodyConstraint) =
+        match constrain with
+        | :? HingeConstraint as hinge -> ValueSome hinge.MotorState
+        | :? SliderConstraint as slider -> ValueSome slider.MotorState
+        | _ -> ValueNone
+
+    static member private setConstraintMotorState motorState (constrain : TwoBodyConstraint) =
+        match constrain with
+        | :? HingeConstraint as hinge -> hinge.MotorState <- motorState
+        | :? SliderConstraint as slider -> slider.MotorState <- motorState
+        | _ -> JoltPhysicsEngine.warnConstraintMotorless constrain
+
+    static member private wakeConstraintBodies (constrain : TwoBodyConstraint) physicsEngine =
+        let mutable bodyID = constrain.Body1.ID
+        let mutable body2ID = constrain.Body2.ID
+        physicsEngine.PhysicsContext.BodyInterface.ActivateBody &bodyID
+        physicsEngine.PhysicsContext.BodyInterface.ActivateBody &body2ID
+
     static member private createBodyJointInternal bodyJointProperties bodyJointId physicsEngine =
 
         // track whether the joint is broken, a joint created unbroken being whole until it breaks
@@ -1196,10 +1204,13 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             let body2Id = bodyJointProperties.BodyJointTarget2
             match (physicsEngine.Bodies.TryGetValue bodyId, physicsEngine.Bodies.TryGetValue body2Id) with
             | ((true, bodyID), (true, body2ID)) ->
-                use lockMultiWrite = physicsEngine.PhysicsContext.BodyLockInterface.LockMultiWrite ([|bodyID; body2ID|].AsSpan ()) // NOTE: assuming that jolt needs write capabilities for these.
-                let body = lockMultiWrite.GetBody 0u
-                let body2 = lockMultiWrite.GetBody 1u
-                let constrain = bodyJoint.CreateBodyJoint body body2
+                let constrain =
+                    // NOTE: the lock is released before the bodies are woken and the constraint added below since those
+                    // go through the locking body interface, which would otherwise try to lock the bodies again.
+                    use lockMultiWrite = physicsEngine.PhysicsContext.BodyLockInterface.LockMultiWrite ([|bodyID; body2ID|].AsSpan ()) // NOTE: assuming that jolt needs write capabilities for these.
+                    let body = lockMultiWrite.GetBody 0u
+                    let body2 = lockMultiWrite.GetBody 1u
+                    bodyJoint.CreateBodyJoint body body2
                 constrain.Enabled <- bodyJointProperties.BodyJointEnabled && not bodyJointProperties.Broken
                 physicsEngine.PhysicsContext.BodyInterface.ActivateBody &bodyID // TODO: make sure we manually need to wake bodies acquiring constraints.
                 physicsEngine.PhysicsContext.BodyInterface.ActivateBody &body2ID // TODO: make sure we manually need to wake bodies acquiring constraints.
@@ -1208,6 +1219,10 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                     match bodyJointProperties.BreakingPointOpt with
                     | Some breakingPoint -> physicsEngine.BodyConstraintBreakingPoints.Add (bodyJointId, breakingPoint)
                     | None -> ()
+                    // a joint created driving its position has its spring enabled
+                    if JoltPhysicsEngine.tryGetConstraintMotorState constrain = ValueSome MotorState.Position
+                    then physicsEngine.BodyConstraintsSpringEnabled.Add bodyJointId |> ignore<bool>
+                    else physicsEngine.BodyConstraintsSpringEnabled.Remove bodyJointId |> ignore<bool>
                 else Log.warn ("Could not add body joint for '" + scstring bodyJointId + "'.")
             | _ -> ()
         | _ -> Log.warn ("Joint type '" + getCaseName bodyJointProperties.BodyJoint + "' not implemented for JoltPhysicsEngine.")
@@ -1229,7 +1244,60 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | (true, joint) ->
             physicsEngine.BodyConstraints.Remove bodyJointId |> ignore
             physicsEngine.BodyConstraintBreakingPoints.Remove bodyJointId |> ignore
+            physicsEngine.BodyConstraintsSpringEnabled.Remove bodyJointId |> ignore
             physicsEngine.PhysicsContext.RemoveConstraint joint
+        | (false, _) -> ()
+
+    static member private setBodyJointMotorEnabled (setBodyJointMotorEnabledMessage : SetBodyJointMotorEnabledMessage) physicsEngine =
+        // A joint's motor drives its velocity at its motor speed and its spring drives it toward its target angle, as
+        // Box2D's motor and spring do. Jolt drives either velocity or position, not both, so the motor takes
+        // precedence while enabled, the joint's spring (the position drive of its motor settings) resuming once the
+        // motor's disabled.
+        let bodyJointId = setBodyJointMotorEnabledMessage.BodyJointId
+        match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
+        | (true, constrain) ->
+            let motorState =
+                if setBodyJointMotorEnabledMessage.MotorEnabled then MotorState.Velocity
+                elif physicsEngine.BodyConstraintsSpringEnabled.Contains bodyJointId then MotorState.Position
+                else MotorState.Off
+            JoltPhysicsEngine.setConstraintMotorState motorState constrain
+            if setBodyJointMotorEnabledMessage.MotorEnabled then JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
+        | (false, _) -> ()
+
+    static member private setBodyJointMotorSpeed (setBodyJointMotorSpeedMessage : SetBodyJointMotorSpeedMessage) physicsEngine =
+        match physicsEngine.BodyConstraints.TryGetValue setBodyJointMotorSpeedMessage.BodyJointId with
+        | (true, constrain) ->
+            match constrain with
+            | :? HingeConstraint as hinge -> hinge.TargetAngularVelocity <- setBodyJointMotorSpeedMessage.MotorSpeed
+            | :? SliderConstraint as slider -> slider.TargetVelocity <- setBodyJointMotorSpeedMessage.MotorSpeed
+            | _ -> JoltPhysicsEngine.warnConstraintMotorless constrain
+            if setBodyJointMotorSpeedMessage.MotorSpeed <> 0.0f then JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
+        | (false, _) -> ()
+
+    static member private setBodyJointSpringEnabled (setBodyJointSpringEnabledMessage : SetBodyJointSpringEnabledMessage) physicsEngine =
+        let bodyJointId = setBodyJointSpringEnabledMessage.BodyJointId
+        match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
+        | (true, constrain) ->
+            match JoltPhysicsEngine.tryGetConstraintMotorState constrain with
+            | ValueSome motorState ->
+                let springEnabled = setBodyJointSpringEnabledMessage.SpringEnabled
+                if springEnabled
+                then physicsEngine.BodyConstraintsSpringEnabled.Add bodyJointId |> ignore<bool>
+                else physicsEngine.BodyConstraintsSpringEnabled.Remove bodyJointId |> ignore<bool>
+                if motorState <> MotorState.Velocity then // the motor takes precedence over the spring while enabled
+                    let motorState = if springEnabled then MotorState.Position else MotorState.Off
+                    JoltPhysicsEngine.setConstraintMotorState motorState constrain
+                if springEnabled then JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
+            | ValueNone -> JoltPhysicsEngine.warnConstraintMotorless constrain
+        | (false, _) -> ()
+
+    static member private setBodyJointTargetAngle (setBodyJointTargetAngleMessage : SetBodyJointTargetAngleMessage) physicsEngine =
+        match physicsEngine.BodyConstraints.TryGetValue setBodyJointTargetAngleMessage.BodyJointId with
+        | (true, constrain) ->
+            match constrain with
+            | :? HingeConstraint as hinge -> hinge.TargetAngle <- setBodyJointTargetAngleMessage.TargetAngle
+            | _ -> JoltPhysicsEngine.warnConstraintMotorless constrain
+            JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
         | (false, _) -> ()
 
     static member private destroyBodyJoint (destroyBodyJointMessage : DestroyBodyJointMessage) physicsEngine =
@@ -1264,6 +1332,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             let motionType = JoltPhysicsEngine.computeMotionType setBodyEnabledMessage.BodyEnabled bodyType
             physicsEngine.PhysicsContext.BodyInterface.SetObjectLayer (&bodyID, &objectLayer)
             physicsEngine.PhysicsContext.BodyInterface.SetMotionType (&bodyID, motionType, Activation.Activate)
+            match physicsEngine.Characters.TryGetValue setBodyEnabledMessage.BodyId with
+            | (true, character) when physicsEngine.BodyUserData[bodyID].BodyEnabled <> setBodyEnabledMessage.BodyEnabled ->
+                if setBodyEnabledMessage.BodyEnabled
+                then physicsEngine.CharacterVsCharacterCollision.Add character
+                else physicsEngine.CharacterVsCharacterCollision.Remove character
+            | (_, _) -> ()
             physicsEngine.BodyUserData[bodyID] <- { physicsEngine.BodyUserData[bodyID] with BodyEnabled = setBodyEnabledMessage.BodyEnabled }
         | ValueNone -> ()
 
@@ -1329,6 +1403,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                  WalkStairsStepForwardTest = characterProperties.StairStepForwardTest,
                  WalkStairsMinStepForward = characterProperties.StairStepForwardMin,
                  WalkStairsCosAngleForwardContact = characterProperties.StairCosAngleForwardContact)
+
         // compute the character's velocity as in Jolt's CharacterVirtualTest sample, where the character's vertical
         // velocity is absolute as is the sample's current vertical velocity while its horizontal velocity is that which
         // it desires relative to its ground as is the sample's desired velocity
@@ -1483,9 +1558,10 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | SetBodyVehicleRightInputMessage setBodyVehicleRightInputMessage -> JoltPhysicsEngine.setBodyVehicleRightInput setBodyVehicleRightInputMessage physicsEngine
         | SetBodyVehicleBrakeInputMessage setBodyVehicleBrakeInputMessage -> JoltPhysicsEngine.setBodyVehicleBrakeInput setBodyVehicleBrakeInputMessage physicsEngine
         | SetBodyVehicleHandBrakeInputMessage setBodyVehicleHandBrakeInputMessage -> JoltPhysicsEngine.setBodyVehicleHandBrakeInput setBodyVehicleHandBrakeInputMessage physicsEngine
-        | SetBodyJointMotorEnabledMessage _ -> () // no body joint motor enabled support
-        | SetBodyJointMotorSpeedMessage _ -> () // no body joint motor speed support
-        | SetBodyJointTargetAngleMessage _ -> () // no body joint target angle support
+        | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> JoltPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
+        | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> JoltPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointSpringEnabledMessage setBodyJointSpringEnabledMessage -> JoltPhysicsEngine.setBodyJointSpringEnabled setBodyJointSpringEnabledMessage physicsEngine
+        | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> JoltPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> JoltPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine
         | ApplyBodyAngularImpulseMessage applyBodyAngularImpulseMessage -> JoltPhysicsEngine.applyBodyAngularImpulse applyBodyAngularImpulseMessage physicsEngine
         | ApplyBodyForceMessage applyBodyForceMessage -> JoltPhysicsEngine.applyBodyForce applyBodyForceMessage physicsEngine
@@ -1724,6 +1800,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
           BodyConstraintBreakingPoints = dictPlus HashIdentity.Structural []
           BodyConstraints = dictPlus HashIdentity.Structural []
           BodyConstraintsBroken = hashSetPlus HashIdentity.Structural []
+          BodyConstraintsSpringEnabled = hashSetPlus HashIdentity.Structural []
           IntegrationMessages = List () }
 
     interface PhysicsEngine with
@@ -1900,11 +1977,25 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         member physicsEngine.GetBodyJointBroken bodyJointId =
             physicsEngine.BodyConstraintsBroken.Contains bodyJointId
 
-        member physicsEngine.GetBodyJointMotorSpeed _ =
-            0.0f // no body joint motor speed support
+        member physicsEngine.GetBodyJointMotorSpeed bodyJointId =
+            match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
+            | (true, constrain) ->
+                match constrain with
+                | :? HingeConstraint as hinge -> hinge.TargetAngularVelocity
+                | :? SliderConstraint as slider -> slider.TargetVelocity
+                | _ -> 0.0f
+            | (false, _) -> 0.0f
 
-        member physicsEngine.GetBodyJointTargetAngle _ =
-            0.0f // no body joint target angle support
+        member physicsEngine.GetBodyJointSpringEnabled bodyJointId =
+            physicsEngine.BodyConstraintsSpringEnabled.Contains bodyJointId
+
+        member physicsEngine.GetBodyJointTargetAngle bodyJointId =
+            match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
+            | (true, constrain) ->
+                match constrain with
+                | :? HingeConstraint as hinge -> hinge.TargetAngle
+                | _ -> 0.0f
+            | (false, _) -> 0.0f
 
         member physicsEngine.GetFluidEmitterExists _ =
             false // no fluid emitter support
@@ -2170,6 +2261,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             physicsEngine.BodyConstraintBreakingPoints.Clear ()
             physicsEngine.BodyConstraints.Clear ()
             physicsEngine.BodyConstraintsBroken.Clear ()
+            physicsEngine.BodyConstraintsSpringEnabled.Clear ()
 
             // clear vehicle step listeners and constraints
             for vehicleConstraint in physicsEngine.VehicleConstraints.Values do

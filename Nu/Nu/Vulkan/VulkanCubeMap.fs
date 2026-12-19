@@ -86,10 +86,12 @@ module CubeMap =
                             | Some textureInternal -> textureInternal
                             | None ->
                                 TextureInternal.create
-                                    MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
+                                    faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     Uncompressed.ImageFormat Uncompressed.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.uploadArray metadata 0 i bytes thread textureInternal context
+                    | TextureDataMipmap (metadata, _, _, _) when metadata.TextureDepth > 1 ->
+                        errorOpt <- Some ("Could not use 3d texture '" + faceFilePath + "' as a cube map face.")
                     | TextureDataMipmap (metadata, compressed, bytes, _) ->
                         let textureInternal =
                             match textureInternalOpt with
@@ -97,7 +99,7 @@ module CubeMap =
                             | None ->
                                 let compression = if compressed then ColorCompression else Uncompressed
                                 TextureInternal.create
-                                    MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
+                                    faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     compression.ImageFormat compression.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.uploadArray metadata 0 i bytes thread textureInternal context
@@ -108,7 +110,7 @@ module CubeMap =
                             | Some textureInternal -> textureInternal
                             | None ->
                                 TextureInternal.create
-                                    MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
+                                    faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     Uncompressed.ImageFormat Uncompressed.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.upload metadata 0 i bytesPtr thread textureInternal context
@@ -201,8 +203,8 @@ module CubeMap =
             if renderable then
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory vertexData context
-                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory indexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Cube Map Geometry From Mesh Vertex Buffer" vertexData context
+                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Cube Map Geometry From Mesh Index Buffer" indexData context
 
                 // fin
                 ([||], vertexBuffer, indexBuffer)
@@ -247,7 +249,7 @@ module CubeMap =
     let createCubeMapPipeline shaderPath colorAttachmentFormat (context : VulkanContext) =
 
         // create eye buffer
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
+        let eyeUniform = VulkanBuffer.create "Cube Map Eye Uniform" Uniform sizeof<Eye3dStruct> context
 
         // create pipeline
         let pipeline =
@@ -283,7 +285,6 @@ module CubeMap =
         (colorAttachment : VkImageView)
         (pipeline : CubeMapPipeline)
         (getCommandBuffer : unit -> VkCommandBuffer)
-        (advanceCommandBufferWhenNeeded : unit -> unit)
         (context : VulkanContext) =
 
         // compute matrices
@@ -313,7 +314,7 @@ module CubeMap =
             let commandBuffer = getCommandBuffer ()
             let mutable renderArea = VkRect2D (0, 0, uint resolution, uint resolution)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment|] None renderArea LoadAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment|] None renderArea LoadAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (commandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (commandBuffer, 0u, 1u, &&vkViewport)
@@ -344,9 +345,6 @@ module CubeMap =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer when needed
-            advanceCommandBufferWhenNeeded ()
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")

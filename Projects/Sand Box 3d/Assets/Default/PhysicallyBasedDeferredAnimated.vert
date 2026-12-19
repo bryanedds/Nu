@@ -1,6 +1,7 @@
 #version 450 core
 
 const int TEX_COORDS_OFFSET_VERTS = 6;
+const int MORPH_TARGETS_ACTIVE_MAX = 8;
 const int BONES_MAX = 128;
 const int BONES_INFLUENCE_MAX = 4;
 
@@ -32,13 +33,29 @@ struct Eye3dStruct
     mat4 viewProjection;
 };
 
+struct MorphTargetStruct
+{
+    int target;
+    float weight;
+};
+
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 
+layout(set = 1, binding = 9) uniform texture2D sharedImage0Texture;
+layout(set = 1, binding = 10) uniform texture2D sharedImage1Texture;
+layout(set = 1, binding = 11) uniform texture2D sharedImage2Texture;
 layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
 layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
 layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
 
-layout(set = 2, binding = 0) uniform BonesUniform { mat4 bones[BONES_MAX]; };
+layout(set = 2, binding = 0) readonly buffer MorphTargetOffsetsBuffer { vec4 morphTargetOffsets[]; };
+layout(set = 2, binding = 1) uniform MorphTargetsUniform
+{
+    int morphTargetCount;
+    int morphTargetActiveCount;
+    MorphTargetStruct morphTargetsActive[MORPH_TARGETS_ACTIVE_MAX];
+};
+layout(set = 2, binding = 2) uniform BonesUniform { mat4 bones[BONES_MAX]; };
 
 layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 3, binding = 1) uniform sampler filteredSampler;
@@ -62,8 +79,7 @@ layout(location = 14) in vec4 albedo;
 layout(location = 15) in vec4 material;
 layout(location = 16) in vec4 material2;
 layout(location = 17) in vec4 subsurfacePlus;
-layout(location = 18) in vec4 clearCoatPlus; // NOTE: z and w are reserved for additional engine parameters.
-layout(location = 19) in vec4 reservedSettings;
+layout(location = 18) in vec4 sharedSettings[2];
 layout(location = 20) in vec4 userDefinedSettings[2];
 
 layout(location = 0) out vec4 positionOut;
@@ -74,11 +90,25 @@ layout(location = 4) flat out vec4 albedoOut;
 layout(location = 5) flat out vec4 materialOut;
 layout(location = 6) flat out vec4 material2Out;
 layout(location = 7) flat out vec4 subsurfacePlusOut;
-layout(location = 8) flat out vec4 clearCoatPlusOut;
-layout(location = 9) flat out vec4 userDefinedSettingsOut[2];
+layout(location = 8) flat out vec4 sharedSettingsOut[2];
+layout(location = 10) flat out vec4 userDefinedSettingsOut[2];
 
 void main()
 {
+    // offset the vertex toward its active morph targets, before skinning since morph targets are authored in the bind
+    // pose
+    vec3 positionMorphed = position;
+    vec3 normalMorphed = normal;
+    vec3 tangentMorphed = tangent;
+    for (int i = 0; i < morphTargetActiveCount; ++i)
+    {
+        int offsetIndex = (gl_VertexIndex * morphTargetCount + morphTargetsActive[i].target) * 3;
+        float weight = morphTargetsActive[i].weight;
+        positionMorphed += morphTargetOffsets[offsetIndex].xyz * weight;
+        normalMorphed += morphTargetOffsets[offsetIndex + 1].xyz * weight;
+        tangentMorphed += morphTargetOffsets[offsetIndex + 2].xyz * weight;
+    }
+
     // compute blended bone influences
     mat4 boneBlended = mat4(0.0);
     for (int i = 0; i < BONES_INFLUENCE_MAX; ++i)
@@ -88,9 +118,9 @@ void main()
     }
 
     // compute blended position and normal
-    vec4 positionBlended = boneBlended * vec4(position, 1.0);
-    vec4 normalBlended = boneBlended * vec4(normal, 0.0);
-    vec4 tangentBlended = boneBlended * vec4(tangent, 0.0);
+    vec4 positionBlended = boneBlended * vec4(positionMorphed, 1.0);
+    vec4 normalBlended = boneBlended * vec4(normalMorphed, 0.0);
+    vec4 tangentBlended = boneBlended * vec4(tangentMorphed, 0.0);
 
     // compute remaining values
     positionOut = model * positionBlended;
@@ -105,7 +135,7 @@ void main()
     materialOut = material;
     material2Out = material2;
     subsurfacePlusOut = subsurfacePlus;
-    clearCoatPlusOut = clearCoatPlus;
+    sharedSettingsOut = sharedSettings;
     userDefinedSettingsOut = userDefinedSettings;
     gl_Position = eye.viewProjection * positionOut;
 }

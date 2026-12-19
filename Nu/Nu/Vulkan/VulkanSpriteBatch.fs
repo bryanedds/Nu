@@ -94,8 +94,8 @@ module SpriteBatch =
     let private createSpriteBatchPipeline shaderPath resolveTextureFormat (context : VulkanContext) =
 
         // create uniforms
-        let spritesUniform = VulkanBuffer.create Uniform (Constants.Render.SpriteBatchSize * sizeof<SpriteStruct>) context
-        let viewProjectionUniform = VulkanBuffer.create Uniform sizeof<ViewProjectionStruct> context
+        let spritesUniform = VulkanBuffer.create "Sprite Batch Sprites Uniform" Uniform (Constants.Render.SpriteBatchSize * sizeof<SpriteStruct>) context
+        let viewProjectionUniform = VulkanBuffer.create "Sprite Batch View Projection Uniform" Uniform sizeof<ViewProjectionStruct> context
         
         // create sprite batch pipeline
         let pipeline =
@@ -123,7 +123,7 @@ module SpriteBatch =
         let pipeline = createSpriteBatchPipeline shaderPath resolveTextureFormat context
         match env.Pipelines.TryGetValue pipelineName with
         | (true, (_, _, pipeline)) ->
-            ConcurrentCommandQueue.waitIdle context.RenderQueue // pipeline may still be in use by previous frame
+            ConcurrentCommandQueue.waitIdle context.RenderQueue // pipeline may still be in use by frames in flight
             Pipeline.destroy pipeline context
         | (false, _) -> ()
         env.Pipelines[pipelineName] <- pipeline
@@ -213,7 +213,7 @@ module SpriteBatch =
                         Pipeline.writeDescriptorSampler 0 0 sampler vkSet
 
                     // set up render
-                    Hl.withRenderingInfo [|resolveTexture.ImageView|] None renderArea LoadAttachments $ fun renderingInfo ->
+                    Hl.withRenderingInfo [|resolveTexture.ImageView|] None renderArea LoadAttachments true $ fun renderingInfo ->
                         let mutable renderingInfo = renderingInfo
                         DeviceApi.vkCmdBeginRendering (env.VulkanContext.RenderCommandBuffer, &&renderingInfo)
                     DeviceApi.vkCmdSetViewport (env.VulkanContext.RenderCommandBuffer, 0u, 1u, &&vkViewport)
@@ -238,9 +238,6 @@ module SpriteBatch =
 
                     // advance pipeline
                     Pipeline.advance pipeline
-
-                    // advance rendering command buffer
-                    VulkanContext.advanceRenderCommandBuffer env.VulkanContext
 
                 // abort
                 | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")

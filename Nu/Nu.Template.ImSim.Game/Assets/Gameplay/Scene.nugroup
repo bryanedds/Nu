@@ -10,7 +10,7 @@
    []]
   [Light3dDispatcher
    [[LightCutoff 8]
-    [LightType [DirectionalLight 0]]
+    [LightType [PointLight]]
     [Name Light3d]
     [Position [0 2.5 0]]
     [Presence Omnipresent]]

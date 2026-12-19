@@ -53,7 +53,7 @@ layout(location = 8) flat in vec4 material2;
 layout(location = 9) flat in vec4 userDefinedSettings[2];
 
 layout(location = 0) out float depthOut;
-layout(location = 1) out vec3 albedoOut;
+layout(location = 1) out vec4 albedoPlusOut;
 layout(location = 2) out vec4 materialOut;
 layout(location = 3) out vec4 normalPlusOut;
 layout(location = 4) out vec4 subdermalPlusOut;
@@ -113,9 +113,9 @@ void main()
     float roughnessPerceptualSquared = clamp(roughnessPerceptual * roughnessPerceptual + roughnessKernal, 0.0, 1.0);
     roughness = sqrt(sqrt(roughnessPerceptualSquared));
 
-    // populate remaining outputs
+    // populate remaining outputs, marking whether the surface accepts snow cover (only static surfaces do)
     depthOut = -(eye.view * position).z;
-    albedoOut = vec3(userDefinedSettings[0][0]) - pow(albedoBlend.rgb, vec3(GAMMA)) * tint * albedo.rgb;
+    albedoPlusOut = vec4(vec3(userDefinedSettings[0][0]) - pow(albedoBlend.rgb, vec3(GAMMA)) * tint * albedo.rgb, material2.z);
     materialOut = vec4(roughness * material.g, 0.0, ambientOcclusionBlend * material.b, 0.0);
     subdermalPlusOut = vec4(0.0);
     scatterPlusOut = vec4(0.0);

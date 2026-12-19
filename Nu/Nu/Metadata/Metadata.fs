@@ -52,19 +52,21 @@ module Metadata =
             let platform = Environment.OSVersion.Platform
             let fileExtension = PathF.GetExtensionLower filePath
             if fileExtension = ".dds" then
-                let ddsHeader = Array.zeroCreate<byte> 20
+                let ddsHeader = Array.zeroCreate<byte> 28
                 use fileStream = new FileStream (filePath, FileMode.Open, FileAccess.Read, FileShare.Read)
                 fileStream.ReadExactly ddsHeader
                 let height = BinaryPrimitives.ReadUInt32LittleEndian (ddsHeader.AsSpan (12, 4))
                 let width = BinaryPrimitives.ReadUInt32LittleEndian (ddsHeader.AsSpan (16, 4))
-                Some (TextureMetadata.make (int width) (int height))
+                let depth = if Hl.inferTexture3d filePath then max 1 (int (BinaryPrimitives.ReadUInt32LittleEndian (ddsHeader.AsSpan (24, 4)))) else 1
+                Some (TextureMetadata.make3d (int width) (int height) depth)
             elif fileExtension = ".ktx" then
-                let ktxHeader = Array.zeroCreate<byte> 44
+                let ktxHeader = Array.zeroCreate<byte> 48
                 use fileStream = new FileStream (filePath, FileMode.Open, FileAccess.Read, FileShare.Read)
                 fileStream.ReadExactly ktxHeader
                 let width = BinaryPrimitives.ReadUInt32LittleEndian (ktxHeader.AsSpan (36, 4))
                 let height = BinaryPrimitives.ReadUInt32LittleEndian (ktxHeader.AsSpan (40, 4))
-                Some (TextureMetadata.make (int width) (int height))
+                let depth = if Hl.inferTexture3d filePath then max 1 (int (BinaryPrimitives.ReadUInt32LittleEndian (ktxHeader.AsSpan (44, 4)))) else 1
+                Some (TextureMetadata.make3d (int width) (int height) depth)
             elif fileExtension = ".tga" then
                 let ddsHeader = Array.zeroCreate<byte> 16
                 use fileStream = new FileStream (filePath, FileMode.Open, FileAccess.Read, FileShare.Read)
@@ -173,13 +175,13 @@ module Metadata =
                 |> Array.definitize
                 |> Map.ofArray
                 |> Array.ofSeq
-                |> fun assets -> ConcurrentDictionary (-1, assets, HashIdentity.Structural)
+                |> fun assets -> ConcurrentDictionary (-1, assets, StringComparer.Ordinal)
             package
 
         // log error and return empty dictionary
         | Left error ->
             Log.info ("Could not load asset metadata for package '" + packageName + "' due to: " + error)
-            ConcurrentDictionary (-1, Seq.empty, HashIdentity.Structural)
+            ConcurrentDictionary (-1, Seq.empty, StringComparer.Ordinal)
 
     /// Attempt to load the given metadata package.
     /// Thread-safe.
@@ -201,8 +203,9 @@ module Metadata =
     /// Thread-safe.
     let reloadMetadata () =
 
-        // reload outdated metadata from collected package
+        // reload outdated metadata from collected package, keeping the reloaded asset graph for packages loaded later
         let assetGraph = AssetGraph.makeFromFileOpt Assets.Global.AssetGraphFilePath
+        AssetGraphOpt <- Some assetGraph
         for packageEntry in assetGraph.PackageDescriptors do
             let metadataPackageName = packageEntry.Key
             match MetadataPackagesLoaded.TryGetValue metadataPackageName with
@@ -262,7 +265,7 @@ module Metadata =
             match AssetGraphOpt with
             | Some assetGraph ->
                 if assetGraph.PackageDescriptors.ContainsKey assetTag.PackageName then
-                    Log.info ("Loading Metadata package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+                    Log.infoOnce ("Loading Metadata package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
                     let package = tryGenerateMetadataPackage assetTag.PackageName assetGraph
                     MetadataPackagesLoaded.TryAdd (assetTag.PackageName, package) |> ignore<bool>
                     ValueSome package
@@ -321,11 +324,11 @@ module Metadata =
     let getTextureMetadata image =
         ValueOption.get (tryGetTextureMetadata image)
 
-    /// Attempt to get the texture size of the given image.
+    /// Attempt to get the texture size of the given image, its depth being 1 for all but 3d textures.
     /// Thread-safe.
     let tryGetTextureSize (image : Image AssetTag) =
         match tryGetTextureMetadata image with
-        | ValueSome metadata -> ValueSome (v2i metadata.TextureWidth metadata.TextureHeight)
+        | ValueSome metadata -> ValueSome (v3i metadata.TextureWidth metadata.TextureHeight metadata.TextureDepth)
         | ValueNone -> ValueNone
 
     /// Forcibly get the texture size of the given image (throwing on failure).
@@ -333,11 +336,11 @@ module Metadata =
     let getTextureSize image =
         ValueOption.get (tryGetTextureSize image)
 
-    /// Attempt to get the texture size of the given image.
+    /// Attempt to get the texture size of the given image, its depth being 1 for all but 3d textures.
     /// Thread-safe.
     let tryGetTextureSizeF image =
         match tryGetTextureSize image with
-        | ValueSome size -> ValueSome (v2 (single size.X) (single size.Y))
+        | ValueSome size -> ValueSome size.V3
         | ValueNone -> ValueNone
 
     /// Forcibly get the texture size of the given image (throwing on failure).
@@ -639,7 +642,9 @@ module Metadata =
         | ValueNone -> ValueNone
 
     /// Thread-safe.
-    let private tryGetModelClearCoatImage materialIndex model =
+    let private tryGetModelSharedImage0 materialIndex model =
+
+        // NOTE: currently just looks for clear coat, but could be used for other shared images in the future.
         match tryGetModelMetadata model with
         | ValueSome modelMetadata ->
             match modelMetadata.SceneOpt with
@@ -662,7 +667,9 @@ module Metadata =
         | ValueNone -> ValueNone
 
     /// Thread-safe.
-    let private tryGetModelClearCoatRoughnessImage materialIndex model =
+    let private tryGetModelSharedImage1 materialIndex model =
+
+        // NOTE: currently just looks for clear coat roughness, but could be used for other shared images in the future.
         match tryGetModelMetadata model with
         | ValueSome modelMetadata ->
             match modelMetadata.SceneOpt with
@@ -685,7 +692,9 @@ module Metadata =
         | ValueNone -> ValueNone
 
     /// Thread-safe.
-    let private tryGetModelClearCoatNormalImage materialIndex model =
+    let private tryGetModelSharedImage2 materialIndex model =
+
+        // NOTE: currently just looks for clear coat normal, but could be used for other shared images in the future.
         match tryGetModelMetadata model with
         | ValueSome modelMetadata ->
             match modelMetadata.SceneOpt with
@@ -917,20 +926,20 @@ module Metadata =
     let tryGetStaticModelFinenessImage materialIndex (staticModel : StaticModel AssetTag) =
         tryGetModelFinenessImage materialIndex staticModel
 
-    /// Attempt to get the clear coat asset for the given material index and static model.
+    /// Attempt to get the shared image 0 asset for the given material index and static model.
     /// Thread-safe.
-    let tryGetStaticModelClearCoatImage materialIndex (staticModel : StaticModel AssetTag) =
-        tryGetModelClearCoatImage materialIndex staticModel
+    let tryGetStaticModelSharedImage0 materialIndex (staticModel : StaticModel AssetTag) =
+        tryGetModelSharedImage0 materialIndex staticModel
 
-    /// Attempt to get the clear coat roughness asset for the given material index and static model.
+    /// Attempt to get the shared image 1 asset for the given material index and static model.
     /// Thread-safe.
-    let tryGetStaticModelClearCoatRoughnessImage materialIndex (staticModel : StaticModel AssetTag) =
-        tryGetModelClearCoatRoughnessImage materialIndex staticModel
+    let tryGetStaticModelSharedImage1 materialIndex (staticModel : StaticModel AssetTag) =
+        tryGetModelSharedImage1 materialIndex staticModel
 
-    /// Attempt to get the clear coat normal asset for the given material index and static model.
+    /// Attempt to get the shared image 2 asset for the given material index and static model.
     /// Thread-safe.
-    let tryGetStaticModelClearCoatNormalImage materialIndex (staticModel : StaticModel AssetTag) =
-        tryGetModelClearCoatNormalImage materialIndex staticModel
+    let tryGetStaticModelSharedImage2 materialIndex (staticModel : StaticModel AssetTag) =
+        tryGetModelSharedImage2 materialIndex staticModel
 
     /// Attempt to get the user-defined image 0 asset for the given material index and static model.
     /// Thread-safe.
@@ -1044,20 +1053,20 @@ module Metadata =
     let tryGetAnimatedModelScatterImage materialIndex (animatedModel : AnimatedModel AssetTag) =
         tryGetModelScatterImage materialIndex animatedModel
 
-    /// Attempt to get the clear coat asset for the given material index and animated model.
+    /// Attempt to get the shared image 0 asset for the given material index and animated model.
     /// Thread-safe.
-    let tryGetAnimatedModelClearCoatImage materialIndex (animatedModel : AnimatedModel AssetTag) =
-        tryGetModelClearCoatImage materialIndex animatedModel
+    let tryGetAnimatedModelSharedImage0 materialIndex (animatedModel : AnimatedModel AssetTag) =
+        tryGetModelSharedImage0 materialIndex animatedModel
 
-    /// Attempt to get the clear coat roughness asset for the given material index and animated model.
+    /// Attempt to get the shared image 1 asset for the given material index and animated model.
     /// Thread-safe.
-    let tryGetAnimatedModelClearCoatRoughnessImage materialIndex (animatedModel : AnimatedModel AssetTag) =
-        tryGetModelClearCoatRoughnessImage materialIndex animatedModel
+    let tryGetAnimatedModelSharedImage1 materialIndex (animatedModel : AnimatedModel AssetTag) =
+        tryGetModelSharedImage1 materialIndex animatedModel
 
-    /// Attempt to get the clear coat normal asset for the given material index and animated model.
+    /// Attempt to get the shared image 2 asset for the given material index and animated model.
     /// Thread-safe.
-    let tryGetAnimatedModelClearCoatNormalImage materialIndex (animatedModel : AnimatedModel AssetTag) =
-        tryGetModelClearCoatNormalImage materialIndex animatedModel
+    let tryGetAnimatedModelSharedImage2 materialIndex (animatedModel : AnimatedModel AssetTag) =
+        tryGetModelSharedImage2 materialIndex animatedModel
 
     /// Attempt to get the user-defined image 0 asset for the given material index and animated model.
     /// Thread-safe.

@@ -508,59 +508,39 @@ namespace System.Numerics
         }
 
         /// <summary>
-        /// Convert euler angles in [roll, pitch, yaw] to a quaternion.
-        /// Sourced from - https://en.wikipedia.org/wiki/Conversion_between_quaternions_and_Euler_angles
+        /// Convert euler angles in radians about [x, y, z] to a quaternion, rotating about z (roll), then x (pitch), then
+        /// y (yaw) so that the yaw about the up axis applies last, as in <see cref="Quaternion.CreateFromYawPitchRoll"/>.
         /// </summary>
-        public static Quaternion RollPitchYaw(in this Vector3 angles)
+        public static Quaternion YawPitchRoll(in this Vector3 angles)
         {
-            var roll = angles.X;
-            var pitch = angles.Y;
-            var yaw = angles.Z;
-
-            // Abbreviations for the various angular functions
-            var cy = System.MathF.Cos(yaw * 0.5f);
-            var sy = System.MathF.Sin(yaw * 0.5f);
-            var cp = System.MathF.Cos(pitch * 0.5f);
-            var sp = System.MathF.Sin(pitch * 0.5f);
-            var cr = System.MathF.Cos(roll * 0.5f);
-            var sr = System.MathF.Sin(roll * 0.5f);
-
-            Quaternion q;
-            q.W = cr * cp * cy + sr * sp * sy;
-            q.X = sr * cp * cy - cr * sp * sy;
-            q.Y = cr * sp * cy + sr * cp * sy;
-            q.Z = cr * cp * sy - sr * sp * cy;
-
-            return q;
+            return Quaternion.CreateFromYawPitchRoll(angles.Y, angles.X, angles.Z);
         }
 
         /// <summary>
-        /// Convert a quaternion to euler angles in [roll, pitch, yaw].
-        /// Sourced from - https://en.wikipedia.org/wiki/Conversion_between_quaternions_and_Euler_angles
-        /// NOTE: because this use double-precision calculation, it might be slower than it needs be.
-        /// TODO: consider using MathF instead once we upgrade to .NET 5.
+        /// Convert a quaternion to euler angles in radians about [x, y, z], the inverse of
+        /// <see cref="YawPitchRoll(in Vector3)"/>. The pitch about x is in [-pi/2, pi/2], the yaw about y and the roll
+        /// about z in [-pi, pi], with the roll taken as zero when the pitch is straight up or down.
         /// </summary>
-        public static Vector3 RollPitchYaw(in this Quaternion rotation)
+        public static Vector3 YawPitchRoll(in this Quaternion rotation)
         {
             Vector3 angles;
-
-            // roll (x-axis rotation)
-            var sinr_cosp = 2.0f * (rotation.W * rotation.X + rotation.Y * rotation.Z);
-            var cosr_cosp = 1.0f - 2.0f * (rotation.X * rotation.X + rotation.Y * rotation.Y);
-            angles.X = (float)System.Math.Atan2(sinr_cosp, cosr_cosp);
-
-            // pitch (y-axis rotation)
-            double sinp = 2.0f * (rotation.W * rotation.Y - rotation.Z * rotation.X);
-            if (System.Math.Abs(sinp) >= 1.0f)
-                angles.Y = (float)System.Numerics.Math.CopySign(System.Math.PI / 2.0f, sinp); // use 90 degrees if out of range
+            var x = rotation.X;
+            var y = rotation.Y;
+            var z = rotation.Z;
+            var w = rotation.W;
+            var sinPitch = 2.0f * (w * x - y * z);
+            if (System.MathF.Abs(sinPitch) >= 0.9999999f)
+            {
+                angles.X = System.MathF.CopySign(System.MathF.PI * 0.5f, sinPitch);
+                angles.Y = System.MathF.Atan2(-2.0f * (x * z - w * y), 1.0f - 2.0f * (y * y + z * z));
+                angles.Z = 0.0f;
+            }
             else
-                angles.Y = (float)System.Math.Asin(sinp);
-
-            // yaw (z-axis rotation)
-            double siny_cosp = 2.0f * (rotation.W * rotation.Z + rotation.X * rotation.Y);
-            double cosy_cosp = 1.0f - 2.0f * (rotation.Y * rotation.Y + rotation.Z * rotation.Z);
-            angles.Z = (float)System.Math.Atan2(siny_cosp, cosy_cosp);
-
+            {
+                angles.X = System.MathF.Asin(sinPitch);
+                angles.Y = System.MathF.Atan2(2.0f * (x * z + w * y), 1.0f - 2.0f * (x * x + y * y));
+                angles.Z = System.MathF.Atan2(2.0f * (x * y + w * z), 1.0f - 2.0f * (x * x + z * z));
+            }
             return angles;
         }
 

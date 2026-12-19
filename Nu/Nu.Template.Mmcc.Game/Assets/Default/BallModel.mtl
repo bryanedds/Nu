@@ -1,11 +1,7 @@
-# Blender MTL File: 'None'
-# Material Count: 1
-
 newmtl Material
-Kd 1.000000 1.000000 1.000000
-Pm 1.000000 0.000000 0.000000
-Pr 1.000000
-Ka 1.000000 0.000000 0.000000
-map_Kd StaticModelAlbedo.tif
-map_Pm StaticModelMetallic.tif
-map_Pr StaticModelRoughness.tif
+Ns 64
+Ka 1 1 1
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+d 1
+illum 2

@@ -13,7 +13,7 @@ open Nu.Tests
 
 /// A facet whose event handler is found by name.
 type NamedHandlerTestFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let handleTestEvent (evt : Event<int, Entity>) (_ : World) =
         NamedHandlerTestFacet.Handled <- NamedHandlerTestFacet.Handled + evt.Data
@@ -24,7 +24,7 @@ type NamedHandlerTestFacet () =
 
 /// An entity dispatcher whose event handlers are found by name.
 type NamedHandlerTestDispatcher () =
-    inherit Entity2dDispatcher (false, false, false)
+    inherit Entity2dDispatcher (false)
 
     static let handleTestEvent (evt : Event<int, Entity>) (_ : World) =
         NamedHandlerTestDispatcher.Handled <- NamedHandlerTestDispatcher.Handled + evt.Data
@@ -46,7 +46,7 @@ type NamedHandlerTestDerivedDispatcher () =
 
 /// An entity dispatcher with a same-named event handler that does something different.
 type NamedHandlerTestOtherDispatcher () =
-    inherit Entity2dDispatcher (false, false, false)
+    inherit Entity2dDispatcher (false)
 
     static let handleTestEvent (evt : Event<int, Entity>) (_ : World) =
         NamedHandlerTestDispatcher.Handled <- NamedHandlerTestDispatcher.Handled + evt.Data * 10

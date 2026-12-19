@@ -40,15 +40,17 @@ module Configure =
                 | nameof Constants.Render.FarPlaneDistanceInterior -> Constants.Render.FarPlaneDistanceInterior <- scvalue value
                 | nameof Constants.Render.NearPlaneDistanceExterior -> Constants.Render.NearPlaneDistanceExterior <- scvalue value
                 | nameof Constants.Render.FarPlaneDistanceExterior -> Constants.Render.FarPlaneDistanceExterior <- scvalue value
-                | nameof Constants.Render.NearPlaneDistanceImposter -> Constants.Render.NearPlaneDistanceImposter <- scvalue value
-                | nameof Constants.Render.FarPlaneDistanceImposter -> Constants.Render.FarPlaneDistanceImposter <- scvalue value
                 | nameof Constants.Render.DisplayVirtualResolution -> Constants.Render.DisplayVirtualResolution <- scvalue value
                 | nameof Constants.Render.TextureAnisotropyMax -> Constants.Render.TextureAnisotropyMax <- scvalue value
                 | nameof Constants.Render.TextureMinimalMipmapIndex -> Constants.Render.TextureMinimalMipmapIndex <- scvalue value
                 | nameof Constants.Render.ShadowVirtualResolution -> Constants.Render.ShadowVirtualResolution <- scvalue value
                 | nameof Constants.Render.ShadowDisplayScalarMax -> Constants.Render.ShadowDisplayScalarMax <- scvalue value
                 | nameof Constants.Render.ShadowCascadeSplitLambda -> Constants.Render.ShadowCascadeSplitLambda <- scvalue value
+                | nameof Constants.Render.ShadowVistaResolution -> Constants.Render.ShadowVistaResolution <- scvalue value
                 | nameof Constants.Render.SsaoResolutionDivisor -> Constants.Render.SsaoResolutionDivisor <- scvalue value
+                | nameof Constants.Render.SsgiResolutionDivisor -> Constants.Render.SsgiResolutionDivisor <- scvalue value
+                | nameof Constants.Render.AtmosphereCloudResolutionDivisor -> Constants.Render.AtmosphereCloudResolutionDivisor <- scvalue value
+                | nameof Constants.Render.ObstructionResolution -> Constants.Render.ObstructionResolution <- scvalue value
                 | nameof Constants.Render.StubRenderer3d -> Constants.Render.StubRenderer3d <- scvalue value
                 | nameof Constants.Audio.MasterAudioVolumeDefault -> Constants.Audio.MasterAudioVolumeDefault <- scvalue value
                 | nameof Constants.Audio.MasterSoundVolumeDefault -> Constants.Audio.MasterSoundVolumeDefault <- scvalue value
@@ -69,7 +71,7 @@ module Configure =
                 | nameof Globals.Render.ShadowScalar -> Globals.Render.ShadowScalar <- scvalue value
                 | _ -> ()
             Constants.Render.NearPlaneDistanceOmnipresent <- Constants.Render.NearPlaneDistanceInterior
-            Constants.Render.FarPlaneDistanceOmnipresent <- Constants.Render.FarPlaneDistanceImposter
+            Constants.Render.FarPlaneDistanceOmnipresent <- Constants.Render.FarPlaneDistanceExterior
         with
         | :? ConfigurationErrorsException ->
             Log.info ("Configuration value override failed due to: Could not find App.config file for " + exeFilePath + ".")

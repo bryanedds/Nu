@@ -19,5 +19,6 @@ layout(location = 0) out vec3 texCoordsOut;
 void main()
 {
     texCoordsOut = position;
-    gl_Position = (eye.viewProjection * vec4(position, 1.0)).xyww;
+    vec4 positionClip = eye.viewProjection * vec4(position, 1.0);
+    gl_Position = vec4(positionClip.xy, 0.0, positionClip.w); // on the far plane, which reversed depth puts at 0
 }

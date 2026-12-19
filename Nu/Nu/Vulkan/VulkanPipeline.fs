@@ -22,6 +22,8 @@ type VulkanBlend =
     | VulkanAdditive
     | VulkanSummation
     | VulkanOverwrite
+    | VulkanTransmissive // adds the source to the destination scaled by the source alpha, keeping the destination alpha
+    | VulkanOverlay // blends the source over the destination by the source alpha, keeping the destination alpha
     | VulkanImGui
 
     /// Make blend attachment.
@@ -49,6 +51,16 @@ type VulkanBlend =
                 (Some
                     (VkBlendFactor.One, VkBlendFactor.Zero,
                      VkBlendFactor.One, VkBlendFactor.Zero))
+        | VulkanTransmissive ->
+            Hl.makeBlendAttachment
+                (Some
+                    (VkBlendFactor.One, VkBlendFactor.SrcAlpha,
+                     VkBlendFactor.Zero, VkBlendFactor.One))
+        | VulkanOverlay ->
+            Hl.makeBlendAttachment
+                (Some
+                    (VkBlendFactor.SrcAlpha, VkBlendFactor.OneMinusSrcAlpha,
+                     VkBlendFactor.Zero, VkBlendFactor.One))
         | VulkanImGui ->
             Hl.makeBlendAttachment
                 (Some
@@ -79,20 +91,23 @@ type DescriptorBinding =
 type DescriptorSet =
     interface
         abstract BeginFrame : unit -> unit
-        abstract Specify : obj -> (VkDescriptorSet -> unit) -> VkDescriptorSet // TODO: P0: attempt to get rid of boxing here!
         abstract Destroy : unit -> unit
         end
 
 /// Represents a well-typed descriptor set for the purposes of Nu's vulkan renderer.
 and DescriptorSet<'k when 'k : equality> =
     private
-        { DescriptorSetDefinition_ : DescriptorSetDefinition
+        { Name_ : string
+          DescriptorSetDefinition_ : DescriptorSetDefinition
           VkDescriptorSetLayout_ : VkDescriptorSetLayout
           VkDescriptorPools_ : VkDescriptorPool List
-          VkDescriptorSets_ : Dictionary<'k, VkDescriptorSet>
-          mutable VkDescriptorSetsAvailable_ : VkDescriptorSet Queue }
+          mutable VkDescriptorSets_ : Dictionary<'k, VkDescriptorSet>
+          mutable VkDescriptorSetsAvailable_ : VkDescriptorSet Queue
+          // the in-use and available descriptor sets of each frame in flight
+          FrameVkDescriptorSets_ : struct (Dictionary<'k, VkDescriptorSet> * VkDescriptorSet Queue) array
+          mutable FrameIndex_ : int }
 
-    static member private createDescriptorPool (capacity : int) (descriptorSetDefinition : DescriptorSetDefinition) =
+    static member private createDescriptorPool name (capacity : int) (descriptorSetDefinition : DescriptorSetDefinition) =
 
         // derive pool sizes merged by descriptor type
         let poolSizes =
@@ -113,10 +128,11 @@ and DescriptorSet<'k when 'k : equality> =
         info.pPoolSizes <- poolSizesPin.Pointer
         let mutable descriptorPool = Unchecked.defaultof<VkDescriptorPool>
         DeviceApi.vkCreateDescriptorPool (&info, nullPtr, &descriptorPool) |> Hl.check
+        Hl.setObjectName VkObjectType.DescriptorPool descriptorPool.Handle name
         descriptorPool
 
-    static member private allocateVkDescriptorSets capacity descriptorSetDefinitions descriptorSetLayout =
-        let vkDescriptorPool = DescriptorSet.createDescriptorPool capacity descriptorSetDefinitions
+    static member private allocateVkDescriptorSets name capacity descriptorSetDefinitions descriptorSetLayout =
+        let vkDescriptorPool = DescriptorSet.createDescriptorPool name capacity descriptorSetDefinitions
         let vkDescriptorSetLayouts = Array.create<VkDescriptorSetLayout> capacity descriptorSetLayout
         use vkDescriptorSetLayoutsPin = new ArrayPin<_> (vkDescriptorSetLayouts)
         let mutable info = VkDescriptorSetAllocateInfo ()
@@ -126,49 +142,76 @@ and DescriptorSet<'k when 'k : equality> =
         let vkDescriptorSets = Array.zeroCreate<VkDescriptorSet> capacity
         use vkDescriptorSetsPin = new ArrayPin<_> (vkDescriptorSets)
         DeviceApi.vkAllocateDescriptorSets (&&info, vkDescriptorSetsPin.Pointer) |> Hl.check
+        for vkDescriptorSet in vkDescriptorSets do
+            Hl.setObjectName VkObjectType.DescriptorSet vkDescriptorSet.Handle name
         (vkDescriptorPool, Queue vkDescriptorSets)
 
-    static member create<'a when 'a : equality> capacity (descriptorSetDefinition : 'a DescriptorSetDefinition) vkDescriptorSetLayout : 'a DescriptorSet =
+    static member create<'a when 'a : equality> name capacity (descriptorSetDefinition : 'a DescriptorSetDefinition) vkDescriptorSetLayout : 'a DescriptorSet =
 
         // allocate pool and use its descriptor sets
         let (vkDescriptorPool, vkDescriptorSets) =
-            DescriptorSet<_>.allocateVkDescriptorSets capacity descriptorSetDefinition vkDescriptorSetLayout
+            DescriptorSet<_>.allocateVkDescriptorSets name capacity descriptorSetDefinition vkDescriptorSetLayout
 
         // make DescriptorSet
+        let vkDescriptorSetsInUse = dictPlus<'a, VkDescriptorSet> HashIdentity.Structural []
+        let frameVkDescriptorSets = Array.zeroCreate Constants.Vulkan.FramesInFlight
+        frameVkDescriptorSets[0] <- struct (vkDescriptorSetsInUse, vkDescriptorSets)
         let descriptorSet =
-            { DescriptorSetDefinition_ = descriptorSetDefinition
+            { Name_ = name
+              DescriptorSetDefinition_ = descriptorSetDefinition
               VkDescriptorSetLayout_ = vkDescriptorSetLayout
               VkDescriptorPools_ = List [vkDescriptorPool]
-              VkDescriptorSets_ = dictPlus<'a, VkDescriptorSet> HashIdentity.Structural []
-              VkDescriptorSetsAvailable_ = vkDescriptorSets }
+              VkDescriptorSets_ = vkDescriptorSetsInUse
+              VkDescriptorSetsAvailable_ = vkDescriptorSets
+              FrameVkDescriptorSets_ = frameVkDescriptorSets
+              FrameIndex_ = 0 }
 
         // fin
         descriptorSet
 
+    /// Get the descriptor set for the given key this frame, specifying a newly-assigned one with the given function.
+    /// NOTE: a direct call on the typed descriptor set rather than one through the DescriptorSet interface so that
+    /// value-typed keys aren't boxed.
+    member this.Specify (key : 'k) (specify : VkDescriptorSet -> unit) : VkDescriptorSet =
+        match this.VkDescriptorSets_.TryGetValue key with
+        | (false, _) ->
+            let mutable vkDescriptorSet = Unchecked.defaultof<_>
+            let found = this.VkDescriptorSetsAvailable_.TryDequeue &vkDescriptorSet
+            if not found then
+                let count = this.VkDescriptorSets_.Count
+                let (vkDescriptorPool, vkDescriptorSets) =
+                    DescriptorSet<_>.allocateVkDescriptorSets this.Name_ count this.DescriptorSetDefinition_ this.VkDescriptorSetLayout_
+                this.VkDescriptorPools_.Add vkDescriptorPool
+                this.VkDescriptorSetsAvailable_ <- vkDescriptorSets
+                vkDescriptorSet <- this.VkDescriptorSetsAvailable_.Dequeue ()
+            this.VkDescriptorSets_.Add (key, vkDescriptorSet)
+            specify vkDescriptorSet
+            vkDescriptorSet
+        | (true, vkDescriptorSet) -> vkDescriptorSet
+
     interface DescriptorSet with
 
         member this.BeginFrame () =
+
+            // switch to the descriptor sets of the current frame in flight, allocating them when first needed
+            this.FrameVkDescriptorSets_[this.FrameIndex_] <- struct (this.VkDescriptorSets_, this.VkDescriptorSetsAvailable_)
+            this.FrameIndex_ <- Hl.FrameIndex
+            let struct (vkDescriptorSets, vkDescriptorSetsAvailable) = this.FrameVkDescriptorSets_[this.FrameIndex_]
+            if isNull vkDescriptorSets then
+                let (vkDescriptorPool, vkDescriptorSetsAvailable) =
+                    DescriptorSet<_>.allocateVkDescriptorSets
+                        this.Name_ Constants.Vulkan.DescriptorSetCountDefault this.DescriptorSetDefinition_ this.VkDescriptorSetLayout_
+                this.VkDescriptorPools_.Add vkDescriptorPool
+                this.VkDescriptorSets_ <- Dictionary<'k, VkDescriptorSet> (this.VkDescriptorSets_.Comparer)
+                this.VkDescriptorSetsAvailable_ <- vkDescriptorSetsAvailable
+            else
+                this.VkDescriptorSets_ <- vkDescriptorSets
+                this.VkDescriptorSetsAvailable_ <- vkDescriptorSetsAvailable
+
+            // recycle the descriptor sets used when the current frame in flight was last begun
             for entry in this.VkDescriptorSets_ do
                 this.VkDescriptorSetsAvailable_.Enqueue entry.Value
             this.VkDescriptorSets_.Clear ()
-
-        member this.Specify (keyObj : obj) (specify : VkDescriptorSet -> unit) : VkDescriptorSet =
-            let key = keyObj :?> 'k
-            match this.VkDescriptorSets_.TryGetValue key with
-            | (false, _) ->
-                let mutable vkDescriptorSet = Unchecked.defaultof<_>
-                let found = this.VkDescriptorSetsAvailable_.TryDequeue &vkDescriptorSet
-                if not found then
-                    let count = this.VkDescriptorSets_.Count
-                    let (vkDescriptorPool, vkDescriptorSets) =
-                        DescriptorSet<_>.allocateVkDescriptorSets count this.DescriptorSetDefinition_ this.VkDescriptorSetLayout_
-                    this.VkDescriptorPools_.Add vkDescriptorPool
-                    this.VkDescriptorSetsAvailable_ <- vkDescriptorSets
-                    vkDescriptorSet <- this.VkDescriptorSetsAvailable_.Dequeue ()
-                this.VkDescriptorSets_.Add (key, vkDescriptorSet)
-                specify vkDescriptorSet
-                vkDescriptorSet
-            | (true, vkDescriptorSet) -> vkDescriptorSet
 
         member this.Destroy () =
             for pool in this.VkDescriptorPools_ do
@@ -178,7 +221,7 @@ and DescriptorSet<'k when 'k : equality> =
 and DescriptorSetDefinition =
     interface
         abstract DescriptorBindings : DescriptorBinding array
-        abstract CreateDescriptorSet : VkDescriptorSetLayout -> DescriptorSet
+        abstract CreateDescriptorSet : string -> VkDescriptorSetLayout -> DescriptorSet
         end
 
 /// Describes a descriptor set.
@@ -186,7 +229,7 @@ and DescriptorSetDefinition<'k when 'k : equality> =
     { DescriptorBindings : DescriptorBinding array }
     interface DescriptorSetDefinition with
         member this.DescriptorBindings = this.DescriptorBindings
-        member this.CreateDescriptorSet layout = DescriptorSet<_>.create<'k> Constants.Vulkan.DescriptorSetCountDefault this layout
+        member this.CreateDescriptorSet name layout = DescriptorSet<_>.create<'k> name Constants.Vulkan.DescriptorSetCountDefault this layout
 
 /// Describes a push constant.
 type PushConstant =
@@ -197,7 +240,8 @@ type PushConstant =
 /// An abstraction of a rendering pipeline.
 type Pipeline =
     private
-        { Buffers_ : VulkanBuffer array
+        { Name_ : string
+          Buffers_ : VulkanBuffer array
           DescriptorSets_ : DescriptorSet array
           VkPipelineLayout_ : VkPipelineLayout
           VkDescriptorSetLayouts_ : VkDescriptorSetLayout array
@@ -210,6 +254,9 @@ type Pipeline =
           VkDepthAttachmentFormatOpt_ : ImageFormat option
           mutable VkPipelines_ : Dictionary<VulkanBlend * CullMode, VkPipeline> // TODO: P0: make sure no allocation happens on look-up.
           mutable DrawIndex_ : int }
+
+    /// The name given to the pipeline's vulkan objects for debugging and profiling tools, that of its shaders.
+    member this.Name = this.Name_
 
     /// The pipeline layout.
     member this.PipelineLayout = this.VkPipelineLayout_
@@ -232,17 +279,18 @@ type Pipeline =
         pipeline.DescriptorSets_[set]
 
     /// Create the descriptor set layout.
-    static member private createDescriptorSetLayout (resourceBindings : VkDescriptorSetLayoutBinding array) =
+    static member private createDescriptorSetLayout name (resourceBindings : VkDescriptorSetLayoutBinding array) =
         use resourceBindingsPin = new ArrayPin<_> (resourceBindings)
         let mutable info = VkDescriptorSetLayoutCreateInfo ()
         info.bindingCount <- uint resourceBindings.Length
         info.pBindings <- resourceBindingsPin.Pointer
         let mutable descriptorSetLayout = Unchecked.defaultof<VkDescriptorSetLayout>
         DeviceApi.vkCreateDescriptorSetLayout (&info, nullPtr, &descriptorSetLayout) |> Hl.check
+        Hl.setObjectName VkObjectType.DescriptorSetLayout descriptorSetLayout.Handle name
         descriptorSetLayout
 
     /// Create the pipeline layout.
-    static member private createVkPipelineLayout (descriptorSetLayouts : VkDescriptorSetLayout array) (pushConstantRanges : VkPushConstantRange array) =
+    static member private createVkPipelineLayout name (descriptorSetLayouts : VkDescriptorSetLayout array) (pushConstantRanges : VkPushConstantRange array) =
         use descriptorSetLayoutsPin = new ArrayPin<_> (descriptorSetLayouts)
         use pushConstantRangesPin = new ArrayPin<_> (pushConstantRanges)
         let mutable info = VkPipelineLayoutCreateInfo ()
@@ -252,10 +300,12 @@ type Pipeline =
         info.pPushConstantRanges <- pushConstantRangesPin.Pointer
         let mutable vkPipelineLayout = Unchecked.defaultof<VkPipelineLayout>
         DeviceApi.vkCreatePipelineLayout (&info, nullPtr, &vkPipelineLayout) |> Hl.check
+        Hl.setObjectName VkObjectType.PipelineLayout vkPipelineLayout.Handle name
         vkPipelineLayout
 
     /// Try to create vert and frag VkPipelines.
     static member private tryCreateVertAndFragPipelines
+        name
         shaderPathVert
         shaderPathFrag
         (pipelineSettings : (VulkanBlend * CullMode) array)
@@ -386,6 +436,9 @@ type Pipeline =
             let vkPipelines = Array.zeroCreate<VkPipeline> pipelineSettings.Length
             use vkPipelinesPin = new ArrayPin<_> (vkPipelines)
             DeviceApi.vkCreateGraphicsPipelines (VkPipelineCache.Null, uint vkPipelines.Length, infos, nullPtr, vkPipelinesPin.Pointer) |> Hl.check
+            for i in 0 .. dec vkPipelines.Length do
+                let (blend, cullMode) = pipelineSettings[i]
+                Hl.setObjectName VkObjectType.Pipeline vkPipelines[i].Handle (name + " " + scstring blend + " " + scstring cullMode)
 
             // destroy shader modules
             DeviceApi.vkDestroyShaderModule (moduleVert, nullPtr)
@@ -409,6 +462,7 @@ type Pipeline =
     static member private createVkPipelines pipeline =
         let vkPipelines =
             Pipeline.tryCreateVertAndFragPipelines
+                pipeline.Name_
                 pipeline.ShaderPathVert_
                 pipeline.ShaderPathFrag_
                 pipeline.PipelineSettings_
@@ -451,12 +505,12 @@ type Pipeline =
         // advance buffer
         VulkanBuffer.advance buffer
 
-    /// Write a storage buffer to the given descriptor set.
-    static member writeDescriptorStorageBuffer (binding : int) (descriptorIndex : int) (buffer : VulkanBuffer) vkDescriptorSet =
+    /// Write a storage VkBuffer to the given descriptor set.
+    static member writeDescriptorStorageVkBuffer (binding : int) (descriptorIndex : int) (vkBuffer : VkBuffer) vkDescriptorSet =
 
         // buffer info
         let mutable info = VkDescriptorBufferInfo ()
-        info.buffer <- buffer.VkBuffer
+        info.buffer <- vkBuffer
         info.range <- Vulkan.VK_WHOLE_SIZE
 
         // write descriptor set
@@ -469,7 +523,9 @@ type Pipeline =
         write.pBufferInfo <- &&info
         DeviceApi.vkUpdateDescriptorSets (1u, &&write, 0u, nullPtr)
 
-        // advance buffer
+    /// Write a storage buffer to the given descriptor set, advancing the buffer.
+    static member writeDescriptorStorageBuffer (binding : int) (descriptorIndex : int) (buffer : VulkanBuffer) vkDescriptorSet =
+        Pipeline.writeDescriptorStorageVkBuffer binding descriptorIndex buffer.VkBuffer vkDescriptorSet
         VulkanBuffer.advance buffer
 
     /// Write a sampled image view to the given descriptor set.
@@ -533,6 +589,33 @@ type Pipeline =
     /// Write a sampled texture to the given descriptor set.
     static member writeDescriptorSampledTexture binding descriptorIndex (texture : Texture) vkDescriptorSet =
         Pipeline.writeDescriptorSampledImageView binding descriptorIndex texture.ImageView vkDescriptorSet
+
+    /// Write sampled image views, each to the first descriptor of its own binding counting up from the given binding,
+    /// to the given descriptor set in a single update.
+    static member writeDescriptorSampledImageViewBindings (binding : int) (count : int) (imageViews : nativeptr<VkImageView>) vkDescriptorSet =
+
+        // image infos
+        let infosPtr = NativePtr.stackalloc<VkDescriptorImageInfo> count
+        for i in 0 .. dec count do
+            let mutable info = VkDescriptorImageInfo ()
+            info.imageView <- NativePtr.get imageViews i
+            info.imageLayout <- ColorAttachmentRead.VkImageLayout
+            NativePtr.set infosPtr i info
+
+        // descriptor set writes
+        let writesPtr = NativePtr.stackalloc<VkWriteDescriptorSet> count
+        for i in 0 .. dec count do
+            let mutable write = VkWriteDescriptorSet ()
+            write.dstSet <- vkDescriptorSet
+            write.dstBinding <- uint (binding + i)
+            write.dstArrayElement <- 0u
+            write.descriptorCount <- 1u
+            write.descriptorType <- VkDescriptorType.SampledImage
+            write.pImageInfo <- NativePtr.add infosPtr i
+            NativePtr.set writesPtr i write
+
+        // write descriptor set
+        DeviceApi.vkUpdateDescriptorSets (uint count, writesPtr, 0u, nullPtr)
 
     /// Write sampled textures to the given descriptor set.
     static member writeDescriptorSampledTextures binding descriptorIndex (textures : Texture array) vkDescriptorSet =
@@ -619,14 +702,25 @@ type Pipeline =
         | NeverPassTest -> VkCompareOp.Never
         | AlwaysPassTest -> VkCompareOp.Always
 
+    /// Convert DepthTest to VkCompareOp for reversed depth, where nearer is greater.
+    static member depthTestToVkCompareOpReversed depthTest =
+        match depthTest with
+        | LessThanTest -> VkCompareOp.Greater
+        | LessThanOrEqualTest -> VkCompareOp.GreaterOrEqual
+        | EqualTest -> VkCompareOp.Equal
+        | GreaterThanOrEqualTest -> VkCompareOp.LessOrEqual
+        | GreaterThanTest -> VkCompareOp.Less
+        | NeverPassTest -> VkCompareOp.Never
+        | AlwaysPassTest -> VkCompareOp.Always
+
     /// Specify a descriptor set.
     static member specifyDescriptorSet<'k when 'k : equality> set (key : 'k) pipeline specify =
-        let descriptorSet = Pipeline.getDescriptorSet set pipeline
+        let descriptorSet = Pipeline.getDescriptorSet set pipeline :?> DescriptorSet<'k>
         descriptorSet.Specify key specify
 
     /// Try to recreate VkPipelines with updated shaders.
     static member reloadShaders pipeline (context : VulkanContext) =
-        ConcurrentCommandQueue.waitIdle context.RenderQueue // VkPipeline may still be in use by previous frame
+        ConcurrentCommandQueue.waitIdle context.RenderQueue // VkPipeline may still be in use by frames in flight
         Pipeline.destroyVkPipelines pipeline
         Pipeline.createVkPipelines pipeline
 
@@ -641,6 +735,9 @@ type Pipeline =
         colorAttachmentFormats
         depthAttachmemntFormatOpt
         buffers =
+
+        // name the pipeline's vulkan objects after its shaders
+        let name = PathF.GetFileName shaderPath
 
         // convert vertex and push constant data to vulkan objects
         let vertexBindingDescriptions = Array.map (fun (binding : VertexBinding) -> Hl.makeVertexBinding binding.Binding binding.Stride binding.InputRate ) vertexBindings
@@ -658,22 +755,23 @@ type Pipeline =
             layoutBindingsSets[i] <-
                 descriptorSetDefinitions[i].DescriptorBindings
                 |> Array.map (fun binding -> Hl.makeDescriptorBinding binding.Binding binding.DescriptorType binding.DescriptorCount binding.ShaderStage)
-            descriptorSetLayouts[i] <- Pipeline.createDescriptorSetLayout layoutBindingsSets[i]
+            descriptorSetLayouts[i] <- Pipeline.createDescriptorSetLayout (name + " Set " + string i) layoutBindingsSets[i]
 
         // create descriptor sets
         let descriptorSets = Array.zeroCreate descriptorSetDefinitions.Length
         for i in 0 .. dec descriptorSetDefinitions.Length do
             let definition = descriptorSetDefinitions[i]
-            descriptorSets[i] <- definition.CreateDescriptorSet descriptorSetLayouts[i]
+            descriptorSets[i] <- definition.CreateDescriptorSet (name + " Set " + string i) descriptorSetLayouts[i]
 
         // create pipeline layout and vkPipelines
         if blends.Length < 1 then Log.error "No pipeline blend was specified."
         let shaderPathVert = shaderPath + ".vert"
         let shaderPathFrag = shaderPath + ".frag"
         let pipelineSettings = Array.allPairs blends cullModes
-        let vkPipelineLayout = Pipeline.createVkPipelineLayout descriptorSetLayouts pushConstantRanges
+        let vkPipelineLayout = Pipeline.createVkPipelineLayout (name + " Layout") descriptorSetLayouts pushConstantRanges
         let vkPipelines =
             Pipeline.tryCreateVertAndFragPipelines
+                name
                 shaderPathVert
                 shaderPathFrag
                 pipelineSettings
@@ -685,7 +783,8 @@ type Pipeline =
 
         // make Pipeline
         let pipeline =
-            { Buffers_ = buffers
+            { Name_ = name
+              Buffers_ = buffers
               DescriptorSets_ = descriptorSets
               VkPipelineLayout_ = vkPipelineLayout
               VkDescriptorSetLayouts_ = descriptorSetLayouts

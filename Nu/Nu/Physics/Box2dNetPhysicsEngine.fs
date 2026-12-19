@@ -1386,6 +1386,18 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
             if setBodyJointMotorSpeedMessage.MotorSpeed <> 0.0f then B2Joints.b2Joint_WakeBodies joint
         | (false, _) -> ()
 
+    static member private setBodyJointSpringEnabled (setBodyJointSpringEnabledMessage : SetBodyJointSpringEnabledMessage) physicsEngine =
+        match physicsEngine.Joints.TryGetValue setBodyJointSpringEnabledMessage.BodyJointId with
+        | (true, joint) ->
+            match B2Joints.b2Joint_GetType joint with
+            | B2JointType.b2_distanceJoint -> B2DistanceJoints.b2DistanceJoint_EnableSpring (joint, setBodyJointSpringEnabledMessage.SpringEnabled)
+            | B2JointType.b2_prismaticJoint -> B2PrismaticJoints.b2PrismaticJoint_EnableSpring (joint, setBodyJointSpringEnabledMessage.SpringEnabled)
+            | B2JointType.b2_revoluteJoint -> B2RevoluteJoints.b2RevoluteJoint_EnableSpring (joint, setBodyJointSpringEnabledMessage.SpringEnabled)
+            | B2JointType.b2_wheelJoint -> B2WheelJoints.b2WheelJoint_EnableSpring (joint, setBodyJointSpringEnabledMessage.SpringEnabled)
+            | _ -> ()
+            if setBodyJointSpringEnabledMessage.SpringEnabled then B2Joints.b2Joint_WakeBodies joint
+        | (false, _) -> ()
+
     static member private setBodyJointTargetAngle (setBodyJointTargetAngleMessage : SetBodyJointTargetAngleMessage) physicsEngine =
         match physicsEngine.Joints.TryGetValue setBodyJointTargetAngleMessage.BodyJointId with
         | (true, joint) ->
@@ -1708,6 +1720,7 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
         | SetBodyVehicleHandBrakeInputMessage _ -> () // no vehicle controller support
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> Box2dNetPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> Box2dNetPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointSpringEnabledMessage setBodyJointSpringEnabledMessage -> Box2dNetPhysicsEngine.setBodyJointSpringEnabled setBodyJointSpringEnabledMessage physicsEngine
         | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> Box2dNetPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> Box2dNetPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine
         | ApplyBodyAngularImpulseMessage applyBodyAngularImpulseMessage -> Box2dNetPhysicsEngine.applyBodyAngularImpulse applyBodyAngularImpulseMessage physicsEngine
@@ -2047,6 +2060,17 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
                 | B2JointType.b2_wheelJoint -> B2WheelJoints.b2WheelJoint_GetMotorSpeed joint
                 | _ -> 0.0f
             | (false, _) -> 0.0f
+
+        member physicsEngine.GetBodyJointSpringEnabled bodyJointId =
+            match physicsEngine.Joints.TryGetValue bodyJointId with
+            | (true, joint) ->
+                match B2Joints.b2Joint_GetType joint with
+                | B2JointType.b2_distanceJoint -> B2DistanceJoints.b2DistanceJoint_IsSpringEnabled joint
+                | B2JointType.b2_prismaticJoint -> B2PrismaticJoints.b2PrismaticJoint_IsSpringEnabled joint
+                | B2JointType.b2_revoluteJoint -> B2RevoluteJoints.b2RevoluteJoint_IsSpringEnabled joint
+                | B2JointType.b2_wheelJoint -> B2WheelJoints.b2WheelJoint_IsSpringEnabled joint
+                | _ -> false
+            | (false, _) -> false
 
         member physicsEngine.GetBodyJointTargetAngle bodyJointId =
             match physicsEngine.Joints.TryGetValue bodyJointId with

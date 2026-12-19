@@ -36,6 +36,12 @@ module ImGuiInternal =
     [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igSetKeyOwner")>]
     extern void ImGui_SetKeyOwner (ImGuiKey key, uint32 ownerId, ImGuiInputFlags flags)
 
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igGetHoveredID")>]
+    extern uint32 ImGui_GetHoveredID ()
+
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igGetFocusID")>]
+    extern uint32 ImGui_GetFocusID ()
+
     [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igGetActiveID")>]
     extern uint32 ImGui_GetActiveID ()
 
@@ -49,6 +55,14 @@ module ImGuiInternal =
     /// layer and arrows moving the nav cursor. A claim lasts while the key's held, so make it every frame.
     let setKeyOwner key ownerId =
         ImGui_SetKeyOwner (key, ownerId, ImGuiInputFlags.None)
+
+    /// Get the id of the item under the mouse (as of this or the previous frame), or 0 when there's none.
+    let getHoveredId () =
+        ImGui_GetHoveredID ()
+
+    /// Get the id of the item that has nav focus, or 0 when there's none.
+    let getFocusId () =
+        ImGui_GetFocusID ()
 
     /// Get the id of the item being interacted with, such as a text field being edited, or 0 when there's none.
     let getActiveId () =

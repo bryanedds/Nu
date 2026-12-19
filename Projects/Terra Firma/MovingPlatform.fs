@@ -20,7 +20,7 @@ module MovingPlatformExtensions =
 
 // this is the dispatcher for a platform that travels back and forth, carrying whatever stands on it.
 type MovingPlatformDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     // here we define the entity's facets
     static member Facets =

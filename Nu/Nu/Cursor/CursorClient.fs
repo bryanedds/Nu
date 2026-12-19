@@ -178,13 +178,13 @@ type [<ReferenceEquality>] SdlCursorClient =
 
         // handle error case
         | Left failedAssetNames ->
-            Log.info ("Audio package load failed due to unloadable assets '" + failedAssetNames + "' for package '" + packageName + "'.")
+            Log.infoOnce ("Audio package load failed due to unloadable assets '" + failedAssetNames + "' for package '" + packageName + "'.")
 
     static member private tryGetCursorAsset (assetTag : AssetTag) cursorClient =
         match Dictionary.tryFind assetTag.PackageName cursorClient.CursorPackages with
         | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c
         | None ->
-            Log.info ("Loading Cursor package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+            Log.infoOnce ("Loading Cursor package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
             SdlCursorClient.tryLoadCursorPackage assetTag.PackageName cursorClient
             match Dictionary.tryFind assetTag.PackageName cursorClient.CursorPackages with
             | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c
@@ -228,7 +228,7 @@ type [<ReferenceEquality>] SdlCursorClient =
         | UserDefinedCursor assetTag ->
             match SdlCursorClient.tryGetCursorAsset assetTag cursorClient with
             | Some cursor -> SDL3.SDL_SetCursor cursor
-            | None -> Log.warn ("UserDefinedCursor message failed due to unloadable assets for '" + scstring assetTag + "'."); true
+            | None -> Log.warnOnce ("UserDefinedCursor message failed due to unloadable assets for '" + scstring assetTag + "'."); true
         |> fun result -> if not result then Log.warn ("Failed to set cursor type '" + scstring cursorType + "' due to: " + SDL3.SDL_GetError ())
         cursorClient.CursorType <- cursorType
 

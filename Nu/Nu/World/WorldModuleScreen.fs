@@ -269,7 +269,7 @@ module WorldModuleScreen =
                     | _ -> true
                 else false
 
-        static member internal tryGetScreenXtensionValueObj<'a> propertyName screen world =
+        static member internal tryGetScreenXtensionValueObj<'a> propertyName screen world : obj voption =
             let screenState = World.getScreenState screen world
             let mutable property = Unchecked.defaultof<_>
             if ScreenState.tryGetProperty (propertyName, screenState, &property) then
@@ -279,8 +279,8 @@ module WorldModuleScreen =
                     | :? ComputedProperty as cp -> cp.ComputedGet screen world
                     | _ -> property.PropertyValue
                 match valueObj with
-                | :? 'a -> Some valueObj
-                | null -> null :> obj |> Some
+                | :? 'a -> ValueSome valueObj
+                | null -> null :> obj |> ValueSome
                 | _ ->
                     let valueObj =
                         try valueObj |> valueToSymbol |> symbolToValue<'a> :> obj
@@ -294,7 +294,7 @@ module WorldModuleScreen =
                     | _ ->
                         property.PropertyType <- typeof<'a>
                         property.PropertyValue <- valueObj
-                    Some valueObj
+                    ValueSome valueObj
             else
                 let definitions = Reflection.getPropertyDefinitions (getType screenState.Dispatcher)
                 let valueObj =
@@ -307,17 +307,17 @@ module WorldModuleScreen =
                     | None -> failwith ("Screen property '" + propertyName + "' not found on '" + scstring screen + "' (sentinel properties are only supported by Entities).")
                 let property = { PropertyType = typeof<'a>; PropertyValue = valueObj }
                 screenState.Xtension <- Xtension.attachProperty propertyName property screenState.Xtension
-                Some valueObj
+                ValueSome valueObj
 
         static member internal tryGetScreenXtensionValue<'a> propertyName screen world : 'a voption =
             match World.tryGetScreenXtensionValueObj<'a> propertyName screen world with
-            | Some valueObj -> valueObj :?> 'a |> ValueSome
-            | None -> ValueNone
+            | ValueSome valueObj -> valueObj :?> 'a |> ValueSome
+            | ValueNone -> ValueNone
 
         static member internal getScreenXtensionValue<'a> propertyName screen (world : World) =
             match World.tryGetScreenXtensionValueObj<'a> propertyName screen world with
-            | Some valueObj -> valueObj :?> 'a
-            | None ->
+            | ValueSome valueObj -> valueObj :?> 'a
+            | ValueNone ->
                 Log.warnOnce ("Getting sentinel property '" + propertyName + "' for '" + scstringMemo screen + "'.")
                 scsentinel<'a> ()
 

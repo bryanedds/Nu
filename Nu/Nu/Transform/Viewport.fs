@@ -39,6 +39,10 @@ type [<StructuralEquality; NoComparison>] Viewport =
     member this.SsaoResolution =
         this.Inner.Size / Constants.Render.SsaoResolutionDivisor
 
+    /// The screen-space global illumination texture buffer resolution appropriate for this viewport.
+    member this.SsgiResolution =
+        this.Inner.Size / Constants.Render.SsgiResolutionDivisor
+
     /// Project to the given frame.
     static member project (source : Vector3) (frame : Matrix4x4) viewport =
         let mutable vector = Vector3.Transform(source, frame)
@@ -270,9 +274,3 @@ type [<StructuralEquality; NoComparison>] Viewport =
         let outerResolution = Constants.Render.DisplayVirtualResolution * Globals.Render.DisplayScalar
         let bounds = box2i v2iZero outerResolution
         Viewport.make Constants.Render.NearPlaneDistanceExterior Constants.Render.FarPlaneDistanceExterior bounds bounds bounds
-
-    /// Make a viewport based on the imposter view distances.
-    static member makeImposter () =
-        let outerResolution = Constants.Render.DisplayVirtualResolution * Globals.Render.DisplayScalar
-        let bounds = box2i v2iZero outerResolution
-        Viewport.make Constants.Render.NearPlaneDistanceImposter Constants.Render.FarPlaneDistanceImposter bounds bounds bounds
