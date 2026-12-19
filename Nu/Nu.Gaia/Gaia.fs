@@ -189,6 +189,7 @@ module Gaia =
     let mutable private ShowDeleteEntityDialog = false
     let mutable private ShowCutEntityDialog = false
     let mutable private ShowInputsDialog = false
+    let mutable private ShowConfirmSaveGroupDialog = false
     let mutable private ShowConfirmExitDialog = false
     let mutable private ShowRestartDialog = false
     let mutable private ReloadAssetsRequested = 0
@@ -212,6 +213,7 @@ module Gaia =
         ShowDeleteEntityDialog ||
         ShowCutEntityDialog ||
         ShowInputsDialog ||
+        ShowConfirmSaveGroupDialog ||
         ShowConfirmExitDialog ||
         ShowRestartDialog ||
         ReloadAssetsRequested <> 0 ||
@@ -1702,7 +1704,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         selectEntities true Set.empty world
         editModeFn world
         World.tryProcessSimulants true world
-        snapshot (SetEditMode 1) world // snapshot before after change
+        snapshot (SetEditMode 1) world // snapshot after mode change
+
+    let private getTimeAdvancedInPasts () =
+        List.exists (fun (snapshotType : SnapshotType, _) -> snapshotType.IsAdvance || snapshotType.IsStep) Pasts
+
+    let private showSaveGroupDialog () =
+        if getTimeAdvancedInPasts ()
+        then ShowConfirmSaveGroupDialog <- true
+        else ShowSaveGroupDialog <- true
 
     let private trySaveSelectedGroup filePath world =
 
@@ -4406,7 +4416,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             elif ImGui.IsKeyPressed ImGuiKey.S && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltDown () then step world
             elif ImGui.IsKeyPressed ImGuiKey.N && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ShowNewGroupDialog <- true
             elif ImGui.IsKeyPressed ImGuiKey.O && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ShowOpenGroupDialog <- true
-            elif ImGui.IsKeyPressed ImGuiKey.S && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ShowSaveGroupDialog <- true
+            elif ImGui.IsKeyPressed ImGuiKey.S && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then showSaveGroupDialog ()
             elif ImGui.IsKeyPressed ImGuiKey.B && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then tryAutoBoundsSelectedEntity world |> ignore<bool>
             elif ImGui.IsKeyPressed ImGuiKey.P && ImGui.IsCtrlDown () && ImGui.IsShiftUp () && ImGui.IsAltUp () then NewEntityParentOpt <- Seq.tryExactlyOne SelectedEntities
             elif ImGui.IsKeyPressed ImGuiKey.P && ImGui.IsCtrlDown () && ImGui.IsShiftDown () && ImGui.IsAltUp () then NewEntityParentOpt <- None
@@ -5299,8 +5309,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if ImGui.MenuItem ("Redo", "Ctrl+Y") then tryRedo world |> ignore<bool>
                     ImGui.Separator ()
                     if not world.TimeAdvancing then
+                        let timeAdvancedInPasts = getTimeAdvancedInPasts ()
+                        if not timeAdvancedInPasts then ImGui.PushStyleColor (ImGuiCol.Text, Color.PaleGoldenrod.Abgr)
                         if ImGui.MenuItem ("Advance", "F5") then toggleTimeAdvancing world
                         if ImGui.MenuItem ("Step", "Alt+S") then step world
+                        if not timeAdvancedInPasts then ImGui.PopStyleColor ()
                     else
                         if ImGui.MenuItem ("Halt", "F5") then toggleTimeAdvancing world
                     if EditWhileAdvancing
@@ -5337,7 +5350,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         match Map.tryFind SelectedGroup GroupFilePaths with
                         | Some filePath -> GroupFileDialogState.FilePath <- filePath
                         | None -> GroupFileDialogState.FileName <- ""
-                        ShowSaveGroupDialog <- true
+                        showSaveGroupDialog ()
                     if ImGui.MenuItem "Close Group" then
                         let groups = world |> World.getGroups SelectedScreen |> Set.ofSeq
                         if SelectedGroup.GetProtection world = Unprotected && Set.count groups > 1 then
@@ -5429,9 +5442,12 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ImGui.Text "|"
             ImGui.SameLine ()
             if world.TimeHalted then
+                let timeAdvancedInPasts = getTimeAdvancedInPasts ()
+                if not timeAdvancedInPasts then ImGui.PushStyleColor (ImGuiCol.Text, Color.PaleGoldenrod.Abgr)
                 if ImGui.Button "Advance (F5)" then toggleTimeAdvancing world
                 ImGui.SameLine ()
                 if ImGui.Button "Step" then step world
+                if not timeAdvancedInPasts then ImGui.PopStyleColor ()
             else
                 if ImGui.Button "Halt (F5)" then toggleTimeAdvancing world
                 ImGui.SameLine ()
@@ -7295,6 +7311,19 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             if ImGui.IsKeyPressed (ImGuiKey.I, false) || ImGui.IsKeyReleased ImGuiKey.Escape then ShowInputsDialog <- false
             ImGui.EndPopup ()
 
+    let private imGuiConfirmSaveGroupDialog () =
+        let title = "Are you okay with saving after advancing time?"
+        ImGui.SetNextWindowPos (ImGui.MainViewportCenter, ImGuiCond.Appearing, v2Dup 0.5f)
+        if not (ImGui.IsPopupOpen title) then ImGui.OpenPopup title
+        if ImGui.BeginPopupModal (title, &ShowConfirmSaveGroupDialog, ImGuiWindowFlags.AlwaysAutoResize) then
+            ImGui.Text "Saving a group after advancing time could alter the saved group's initial state."
+            if ImGui.Button "Okay" || ImGui.IsKeyReleased ImGuiKey.Enter then
+                ShowConfirmSaveGroupDialog <- false
+                ShowSaveGroupDialog <- true
+            ImGui.SameLine ()
+            if ImGui.Button "Cancel" || ImGui.IsKeyReleased ImGuiKey.Escape then ShowConfirmSaveGroupDialog <- false
+            ImGui.EndPopup ()
+
     let private imGuiConfirmExitDialog world =
         let title = "Are you okay with exiting Gaia?"
         ImGui.SetNextWindowPos (ImGui.MainViewportCenter, ImGuiCond.Appearing, v2Dup 0.5f)
@@ -7662,6 +7691,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if ShowDeleteEntityDialog then imGuiDeleteEntityDialog world
                     if ShowCutEntityDialog then imGuiCutEntityDialog world
                     if ShowInputsDialog then imGuiInputsDialog ()
+                    if ShowConfirmSaveGroupDialog then imGuiConfirmSaveGroupDialog ()
                     if ShowConfirmExitDialog then imGuiConfirmExitDialog world
                     if ShowRestartDialog then imGuiRestartDialog world
                 | Some message -> imGuiMessageBoxDialog message
