@@ -344,3 +344,43 @@ type ImGui (stub : bool, displaySize : Vector2i) =
     //    // calculate the ray direction by normalizing the vector between the ray end and ray origin
     //    let rayDir = (rayEnd.V3 - rayOrigin.V3).Normalized
     //    (rayOrigin.V3, rayDir)
+
+    /// Draw a property's label at the left, clipped to the label column, then place the next widget in the value column
+    /// at its full width, so that property values line up whatever their labels and nesting.
+    static member LabelLeftText (text : string) =
+        if text.StartsWith "##" then ImGui.SetNextItemWidth -1.0f // NOTE: a hidden label draws nothing.
+        else
+            let style = ImGui.GetStyle ()
+            let textWidth = (ImGui.CalcTextSize text).X
+            let textWidthMin = min textWidth (ImGui.GetFontSize () * Constants.ImGui.LabelWidthMinEms)
+            let valueX = style.WindowPadding.X + ImGui.GetFontSize () * Constants.ImGui.LabelWidthEms
+            let valueX = min valueX (ImGui.GetWindowWidth () - style.WindowPadding.X - ImGui.GetFontSize () * Constants.ImGui.ValueWidthMinEms)
+            let valueX = max valueX (ImGui.GetCursorPosX () + textWidthMin + style.ItemSpacing.X) // NOTE: deep nesting pushes its values right.
+            let textWidthMax = valueX - ImGui.GetCursorPosX () - style.ItemSpacing.X
+            let mutable textShown = text
+            if textWidth > textWidthMax then // NOTE: clipped from the middle so labels sharing a start stay apart.
+                let mutable head = text.Substring (0, text.Length / 2)
+                let mutable tail = text.Substring (text.Length / 2)
+                textShown <- head + "..." + tail
+                while textShown.Length > 3 && (ImGui.CalcTextSize textShown).X > textWidthMax do
+                    if head.Length >= tail.Length
+                    then head <- head.Substring (0, dec head.Length)
+                    else tail <- tail.Substring 1
+                    textShown <- head + "..." + tail
+            ImGui.AlignTextToFramePadding ()
+            ImGui.TextUnformatted textShown
+            if textShown <> text && ImGui.IsItemHovered () then ImGui.SetTooltip text // NOTE: shows a clipped label whole.
+            if ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + ImGui.GetScrollX () + style.ItemSpacing.X <= valueX
+            then ImGui.SameLine valueX
+            else ImGui.SameLine ()
+            ImGui.SetNextItemWidth -1.0f
+
+    /// Draw a property's label at the left as by LabelLeftText, giving back the label hidden for the widget that
+    /// follows, its ID kept. A label that's already hidden, as by starting with ##, is given back as it is.
+    static member LabelLeft (label : string) =
+        if label.StartsWith "##" then label
+        else
+            let separatorIndex = label.IndexOf "##"
+            let text = if separatorIndex >= 0 then label.Substring (0, separatorIndex) else label
+            ImGui.LabelLeftText text
+            if separatorIndex >= 0 then label.Substring separatorIndex else "##" + label

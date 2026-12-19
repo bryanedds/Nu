@@ -354,37 +354,55 @@ module WorldScreenModule =
                 World.setScreenDissolve dissolveDescriptor songOpt screen world
                 setScreenSlide slideDescriptor destination screen world
 
-        static member internal getNav3dDescriptors contents =
-            [for (bounds : Box3, affineMatrix : Matrix4x4, nav3dBody, content) in contents do
-                match content with
-                | EmptyNavShape -> ()
-                | BoundsNavShape -> Choice1Of3 bounds
-                | ContourNavShape ->
-                    match nav3dBody with
-                    | StaticModelNavBody staticModel ->
-                        match Metadata.tryGetStaticModelMetadata staticModel with
-                        | ValueSome physicallyBasedModel ->
-                            for surface in physicallyBasedModel.Surfaces do
-                                if bounds.Size.Magnitude < Constants.Nav.Bounds3dMagnitudeMax then
-                                    Choice2Of3 (bounds, affineMatrix, surface)
-                                else
-                                    Log.warn "Navigation shape bounds magnitude exceeded maximum; ignoring."
-                        | ValueNone -> ()
-                    | StaticModelSurfaceNavBody (staticModel, surfaceIndex) ->
-                        match Metadata.tryGetStaticModelMetadata staticModel with
-                        | ValueSome physicallyBasedModel ->
-                            if surfaceIndex >= 0 && surfaceIndex < physicallyBasedModel.Surfaces.Length then
-                                if bounds.Size.Magnitude < Constants.Nav.Bounds3dMagnitudeMax then
-                                    Choice2Of3 (bounds, affineMatrix, physicallyBasedModel.Surfaces[surfaceIndex])
-                                else
-                                    Log.warn "Navigation shape bounds magnitude exceeded maximum; ignoring."
-                        | ValueNone -> ()
-                    | HeightMapNavBody heightMap ->
-                        match HeightMap.tryGetMetadata Metadata.tryGetFilePath bounds v2One heightMap with
-                        | ValueSome heightMap -> Choice3Of3 (bounds, heightMap)
-                        | ValueNone -> ()]
+        static member internal getNav3dInstanceSurfaces (navBounds : Box3) staticModel (surfaceIndices : int Set) instanceMatrices (affineMatrix : Matrix4x4) =
+            match Metadata.tryGetStaticModelMetadata staticModel with
+            | ValueSome physicallyBasedModel ->
+                [for (instanceMatrix : Matrix4x4) in instanceMatrices do
+                    let instanceMatrix = instanceMatrix * affineMatrix
+                    for surfaceIndex in surfaceIndices do
+                        if surfaceIndex >= 0 && surfaceIndex < physicallyBasedModel.Surfaces.Length then
+                            let surface = physicallyBasedModel.Surfaces[surfaceIndex]
+                            let surfaceMatrix = if surface.SurfaceMatrixIsIdentity then instanceMatrix else surface.SurfaceMatrix * instanceMatrix
+                            let surfaceBounds = surface.SurfaceBounds.Transform surfaceMatrix
+                            if navBounds.Intersects surfaceBounds then (surfaceBounds, surfaceMatrix, surface)]
+            | ValueNone -> []
 
-        static member internal trySaveNav3dMesh (navBuilderResultData : NavBuilderResultData) dtNavMesh filePathOpt =
+        static member internal getNav3dDescriptors (navBounds : Box3) contents =
+            [for (bounds : Box3, affineMatrix : Matrix4x4, nav3dBody, content) in contents do
+                if navBounds.Intersects bounds then
+                    match content with
+                    | EmptyNavShape -> ()
+                    | BoundsNavShape ->
+                        match nav3dBody with
+                        | StaticModelInstancesNavBody (staticModel, surfaceIndices, instanceMatrices) ->
+                            // each instance's surfaces get their own box rather than one spanning every instance
+                            for (surfaceBounds, _, _) in World.getNav3dInstanceSurfaces navBounds staticModel surfaceIndices instanceMatrices affineMatrix do
+                                Choice1Of3 surfaceBounds
+                        | StaticModelNavBody _ | StaticModelSurfaceNavBody _ | HeightMapNavBody _ -> Choice1Of3 bounds
+                    | ContourNavShape ->
+                        match nav3dBody with
+                        | StaticModelNavBody staticModel ->
+                            match Metadata.tryGetStaticModelMetadata staticModel with
+                            | ValueSome physicallyBasedModel ->
+                                for surface in physicallyBasedModel.Surfaces do
+                                    let surfaceMatrix = if surface.SurfaceMatrixIsIdentity then affineMatrix else surface.SurfaceMatrix * affineMatrix
+                                    Choice2Of3 (bounds, surfaceMatrix, surface)
+                            | ValueNone -> ()
+                        | StaticModelSurfaceNavBody (staticModel, surfaceIndex) ->
+                            match Metadata.tryGetStaticModelMetadata staticModel with
+                            | ValueSome physicallyBasedModel ->
+                                if surfaceIndex >= 0 && surfaceIndex < physicallyBasedModel.Surfaces.Length then
+                                    Choice2Of3 (bounds, affineMatrix, physicallyBasedModel.Surfaces[surfaceIndex])
+                            | ValueNone -> ()
+                        | StaticModelInstancesNavBody (staticModel, surfaceIndices, instanceMatrices) ->
+                            for instanceSurface in World.getNav3dInstanceSurfaces navBounds staticModel surfaceIndices instanceMatrices affineMatrix do
+                                Choice2Of3 instanceSurface
+                        | HeightMapNavBody heightMap ->
+                            match HeightMap.tryGetMetadata Metadata.tryGetFilePath bounds v2One heightMap with
+                            | ValueSome heightMap -> Choice3Of3 (bounds, heightMap)
+                            | ValueNone -> ()]
+
+        static member internal trySaveNav3dMesh (navDataCached : NavDataCached) dtNavMesh filePathOpt =
             try match filePathOpt with
                 | Some filePath ->
                     if File.Exists filePath then File.SetAttributes (filePath, FileAttributes.None)
@@ -392,18 +410,19 @@ module WorldScreenModule =
                     use reader = new BinaryWriter (file)
                     let dtMeshSetReader = new DtMeshSetWriter ()
                     dtMeshSetReader.Write (reader, dtNavMesh, RcByteOrder.LITTLE_ENDIAN, true)
-                    let prettyPrinter = (SyntaxAttribute.defaultValue typeof<NavBuilderResultData>).PrettyPrinter
+                    let prettyPrinter = (SyntaxAttribute.defaultValue typeof<NavDataCached>).PrettyPrinter
                     let filePathNbrd = PathF.ChangeExtension (filePath, ".nbrd")
                     if File.Exists filePathNbrd then File.SetAttributes (filePathNbrd, FileAttributes.None)
-                    File.WriteAllText (filePathNbrd, PrettyPrinter.prettyPrint (scstring navBuilderResultData) prettyPrinter)
+                    File.WriteAllText (filePathNbrd, PrettyPrinter.prettyPrint (scstring navDataCached) prettyPrinter)
                 | None -> ()
             with exn -> Log.warn ("Failed to save nav mesh due to: " + scstring exn)
 
-        static member internal tryBuildNav3dMesh filePathOpt contents config =
+        static member internal tryBuildNav3dMesh filePathOpt contents (config : Nav3dConfig) =
 
             // attempt to create a 3d input geometry provider
+            let navBounds = config.Bounds
             let geomProviderOpt =
-                match World.getNav3dDescriptors contents with
+                match World.getNav3dDescriptors navBounds contents with
                 | [] -> None
                 | descriptors ->
 
@@ -486,11 +505,30 @@ module WorldScreenModule =
                     // attempt to create geometry provider
                     match boundsOpt with
                     | Some bounds when vertices.Length >= 3 && indices.Length >= 3 ->
-                        let boundsBoundsSize = v3Dup Constants.Nav.Bounds3dMagnitudeMax
-                        let boundsBounds = box3 (bounds.Center - boundsBoundsSize * 0.5f) boundsBoundsSize
-                        let boundsClipped = bounds.Clip boundsBounds
-                        let provider = Nav3dInputGeomProvider (vertices, indices, boundsClipped)
-                        Some (provider :> IRcInputGeomProvider)
+                        let boundsClipped = bounds.Clip navBounds
+                        let provider = Nav3dInputGeomProvider (vertices, indices, boundsClipped) :> IRcInputGeomProvider
+
+                        // since recast rasterizes a box's faces rather than its volume, the ground enclosed by a box
+                        // tall enough to stand in stays walkable, so mark the box's interior below standing height
+                        // as unwalkable
+                        for descriptor in descriptors do
+                            match descriptor with
+                            | Choice1Of3 bounds ->
+                                let heightMin = bounds.Min.Y
+                                let heightMax = bounds.Max.Y - config.AgentHeight
+                                if heightMax > heightMin then
+                                    let convexVolume = RcConvexVolume ()
+                                    convexVolume.verts <-
+                                        [|bounds.Min.X; heightMin; bounds.Min.Z
+                                          bounds.Max.X; heightMin; bounds.Min.Z
+                                          bounds.Max.X; heightMin; bounds.Max.Z
+                                          bounds.Min.X; heightMin; bounds.Max.Z|]
+                                    convexVolume.hmin <- heightMin
+                                    convexVolume.hmax <- heightMax
+                                    convexVolume.areaMod <- RcAreaModification RcRecast.RC_NULL_AREA
+                                    provider.AddConvexVolume convexVolume
+                            | Choice2Of3 _ | Choice3Of3 _ -> ()
+                        Some provider
                     | Some _ | None -> None
 
             // attempt to execute 3d navigation mesh construction steps
@@ -508,9 +546,15 @@ module WorldScreenModule =
                          SampleAreaModifications.SAMPLE_AREAMOD_WALKABLE, true)
                 let rcBuilderConfig = RcBuilderConfig (rcConfig, geomProvider.GetMeshBoundsMin (), geomProvider.GetMeshBoundsMax ())
                 let rcBuilder = RcBuilder ()
-                let rcBuilderResult = rcBuilder.Build (geomProvider, rcBuilderConfig, false)
-                if notNull rcBuilderResult.MeshDetail then
-                    let navBuilderResultData = NavBuilderResultData.make rcBuilderResult
+                let rcBuilderResultOpt =
+                    try Some (rcBuilder.Build (geomProvider, rcBuilderConfig, false))
+                    with exn ->
+                        // NOTE: DotRecast throws on some conditions that Recast merely logs, such as a region with
+                        // multiple outlines, which the LAYERS partition type is prone to producing.
+                        Log.warn ("Failed to build nav mesh due to: " + scstring exn)
+                        None
+                match rcBuilderResultOpt with
+                | Some rcBuilderResult when notNull rcBuilderResult.MeshDetail ->
                     let dtCreateParams = DemoNavMeshBuilder.GetNavMeshCreateParams (geomProvider, config.CellSize, config.CellHeight, config.AgentHeight, config.AgentRadius, config.AgentClimbMax, rcBuilderResult)
                     match DtNavMeshBuilder.CreateNavMeshData dtCreateParams with
                     | null -> None // some sort of argument issue
@@ -518,11 +562,12 @@ module WorldScreenModule =
                         DemoNavMeshBuilder.UpdateAreaAndFlags dtMeshData |> ignore<DtMeshData> // ignoring flow-syntax
                         let dtNavMesh = DtNavMesh ()
                         if dtNavMesh.Init (dtMeshData, 6, 0) = DtStatus.DT_SUCCESS then // TODO: introduce constant?
-                            World.trySaveNav3dMesh navBuilderResultData dtNavMesh filePathOpt
+                            let navDataCached = NavDataCached.make dtNavMesh
+                            World.trySaveNav3dMesh navDataCached dtNavMesh filePathOpt
                             let dtQuery = DtNavMeshQuery dtNavMesh
-                            Some (filePathOpt, navBuilderResultData, dtNavMesh, dtQuery)
+                            Some (filePathOpt, navDataCached, dtNavMesh, dtQuery)
                         else None
-                else None // null seems to be an indication of a nav mesh build failure
+                | Some _ | None -> None // null seems to be an indication of a nav mesh build failure
 
             // geometry not found
             | None -> None
@@ -535,8 +580,8 @@ module WorldScreenModule =
                     let dtNavMesh = dtMeshSetReader.Read (reader, 6) // TODO: introduce constant?
                     let dtQuery = DtNavMeshQuery dtNavMesh
                     let filePathNbrd = PathF.ChangeExtension (filePath, ".nbrd")
-                    let navBuilderResultData = filePathNbrd |> File.ReadAllText |> scvalue<NavBuilderResultData>
-                    Some (Some filePath, navBuilderResultData, dtNavMesh, dtQuery)
+                    let navDataCached = filePathNbrd |> File.ReadAllText |> scvalue<NavDataCached>
+                    Some (Some filePath, navDataCached, dtNavMesh, dtQuery)
                 with exn ->
                     Log.warn ("Failed to load nav mesh due to: " + scstring exn)
                     None

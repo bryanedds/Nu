@@ -13,7 +13,7 @@ module BulletExtensions =
         member this.CreationTime = lens (nameof this.CreationTime) this this.GetCreationTime this.SetCreationTime
 
 type BulletDispatcher () =
-    inherit Entity2dDispatcherImSim (true, false, false)
+    inherit Entity2dDispatcherImSim (true)
 
     static member Facets =
         [typeof<RigidBodyFacet>

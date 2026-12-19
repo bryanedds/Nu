@@ -218,17 +218,6 @@ module WorldModuleEntity =
             | Some selectedScreen when entity.Screen.Name = selectedScreen.Name -> true
             | _ -> false
 
-        static member internal computeEntityPresenceOverride entity world =
-            let entityState = World.getEntityState entity world
-            let dispatcherOverride =
-                if not entityState.Absolute then
-                    match entityState.Dispatcher.PresenceOverride with
-                    | ValueSome _ as override_ -> override_
-                    | _ -> ValueNone
-                else ValueSome Omnipresent
-            let facetOverrides = Array.map (fun (facet : Facet) -> facet.PresenceOverride) entityState.Facets
-            Presence.highestOverride2 dispatcherOverride facetOverrides
-
         static member internal getEntityModelProperty entity world =
             let entityState = World.getEntityState entity world
             entityState.Model
@@ -309,7 +298,6 @@ module WorldModuleEntity =
         static member internal getEntityPerimeterMaxLocal entity world = (World.getEntityState entity world).PerimeterMaxLocal
         static member internal getEntityProtection entity world = (World.getEntityState entity world).Protection
         static member internal getEntityPresence entity world = (World.getEntityState entity world).Presence
-        static member internal getEntityPresenceOverride entity world = (World.getEntityState entity world).PresenceOverride
         static member internal getEntityMountOpt entity world = (World.getEntityState entity world).MountOpt
         static member internal getEntityPropagationSourceOpt entity world = (World.getEntityState entity world).PropagationSourceOpt
         static member internal getEntityAbsolute entity world = (World.getEntityState entity world).Absolute
@@ -320,6 +308,7 @@ module WorldModuleEntity =
         static member internal getEntityVisibleLocal entity world = (World.getEntityState entity world).VisibleLocal
         static member internal getEntityTimeScaled entity world = (World.getEntityState entity world).TimeScaled
         static member internal getEntityCastShadow entity world = (World.getEntityState entity world).CastShadow
+        static member internal getEntityShadowObstructs entity world = (World.getEntityState entity world).ShadowObstructs
         static member internal getEntityPickable entity world = (World.getEntityState entity world).Pickable
         static member internal getEntityAlwaysUpdate entity world = (World.getEntityState entity world).AlwaysUpdate
         static member internal getEntityAlwaysRender entity world = (World.getEntityState entity world).AlwaysRender
@@ -331,8 +320,6 @@ module WorldModuleEntity =
         static member internal getEntityIs3d entity world = (World.getEntityState entity world).Is3d
         static member internal getEntityStatic entity world = (World.getEntityState entity world).Static
         static member internal getEntityPhysical entity world = (World.getEntityState entity world).Physical
-        static member internal getEntityLightProbe entity world = (World.getEntityState entity world).LightProbe
-        static member internal getEntityLight entity world = (World.getEntityState entity world).Light
         static member internal getEntityOptimized entity world = (World.getEntityState entity world).Optimized
         static member internal getEntityDestroying (entity : Entity) world = (World.getDestructionList world).Contains entity
         static member internal getEntityOverlayNameOpt entity world = (World.getEntityState entity world).OverlayNameOpt
@@ -556,23 +543,7 @@ module WorldModuleEntity =
             then setFlag publishEvent entity world
             else false
 
-        static member internal updateEntityPresenceOverride entity world =
-            let entityState = World.getEntityState entity world
-            let value = World.computeEntityPresenceOverride entity world
-            let previous = entityState.PresenceOverride
-            if value <> previous then
-                let staticOld = entityState.Static
-                let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
-                let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
-                let boundsOld = entityState.Bounds
-                entityState.PresenceOverride <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
-
-        static member getPropagationSources world =
+        static member getPropagationSources (world : World) =
             world.WorldExtension.PropagationTargets
             |> Seq.map _.Value
             |> Seq.concat
@@ -676,16 +647,12 @@ module WorldModuleEntity =
             if value <> previous then
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 entityState.Absolute <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 World.publishEntityChange (nameof entityState.Absolute) previous value entityState.PublishChangeEvents entity world
-                World.updateEntityPresenceOverride entity world
                 true
             else false
 
@@ -695,14 +662,12 @@ module WorldModuleEntity =
             if value <> previous then
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 entityState.Static <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityUpdatingOrProcessing entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 World.publishEntityChange (nameof entityState.Static) previous value entityState.PublishChangeEvents entity world
                 true
             else false
@@ -711,16 +676,8 @@ module WorldModuleEntity =
             let entityState = World.getEntityState entity world
             let previous = entityState.AlwaysUpdate
             if value <> previous then
-                let staticOld = entityState.Static
-                let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
-                let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
-                let boundsOld = entityState.Bounds
                 entityState.AlwaysUpdate <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityUpdatingOrProcessing entity world
                 World.publishEntityChange (nameof entityState.AlwaysUpdate) previous value entityState.PublishChangeEvents entity world
                 true
             else false
@@ -731,14 +688,11 @@ module WorldModuleEntity =
             if value <> previous then
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 entityState.AlwaysRender <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 World.publishEntityChange (nameof entityState.AlwaysRender) previous value entityState.PublishChangeEvents entity world
                 true
             else false
@@ -773,16 +727,12 @@ module WorldModuleEntity =
             if value <> previous then
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 entityState.Presence <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 World.publishEntityChange (nameof entityState.Presence) previous value entityState.PublishChangeEvents entity world
-                World.updateEntityPresenceOverride entity world
                 true
             else false
 
@@ -790,14 +740,11 @@ module WorldModuleEntity =
             if not (Transform.equalsByRef (&value, &entityState.Transform)) then
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 entityState.Transform <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 if World.getEntityMounted entity world then World.propagateEntityAffineMatrix entity world
 
         static member internal setEntityTransformByRef (value : Transform byref, entityState : EntityState, entity : Entity, world) : bool =
@@ -805,14 +752,11 @@ module WorldModuleEntity =
             if not (Transform.equalsByRef (&value, &previous)) then
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 entityState.Transform <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 if World.getEntityMounted entity world then World.propagateEntityAffineMatrix entity world
                 World.publishTransformEvents (&previous, &value, entityState.Is2d, entityState.PublishChangeEvents, entity, world)
                 true
@@ -918,11 +862,8 @@ module WorldModuleEntity =
                 if entityState.Optimized then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
-                    let staticInPlayOld = entityState.StaticInPlay
-                    let lightProbeOld = entityState.LightProbe
-                    let lightOld = entityState.Light
+                    let castShadowOld = entityState.CastShadow
                     let presenceOld = entityState.Presence
-                    let presenceInPlayOld = entityState.PresenceInPlay
                     let boundsOld = entityState.Bounds
                     entityState.PositionLocal <- value
                     let position =
@@ -932,7 +873,7 @@ module WorldModuleEntity =
                             value.Transform affineMatrix
                         | _ -> value
                     entityState.Position <- position
-                    World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                    World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                     if entityState.Mounted then World.propagateEntityAffineMatrix entity world
                     true
 
@@ -999,15 +940,12 @@ module WorldModuleEntity =
             if value <> entityState.RotationLocal then
 
                 // OPTIMIZATION: do updates and propagation in-place as much as possible.
-                let anglesLocal = value.RollPitchYaw
+                let anglesLocal = value.YawPitchRoll
                 if entityState.Optimized then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
-                    let staticInPlayOld = entityState.StaticInPlay
-                    let lightProbeOld = entityState.LightProbe
-                    let lightOld = entityState.Light
+                    let castShadowOld = entityState.CastShadow
                     let presenceOld = entityState.Presence
-                    let presenceInPlayOld = entityState.PresenceInPlay
                     let boundsOld = entityState.Bounds
                     entityState.RotationLocal <- value
                     entityState.AnglesLocal <- anglesLocal
@@ -1018,7 +956,7 @@ module WorldModuleEntity =
                             rotationLocal * value
                         | _ -> value
                     entityState.Rotation <- rotation
-                    World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                    World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                     if entityState.Mounted then World.propagateEntityAffineMatrix entity world
                     true
 
@@ -1086,11 +1024,8 @@ module WorldModuleEntity =
                 if entityState.Optimized then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
-                    let staticInPlayOld = entityState.StaticInPlay
-                    let lightProbeOld = entityState.LightProbe
-                    let lightOld = entityState.Light
+                    let castShadowOld = entityState.CastShadow
                     let presenceOld = entityState.Presence
-                    let presenceInPlayOld = entityState.PresenceInPlay
                     let boundsOld = entityState.Bounds
                     entityState.ScaleLocal <- value
                     let scale =
@@ -1100,7 +1035,7 @@ module WorldModuleEntity =
                             value * scale
                         | _ -> value
                     entityState.Scale <- scale
-                    World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                    World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                     if entityState.Mounted then World.propagateEntityAffineMatrix entity world
                     true
 
@@ -1178,7 +1113,7 @@ module WorldModuleEntity =
             if value <> entityState.Angles then
                 match World.tryGetEntityMountDriving entityState entity world with
                 | ValueSome _ ->
-                    World.setEntityRotation value.RollPitchYaw entity world |> ignore<bool>
+                    World.setEntityRotation value.YawPitchRoll entity world |> ignore<bool>
                     World.setEntityAnglesUnsynced value entity world |> ignore<bool> // NOTE: keeps the angles as given rather than as derived from the rotation.
                     true
                 | ValueNone -> World.setEntityAnglesUnsynced value entity world
@@ -1191,15 +1126,12 @@ module WorldModuleEntity =
             if value <> entityState.AnglesLocal then
 
                 // OPTIMIZATION: do updates and propagation in-place as much as possible.
-                let rotationLocal = value.RollPitchYaw
+                let rotationLocal = value.YawPitchRoll
                 if entityState.Optimized then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
-                    let staticInPlayOld = entityState.StaticInPlay
-                    let lightProbeOld = entityState.LightProbe
-                    let lightOld = entityState.Light
+                    let castShadowOld = entityState.CastShadow
                     let presenceOld = entityState.Presence
-                    let presenceInPlayOld = entityState.PresenceInPlay
                     let boundsOld = entityState.Bounds
                     entityState.RotationLocal <- rotationLocal
                     entityState.AnglesLocal <- value
@@ -1210,7 +1142,7 @@ module WorldModuleEntity =
                             rotationMount * rotationLocal
                         | _ -> rotationLocal
                     entityState.Rotation <- rotation
-                    World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                    World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                     if entityState.Mounted then World.propagateEntityAffineMatrix entity world
                     true
 
@@ -1380,14 +1312,11 @@ module WorldModuleEntity =
             if value <> previous then
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 entityState.Visible <- value
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 World.publishEntityChange (nameof entityState.Visible) previous value entityState.PublishChangeEvents entity world
                 if World.getEntityMounted entity world then World.propagateEntityVisible entity world
                 true
@@ -1422,7 +1351,23 @@ module WorldModuleEntity =
             let entityState = World.getEntityState entity world
             let previous = entityState.CastShadow
             if value <> previous then
+                let staticOld = entityState.Static
+                let visibleInViewOld = entityState.VisibleInView
+                let castShadowOld = entityState.CastShadow
+                let presenceOld = entityState.Presence
+                let boundsOld = entityState.Bounds
                 entityState.CastShadow <- value
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
+                World.publishEntityChange (nameof entityState.CastShadow) previous value entityState.PublishChangeEvents entity world
+                true
+            else false
+
+        static member internal setEntityShadowObstructs value entity world =
+            let entityState = World.getEntityState entity world
+            let previous = entityState.ShadowObstructs
+            if value <> previous then
+                entityState.ShadowObstructs <- value
+                World.publishEntityChange (nameof entityState.ShadowObstructs) previous value entityState.PublishChangeEvents entity world
                 true
             else false
 
@@ -1431,6 +1376,7 @@ module WorldModuleEntity =
             let previous = entityState.Pickable
             if value <> previous then
                 entityState.Pickable <- value
+                World.publishEntityChange (nameof entityState.Pickable) previous value entityState.PublishChangeEvents entity world
                 true
             else false
 
@@ -1539,11 +1485,8 @@ module WorldModuleEntity =
             | Some facet ->
                 let staticOld = entityState.Static
                 let visibleInViewOld = entityState.VisibleInView
-                let staticInPlayOld = entityState.StaticInPlay
-                let lightProbeOld = entityState.LightProbe
-                let lightOld = entityState.Light
+                let castShadowOld = entityState.CastShadow
                 let presenceOld = entityState.Presence
-                let presenceInPlayOld = entityState.PresenceInPlay
                 let boundsOld = entityState.Bounds
                 match entityOpt with
                 | Some entity ->
@@ -1560,7 +1503,7 @@ module WorldModuleEntity =
                 entityState.Facets <- facets
                 match entityOpt with
                 | Some entity ->
-                    World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                    World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                     Right ()
                 | None -> Right ()
             | None -> Left ("Failure to remove facet '" + facetName + "' from entity.")
@@ -1572,11 +1515,8 @@ module WorldModuleEntity =
                 if World.isFacetCompatibleWithEntity entityDispatchers facet entityState then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
-                    let staticInPlayOld = entityState.StaticInPlay
-                    let lightProbeOld = entityState.LightProbe
-                    let lightOld = entityState.Light
+                    let castShadowOld = entityState.CastShadow
                     let presenceOld = entityState.Presence
-                    let presenceInPlayOld = entityState.PresenceInPlay
                     let boundsOld = entityState.Bounds
                     let facetNames = Set.add facetName entityState.FacetNames
                     let facets = Array.add facet entityState.Facets
@@ -1585,8 +1525,7 @@ module WorldModuleEntity =
                     Reflection.attachProperties facet entityState world
                     match entityOpt with
                     | Some entity ->
-                        World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
-                        World.updateEntityPresenceOverride entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                         facet.Register (entity, world)
                         if WorldModuleInternal.getSelected entity world then facet.RegisterPhysics (entity, world)
                         Right ()
@@ -1640,11 +1579,8 @@ module WorldModuleEntity =
                     Overlayer.getOverlaySymbols overlayName facetNames overlayerOld <> Overlayer.getOverlaySymbols overlayName facetNames overlayer then
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
-                    let staticInPlayOld = entityState.StaticInPlay
-                    let lightProbeOld = entityState.LightProbe
-                    let lightOld = entityState.Light
+                    let castShadowOld = entityState.CastShadow
                     let presenceOld = entityState.Presence
-                    let presenceInPlayOld = entityState.PresenceInPlay
                     let boundsOld = entityState.Bounds
                     let facetNamesOld = entityState.FacetNames
                     Overlayer.applyOverlayToFacetNames overlayName overlayName entityState overlayerOld overlayer
@@ -1652,7 +1588,7 @@ module WorldModuleEntity =
                     | Right () ->
                         let facetNames = World.getEntityFacetNamesReflectively entityState
                         Overlayer.applyOverlay6 overlayName overlayName facetNames entityState overlayerOld overlayer
-                        World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                        World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                         if entityState.FacetNames <> facetNamesOld then
                             World.publishEntityChange Constants.Engine.FacetNamesPropertyName facetNamesOld entityState.FacetNames true entity world
                     | Left error -> Log.info ("There was an issue in applying a reloaded overlay: " + error)
@@ -1676,7 +1612,7 @@ module WorldModuleEntity =
                     else true
                 else false
 
-        static member internal tryGetEntityXtensionValueObj<'a> propertyName entity world : obj option =
+        static member internal tryGetEntityXtensionValueObj<'a> propertyName entity world : obj voption =
             let entityState = World.getEntityState entity world
             let mutable property = Unchecked.defaultof<_>
             if EntityState.tryGetProperty (propertyName, entityState, &property) then
@@ -1686,8 +1622,8 @@ module WorldModuleEntity =
                     | :? ComputedProperty as cp -> cp.ComputedGet entity world
                     | _ -> property.PropertyValue
                 match valueObj with
-                | :? 'a -> Some valueObj
-                | null -> null :> obj |> Some
+                | :? 'a -> ValueSome valueObj
+                | null -> null :> obj |> ValueSome
                 | _ ->
                     let valueObj =
                         try valueObj |> valueToSymbol |> symbolToValue<'a> :> obj
@@ -1701,47 +1637,47 @@ module WorldModuleEntity =
                     | _ ->
                         property.PropertyType <- typeof<'a>
                         property.PropertyValue <- valueObj
-                    Some valueObj
+                    ValueSome valueObj
             else
                 let valueObjOpt =
                     match entityState.OverlayNameOpt with
                     | Some overlayName ->
                         match World.tryGetOverlayerPropertyValue propertyName typeof<'a> overlayName entityState.FacetNames world with
-                        | Some value -> Some value
+                        | Some value -> ValueSome value
                         | None ->
                             let definitions = Reflection.getPropertyDefinitions (getType entityState.Dispatcher)
                             match List.tryFind (fun (pd : PropertyDefinition) -> pd.PropertyName = propertyName) definitions with
                             | Some definition ->
                                 match definition.PropertyExpr with
-                                | DefineExpr value -> Some value
-                                | VariableExpr eval -> eval world |> Some
-                                | ComputedExpr property -> property.ComputedGet entity world |> Some
-                            | None -> None
+                                | DefineExpr value -> ValueSome value
+                                | VariableExpr eval -> eval world |> ValueSome
+                                | ComputedExpr property -> property.ComputedGet entity world |> ValueSome
+                            | None -> ValueNone
                     | None ->
                         let definitions = Reflection.getPropertyDefinitions (getType entityState.Dispatcher)
                         match List.tryFind (fun (pd : PropertyDefinition) -> pd.PropertyName = propertyName) definitions with
                         | Some definition ->
                             match definition.PropertyExpr with
-                            | DefineExpr value -> Some value
-                            | VariableExpr eval -> eval world |> Some
-                            | ComputedExpr property -> property.ComputedGet entity world |> Some
-                        | None -> None
+                            | DefineExpr value -> ValueSome value
+                            | VariableExpr eval -> eval world |> ValueSome
+                            | ComputedExpr property -> property.ComputedGet entity world |> ValueSome
+                        | None -> ValueNone
                 match valueObjOpt with
-                | Some valueObj ->
+                | ValueSome valueObj ->
                     let property = { PropertyType = typeof<'a>; PropertyValue = valueObj }
                     Xtension.attachProperty propertyName property entityState.Xtension
-                    Some valueObj
-                | None -> None
+                    ValueSome valueObj
+                | ValueNone -> ValueNone
 
         static member internal tryGetEntityXtensionValue<'a> propertyName entity world : 'a voption =
             match World.tryGetEntityXtensionValueObj<'a> propertyName entity world with
-            | Some valueObj -> valueObj :?> 'a |> ValueSome
-            | None -> ValueNone
+            | ValueSome valueObj -> valueObj :?> 'a |> ValueSome
+            | ValueNone -> ValueNone
 
         static member internal getEntityXtensionValue<'a> propertyName entity (world : World) =
             match World.tryGetEntityXtensionValueObj<'a> propertyName entity world with
-            | Some valueObj -> valueObj :?> 'a
-            | None ->
+            | ValueSome valueObj -> valueObj :?> 'a
+            | ValueNone ->
                 Log.warnOnce ("Getting sentinel property '" + propertyName + "' for '" + scstringMemo entity + "'.")
                 scsentinel<'a> ()
 
@@ -1920,24 +1856,11 @@ module WorldModuleEntity =
             let presence = transform.Presence
             presence.IsOmnipresent || World.boundsInView2dRelative transform.Bounds2d.Box2 world
 
-        static member internal getEntityInPlay2dAbsolute entity world =
-            World.getEntityInView2dAbsolute entity world
-
-        static member internal getEntityInPlay2dRelative entity world =
-            World.getEntityInView2dRelative entity world
-
-        static member internal getEntityInPlay3d entity world =
-            let entityState = World.getEntityState entity world
-            let mutable transform = &entityState.Transform
-            let presence = transform.Presence
-            presence.IsOmnipresent || World.boundsInPlay3d transform.Bounds3d world
-
         static member internal getEntityInView3d entity world =
             let entityState = World.getEntityState entity world
-            let lightProbe = entityState.Dispatcher.LightProbe
             let mutable transform = &entityState.Transform
             let presence = transform.Presence
-            presence.IsOmnipresent || World.boundsInView3d lightProbe presence transform.Bounds3d world
+            presence.IsOmnipresent || World.boundsInView3d presence transform.Bounds3d world
 
         static member internal getEntityAttributesInferred (entity : Entity) world =
             let dispatcher = World.getEntityDispatcher entity world
@@ -1990,6 +1913,22 @@ module WorldModuleEntity =
                     if entities.Count = 0 then world.EntitiesIndexed.Remove struct (entity.Group, ty) |> ignore<bool>
                 | (false, _) -> ()
 
+        static member internal setEntityUpdatingOrProcessing value (entity : Entity) (world : World) =
+            let entities = world.EntitiesUpdatingOrProcessing
+            let group = entity.Group
+            match entities.TryGetValue group with
+            | (true, groupEntities) ->
+                if value then groupEntities.Add entity |> ignore<bool>
+                elif groupEntities.Remove entity && groupEntities.Count = 0 then entities.Remove group |> ignore<bool>
+            | (false, _) ->
+                if value then entities[group] <- HashSet.singleton HashIdentity.Structural entity
+
+        static member internal updateEntityUpdatingOrProcessing entity world =
+            let entityState = World.getEntityState entity world
+            let imSim = WorldModuleInternal.isEntityDispatcherImSim entityState.Dispatcher
+            let updatingOrProcessing = not entityState.Static || entityState.AlwaysUpdate || imSim
+            World.setEntityUpdatingOrProcessing updatingOrProcessing entity world
+
         static member internal registerEntity entity world =
 
             // register facets, both regular registration and physics
@@ -2008,6 +1947,7 @@ module WorldModuleEntity =
             World.registerEntityIndex (getType dispatcher) entity world
 
             // update bookkeeping
+            World.updateEntityUpdatingOrProcessing entity world
             World.updateEntityPublishUpdateFlag entity world |> ignore<bool>
 
             // publish related events
@@ -2039,6 +1979,7 @@ module WorldModuleEntity =
             // unregister dispatcher, both regular unregistration and physics
             let dispatcher = World.getEntityDispatcher entity world : EntityDispatcher
             World.unregisterEntityIndex (getType dispatcher) entity world
+            World.setEntityUpdatingOrProcessing false entity world
             dispatcher.Unregister (entity, world)
             if WorldModuleInternal.getSelected entity world then
                 dispatcher.UnregisterPhysics (entity, world)
@@ -2084,13 +2025,13 @@ module WorldModuleEntity =
                     if World.getEntityIs2d entity world then
                         let quadtree = World.getQuadtree world
                         let entityState = World.getEntityState entity world
-                        let element = Quadelement.make entityState.VisibleInView entityState.StaticInPlay entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 entity
-                        Quadtree.addElement entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 element quadtree
+                        let element = Quadelement.make entityState.VisibleInView entityState.Presence entityState.Bounds.Box2 entity
+                        Quadtree.addElement entityState.Presence entityState.Bounds.Box2 element quadtree
                     else
                         let octree = World.getOctree world
                         let entityState = World.getEntityState entity world
-                        let element = Octelement.make entityState.Static entityState.VisibleInView entityState.StaticInPlay entityState.LightProbe entityState.Light entityState.Presence entityState.PresenceInPlay entityState.Bounds entity
-                        Octree.addElement entityState.Presence entityState.PresenceInPlay entityState.Bounds element octree
+                        let element = Octelement.make entityState.Static entityState.VisibleInView entityState.CastShadow entityState.Presence entityState.Bounds entity
+                        Octree.addElement entityState.Presence entityState.Bounds element octree
 
                 // register entity
                 World.registerEntity entity world
@@ -2129,13 +2070,13 @@ module WorldModuleEntity =
                     if World.getEntityIs2d entity world then
                         let quadtree = World.getQuadtree world
                         let entityState = World.getEntityState entity world
-                        let element = Quadelement.make entityState.VisibleInView entityState.StaticInPlay entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 entity
-                        Quadtree.removeElement entityState.Presence entityState.PresenceInPlay entityState.Bounds.Box2 element quadtree
+                        let element = Quadelement.make entityState.VisibleInView entityState.Presence entityState.Bounds.Box2 entity
+                        Quadtree.removeElement entityState.Presence entityState.Bounds.Box2 element quadtree
                     else
                         let octree = World.getOctree world
                         let entityState = World.getEntityState entity world
-                        let element = Octelement.make entityState.Static entityState.VisibleInView entityState.StaticInPlay entityState.LightProbe entityState.Light entityState.Presence entityState.PresenceInPlay entityState.Bounds entity
-                        Octree.removeElement entityState.Presence entityState.PresenceInPlay entityState.Bounds element octree
+                        let element = Octelement.make entityState.Static entityState.VisibleInView entityState.CastShadow entityState.Presence entityState.Bounds entity
+                        Octree.removeElement entityState.Presence entityState.Bounds element octree
 
                 // remove cached entity event addresses
                 EventGraph.cleanEventAddressCache entity.EntityAddress
@@ -2212,7 +2153,7 @@ module WorldModuleEntity =
             | None -> ()
 
             // populate local angles value from local rotation
-            entityState.AnglesLocal <- entityState.RotationLocal.RollPitchYaw
+            entityState.AnglesLocal <- entityState.RotationLocal.YawPitchRoll
 
             // make entity address
             let entityAddress = group.GroupAddress <-- rtoa<Entity> entityState.Surnames
@@ -2227,11 +2168,9 @@ module WorldModuleEntity =
                 else failwith ("Entity '" + scstring entity + "' already exists and cannot be created.")
             World.addEntity entityState entity world
 
-            // update presence property from override
-            World.updateEntityPresenceOverride entity world
 
             // process entity first time if in the middle of simulant update phase
-            if not skipProcessing && WorldModuleInternal.UpdatingSimulants && World.getEntitySelected entity world then
+            if not skipProcessing && World.getUpdatingSimulants world && World.getEntitySelected entity world then
                 WorldModuleInternal.tryProcessEntity true entity world
 
             // propagate properties
@@ -2405,7 +2344,7 @@ module WorldModuleEntity =
             Reflection.readPropertiesToTarget entityProperties entityState
 
             // populate local angles value from local rotation
-            entityState.AnglesLocal <- entityState.RotationLocal.RollPitchYaw
+            entityState.AnglesLocal <- entityState.RotationLocal.YawPitchRoll
 
             // configure the name and surnames
             let (name, surnames) =
@@ -2433,8 +2372,6 @@ module WorldModuleEntity =
                 else failwith ("Entity '" + scstring entity + "' already exists and cannot be created.")
             World.addEntity entityState entity world
 
-            // update presence property from override
-            World.updateEntityPresenceOverride entity world
 
             // update mount hierarchy
             let mountOpt = World.getEntityMountOpt entity world
@@ -2444,7 +2381,7 @@ module WorldModuleEntity =
             World.readEntities tryReadOrder tryReadPropagationHistory entityDescriptor.EntityDescriptors entity world |> ignore<Entity list>
 
             // process entity first time if in the middle of simulant update phase
-            if WorldModuleInternal.UpdatingSimulants && World.getEntitySelected entity world then
+            if World.getUpdatingSimulants world && World.getEntitySelected entity world then
                 WorldModuleInternal.tryProcessEntity true entity world
 
             // insert a propagated descriptor if needed
@@ -2477,11 +2414,8 @@ module WorldModuleEntity =
             let entityState = World.getEntityState entity world
             let staticOld = entityState.Static
             let visibleInViewOld = entityState.VisibleInView
-            let staticInPlayOld = entityState.StaticInPlay
-            let lightProbeOld = entityState.LightProbe
-            let lightOld = entityState.Light
+            let castShadowOld = entityState.CastShadow
             let presenceOld = entityState.Presence
-            let presenceInPlayOld = entityState.PresenceInPlay
             let boundsOld = entityState.Bounds
             let entityState = World.getEntityState entity world
             let overlayerNameOldOpt = entityState.OverlayNameOpt
@@ -2496,7 +2430,7 @@ module WorldModuleEntity =
                 | Left error -> Log.error error
                 let facetNames = World.getEntityFacetNamesReflectively entityState
                 Overlayer.applyOverlay overlayerNameOld overlayName facetNames entityState overlayer
-                World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                 World.publishEntityChanges entity world
                 Right ()
             | (None, None) ->
@@ -2513,13 +2447,10 @@ module WorldModuleEntity =
                 | Right () ->
                     let staticOld = entityState.Static
                     let visibleInViewOld = entityState.VisibleInView
-                    let staticInPlayOld = entityState.StaticInPlay
-                    let lightProbeOld = entityState.LightProbe
-                    let lightOld = entityState.Light
+                    let castShadowOld = entityState.CastShadow
                     let presenceOld = entityState.Presence
-                    let presenceInPlayOld = entityState.PresenceInPlay
                     let boundsOld = entityState.Bounds
-                    World.updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld presenceOld presenceInPlayOld boundsOld entity world
+                    World.updateEntityInEntityTree staticOld visibleInViewOld castShadowOld presenceOld boundsOld entity world
                     World.publishEntityChange Constants.Engine.FacetNamesPropertyName facetNamesOld entityState.FacetNames true entity world
                     World.publishEntityChanges entity world
                     Right true
@@ -2532,7 +2463,7 @@ module WorldModuleEntity =
             | Right changed -> changed
             | Left _ -> false
 
-        static member internal updateEntityInEntityTree staticOld visibleInViewOld staticInPlayOld lightProbeOld lightOld (presenceOld : Presence) (presenceInPlayOld : Presence) boundsOld (entity : Entity) world : unit =
+        static member internal updateEntityInEntityTree staticOld visibleInViewOld castShadowOld (presenceOld : Presence) boundsOld (entity : Entity) world : unit =
 
             // only do this when entity is selected
             if WorldModuleInternal.getSelected entity world then
@@ -2541,32 +2472,26 @@ module WorldModuleEntity =
                 let entityState = World.getEntityState entity world
                 let staticNew = entityState.Static
                 let visibleInViewNew = entityState.VisibleInView
-                let staticInPlayNew = entityState.StaticInPlay
-                let lightProbeNew = entityState.LightProbe
-                let lightNew = entityState.Light
+                let castShadowNew = entityState.CastShadow
                 let presenceNew = entityState.Presence
-                let presenceInPlayNew = entityState.PresenceInPlay
                 let boundsNew = entityState.Bounds
 
                 // OPTIMIZATION: only update when relevant entity state has changed.
                 if  staticNew <> staticOld ||
                     visibleInViewNew <> visibleInViewOld ||
-                    staticInPlayNew <> staticInPlayOld ||
-                    lightProbeNew <> lightProbeOld ||
-                    lightNew <> lightOld ||
+                    castShadowNew <> castShadowOld ||
                     presenceNew <> presenceOld ||
-                    presenceInPlayNew <> presenceInPlayOld ||
                     boundsOld <> boundsNew then
 
                     // update entity in entity tree
                     if entityState.Is2d then
                         let quadree = World.getQuadtree world
-                        let element = Quadelement.make visibleInViewNew staticInPlayNew presenceNew presenceInPlayNew boundsNew.Box2 entity
-                        Quadtree.updateElement presenceOld presenceInPlayOld boundsOld.Box2 presenceNew presenceInPlayNew boundsNew.Box2 element quadree
+                        let element = Quadelement.make visibleInViewNew presenceNew boundsNew.Box2 entity
+                        Quadtree.updateElement presenceOld boundsOld.Box2 presenceNew boundsNew.Box2 element quadree
                     else
                         let octree = World.getOctree world
-                        let element = Octelement.make staticNew visibleInViewNew staticInPlayNew lightProbeNew lightNew presenceNew presenceInPlayNew boundsNew entity
-                        Octree.updateElement presenceOld presenceInPlayOld boundsOld presenceNew presenceInPlayNew boundsNew element octree
+                        let element = Octelement.make staticNew visibleInViewNew castShadowNew presenceNew boundsNew entity
+                        Octree.updateElement presenceOld boundsOld presenceNew boundsNew element octree
 
         static member internal viewEntityProperties entity world =
             let state = World.getEntityState entity world
@@ -2616,7 +2541,6 @@ module WorldModuleEntity =
                  ("Bounds", fun entity world -> { PropertyType = typeof<Box3>; PropertyValue = World.getEntityBounds entity world })
                  ("Protection", fun entity world -> { PropertyType = typeof<Protection>; PropertyValue = World.getEntityProtection entity world })
                  ("Presence", fun entity world -> { PropertyType = typeof<Presence>; PropertyValue = World.getEntityPresence entity world })
-                 ("PresenceOverride", fun entity world -> { PropertyType = typeof<Presence voption>; PropertyValue = World.getEntityPresenceOverride entity world })
                  ("Absolute", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityAbsolute entity world })
                  ("Model", fun entity world -> let designerProperty = World.getEntityModelProperty entity world in { PropertyType = designerProperty.DesignerType; PropertyValue = designerProperty.DesignerValue })
                  ("MountOpt", fun entity world -> { PropertyType = typeof<Entity Address option>; PropertyValue = World.getEntityMountOpt entity world })
@@ -2628,6 +2552,7 @@ module WorldModuleEntity =
                  ("VisibleLocal", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityVisibleLocal entity world })
                  ("TimeScaled", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityTimeScaled entity world })
                  ("CastShadow", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityCastShadow entity world })
+                 ("ShadowObstructs", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityShadowObstructs entity world })
                  ("Pickable", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityPickable entity world })
                  ("AlwaysUpdate", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityAlwaysUpdate entity world })
                  ("AlwaysRender", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityAlwaysRender entity world })
@@ -2638,8 +2563,6 @@ module WorldModuleEntity =
                  ("Is2d", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityIs2d entity world })
                  ("Is3d", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityIs3d entity world })
                  ("Static", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityStatic entity world })
-                 ("LightProbe", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityLightProbe entity world })
-                 ("Light", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityLight entity world })
                  ("Physical", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityPhysical entity world })
                  ("Optimized", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityOptimized entity world })
                  ("Destroying", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityDestroying entity world })
@@ -2695,6 +2618,7 @@ module WorldModuleEntity =
                  ("VisibleLocal", fun property entity world -> World.setEntityVisibleLocal (property.PropertyValue :?> bool) entity world)
                  ("TimeScaled", fun property entity world -> World.setEntityTimeScaled (property.PropertyValue :?> bool) entity world)
                  ("CastShadow", fun property entity world -> World.setEntityCastShadow (property.PropertyValue :?> bool) entity world)
+                 ("ShadowObstructs", fun property entity world -> World.setEntityShadowObstructs (property.PropertyValue :?> bool) entity world)
                  ("Pickable", fun property entity world -> World.setEntityPickable (property.PropertyValue :?> bool) entity world)
                  ("Static", fun property entity world -> World.setEntityStatic (property.PropertyValue :?> bool) entity world)
                  ("AlwaysUpdate", fun property entity world -> World.setEntityAlwaysUpdate (property.PropertyValue :?> bool) entity world)

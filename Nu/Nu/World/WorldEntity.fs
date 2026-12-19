@@ -64,6 +64,7 @@ module WorldEntityModule =
         let mutable VisibleLocal = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable TimeScaled = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable CastShadow = Unchecked.defaultof<Lens<bool, Entity>>
+        let mutable ShadowObstructs = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Pickable = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable AlwaysUpdate = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable AlwaysRender = Unchecked.defaultof<Lens<bool, Entity>>
@@ -73,8 +74,6 @@ module WorldEntityModule =
         let mutable Is3d = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Static = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Physical = Unchecked.defaultof<Lens<bool, Entity>>
-        let mutable LightProbe = Unchecked.defaultof<Lens<bool, Entity>>
-        let mutable Light = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Optimized = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable Destroying = Unchecked.defaultof<Lens<bool, Entity>>
         let mutable OverlayNameOpt = Unchecked.defaultof<Lens<string option, Entity>>
@@ -213,6 +212,9 @@ module WorldEntityModule =
         member this.GetCastShadow world = World.getEntityCastShadow this world
         member this.SetCastShadow value world = World.setEntityCastShadow value this world |> ignore<bool>
         member this.CastShadow = if notNull (this :> obj) then lens (nameof this.CastShadow) this this.GetCastShadow this.SetCastShadow else Cached.CastShadow
+        member this.GetShadowObstructs world = World.getEntityShadowObstructs this world
+        member this.SetShadowObstructs value world = World.setEntityShadowObstructs value this world |> ignore<bool>
+        member this.ShadowObstructs = if notNull (this :> obj) then lens (nameof this.ShadowObstructs) this this.GetShadowObstructs this.SetShadowObstructs else Cached.ShadowObstructs
         member this.GetPickable world = World.getEntityPickable this world
         member this.SetPickable value world = World.setEntityPickable value this world |> ignore<bool>
         member this.Pickable = if notNull (this :> obj) then lens (nameof this.Pickable) this this.GetPickable this.SetPickable else Cached.Pickable
@@ -237,10 +239,6 @@ module WorldEntityModule =
         member this.Static = if notNull (this :> obj) then lens (nameof this.Static) this this.GetStatic this.SetStatic else Cached.Static
         member this.GetPhysical world = World.getEntityPhysical this world
         member this.Physical = if notNull (this :> obj) then lensReadOnly (nameof this.Physical) this this.GetPhysical else Cached.Physical
-        member this.GetLightProbe world = World.getEntityLightProbe this world
-        member this.LightProbe = if notNull (this :> obj) then lensReadOnly (nameof this.LightProbe) this this.GetLightProbe else Cached.LightProbe
-        member this.GetLight world = World.getEntityLight this world
-        member this.Light = if notNull (this :> obj) then lensReadOnly (nameof this.Light) this this.GetLight else Cached.Light
         member this.GetDestroying world = World.getEntityDestroying this world
         member this.Destroying = if notNull (this :> obj) then lensReadOnly (nameof this.Destroying) this this.GetDestroying else Cached.Destroying
         member this.GetOverlayNameOpt world = World.getEntityOverlayNameOpt this world
@@ -301,6 +299,7 @@ module WorldEntityModule =
             Cached.VisibleLocal <- lens (nameof Cached.VisibleLocal) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.TimeScaled <- lens (nameof Cached.TimeScaled) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.CastShadow <- lens (nameof Cached.CastShadow) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
+            Cached.ShadowObstructs <- lens (nameof Cached.ShadowObstructs) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Pickable <- lens (nameof Cached.Pickable) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.AlwaysUpdate <- lens (nameof Cached.AlwaysUpdate) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.AlwaysRender <- lens (nameof Cached.AlwaysRender) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
@@ -310,8 +309,6 @@ module WorldEntityModule =
             Cached.Is3d <- lensReadOnly (nameof Cached.Is3d) Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Static <- lens (nameof Cached.Static) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Physical <- lensReadOnly (nameof Cached.Physical) Unchecked.defaultof<_> Unchecked.defaultof<_>
-            Cached.LightProbe <- lens (nameof Cached.LightProbe) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
-            Cached.Light <- lens (nameof Cached.Light) Unchecked.defaultof<_> Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Optimized <- lensReadOnly (nameof Cached.Optimized) Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.Destroying <- lensReadOnly (nameof Cached.Destroying) Unchecked.defaultof<_> Unchecked.defaultof<_>
             Cached.OverlayNameOpt <- lensReadOnly (nameof Cached.OverlayNameOpt) Unchecked.defaultof<_> Unchecked.defaultof<_>
@@ -331,10 +328,6 @@ module WorldEntityModule =
         member this.BodySeparationExplicitEvent = Events.BodySeparationExplicitEvent --> this
         member this.BodySeparationImplicitEvent = Events.BodySeparationImplicitEvent --> Game.Handle
         member this.BodyTransformEvent = Events.BodyTransformEvent --> this
-
-        /// Get the optional presence override.
-        member this.GetPresenceOverride world =
-            World.getEntityPresenceOverride this world
 
         /// Try to get a property value and type.
         member this.TryGetProperty propertyName world =
@@ -393,12 +386,6 @@ module WorldEntityModule =
 
         /// Check that an entity is in relative to eye center.
         member this.GetInView2dRelative world = World.getEntityInView2dRelative this world
-
-        /// Check that an entity is in the play area irrespective of eye center.
-        member this.GetInPlay2dAbsolute world = World.getEntityInPlay2dAbsolute this world
-
-        /// Check that an entity is in the play area relative to eye center.
-        member this.GetInPlay2dRelative world = World.getEntityInPlay2dRelative this world
 
         /// Check that an entity is in the eye's view.
         member this.GetInView3d world = World.getEntityInView3d this world
@@ -590,11 +577,8 @@ module WorldEntityModule =
                 // update publish update flag
                 World.updateEntityPublishUpdateFlag destination world |> ignore<bool>
 
-                // update presence property from override
-                World.updateEntityPresenceOverride destination world
-
                 // process if needed
-                if WorldModuleInternal.UpdatingSimulants && World.getEntitySelected destination world then
+                if World.getUpdatingSimulants world && World.getEntitySelected destination world then
                     WorldModuleInternal.tryProcessEntity true destination world
 
                 // update propagation sources
@@ -937,8 +921,7 @@ module WorldEntityModule =
                     World.setEntityPropagatedDescriptorOpt None descendentEntity world |> ignore<bool>
                     if descendantSource.GetExists world && descendantSource.HasPropagationTargets world then
                         World.setEntityPropagationSourceOpt (Some descendantSource) descendentEntity world |> ignore<bool>
-            let mountOpt = match parent with :? Entity -> Some Address.parent | _ -> None
-            entity.SetMountOptWithAdjustment true mountOpt world
+            entity.SetMountOptWithAdjustment true (entity.GetMountOpt world) world
             entity
 
         /// Paste an entity.
@@ -953,11 +936,11 @@ module WorldEntityModule =
             | Some (cut, (entityDescriptor, entitySource, position) :: entries) ->
                 let entity = World.pasteEntityFromDescriptor distance rightClickPosition positionSnapEir pasteType cut entityDescriptor entitySource parent world
                 let entityPosition = entity.GetPosition world
-                entity ::
-                [for (entityDescriptor', entitySource', position') in entries do
-                    let pasteType' = PasteAt (entityPosition + position' - position)
-                    World.pasteEntityFromDescriptor
-                        distance rightClickPosition positionSnapEir pasteType' cut entityDescriptor' entitySource' parent world]
+                List.cons entity
+                    [for (entityDescriptor', entitySource', position') in entries do
+                        let pasteType' = PasteAt (entityPosition + position' - position)
+                        World.pasteEntityFromDescriptor
+                            distance rightClickPosition positionSnapEir pasteType' cut entityDescriptor' entitySource' parent world]
             | Some (_, []) | None -> []
 
         /// Paste the entities on the world's clipboard, returning the first.

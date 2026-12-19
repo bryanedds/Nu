@@ -25,9 +25,9 @@ layout(set = 1, binding = 5) uniform texture2D normalTexture;
 layout(set = 1, binding = 6) uniform texture2D subdermalTexture;
 layout(set = 1, binding = 7) uniform texture2D finenessTexture;
 layout(set = 1, binding = 8) uniform texture2D scatterTexture;
-layout(set = 1, binding = 9) uniform texture2D clearCoatTexture;
-layout(set = 1, binding = 10) uniform texture2D clearCoatRoughnessTexture;
-layout(set = 1, binding = 11) uniform texture2D clearCoatNormalTexture;
+layout(set = 1, binding = 9) uniform texture2D sharedImage0Texture;
+layout(set = 1, binding = 10) uniform texture2D sharedImage1Texture;
+layout(set = 1, binding = 11) uniform texture2D sharedImage2Texture;
 layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
 layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
 layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
@@ -47,11 +47,11 @@ layout(location = 4) flat in vec4 albedo;
 layout(location = 5) flat in vec4 material;
 layout(location = 6) flat in vec4 material2;
 layout(location = 7) flat in vec4 subsurfacePlus;
-layout(location = 8) flat in vec4 clearCoatPlus;
-layout(location = 9) flat in vec4 userDefinedSettings[2];
+layout(location = 8) flat in vec4 sharedSettings[2];
+layout(location = 10) flat in vec4 userDefinedSettings[2];
 
 layout(location = 0) out float depthOut;
-layout(location = 1) out vec3 albedoOut;
+layout(location = 1) out vec4 albedoPlusOut;
 layout(location = 2) out vec4 materialOut;
 layout(location = 3) out vec4 normalPlusOut;
 layout(location = 4) out vec4 subdermalPlusOut;
@@ -113,9 +113,9 @@ void main()
     }
     mat3 toWorld = mat3(tangent, binormal, normal);
 
-    // compute albedo
+    // compute albedo, marking whether the surface accepts snow cover (only static surfaces do)
     vec4 albedoSample = texture(sampler2D(albedoTexture, materialRepeatSampler), texCoords);
-    albedoOut = pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb;
+    albedoPlusOut = vec4(pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb, material2.z);
 
     // compute normal and ignore local light maps
     normalPlusOut.xyz = normalize(toWorld * decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), texCoords).xy));
@@ -147,7 +147,7 @@ void main()
         vec4 subdermal = texture(sampler2D(subdermalTexture, materialRepeatSampler), texCoords);
         float finenessOffset = subsurfacePlus.r;
         float fineness = texture(sampler2D(finenessTexture, materialRepeatSampler), texCoords).r;
-        subdermalPlusOut.rgb = subdermal.a == 0.0 ? saturate(albedoOut, 1.5) : subdermal.rgb;
+        subdermalPlusOut.rgb = subdermal.a == 0.0 ? saturate(albedoPlusOut.rgb, 1.5) : subdermal.rgb;
         subdermalPlusOut.a = clamp(fineness + finenessOffset, 0.0, 1.5);
         vec4 scatter = texture(sampler2D(scatterTexture, materialRepeatSampler), texCoords);
         if (scatter.a == 0.0)
@@ -165,11 +165,12 @@ void main()
     }
 
     // compute clear coat properties
-    float clearCoat = texture(sampler2D(clearCoatTexture, materialRepeatSampler), texCoords).r * clearCoatPlus.r;
+    // NOTE: clear coat is read from the shared images and the first two shared settings.
+    float clearCoat = texture(sampler2D(sharedImage0Texture, materialRepeatSampler), texCoords).r * sharedSettings[0].r;
     if (clearCoat > 0.0)
     {
-        float clearCoatRoughness = clamp(texture(sampler2D(clearCoatRoughnessTexture, materialRepeatSampler), texCoords).r * clearCoatPlus.g, 0.0, 1.0);
-        vec3 clearCoatNormal = normalize(toWorld * decodeNormal(texture(sampler2D(clearCoatNormalTexture, materialRepeatSampler), texCoords).rg));
+        float clearCoatRoughness = clamp(texture(sampler2D(sharedImage1Texture, materialRepeatSampler), texCoords).r * sharedSettings[0].g, 0.0, 1.0);
+        vec3 clearCoatNormal = normalize(toWorld * decodeNormal(texture(sampler2D(sharedImage2Texture, materialRepeatSampler), texCoords).rg));
         clearCoatPlusOut.r = clearCoat;
         clearCoatPlusOut.g = clearCoatRoughness;
         clearCoatPlusOut.ba = encodeOctahedral(clearCoatNormal);

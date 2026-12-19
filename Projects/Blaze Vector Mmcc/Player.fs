@@ -36,7 +36,7 @@ module PlayerExtensions =
         member this.Player = this.ModelGeneric<Player> ()
 
 type PlayerDispatcher () =
-    inherit Entity2dDispatcher<Player, PlayerMessage, PlayerCommand> (true, false, false, Player.initial)
+    inherit Entity2dDispatcher<Player, PlayerMessage, PlayerCommand> (true, Player.initial)
 
     static member Facets =
         [typeof<RigidBodyFacet>

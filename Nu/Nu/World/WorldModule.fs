@@ -9,6 +9,7 @@ open System
 open System.Collections.Generic
 open System.Numerics
 open System.Reflection
+open System.Text
 open Prime
 
 /// Global operators for the world.
@@ -36,14 +37,6 @@ module internal WorldModuleInternal =
     /// Helps to track when content bound to event handlers and ImSim subscriptions need to be updated due to
     /// LateBindings changing, such as via code reloading.
     let mutable internal UpdateLateBindingsCount = 0
-
-    /// Track if we're in the portion of the frame simulants are being updated.
-    /// TODO: P1: make this an AmbientState flag.
-    let mutable internal UpdatingSimulants = false
-
-    /// Track if we're in the portion of the frame when end-frame processing has started.
-    /// TODO: P1: make this an AmbientState flag.
-    let mutable internal EndFrameProcessingStarted = false
 
     /// F# reach function for checking that a simulant is selected.
     let mutable internal getSelected : Simulant -> World -> bool =
@@ -88,6 +81,10 @@ module internal WorldModuleInternal =
         Unchecked.defaultof<_>
         
     let mutable internal tryProcessEntity : bool -> Entity -> World -> unit =
+        Unchecked.defaultof<_>
+
+    /// F# reach function for checking that an entity dispatcher is an ImSim dispatcher.
+    let mutable internal isEntityDispatcherImSim : EntityDispatcher -> bool =
         Unchecked.defaultof<_>
 
     let mutable internal signal : obj -> Simulant -> World -> unit =
@@ -200,6 +197,20 @@ module WorldModule =
         /// Set whether the world's frame rate is being explicitly paced based on clock progression.
         static member setFramePacing clockPacing world =
             AmbientState.setFramePacing clockPacing world.AmbientState
+
+        /// Check that we're in the portion of the frame when simulants are being updated.
+        static member internal getUpdatingSimulants (world : World) =
+            AmbientState.getUpdatingSimulants world.AmbientState
+
+        static member internal setUpdatingSimulants updatingSimulants (world : World) =
+            AmbientState.setUpdatingSimulants updatingSimulants world.AmbientState
+
+        /// Check that we're in the portion of the frame when end-frame processing has started.
+        static member internal getEndFrameProcessingStarted (world : World) =
+            AmbientState.getEndFrameProcessingStarted world.AmbientState
+
+        static member internal setEndFrameProcessingStarted endFrameProcessingStarted (world : World) =
+            AmbientState.setEndFrameProcessingStarted endFrameProcessingStarted world.AmbientState
 
         /// Get whether the engine is running accompanied, such as in an editor.
         static member getAccompanied (world : World) =
@@ -444,7 +455,7 @@ module WorldModule =
         /// NOTE: the operation is kept as a closure until it runs, so if a code reload happens before then, it runs the
         /// code it was created from rather than the reloaded code.
         static member defer operation (simulant : Simulant) (world : World) =
-            let gameTime = if WorldModuleInternal.EndFrameProcessingStarted && world.TimeAdvancing then GameTime.epsilon else GameTime.zero
+            let gameTime = if World.getEndFrameProcessingStarted world && world.TimeAdvancing then GameTime.epsilon else GameTime.zero
             World.schedule false gameTime operation simulant world
 
         /// Attempt to get the window flags.
@@ -586,6 +597,33 @@ module WorldModule =
 
         static member internal getOctree world =
             world.Octree
+
+        static member internal acknowledgeVistaShadowRenderRequest world =
+            AmbientState.acknowledgeVistaShadowRenderRequest world.AmbientState
+
+        /// Get whether a vista shadow render was requested.
+        static member getVistaShadowRenderRequested (world : World) =
+            AmbientState.getVistaShadowRenderRequested world.AmbientState
+
+        /// Request a vista shadow render for the current frame, such as when a cascaded light's vista shadows need to
+        /// be rendered.
+        static member requestVistaShadowRender world =
+            AmbientState.requestVistaShadowRender world.AmbientState
+
+        static member internal acknowledgeObstructionRenderRequest world =
+            AmbientState.acknowledgeObstructionRenderRequest world.AmbientState
+
+        /// Get the span of ground around the eye and the height above and below it that the next obstruction pass
+        /// covers, as requested while rendering the current frame, if any.
+        static member getObstructionRenderRequestOpt (world : World) =
+            AmbientState.getObstructionRenderRequestOpt world.AmbientState
+
+        /// Request that the next frame render an obstruction pass covering at least the given span around the eye and
+        /// the given height above and below it, looking straight down and giving the renderer a map of what shelters
+        /// each point from the sky. Call while rendering each frame that the obstruction map is wanted. A span or
+        /// height of zero or less requests nothing.
+        static member requestObstructionRender (span : single) (height : single) (world : World) =
+            AmbientState.requestObstructionRender span height world.AmbientState
 
         /// A coroutine launcher with its time scaled.
         member this.LauncherScaled =
@@ -868,6 +906,43 @@ module WorldModule =
                 | (false, _) -> ()
             | (false, _) -> ()
 
+        /// Unsubscribe the given entity's facet's handler of the given name from an event. Unlike unsubscribe4, this
+        /// leaves alone any same-named handler of another of the entity's facets.
+        static member unsubscribeFacet5<'a>
+            (handlerName : string)
+            (eventAddress : 'a Address)
+            (entity : Entity)
+            (facetName : string)
+            (world : World) =
+            match (World.getSubscriptions world).TryGetValue (atooa eventAddress) with
+            | (true, subscriptionEntries) ->
+                let subscriber = entity :> Simulant
+                let subscriptionIds =
+                    [for subscriptionEntry in subscriptionEntries do
+                        match subscriptionEntry.Value.SubscriptionCallback with
+                        | NamedCallback named when
+                            named.HandlerName = handlerName &&
+                            named.FacetNameOpt = ValueSome facetName &&
+                            subscriptionEntry.Value.SubscriptionSubscriber = subscriber -> subscriptionEntry.Key
+                        | _ -> ()]
+                for subscriptionId in subscriptionIds do
+                    World.unsubscribe subscriptionId world
+            | (false, _) -> ()
+
+        /// Unsubscribe the given subscriber's subscriptions to the given event address whose handler is found by the
+        /// given name.
+        static member unsubscribe4<'a> (handlerName : string) (eventAddress : 'a Address) (subscriber : Simulant) (world : World) =
+            match (World.getSubscriptions world).TryGetValue (atooa eventAddress) with
+            | (true, subscriptionEntries) ->
+                let subscriptionIds =
+                    [for subscriptionEntry in subscriptionEntries do
+                        match subscriptionEntry.Value.SubscriptionCallback with
+                        | NamedCallback named when named.HandlerName = handlerName && subscriptionEntry.Value.SubscriptionSubscriber = subscriber -> subscriptionEntry.Key
+                        | _ -> ()]
+                for subscriptionId in subscriptionIds do
+                    World.unsubscribe subscriptionId world
+            | (false, _) -> ()
+
         static member internal subscribeCallback<'a, 's when 's :> Simulant>
             (subscriptionId : uint64)
             (callback : SubscriptionCallback)
@@ -1008,44 +1083,11 @@ module WorldModule =
             let callback = World.makeNamedCallback<'a, 's> handlerName ValueNone subscriber world
             World.subscribeCallback<'a, 's> subscriptionId callback eventAddress subscriber world
 
-        /// Unsubscribe the given subscriber's subscriptions to the given event address whose handler is found by the
-        /// given name.
-        static member unsubscribe4<'a> (handlerName : string) (eventAddress : 'a Address) (subscriber : Simulant) (world : World) =
-            match (World.getSubscriptions world).TryGetValue (atooa eventAddress) with
-            | (true, subscriptionEntries) ->
-                let subscriptionIds =
-                    [for subscriptionEntry in subscriptionEntries do
-                        match subscriptionEntry.Value.SubscriptionCallback with
-                        | NamedCallback named when named.HandlerName = handlerName && subscriptionEntry.Value.SubscriptionSubscriber = subscriber -> subscriptionEntry.Key
-                        | _ -> ()]
-                for subscriptionId in subscriptionIds do
-                    World.unsubscribe subscriptionId world
-            | (false, _) -> ()
-
-        /// Unsubscribe the given entity's facet's handler of the given name from an event. Unlike unsubscribe4, this
-        /// leaves alone any same-named handler of another of the entity's facets.
-        static member internal unsubscribeFacet5<'a>
-            (handlerName : string)
-            (eventAddress : 'a Address)
-            (entity : Entity)
-            (facetName : string)
-            (world : World) =
-            match (World.getSubscriptions world).TryGetValue (atooa eventAddress) with
-            | (true, subscriptionEntries) ->
-                let subscriber = entity :> Simulant
-                let subscriptionIds =
-                    [for subscriptionEntry in subscriptionEntries do
-                        match subscriptionEntry.Value.SubscriptionCallback with
-                        | NamedCallback named when
-                            named.HandlerName = handlerName &&
-                            named.FacetNameOpt = ValueSome facetName &&
-                            subscriptionEntry.Value.SubscriptionSubscriber = subscriber -> subscriptionEntry.Key
-                        | _ -> ()]
-                for subscriptionId in subscriptionIds do
-                    World.unsubscribe subscriptionId world
-            | (false, _) -> ()
-
-        static member internal subscribeFacetPlus<'a>
+        /// Subscribe to an event using the given subscriptionId and be provided with an unsubscription callback. The
+        /// handler is the static method of the given name on the named facet (or on the entity's dispatcher when its type
+        /// has that name), or one of its base types, of the form Event<'a, Entity> -> World -> Handling, found when the
+        /// event is handled so that it follows the facet across code reloads.
+        static member subscribeFacetPlus<'a>
             (subscriptionId : uint64)
             (handlerName : string)
             (eventAddress : 'a Address)
@@ -1161,6 +1203,10 @@ module WorldModule =
         static member getAllowCodeReload world =
             world.WorldExtension.Plugin.AllowCodeReload
 
+        /// Whether the current plugin allows the editor's chat.
+        static member getAllowChat (world : World) =
+            world.WorldExtension.Plugin.AllowChat
+
         /// Get the user-defined edit modes.
         static member getEditModes world =
             world.WorldExtension.Plugin.EditModes
@@ -1184,6 +1230,10 @@ module WorldModule =
             match world.WorldExtension.Plugin.MakeEmitters.TryGetValue emitterStyle with
             | (true, makeEmitter) -> Some (makeEmitter time lifeTimeOpt particleLifeTimeMaxOpt particleRate particleMax)
             | (false, _)-> None
+
+        /// Get the user-defined tools the editor serves to agents over MCP.
+        static member getMcpTools (world : World) =
+            world.WorldExtension.Plugin.McpTools
 
         static member internal makePhysicsEngine2dRenderContext segments circles world =
             world.WorldExtension.Plugin.MakePhysicsEngine2dRenderContext segments circles world.Eye2dBounds
@@ -1301,6 +1351,19 @@ module WorldModule =
 
         static member internal clearEditDeferrals (world : World) =
             world.WorldExtension.EditDeferrals.Clear ()
+
+    type World with // caching
+
+        /// Get the file path of an entity cache resource for the given variant name.
+        static member getCacheResourceFilePath (groupFilePath : string) (entity : Entity) (variantName : string) =
+            let names = entity.EntityAddress.Names
+            let builder = StringBuilder (groupFilePath.Length + 64)
+            builder.Append(groupFilePath).Append('+') |> ignore<StringBuilder>
+            for i in 3 .. dec names.Length do
+                if i > 3 then builder.Append '.' |> ignore<StringBuilder>
+                builder.Append names[i] |> ignore<StringBuilder>
+            if not (String.IsNullOrEmpty variantName) then builder.Append('+').Append(variantName) |> ignore<StringBuilder>
+            builder.Append(".raw").ToString()
 
     type World with // Debugging
 

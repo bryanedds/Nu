@@ -14,11 +14,9 @@ open Prime
 module OctelementMasks =
 
     // OPTIMIZATION: Octelement flag bit-masks for performance.
-    let [<Literal>] StaticMask =        0b00001u
-    let [<Literal>] VisibleInViewMask = 0b00010u
-    let [<Literal>] StaticInPlayMask =  0b00100u
-    let [<Literal>] LightProbeMask =    0b01000u
-    let [<Literal>] LightMask =         0b10000u
+    let [<Literal>] StaticMask =        0b0001u
+    let [<Literal>] VisibleInViewMask = 0b0010u
+    let [<Literal>] CastShadowMask =    0b0100u
 
 // NOTE: opening this in order to make the Octelement property implementations reasonably succinct.
 open OctelementMasks
@@ -34,30 +32,33 @@ module Octelement =
             { HashCode_ : int // OPTIMIZATION: cache hash code to increase look-up speed.
               Flags_ : uint
               Presence_ : Presence
-              PresenceInPlay_ : Presence
               Bounds_ : Box3
               Entry_ : 'e }
         member this.Static = this.Flags_ &&& StaticMask <> 0u
         member this.VisibleInView = this.Flags_ &&& VisibleInViewMask <> 0u
-        member this.StaticInPlay = this.Flags_ &&& StaticInPlayMask <> 0u
-        member this.LightProbe = this.Flags_ &&& LightProbeMask <> 0u
-        member this.Light = this.Flags_ &&& LightMask <> 0u
+        member this.CastShadow = this.Flags_ &&& CastShadowMask <> 0u
         member this.Presence = this.Presence_
-        member this.PresenceInPlay = this.PresenceInPlay_
         member this.Bounds = this.Bounds_
         member this.Entry = this.Entry_
         override this.GetHashCode () = this.HashCode_
         override this.Equals that = match that with :? Octelement<'e> as that -> this.Entry_.Equals that.Entry_ | _ -> false
 
-    let make static_ visibleInView staticInPlay lightProbe light presence presenceInPlay bounds (entry : 'e) =
+    let make static_ visibleInView castShadow presence bounds (entry : 'e) =
         let hashCode = entry.GetHashCode ()
         let flags =
             (if static_ then StaticMask else 0u) |||
             (if visibleInView then VisibleInViewMask else 0u) |||
-            (if staticInPlay then StaticInPlayMask else 0u) |||
-            (if lightProbe then LightProbeMask else 0u) |||
-            (if light then LightMask else 0u)
-        { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; PresenceInPlay_ = presenceInPlay; Bounds_ = bounds; Entry_ = entry }
+            (if castShadow then CastShadowMask else 0u)
+        { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; Bounds_ = bounds; Entry_ = entry }
+
+    /// Check that an element is visible in a view seeing interior and / or exterior elements, where seeing interior
+    /// elements also sees exterior ones (as an interior view sees out), and where omnipresent elements are always seen.
+    let visibleInView interior exterior (element : 'e Octelement) =
+        let presence = element.Presence
+        element.VisibleInView &&
+        (presence.IsOmnipresent ||
+         interior && (presence.IsInterior || presence.IsExterior) ||
+         exterior && presence.IsExterior)
 
 /// An element in an octree.
 type Octelement<'e when 'e : equality> = Octelement.Octelement<'e>
@@ -208,7 +209,7 @@ module internal Octnode =
         | ElementChildren children ->
             children.Clear ()
 
-    let rec internal getElementsAtPoint point (set : 'e Octelement HashSet) (node : 'e Octnode) =
+    let rec internal getElementsAtPoint (predicate : 'e Octelement -> bool) point (set : 'e Octelement HashSet) (node : 'e Octnode) =
         match node.Children_ with
         | NoChildren ->
             ()
@@ -216,14 +217,15 @@ module internal Octnode =
             for i in 0 .. dec nodes.Length do
                 let node = nodes[i]
                 if node.ElementsCount_ > 0 && atPoint point node then
-                    getElementsAtPoint point set node
+                    getElementsAtPoint predicate point set node
         | ElementChildren elements ->
             for element in elements do
-                let bounds = element.Bounds
-                if bounds.Intersects point then
-                    set.Add element |> ignore<bool>
+                if predicate element then
+                    let bounds = element.Bounds
+                    if bounds.Intersects point then
+                        set.Add element |> ignore<bool>
 
-    let rec internal getElementsInBox box (set : 'e Octelement HashSet) (node : 'e Octnode) =
+    let rec internal getElementsInBox (predicate : 'e Octelement -> bool) box (set : 'e Octelement HashSet) (node : 'e Octnode) =
         match node.Children_ with
         | NoChildren ->
             ()
@@ -231,46 +233,15 @@ module internal Octnode =
             for i in 0 .. dec nodes.Length do
                 let node = nodes[i]
                 if node.ElementsCount_ > 0 && isIntersectingBox box node then
-                    getElementsInBox box set node
+                    getElementsInBox predicate box set node
         | ElementChildren elements ->
             for element in elements do
-                let bounds = element.Bounds
-                if bounds.Intersects box then
-                    set.Add element |> ignore<bool>
-
-    let rec internal getElementsInFrustum frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingFrustum frustum node then
-                    getElementsInFrustum frustum set node
-        | ElementChildren elements ->
-            for element in elements do
-                let bounds = element.Bounds
-                if frustum.Intersects bounds then
-                    set.Add element |> ignore<bool>
-
-    let rec internal getElementsInPlayBox box (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingBox box node then
-                    getElementsInPlayBox box set node
-        | ElementChildren elements ->
-            for element in elements do
-                let presence = element.Presence
-                if not element.StaticInPlay && not presence.IsImposter && not presence.IsOmnipresent then
+                if predicate element then
                     let bounds = element.Bounds
                     if bounds.Intersects box then
                         set.Add element |> ignore<bool>
 
-    let rec internal getLightProbesInViewFrustum frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
+    let rec internal getElementsInFrustum (predicate : 'e Octelement -> bool) frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
         match node.Children_ with
         | NoChildren ->
             ()
@@ -278,31 +249,15 @@ module internal Octnode =
             for i in 0 .. dec nodes.Length do
                 let node = nodes[i]
                 if node.ElementsCount_ > 0 && isIntersectingFrustum frustum node then
-                    getLightProbesInViewFrustum frustum set node
+                    getElementsInFrustum predicate frustum set node
         | ElementChildren elements ->
             for element in elements do
-                if element.LightProbe && element.VisibleInView then
+                if predicate element then
                     let bounds = element.Bounds
                     if frustum.Intersects bounds then
                         set.Add element |> ignore<bool>
 
-    let rec internal getLightProbesInViewBox box (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingBox box node then
-                    getLightProbesInViewBox box set node
-        | ElementChildren elements ->
-            for element in elements do
-                if element.LightProbe && element.VisibleInView then
-                    let bounds = element.Bounds
-                    if box.Intersects bounds then
-                        set.Add element |> ignore<bool>
-
-    let rec internal getLightProbesInView (set : 'e Octelement HashSet) (node : 'e Octnode) =
+    let rec internal getElements (predicate : 'e Octelement -> bool) (set : 'e Octelement HashSet) (node : 'e Octnode) =
         match node.Children_ with
         | NoChildren ->
             ()
@@ -310,167 +265,11 @@ module internal Octnode =
             for i in 0 .. dec nodes.Length do
                 let node = nodes[i]
                 if node.ElementsCount_ > 0 then
-                    getLightProbesInView set node
+                    getElements predicate set node
         | ElementChildren elements ->
             for element in elements do
-                if element.LightProbe && element.VisibleInView then
+                if predicate element then
                     set.Add element |> ignore<bool>
-
-    let rec internal getLightProbesInFrustum frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingFrustum frustum node then
-                    getLightProbesInFrustum frustum set node
-        | ElementChildren elements ->
-            for element in elements do
-                if element.LightProbe then
-                    let bounds = element.Bounds
-                    if frustum.Intersects bounds then
-                        set.Add element |> ignore<bool>
-
-    let rec internal getLightsInViewFrustum frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingFrustum frustum node then
-                    getLightsInViewFrustum frustum set node
-        | ElementChildren elements ->
-            for element in elements do
-                if element.Light && element.VisibleInView then
-                    let bounds = element.Bounds
-                    if frustum.Intersects bounds then
-                        set.Add element |> ignore<bool>
-
-    let rec internal getLightsInView frustumInterior frustumExterior (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 then
-                    let intersectingInterior = isIntersectingFrustum frustumInterior node
-                    let intersectingExterior = isIntersectingFrustum frustumExterior node
-                    if intersectingInterior || intersectingExterior then
-                        if intersectingInterior then getLightsInViewFrustum frustumInterior set node
-                        if intersectingExterior then getLightsInViewFrustum frustumExterior set node
-        | ElementChildren _ -> ()
-
-    let rec internal getLightsInFrustum frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingFrustum frustum node then
-                    getLightsInFrustum frustum set node
-        | ElementChildren elements ->
-            for element in elements do
-                if element.Light then
-                    let bounds = element.Bounds
-                    if frustum.Intersects bounds then
-                        set.Add element |> ignore<bool>
-
-    let rec internal getElementsInPlayFrustum frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingFrustum frustum node then
-                    getElementsInPlayFrustum frustum set node
-        | ElementChildren elements ->
-            for element in elements do
-                let presence = element.Presence
-                if not element.StaticInPlay && not presence.IsImposter && not presence.IsOmnipresent then
-                    let bounds = element.Bounds
-                    if frustum.Intersects bounds then
-                        set.Add element |> ignore<bool>
-
-    let rec internal getElementsInViewFrustum interior exterior frustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingFrustum frustum node then
-                    getElementsInViewFrustum interior exterior frustum set node
-        | ElementChildren elements ->
-            for element in elements do
-                let presence = element.Presence
-                if interior then
-                    if presence.IsInterior || presence.IsExterior then
-                        if element.VisibleInView && frustum.Intersects element.Bounds then
-                            set.Add element |> ignore<bool>
-                elif exterior then
-                    if presence.IsExterior then
-                        if element.VisibleInView && frustum.Intersects element.Bounds then
-                            set.Add element |> ignore<bool>
-
-    let rec internal getElementsInViewBox box (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingBox box node then
-                    getElementsInViewBox box set node
-        | ElementChildren elements ->
-            for element in elements do
-                if element.VisibleInView && box.Intersects element.Bounds then
-                    set.Add element |> ignore<bool>
-
-    let rec internal getElementsInView frustumInterior frustumExterior (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 then
-                    let intersectingInterior = isIntersectingFrustum frustumInterior node
-                    let intersectingExterior = isIntersectingFrustum frustumExterior node
-                    if intersectingInterior || intersectingExterior then
-                        if intersectingInterior then getElementsInViewFrustum true false frustumInterior set node
-                        if intersectingExterior then getElementsInViewFrustum false true frustumExterior set node
-        | ElementChildren _ -> ()
-
-    let rec internal getElementsInPlay playBox playFrustum (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 then
-                    if isIntersectingBox playBox node then
-                        getElementsInPlayBox playBox set node
-                    if isIntersectingFrustum playFrustum node then
-                        getElementsInPlayFrustum playFrustum set node
-        | ElementChildren _ -> ()
-
-    let rec internal getElements (set : 'e Octelement HashSet) (node : 'e Octnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = nodes[i]
-                if node.ElementsCount_ > 0 then
-                    getElements set node
-        | ElementChildren children ->
-            set.UnionWith children
 
     let rec internal sweep (node : 'e Octnode) =
         if node.ElementsCount_ = 0 then
@@ -508,9 +307,6 @@ module Octree =
         private
             { LeafSize : Vector3 // TODO: consider keeping the inverse of this to avoid divides.
               Leaves : Dictionary<Vector3, 'e Octnode>
-              Imposter : 'e Octelement HashSet
-              Omnipresent : 'e Octelement HashSet
-              OmnipresentInPlayOnly : 'e Octelement HashSet
               UbiquitousFallback : 'e Octelement HashSet
               Node : 'e Octnode
               Depth : int
@@ -532,23 +328,7 @@ module Octree =
         | (_, _) -> None
 
     /// Add an element with the given presence and bounds to the tree.
-    let addElement (presence : Presence) (presenceInPlay : Presence) bounds (element : 'e Octelement) tree =
-
-        // add to imposter when such
-        if presence.IsImposter then
-            tree.Imposter.Remove element |> ignore<bool>
-            tree.Imposter.Add element |> ignore<bool>
-
-        // add to omnipresent when such
-        if presence.IsOmnipresent then
-            tree.Omnipresent.Remove element |> ignore<bool>
-            tree.Omnipresent.Add element |> ignore<bool>
-
-        // add to omnipresent-in-play-only when appropriate
-        let omnipresentInPlayOnly = not presence.IsOmnipresent && presenceInPlay.IsOmnipresent
-        if omnipresentInPlayOnly then
-            tree.OmnipresentInPlayOnly.Remove element |> ignore<bool>
-            tree.OmnipresentInPlayOnly.Add element |> ignore<bool>
+    let addElement (presence : Presence) bounds (element : 'e Octelement) tree =
 
         // add to node tree or ubiquitous fallback
         let outOfBounds = not (Octnode.isIntersectingBox bounds tree.Node)
@@ -561,20 +341,7 @@ module Octree =
             tree.UbiquitousFallback.Add element |> ignore<bool>
 
     /// Remove an element with the given presence and bounds from the tree.
-    let removeElement (presence : Presence) (presenceInPlay : Presence) bounds (element : 'e Octelement) tree =
-
-        // remove from imposter when appropriate
-        if presence.IsImposter then
-            tree.Imposter.Remove element |> ignore<bool>
-
-        // remove from omnipresent when appropriate
-        if presence.IsOmnipresent then
-            tree.Omnipresent.Remove element |> ignore<bool>
-
-        // remove from omnipresent-in-play-only when appropriate
-        let omnipresentInPlayOnly = not presence.IsOmnipresent && presenceInPlay.IsOmnipresent
-        if omnipresentInPlayOnly then
-            tree.OmnipresentInPlayOnly.Remove element |> ignore<bool>
+    let removeElement (presence : Presence) bounds (element : 'e Octelement) tree =
 
         // remove from node tree or ubiquitous fallback
         let inNode =
@@ -586,21 +353,7 @@ module Octree =
         else tree.UbiquitousFallback.Remove element |> ignore<bool>
 
     /// Update an existing element in the tree.
-    let updateElement (presenceOld : Presence) (presenceInPlayOld : Presence) boundsOld (presenceNew : Presence) (presenceInPlayNew : Presence) boundsNew element tree =
-
-        // update imposter where appropriate
-        if presenceOld.IsImposter then tree.Imposter.Remove element |> ignore<bool>
-        if presenceNew.IsImposter then tree.Imposter.Add element |> ignore<bool>
-
-        // update omnipresent where appropriate
-        if presenceOld.IsOmnipresent then tree.Omnipresent.Remove element |> ignore<bool>
-        if presenceNew.IsOmnipresent then tree.Omnipresent.Add element |> ignore<bool>
-
-        // update omnipresent-in-play-only where appropriate
-        let omnipresentInPlayOnlyOld = not presenceOld.IsOmnipresent && presenceInPlayOld.IsOmnipresent
-        let omnipresentInPlayOnlyNew = not presenceNew.IsOmnipresent && presenceInPlayNew.IsOmnipresent
-        if omnipresentInPlayOnlyOld then tree.OmnipresentInPlayOnly.Remove element |> ignore<bool>
-        if omnipresentInPlayOnlyNew then tree.OmnipresentInPlayOnly.Add element |> ignore<bool>
+    let updateElement (presenceOld : Presence) boundsOld (presenceNew : Presence) boundsNew element tree =
 
         // update in node tree or ubiquitous fallback
         let wasOutOfBounds = not (Octnode.isIntersectingBox boundsOld tree.Node)
@@ -636,177 +389,37 @@ module Octree =
 
     /// Clear the contents of the tree.
     let clear tree =
-        tree.Imposter.Clear ()
-        tree.Omnipresent.Clear ()
-        tree.OmnipresentInPlayOnly.Clear ()
         tree.UbiquitousFallback.Clear ()
         Octnode.clearElements tree.Node
 
-    /// Get all of the elements in a tree that are in a node intersected by the given point.
-    let getElementsAtPoint (point : Vector3) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            let bounds = imposter.Bounds
-            if bounds.Intersects point then
-                set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
+    /// Get the ubiquitous fallback elements that satisfy the predicate and are either omnipresent or intersected by a
+    /// query. The fallback holds every omnipresent element as well as those out of bounds or too large for a node, the
+    /// latter two of which are found only where the query intersects their bounds.
+    let inline private getUbiquitousElements predicate ([<InlineIfLambda>] intersects : Box3 -> bool) (set : _ HashSet) tree =
         for ubiquitous in tree.UbiquitousFallback do
-            let ubiquitousBounds = ubiquitous.Bounds
-            if ubiquitousBounds.Intersects point then
+            let presence = ubiquitous.Presence
+            if predicate ubiquitous && (presence.IsOmnipresent || intersects ubiquitous.Bounds) then
                 set.Add ubiquitous |> ignore<bool>
-        Octnode.getElementsAtPoint point set tree.Node
 
-    /// Get all of the elements in a tree that are in a node intersected by the given bounds.
-    let getElementsInBounds (bounds : Box3) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if bounds.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            let ubiquitousBounds = ubiquitous.Bounds
-            if ubiquitousBounds.Intersects bounds then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getElementsInBox bounds set tree.Node
+    /// Get all of the elements in a tree at the given point that satisfy the predicate.
+    let getElementsAtPoint predicate (point : Vector3) (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun bounds -> bounds.Intersects point) set tree
+        Octnode.getElementsAtPoint predicate point set tree.Node
 
-    /// Get all of the elements in a tree that are in a node intersected by the given frustum.
-    let getElementsInFrustum (frustum : Frustum) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if frustum.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            let ubiquitousBounds = ubiquitous.Bounds
-            if frustum.Intersects ubiquitousBounds then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getElementsInFrustum frustum set tree.Node
+    /// Get all of the elements in a tree intersected by the given bounds that satisfy the predicate.
+    let getElementsInBounds predicate (bounds : Box3) (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun elementBounds -> elementBounds.Intersects bounds) set tree
+        Octnode.getElementsInBox predicate bounds set tree.Node
 
-    /// Get all of the elements in a tree.
-    let getElements (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            set.Add ubiquitous |> ignore<bool>
-        Octnode.getElements set tree.Node
+    /// Get all of the elements in a tree intersected by the given frustum that satisfy the predicate.
+    let getElementsInFrustum predicate (frustum : Frustum) (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun bounds -> frustum.Intersects bounds) set tree
+        Octnode.getElementsInFrustum predicate frustum set tree.Node
 
-    /// Get all of the viewable elements in a tree that satisfy the given query parameters.
-    let getElementsInViewFrustum interior exterior (frustum : Frustum) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if frustum.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            set.Add ubiquitous |> ignore<bool>
-        Octnode.getElementsInViewFrustum interior exterior frustum set tree.Node
-
-    /// Get all of the viewable elements in a tree that satisfy the given query parameters.
-    let getElementsInViewBox (box : Box3) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if box.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            set.Add ubiquitous |> ignore<bool>
-        Octnode.getElementsInViewBox box set tree.Node
-
-    /// Get all of the viewable elements in a tree that are in a node intersected by a relevant frustum.
-    let getElementsInView frustumInterior frustumExterior (frustumImposter : Frustum) (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            if frustumImposter.Intersects imposter.Bounds then
-                set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            set.Add ubiquitous |> ignore<bool>
-        Octnode.getElementsInView frustumInterior frustumExterior set tree.Node
-
-    /// Get all of the viewable light probe elements in the given frustum.
-    let getLightProbesInViewFrustum frustum (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            if omnipresent.LightProbe && omnipresent.VisibleInView then
-                set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            if ubiquitous.LightProbe && ubiquitous.VisibleInView then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getLightProbesInViewFrustum frustum set tree.Node
-
-    /// Get all of the viewable light probe elements in the given box.
-    let getLightProbesInViewBox box (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            if omnipresent.LightProbe && omnipresent.VisibleInView then
-                set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            if ubiquitous.LightProbe && ubiquitous.VisibleInView then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getLightProbesInViewBox box set tree.Node
-
-    /// Get all of the viewable light probe elements.
-    let getLightProbesInView (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            if omnipresent.LightProbe && omnipresent.VisibleInView then
-                set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            if ubiquitous.LightProbe && ubiquitous.VisibleInView then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getLightProbesInView set tree.Node
-
-    /// Get all of the light probe elements in the given frustum.
-    let getLightProbesInFrustum frustum (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            if omnipresent.LightProbe then
-                set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            if ubiquitous.LightProbe then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getLightProbesInFrustum frustum set tree.Node
-
-    /// Get all of the viewable light elements in the given frustum.
-    let getLightsInViewFrustum frustum (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            if omnipresent.Light && omnipresent.VisibleInView then
-                set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            if ubiquitous.Light && ubiquitous.VisibleInView then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getLightsInViewFrustum frustum set tree.Node
-
-    /// Get all of the viewable light elements in a tree that are in a node intersected by one of the given frustums.
-    let getLightsInView frustumInterior frustumExterior (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            if omnipresent.Light && omnipresent.VisibleInView then
-                set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            if ubiquitous.Light && ubiquitous.VisibleInView then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getLightsInView frustumInterior frustumExterior set tree.Node
-
-    /// Get all of the light elements in the given frustum.
-    let getLightsInFrustum frustum (set : _ HashSet) tree =
-        for omnipresent in tree.Omnipresent do
-            if omnipresent.Light then
-                set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            if ubiquitous.Light then
-                set.Add ubiquitous |> ignore<bool>
-        Octnode.getLightsInFrustum frustum set tree.Node
-
-    /// Get all of the playing elements in a tree that are in a node intersected by one of the given box or frustum
-    /// depending on its attributes.
-    let getElementsInPlay playBox playFrustum (set : _ HashSet) tree =
-        for imposter in tree.Imposter do
-            set.Add imposter |> ignore<bool>
-        for omnipresent in tree.Omnipresent do
-            set.Add omnipresent |> ignore<bool>
-        for omnipresent in tree.OmnipresentInPlayOnly do
-            set.Add omnipresent |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            set.Add ubiquitous |> ignore<bool>
-        Octnode.getElementsInPlay playBox playFrustum set tree.Node
+    /// Get all of the elements in a tree that satisfy the predicate.
+    let getElements predicate (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun _ -> true) set tree
+        Octnode.getElements predicate set tree.Node
 
     /// Get the size of the tree's leaves.
     let getLeafSize tree =
@@ -843,9 +456,6 @@ module Octree =
         let bounds = box3 min size
         { Leaves = leaves
           LeafSize = leafSize
-          Imposter = HashSet elementComparer
-          Omnipresent = HashSet elementComparer
-          OmnipresentInPlayOnly = HashSet elementComparer
           UbiquitousFallback = HashSet elementComparer
           Node = Octnode.make<'e> elementComparer (inc depth) bounds leaves
           Depth = depth

@@ -5,15 +5,18 @@ const float TWO_PI = PI * 2.0;
 const float REFLECTION_LOD_MAX = 6.0;
 const float GAMMA = 2.2;
 const float ATTENUATION_CONSTANT = 1.0f;
+const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
 const float ENVIRONMENT_FILTER_REFRACTED_SATURATION = 2.0;
+const float SSRR_STEP_COUNT_MAX = 256;
+const bool SSRR_HIDDEN_FALLBACK = false; // whether refraction shows geometry that hides what a ray reaches
 const int LIGHT_MAPS_MAX = 2;
 const int LIGHTS_MAX = 9;
-const int SHADOW_TEXTURES_MAX = 12;
-const int SHADOW_MAPS_MAX = 12;
+const int SHADOW_TEXTURES_MAX = 24;
 const float SHADOW_DIRECTIONAL_SEAM_INSET = 0.05; // TODO: see if this should be proportionate to shadow texel size.
 const float SHADOW_DIRECTIONAL_CUTOFF = 0.75;
 const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;
+const int SHADOW_MATRICES_MAX = SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS + SHADOW_CASCADES_MAX; // the vista matrix of each cascaded shadow follows the cascade matrices
 const float SHADOW_CASCADE_SEAM_TEXELS = 6.0; // cascade edge inset in shadow texels, covering the shadow blur's reach
 const float SHADOW_CASCADE_BLEND = 0.15; // fraction of a cascade's depth range over which it cross-fades into the next
 const float SHADOW_FOV_MAX = 2.1;
@@ -56,6 +59,11 @@ struct Lighting3dStruct
     float fogFinish;
     float fogDensity;
     vec4 fogColor;
+    vec3 fogVarianceOffset;
+    float fogVariance;
+    float fogVarianceScale;
+    float fogBaseHeight;
+    float fogHeightFalloff;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -87,6 +95,7 @@ struct Lighting3dStruct
     float ssrlEdgeVerticalMargin;
     float shadowNear;
     float shadowCascadeSplitLambda;
+    vec4 lightShadowExponents; // the exponents of each shadow cascade and then the vista
 };
 
 struct LightMapStruct
@@ -141,15 +150,16 @@ layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
 layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
 layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
 
-layout(set = 2, binding = 1) uniform LightMapsUniform { LightMapStruct lightMaps[LIGHT_MAPS_MAX]; };
-layout(set = 2, binding = 2) uniform Lighting3d3Uniform { Lighting3d3Struct lighting3; };
-layout(set = 2, binding = 3) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
-layout(set = 2, binding = 4) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS]; };
-layout(set = 2, binding = 5) uniform texture2D irradianceMaps[LIGHT_MAPS_MAX];
-layout(set = 2, binding = 6) uniform textureCube environmentFilterMaps[LIGHT_MAPS_MAX];
-layout(set = 2, binding = 7) uniform texture2DArray shadowTextures;
-layout(set = 2, binding = 8) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
-layout(set = 2, binding = 9) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
+layout(set = 2, binding = 3) uniform LightMapsUniform { LightMapStruct lightMaps[LIGHT_MAPS_MAX]; };
+layout(set = 2, binding = 4) uniform Lighting3d3Uniform { Lighting3d3Struct lighting3; };
+layout(set = 2, binding = 5) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
+layout(set = 2, binding = 6) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
+layout(set = 2, binding = 7) uniform texture2D irradianceMaps[LIGHT_MAPS_MAX];
+layout(set = 2, binding = 8) uniform textureCube environmentFilterMaps[LIGHT_MAPS_MAX];
+layout(set = 2, binding = 9) uniform texture2DArray shadowTextures;
+layout(set = 2, binding = 10) uniform textureCubeArray shadowMaps;
+layout(set = 2, binding = 11) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
+layout(set = 2, binding = 12) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
 
 layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 3, binding = 1) uniform sampler filteredSampler;
@@ -348,7 +358,7 @@ float computeShadowScalarPoint(vec4 position, vec3 lightOrigin, int shadowIndex)
             for (int k = 0; k < lighting.lightShadowSamples; ++k)
             {
                 vec3 offset = (vec3(i, j, k) + dither - vec3(lighting.lightShadowSamples * 0.5)) * (lighting.lightShadowSampleScalar / lighting.lightShadowSamples);
-                shadowHits += shadowZ - lighting.lightShadowBias > texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow + offset).x ? 1.0 : 0.0;
+                shadowHits += shadowZ - lighting.lightShadowBias > texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow + offset, float(shadowIndex - SHADOW_TEXTURES_MAX))).x ? 1.0 : 0.0;
             }
         }
     }
@@ -408,8 +418,26 @@ float sampleShadowCascade(vec4 position, int shadowIndex, int cascade, float ins
     vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
     if (max(abs(shadowTexCoordsProj.x), abs(shadowTexCoordsProj.y)) >= 1.0 - inset || shadowTexCoordsProj.z < 0.0 || shadowTexCoordsProj.z >= 1.0) return -1.0;
     vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
-    float shadowZExp = exp(-lighting.lightShadowExponent * shadowTexCoordsProj.z);
+    float shadowZExp = exp(-lighting.lightShadowExponents[cascade] * shadowTexCoordsProj.z);
     float shadowDepthExp = texture(sampler2DArray(shadowCascades[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), vec3(shadowTexCoords, float(cascade))).y;
+    float shadowScalar = clamp(shadowZExp * shadowDepthExp, 0.0, 1.0);
+    return pow(shadowScalar, lighting.lightShadowDensity);
+}
+
+float sampleShadowVista(vec4 position, int shadowIndex)
+{
+    // returns -1.0 when the light has no vista shadow, as a zero matrix tells, or when the position falls outside its
+    // usable area (inset by the shadow blur's reach)
+    mat4 shadowMatrix = shadowMatrices[SHADOW_MATRICES_MAX - SHADOW_CASCADES_MAX + shadowIndex - SHADOW_TEXTURES_MAX];
+    if (shadowMatrix[3][3] == 0.0) return -1.0;
+    vec2 shadowTextureSize = textureSize(sampler2D(shadowVistas[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), 0);
+    float inset = 2.0 * SHADOW_CASCADE_SEAM_TEXELS / shadowTextureSize.x;
+    vec4 positionShadowClip = shadowMatrix * position;
+    vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
+    if (max(abs(shadowTexCoordsProj.x), abs(shadowTexCoordsProj.y)) >= 1.0 - inset || shadowTexCoordsProj.z < 0.0 || shadowTexCoordsProj.z >= 1.0) return -1.0;
+    vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
+    float shadowZExp = exp(-lighting.lightShadowExponents.w * shadowTexCoordsProj.z);
+    float shadowDepthExp = texture(sampler2D(shadowVistas[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), shadowTexCoords).y;
     float shadowScalar = clamp(shadowZExp * shadowDepthExp, 0.0, 1.0);
     return pow(shadowScalar, lighting.lightShadowDensity);
 }
@@ -443,16 +471,38 @@ float computeShadowScalarCascaded(vec4 position, float shadowCutoff, int shadowI
                 float blend = (splitFar - depthView) / ((splitFar - splitNear) * SHADOW_CASCADE_BLEND); // 0 at the split, 1 at the band's start
                 if (blend < 1.0)
                 {
-                    // cross-fade into the next cascade over the end of this one's depth range, or fade out past the last
-                    float shadowScalarNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleShadowCascade(position, shadowIndex, i + 1, inset) : 1.0;
-                    if (shadowScalarNext < 0.0) shadowScalarNext = shadowScalar;
+                    // cross-fade into the next cascade over the end of this one's depth range, or into the vista shadow past
+                    // the last, fading out where there's none
+                    bool last = i == SHADOW_CASCADE_LEVELS - 1;
+                    float shadowScalarNext = last ? sampleShadowVista(position, shadowIndex) : sampleShadowCascade(position, shadowIndex, i + 1, inset);
+                    if (shadowScalarNext < 0.0) shadowScalarNext = last ? 1.0 : shadowScalar;
                     shadowScalar = mix(shadowScalarNext, shadowScalar, smoothstep(0.0, 1.0, blend));
                 }
                 return shadowScalar;
             }
         }
     }
-    return 1.0;
+
+    // beyond the cascades, the vista shadow where there is one
+    float shadowScalarVista = sampleShadowVista(position, shadowIndex);
+    return shadowScalarVista >= 0.0 ? shadowScalarVista : 1.0;
+}
+
+float computeFogHeightDensityAt(float height)
+{
+    // compute the density of fog that thins exponentially above its base height, relative to its density at its base
+    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
+    return exp(-clamp((height - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX));
+}
+
+float computeFogHeightDensity(float heightBegin, float heightEnd)
+{
+    // average the density of fog that thins exponentially above its base height between two heights along a ray
+    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
+    float exponentBegin = clamp((heightBegin - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    float exponentEnd = clamp((heightEnd - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    float delta = exponentEnd - exponentBegin;
+    return abs(delta) < 0.0001 ? exp(-exponentBegin) : (exp(-exponentBegin) - exp(-exponentEnd)) / delta;
 }
 
 vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
@@ -504,7 +554,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
             // mie scattering approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * intensity;
+            result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
             
             // step
             validSteps += intensity > 0.0 ? 1.0 : 0.0;
@@ -519,7 +569,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
             // compute depths
             vec3 positionShadow = currentPosition - light.origin;
             float shadowZ = length(positionShadow);
-            float shadowDepth = texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow).x;
+            float shadowDepth = texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow, float(shadowIndex - SHADOW_TEXTURES_MAX))).x;
 
             // compute intensity inside light volume
             vec3 v = normalize(eye.center - currentPosition);
@@ -544,7 +594,7 @@ vec3 computeFogAccumPoint(vec4 position, Light3dStruct light)
                 // mie scattering approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * intensity;
+                result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
             }
             
             // step
@@ -605,7 +655,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
             // mie scaterring approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * intensity;
+            result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
 
             // step
             validSteps += intensity > 0.0 ? 1.0 : 0.0;
@@ -649,7 +699,7 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light)
                 // mie scaterring approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * intensity;
+                result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * intensity;
             }
 
             // step
@@ -692,7 +742,7 @@ vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light)
             // mie scaterring approximated with Henyey-Greenstein phase function
             float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
             float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-            result += fogMoment * stepLength;
+            result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * stepLength;
 
             // step
             currentPosition += step;
@@ -718,7 +768,7 @@ vec3 computeFogAccumDirectional(vec4 position, Light3dStruct light)
                 // mie scaterring approximated with Henyey-Greenstein phase function
                 float asymmetrySquared = lighting.ssvfAsymmetry * lighting.ssvfAsymmetry;
                 float fogMoment = (1.0 - asymmetrySquared) / (4.0 * PI * pow(1.0 + asymmetrySquared - 2.0 * lighting.ssvfAsymmetry * theta, 1.5));
-                result += fogMoment * stepLength;
+                result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * stepLength;
             }
 
             // step
@@ -810,7 +860,7 @@ vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light)
     for (int i = 0; i < lighting.ssvfSteps; ++i)
     {
         float visibility = shadowIndex < 0 ? 1.0 : computeFogVisibilityCascaded(currentPosition, light.cutoff, shadowIndex);
-        result += fogMoment * stepLength * visibility;
+        result += computeFogHeightDensityAt(currentPosition.y) * fogMoment * stepLength * visibility;
         currentPosition += step;
     }
 
@@ -836,10 +886,9 @@ void computeSsrr(float depth, vec4 position, vec3 normal, float refractiveIndex,
     vec3 refractionView = refract(positionViewNormal, normalView, refractiveIndex);
     vec4 startView = vec4(positionView.xyz, 1.0);
     vec4 stopView = vec4(positionView.xyz + refractionView * lighting.ssrrDistanceCutoff, 1.0);
-    float eyeDistanceFromPlane = abs(dot(normalView, positionView.xyz));
 
     // compute the fragment at which to start marching
-    vec2 texSize = textureSize(sampler2D(depthTexture, filteredSampler), 0).xy;
+    vec2 texSize = textureSize(sampler2D(depthTexture, unfilteredSampler), 0).xy;
     vec4 startFrag4 = eye.projection * startView;
     vec2 startFrag = startFrag4.xy / startFrag4.w;
     startFrag = startFrag * 0.5 + 0.5;
@@ -863,92 +912,105 @@ void computeSsrr(float depth, vec4 position, vec3 normal, float refractiveIndex,
     float marchHorizontal = stopFrag.x - startFrag.x;
     float marchVertical = stopFrag.y - startFrag.y;
     bool shouldMarchHorizontal = abs(marchHorizontal) >= abs(marchVertical);
-    float stepCount = abs(shouldMarchHorizontal ? marchHorizontal : marchVertical) * lighting.ssrrDetail;
-    vec2 stepAmount = vec2(marchHorizontal, marchVertical) / max(stepCount, 0.001);
+    float stepCount = clamp(abs(shouldMarchHorizontal ? marchHorizontal : marchVertical) * lighting.ssrrDetail, 1.0, SSRR_STEP_COUNT_MAX); // NOTE: at least one step so rays heading nearly straight away from the eye don't overshoot.
+    vec2 stepAmount = vec2(marchHorizontal, marchVertical) / stepCount;
 
-    // march fragment
+    // march fragment until the ray passes behind geometry
     float currentProgressA = 0.0;
     float currentProgressB = 0.0;
-    float currentDepthView = 0.0;
+    float currentDepthView = -startView.z;
+    bool inFrontPrevious = true;
+    bool hit = false;
+    float hitFade = 0.0;
     for (int i = 0; i < stepCount && currentTexCoords.x >= 0.0 && currentTexCoords.x < 1.0 && currentTexCoords.y >= 0.0 && currentTexCoords.y < 1.0; ++i)
     {
-        // advance frag values
+        // advance frag values, remembering the progress of the previous step
+        currentProgressA = currentProgressB;
         currentFrag += stepAmount;
         currentTexCoords = currentFrag / texSize;
-        currentDepth = texture(sampler2D(depthTexture, filteredSampler), currentTexCoords).r;
+        currentDepth = texture(sampler2D(depthTexture, unfilteredSampler), currentTexCoords).r;
         currentPosition = depthToPosition(currentDepth, currentTexCoords);
         currentPositionView = eye.view * currentPosition;
         currentProgressB = length(currentFrag - startFrag) / lengthFrag;
         currentDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressB)); // NOTE: uses perspective correct interpolation for depth.
 
-        // compute depth delta and thickness based on view state
+        // compute depth delta based on view state
         float depthDelta = currentDepthView - -currentPositionView.z;
-        float thickness = max(pow(-currentPositionView.z, 32.0) * lighting.ssrrRayThickness, lighting.ssrrRayThickness);
 
-        // determine whether we hit geometry within acceptable thickness
-        if (currentDepth != 0.0 && depthDelta >= 0.0 && depthDelta <= thickness)
+        // determine whether the ray crossed behind geometry since the last step. Thickness isn't tested here since a
+        // coarse step can land far behind the surface it crossed, such as near an edge or when the ray heads away
+        // from the eye, so it's tested once refinement has narrowed down where the ray actually crossed
+        bool inFront = currentDepth == 0.0 || depthDelta < 0.0;
+        if (!inFront && inFrontPrevious)
         {
-            // perform refinements within walk
-            currentProgressB = currentProgressA + (currentProgressB - currentProgressA) * 0.5;
+            // refine by binary searching between the last step in front of geometry and the first step behind it
             for (int j = 0; j < lighting.ssrrRefinementsMax; ++j)
             {
-                // advance frag values
-                currentFrag = mix(startFrag, stopFrag, currentProgressB);
-                currentTexCoords = currentFrag / texSize;
-                currentDepth = texture(sampler2D(depthTexture, filteredSampler), currentTexCoords).r;
-                currentPosition = depthToPosition(currentDepth, currentTexCoords);
-                currentPositionView = eye.view * currentPosition;
-                currentDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressB)); // NOTE: uses perspective correct interpolation for depth.
+                // sample midway
+                float currentProgressMid = (currentProgressA + currentProgressB) * 0.5;
+                vec2 midFrag = mix(startFrag, stopFrag, currentProgressMid);
+                vec2 midTexCoords = midFrag / texSize;
+                float midDepth = texture(sampler2D(depthTexture, unfilteredSampler), midTexCoords).r;
+                vec4 midPositionView = eye.view * depthToPosition(midDepth, midTexCoords);
+                float midDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressMid));
 
-                // compute depth delta and thickness based on view state
-                float depthDelta = currentDepthView - -currentPositionView.z;
-                float thickness = max(pow(-currentPositionView.z, 32.0) * lighting.ssrrRayThickness, lighting.ssrrRayThickness);
-
-                // determine whether we hit geometry within acceptable thickness
-                if (currentDepth != 0.0 && depthDelta >= 0.0 && depthDelta <= thickness)
-                {
-                    // compute screen-space diffuse color
-                    diffuseScreen = texture(sampler2D(colorTexture, unfilteredSampler), currentTexCoords).rgb * lighting.ssrrIntensity;
-
-                    // compute diffuse surface weight
-                    diffuseSurfaceWeight =
-                        smoothstep(1.0 - subsurfaceCutoffMargin, 1.0, abs(currentPositionView.z - positionView.z) / subsurfaceCutoff) * // weight toward surface as penetration nears max depth
-                        (subsurfaceCutoff == 0.0 ? 0.0 : 1.0); // disable when cutoff is zero
-                    diffuseSurfaceWeight = clamp(diffuseSurfaceWeight, 0.0, 1.0);
-
-                    // compute diffuse screen-space weight
-                    diffuseScreenWeight =
-                        (1.0 - smoothstep(1.0 - lighting.ssrrDistanceCutoffMargin, 1.0, length(currentPositionView - positionView) / lighting.ssrrDistanceCutoff)) * // filter out as reflection point reaches max distance from fragment
-                        smoothstep(0.0, 0.5, eyeDistanceFromPlane) * // filter out as eye nears plane
-                        smoothstep(0.0, lighting.ssrrEdgeHorizontalMargin, min(currentTexCoords.x, 1.0 - currentTexCoords.x)) *
-                        smoothstep(0.0, lighting.ssrrEdgeVerticalMargin, min(currentTexCoords.y, 1.0 - currentTexCoords.y));
-                    diffuseScreenWeight = clamp(diffuseScreenWeight, 0.0, 1.0);
-                    break;
-                }
-
-                // continue in the same direction
-                float temp = currentProgressB;
-                currentProgressB = currentProgressB + (currentProgressB - currentProgressA) * 0.5;
-                currentProgressA = temp;
+                // narrow to whichever half contains the crossing
+                if (midDepth != 0.0 && midDepthView - -midPositionView.z >= 0.0) currentProgressB = currentProgressMid;
+                else currentProgressA = currentProgressMid;
             }
 
-            // fin
+            // take refined values
+            currentFrag = mix(startFrag, stopFrag, currentProgressB);
+            currentTexCoords = currentFrag / texSize;
+            currentDepth = texture(sampler2D(depthTexture, unfilteredSampler), currentTexCoords).r;
+            currentPosition = depthToPosition(currentDepth, currentTexCoords);
+            currentPositionView = eye.view * currentPosition;
+            currentDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressB));
+
+            // accept refined hit when within acceptable thickness, fading it as the ray lands further behind geometry
+            // so that hits near the edge of acceptable thickness don't switch sharply between neighboring texels
+            float refinedDepthDelta = currentDepthView - -currentPositionView.z;
+            float refinedThickness = max(-currentPositionView.z * lighting.ssrrRayThickness, lighting.ssrrRayThickness);
+            hit = currentDepth != 0.0 && refinedDepthDelta >= 0.0 && refinedDepthDelta <= refinedThickness;
+            hitFade = 1.0 - smoothstep(0.0, refinedThickness, refinedDepthDelta);
+
+            // when falling back to hidden geometry, accept any refined hit instead, showing the geometry the ray passed
+            // behind since what it actually reaches there is hidden from the screen. This removes light outlines around
+            // edges, but shows that geometry in place of the environment wherever a ray passes behind it
+            if (SSRR_HIDDEN_FALLBACK)
+            {
+                hit = currentDepth != 0.0;
+                hitFade = 1.0;
+            }
             break;
         }
+        inFrontPrevious = inFront;
     }
 
-    // otherwise loop
-    currentProgressA = currentProgressB;
+    // shade hit
+    if (hit)
+    {
+        // compute screen-space diffuse color
+        diffuseScreen = texture(sampler2D(colorTexture, filteredSampler), currentTexCoords).rgb * lighting.ssrrIntensity;
+
+        // compute diffuse surface weight
+        diffuseSurfaceWeight =
+            smoothstep(1.0 - subsurfaceCutoffMargin, 1.0, abs(currentPositionView.z - positionView.z) / subsurfaceCutoff) * // weight toward surface as penetration nears max depth
+            (subsurfaceCutoff == 0.0 ? 0.0 : 1.0); // disable when cutoff is zero
+        diffuseSurfaceWeight = clamp(diffuseSurfaceWeight, 0.0, 1.0);
+
+        // compute diffuse screen-space weight
+        diffuseScreenWeight =
+            (1.0 - smoothstep(1.0 - lighting.ssrrDistanceCutoffMargin, 1.0, length(currentPositionView - positionView) / lighting.ssrrDistanceCutoff)) * // filter out as reflection point reaches max distance from fragment
+            smoothstep(0.0, lighting.ssrrEdgeHorizontalMargin, min(currentTexCoords.x, 1.0 - currentTexCoords.x)) *
+            smoothstep(0.0, lighting.ssrrEdgeVerticalMargin, min(currentTexCoords.y, 1.0 - currentTexCoords.y)) *
+            hitFade; // filter out as ray lands further behind geometry
+        diffuseScreenWeight = clamp(diffuseScreenWeight, 0.0, 1.0);
+    }
 }
 
 void main()
 {
-    // discard when depth out of range
-    float depthCutoff = material2.y;
-    float depth = gl_FragCoord.z;
-    if (depthCutoff >= 0.0) { if (depth > depthCutoff) discard; }
-    else if (depth <= -depthCutoff) discard;
-
     // compute basic fragment data
     vec3 normal = normalize(normal);
     vec3 tangent = normalize(tangent);
@@ -961,6 +1023,7 @@ void main()
         binormal = -binormal;
     }
     mat3 toWorld = mat3(tangent, binormal, normal);
+    float depth = gl_FragCoord.z;
     float distance = length(position.xyz - eye.center);
 
     // compute albedo with alpha sample
@@ -969,7 +1032,7 @@ void main()
     vec4 albedoPlus =
         vec4(
             pow(albedoSample.rgb, vec3(GAMMA)) * albedo.rgb,
-            mix(albedoSample.a, 1.0, smoothstep(opaqueDistance * 0.667, opaqueDistance, distance)));
+            mix(albedoSample.a * albedo.a, 1.0, smoothstep(opaqueDistance * 0.667, opaqueDistance, distance)));
 
     // compute n, t, b in world space
     vec3 n = normalize(toWorld * decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), texCoords).xy));
@@ -1141,12 +1204,8 @@ void main()
     // determine light map indices, including their validity
     int lm1 = lighting3.lightMapsCount > 0 && !ignoreLightMaps ? 0 : -1;
     int lm2 = lighting3.lightMapsCount > 1 && !ignoreLightMaps ? 1 : -1;
-    LightMapStruct lightMap1 = lightMaps[lm1];
-    LightMapStruct lightMap2 = lightMaps[lm2];
-    if (lm2 != -1 && !inBounds(position.xyz, lightMap2.min, lightMap2.size)) lm2 = -1;
-    if (lm1 != -1 && !inBounds(position.xyz, lightMap1.min, lightMap1.size)) lm1 = lm2;
-    lightMap1 = lightMaps[lm1];
-    lightMap2 = lightMaps[lm2];
+    if (lm2 != -1 && !inBounds(position.xyz, lightMaps[lm2].min, lightMaps[lm2].size)) lm2 = -1;
+    if (lm1 != -1 && !inBounds(position.xyz, lightMaps[lm1].min, lightMaps[lm1].size)) lm1 = lm2;
 
     // compute light mapping terms
     vec3 ambientColor = vec3(0.0);
@@ -1170,6 +1229,7 @@ void main()
     else if (lm2 == -1)
     {
         // compute blending
+        LightMapStruct lightMap1 = lightMaps[lm1];
         vec3 min1 = lightMap1.min;
         vec3 size1 = lightMap1.size;
         float distance = distanceToOutside(position.xyz, min1, size1);
@@ -1208,6 +1268,8 @@ void main()
     else
     {
         // compute blending
+        LightMapStruct lightMap1 = lightMaps[lm1];
+        LightMapStruct lightMap2 = lightMaps[lm2];
         float ratio = computeDepthRatio(lightMap1.min, lightMap1.size, lightMap2.min, lightMap2.size, position.xyz, n);
 
         // compute blended ambient values
@@ -1269,7 +1331,7 @@ void main()
     vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
 
     // compute alpha term
-    float alpha = albedoPlus.a * albedo.a;
+    float alpha = albedoPlus.a;
 
     // since alpha only affects diffuse, increase accumulated specular light in proportion to alpha's color reduction.
     // after, apply specular scalar.
@@ -1281,23 +1343,29 @@ void main()
     // compute and apply distance fog when enabled
     if (lighting.fogEnabled == 1)
     {
+        // stretch the distance through fog by how dense it is along the way as it thins with height, from where linear
+        // fog begins since there's none before it
+        float fogBegin = lighting.fogType == 0 ? min(lighting.fogStart, distance) : 0.0;
+        float fogHeightBegin = eye.center.y + (position.y - eye.center.y) * (fogBegin / max(distance, 0.0001));
+        float fogDistance = fogBegin + (distance - fogBegin) * computeFogHeightDensity(fogHeightBegin, position.y);
+
         switch (lighting.fogType)
         {
             case 0: // linear
             {
-                float fogFactor = smoothstep(lighting.fogStart / lighting.fogFinish, 1.0, min(1.0, distance / lighting.fogFinish)) * lighting.fogColor.a;
+                float fogFactor = smoothstep(lighting.fogStart / lighting.fogFinish, 1.0, min(1.0, fogDistance / lighting.fogFinish)) * lighting.fogColor.a;
                 color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
                 break;
             }
             case 1: // exponential
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * distance)) * lighting.fogColor.a;
+                float fogFactor = (1.0 - exp(-lighting.fogDensity * fogDistance)) * lighting.fogColor.a;
                 color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
                 break;
             }
             default: // exponential squared
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * lighting.fogDensity * distance * distance)) * lighting.fogColor.a;
+                float fogFactor = (1.0 - exp(-lighting.fogDensity * lighting.fogDensity * fogDistance * fogDistance)) * lighting.fogColor.a;
                 color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
                 break;
             }

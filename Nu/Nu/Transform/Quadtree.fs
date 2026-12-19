@@ -15,7 +15,6 @@ module QuadelementMasks =
 
     // OPTIMIZATION: Quadelement flag bit-masks for performance.
     let [<Literal>] VisibleInViewMask = 0b0001u
-    let [<Literal>] StaticInPlayMask =  0b0010u
 
 // NOTE: opening this in order to make the Quadelement property implementations reasonably succinct.
 open QuadelementMasks
@@ -31,23 +30,18 @@ module Quadelement =
             { HashCode_ : int // OPTIMIZATION: cache hash code to increase look-up speed.
               Flags_ : uint
               Presence_ : Presence
-              PresenceInPlay_ : Presence
               Bounds_ : Box2
               Entry_ : 'e }
         member this.VisibleInView = this.Flags_ &&& VisibleInViewMask <> 0u
-        member this.StaticInPlay = this.Flags_ &&& StaticInPlayMask <> 0u
         member this.Presence = this.Presence_
-        member this.PresenceInPlay = this.PresenceInPlay_
         member this.Bounds = this.Bounds_
         member this.Entry = this.Entry_
         override this.GetHashCode () = this.HashCode_
         override this.Equals that = match that with :? Quadelement<'e> as that -> this.Entry_.Equals that.Entry_ | _ -> false
-        static member make visibleInView staticInPlay presence presenceInPlay bounds (entry : 'e) =
+        static member make visibleInView presence bounds (entry : 'e) =
             let hashCode = entry.GetHashCode ()
-            let flags =
-                (if visibleInView then VisibleInViewMask else 0u) |||
-                (if staticInPlay then StaticInPlayMask else 0u)
-            { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; PresenceInPlay_ = presenceInPlay; Bounds_ = bounds; Entry_ = entry }
+            let flags = if visibleInView then VisibleInViewMask else 0u
+            { HashCode_ = hashCode; Flags_ = flags; Presence_ = presence; Bounds_ = bounds; Entry_ = entry }
 
 /// An element in a quadree.
 type Quadelement<'e when 'e : equality> = Quadelement.Quadelement<'e>
@@ -192,7 +186,7 @@ module internal Quadnode =
         | ElementChildren children ->
             children.Clear ()
 
-    let rec internal getElementsAtPoint point (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
+    let rec internal getElementsAtPoint (predicate : 'e Quadelement -> bool) point (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
         match node.Children_ with
         | NoChildren ->
             ()
@@ -200,14 +194,15 @@ module internal Quadnode =
             for i in 0 .. dec nodes.Length do
                 let node = &nodes[i]
                 if node.ElementsCount_ > 0 && atPoint point node then
-                    getElementsAtPoint point set node
+                    getElementsAtPoint predicate point set node
         | ElementChildren elements ->
             for element in elements do
-                let bounds = element.Bounds
-                if bounds.Intersects point then
-                    set.Add element |> ignore<bool>
+                if predicate element then
+                    let bounds = element.Bounds
+                    if bounds.Intersects point then
+                        set.Add element |> ignore<bool>
 
-    let rec internal getElementsInBounds bounds (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
+    let rec internal getElementsInBounds (predicate : 'e Quadelement -> bool) bounds (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
         match node.Children_ with
         | NoChildren ->
             ()
@@ -215,43 +210,13 @@ module internal Quadnode =
             for i in 0 .. dec nodes.Length do
                 let node = &nodes[i]
                 if node.ElementsCount_ > 0 && isIntersectingBounds bounds node then
-                    getElementsInBounds bounds set node
+                    getElementsInBounds predicate bounds set node
         | ElementChildren elements ->
             for element in elements do
-                if bounds.Intersects element.Bounds then
+                if predicate element && bounds.Intersects element.Bounds then
                     set.Add element |> ignore<bool>
 
-    let rec internal getElementsInView bounds (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = &nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingBounds bounds node then
-                    getElementsInView bounds set node
-        | ElementChildren elements ->
-            for element in elements do
-                if bounds.Intersects element.Bounds && element.VisibleInView then
-                    set.Add element |> ignore<bool>
-
-    let rec internal getElementsInPlay bounds (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
-        match node.Children_ with
-        | NoChildren ->
-            ()
-        | NodeChildren nodes ->
-            for i in 0 .. dec nodes.Length do
-                let node = &nodes[i]
-                if node.ElementsCount_ > 0 && isIntersectingBounds bounds node then
-                    getElementsInPlay bounds set node
-        | ElementChildren elements ->
-            for element in elements do
-                let presence = element.Presence
-                let ubiquitous = presence.IsImposter || presence.IsOmnipresent
-                if not element.StaticInPlay && not ubiquitous && bounds.Intersects element.Bounds then
-                    set.Add element |> ignore<bool>
-
-    let rec internal getElements (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
+    let rec internal getElements (predicate : 'e Quadelement -> bool) (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
         match node.Children_ with
         | NoChildren ->
             ()
@@ -259,9 +224,11 @@ module internal Quadnode =
             for i in 0 .. dec nodes.Length do
                 let node = &nodes[i]
                 if node.ElementsCount_ > 0 then
-                    getElements set node
-        | ElementChildren children ->
-            set.UnionWith children
+                    getElements predicate set node
+        | ElementChildren elements ->
+            for element in elements do
+                if predicate element then
+                    set.Add element |> ignore<bool>
 
     let rec internal sweep (node : 'e Quadnode) =
         if node.ElementsCount_ = 0 then
@@ -299,8 +266,6 @@ module Quadtree =
         private
             { Leaves : Dictionary<Vector2, 'e Quadnode>
               LeafSize : Vector2 // TODO: consider keeping the inverse of this to avoid divides.
-              Ubiquitous : 'e Quadelement HashSet
-              UbiquitousInPlayOnly : 'e Quadelement HashSet
               UbiquitousFallback : 'e Quadelement HashSet
               Node : 'e Quadnode
               Depth : int
@@ -322,21 +287,7 @@ module Quadtree =
         | (_, _) -> None
 
     /// Add an element with the given presence and bounds to the tree.
-    let addElement (presence : Presence) (presenceInPlay : Presence) bounds element tree =
-
-        // add to ubiquitous when appropriate
-        let ubiquitous = presence.IsImposter || presence.IsOmnipresent
-        if ubiquitous then
-            tree.Ubiquitous.Remove element |> ignore<bool>
-            tree.Ubiquitous.Add element |> ignore<bool>
-
-        // add to ubiquitous-in-play-only when appropriate
-        let ubiquitousInPlayOnly =
-            not (presence.IsImposter || presence.IsOmnipresent) &&
-            presenceInPlay.IsImposter || presenceInPlay.IsOmnipresent
-        if ubiquitousInPlayOnly then
-            tree.UbiquitousInPlayOnly.Remove element |> ignore<bool>
-            tree.UbiquitousInPlayOnly.Add element |> ignore<bool>
+    let addElement (presence : Presence) bounds element tree =
 
         // add to node tree or ubiquitous fallback
         let outOfBounds = not (Quadnode.isIntersectingBounds bounds tree.Node)
@@ -349,19 +300,7 @@ module Quadtree =
             tree.UbiquitousFallback.Add element |> ignore<bool>
 
     /// Remove an element with the given presence and bounds from the tree.
-    let removeElement (presence : Presence) (presenceInPlay : Presence) bounds element tree =
-
-        // remove from ubiquitous when appropriate
-        let ubiquitous = presence.IsImposter || presence.IsOmnipresent
-        if ubiquitous then
-            tree.Ubiquitous.Remove element |> ignore<bool>
-
-        // remove from ubiquitous-in-play-only when appropriate
-        let ubiquitousInPlayOnly =
-            not (presence.IsImposter || presence.IsOmnipresent) &&
-            presenceInPlay.IsImposter || presenceInPlay.IsOmnipresent
-        if ubiquitousInPlayOnly then
-            tree.UbiquitousInPlayOnly.Remove element |> ignore<bool>
+    let removeElement (presence : Presence) bounds element tree =
 
         // remove from node tree or ubiquitous fallback
         let inNode =
@@ -373,23 +312,7 @@ module Quadtree =
         else tree.UbiquitousFallback.Remove element |> ignore<bool>
 
     /// Update an existing element in the tree.
-    let updateElement (presenceOld : Presence) (presenceInPlayOld : Presence) boundsOld (presenceNew : Presence) (presenceInPlayNew : Presence) boundsNew element tree =
-
-        // update ubiquitous in play where appropriate
-        let ubiquitousOld = presenceOld.IsImposter || presenceOld.IsOmnipresent
-        let ubiquitousNew = presenceNew.IsImposter || presenceNew.IsOmnipresent
-        if ubiquitousOld then tree.Ubiquitous.Remove element |> ignore<bool>
-        if ubiquitousNew then tree.Ubiquitous.Add element |> ignore<bool>
-
-        // update ubiquitous-in-play-only where appropriate
-        let ubiquitousInPlayOnlyOld =
-            not (presenceOld.IsImposter || presenceOld.IsOmnipresent) &&
-            presenceInPlayOld.IsImposter || presenceInPlayOld.IsOmnipresent
-        let ubiquitousInPlayOnlyNew =
-            not (presenceNew.IsImposter || presenceNew.IsOmnipresent) &&
-            presenceInPlayNew.IsImposter || presenceInPlayNew.IsOmnipresent
-        if ubiquitousInPlayOnlyOld then tree.UbiquitousInPlayOnly.Remove element |> ignore<bool>
-        if ubiquitousInPlayOnlyNew then tree.UbiquitousInPlayOnly.Add element |> ignore<bool>
+    let updateElement (presenceOld : Presence) boundsOld (presenceNew : Presence) boundsNew element tree =
 
         // update in node tree or ubiquitous fallback
         let wasOutOfBounds = not (Quadnode.isIntersectingBounds boundsOld tree.Node)
@@ -425,60 +348,32 @@ module Quadtree =
 
     /// Clear the contents of the tree.
     let clear tree =
-        tree.Ubiquitous.Clear ()
-        tree.UbiquitousInPlayOnly.Clear ()
         tree.UbiquitousFallback.Clear ()
         Quadnode.clearElements tree.Node
 
-    /// Get all of the elements in a tree that are in a node intersected by the given point.
-    let getElementsAtPoint (point : Vector2) (set : _ HashSet) tree =
-        for ubiquitous in tree.Ubiquitous do
-            set.Add ubiquitous |> ignore<bool>
+    /// Get the ubiquitous fallback elements that satisfy the predicate and are either omnipresent or intersected by a
+    /// query. The fallback holds every omnipresent element as well as those out of bounds or too large for a node, the
+    /// latter two of which are found only where the query intersects their bounds.
+    let inline private getUbiquitousElements predicate ([<InlineIfLambda>] intersects : Box2 -> bool) (set : _ HashSet) tree =
         for ubiquitous in tree.UbiquitousFallback do
-            let ubiquitousBounds = ubiquitous.Bounds
-            if ubiquitousBounds.Intersects point then
+            let presence = ubiquitous.Presence
+            if predicate ubiquitous && (presence.IsOmnipresent || intersects ubiquitous.Bounds) then
                 set.Add ubiquitous |> ignore<bool>
-        Quadnode.getElementsAtPoint point set tree.Node
 
-    /// Get all of the elements in a tree that are in a node intersected by the given bounds.
-    let getElementsInBounds (bounds : Box2) (set : _ HashSet) tree =
-        for ubiquitous in tree.Ubiquitous do
-            set.Add ubiquitous |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            let ubiquitousBounds = ubiquitous.Bounds
-            if ubiquitousBounds.Intersects bounds then
-                set.Add ubiquitous |> ignore<bool>
-        Quadnode.getElementsInBounds bounds set tree.Node
+    /// Get all of the elements in a tree at the given point that satisfy the predicate.
+    let getElementsAtPoint predicate (point : Vector2) (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun bounds -> bounds.Intersects point) set tree
+        Quadnode.getElementsAtPoint predicate point set tree.Node
 
-    /// Get all of the elements in a tree.
-    let getElements (set : _ HashSet) tree =
-        for ubiquitous in tree.Ubiquitous do
-            set.Add ubiquitous |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            set.Add ubiquitous |> ignore<bool>
-        Quadnode.getElements set tree.Node
+    /// Get all of the elements in a tree intersected by the given bounds that satisfy the predicate.
+    let getElementsInBounds predicate (bounds : Box2) (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun elementBounds -> elementBounds.Intersects bounds) set tree
+        Quadnode.getElementsInBounds predicate bounds set tree.Node
 
-    /// Get all of the viewable elements in a tree that are in a node intersected by the given bounds.
-    let getElementsInView (bounds : Box2) (set : _ HashSet) tree =
-        for ubiquitous in tree.Ubiquitous do
-            set.Add ubiquitous |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            let ubiquitousBounds = ubiquitous.Bounds
-            if ubiquitousBounds.Intersects bounds && ubiquitous.VisibleInView then
-                set.Add ubiquitous |> ignore<bool>
-        Quadnode.getElementsInView bounds set tree.Node
-
-    /// Get all of the playing elements in a tree that are in a node intersected by the given bounds.
-    let getElementsInPlay (bounds : Box2) (set : _ HashSet) tree =
-        for ubiquitous in tree.Ubiquitous do
-            set.Add ubiquitous |> ignore<bool>
-        for ubiquitous in tree.UbiquitousInPlayOnly do
-            set.Add ubiquitous |> ignore<bool>
-        for ubiquitous in tree.UbiquitousFallback do
-            let ubiquitousBounds = ubiquitous.Bounds
-            if ubiquitousBounds.Intersects ubiquitous.Bounds then
-                set.Add ubiquitous |> ignore<bool>
-        Quadnode.getElementsInPlay bounds set tree.Node
+    /// Get all of the elements in a tree that satisfy the predicate.
+    let getElements predicate (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun _ -> true) set tree
+        Quadnode.getElements predicate set tree.Node
 
     /// Get the size of the tree's leaves.
     let getLeafSize tree =
@@ -510,8 +405,6 @@ module Quadtree =
         let bounds = box2 min size
         { Leaves = leaves
           LeafSize = leafSize
-          Ubiquitous = HashSet comparer
-          UbiquitousInPlayOnly = HashSet comparer
           UbiquitousFallback = HashSet comparer
           Node = Quadnode.make<'e> comparer (inc depth) bounds leaves
           Depth = depth

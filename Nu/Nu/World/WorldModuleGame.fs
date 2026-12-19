@@ -249,14 +249,6 @@ module WorldModuleGame =
             let min = v2 (gameState.Eye2dCenter.X - gameState.Eye2dSize.X * 0.5f) (gameState.Eye2dCenter.Y - gameState.Eye2dSize.Y * 0.5f)
             box2 min gameState.Eye2dSize
 
-        /// Get the bounds of the 2d play zone irrespective of eye center.
-        static member getPlayBounds2dAbsolute world =
-            World.getViewBounds2dAbsolute world
-
-        /// Get the bounds of the 2d play zone relative to eye center.
-        static member getPlayBounds2dRelative world =
-            World.getViewBounds2dRelative world
-
         /// Check that the given bounds is within the 2d eye's sight irrespective of eye center.
         static member boundsInView2dAbsolute (bounds : Box2) world =
             let viewBounds = World.getViewBounds2dAbsolute world
@@ -286,11 +278,9 @@ module WorldModuleGame =
             if previous <> value then
                 let viewportInterior = Viewport.makeInterior ()
                 let viewportExterior = Viewport.makeExterior ()
-                let viewportImposter = Viewport.makeImposter ()
                 gameState.Eye3dCenter <- value
                 gameState.Eye3dFrustumInterior <- Viewport.getFrustum value gameState.Eye3dRotation gameState.Eye3dFieldOfView viewportInterior
                 gameState.Eye3dFrustumExterior <- Viewport.getFrustum value gameState.Eye3dRotation gameState.Eye3dFieldOfView viewportExterior
-                gameState.Eye3dFrustumImposter <- Viewport.getFrustum value gameState.Eye3dRotation gameState.Eye3dFieldOfView viewportImposter
                 World.publishGameChange (nameof gameState.Eye3dCenter) previous value game world
                 true
             else false
@@ -312,11 +302,9 @@ module WorldModuleGame =
             if previous <> value then
                 let viewportInterior = Viewport.makeInterior ()
                 let viewportExterior = Viewport.makeExterior ()
-                let viewportImposter = Viewport.makeImposter ()
                 gameState.Eye3dRotation <- value
                 gameState.Eye3dFrustumInterior <- Viewport.getFrustum gameState.Eye3dCenter value gameState.Eye3dFieldOfView viewportInterior
                 gameState.Eye3dFrustumExterior <- Viewport.getFrustum gameState.Eye3dCenter value gameState.Eye3dFieldOfView viewportExterior
-                gameState.Eye3dFrustumImposter <- Viewport.getFrustum gameState.Eye3dCenter value gameState.Eye3dFieldOfView viewportImposter
                 World.publishGameChange (nameof gameState.Eye3dRotation) previous value game world
                 true
             else false
@@ -339,11 +327,9 @@ module WorldModuleGame =
             if previous <> value then
                 let viewportInterior = Viewport.makeInterior ()
                 let viewportExterior = Viewport.makeExterior ()
-                let viewportImposter = Viewport.makeImposter ()
                 gameState.Eye3dFieldOfView <- value
                 gameState.Eye3dFrustumInterior <- Viewport.getFrustum gameState.Eye3dCenter gameState.Eye3dRotation value viewportInterior
                 gameState.Eye3dFrustumExterior <- Viewport.getFrustum gameState.Eye3dCenter gameState.Eye3dRotation value viewportExterior
-                gameState.Eye3dFrustumImposter <- Viewport.getFrustum gameState.Eye3dCenter gameState.Eye3dRotation value viewportImposter
                 World.publishGameChange (nameof gameState.Eye3dFieldOfView) previous value game world
                 true
             else false
@@ -372,9 +358,6 @@ module WorldModuleGame =
         static member internal getGameEye3dFrustumExterior game world =
             (World.getGameState game world).Eye3dFrustumExterior
 
-        static member internal getGameEye3dFrustumImposter game world =
-            (World.getGameState game world).Eye3dFrustumImposter
-
         static member internal getGameEye3dFrustumView game (world : World) =
             let eyeCenter = World.getGameEye3dCenter game world
             let eyeRotation = World.getGameEye3dRotation game world
@@ -388,10 +371,6 @@ module WorldModuleGame =
         /// Get the current exterior 3d eye frustum.
         static member getEye3dFrustumExterior world =
             World.getGameEye3dFrustumExterior Game.Handle world
-
-        /// Get the current imposter 3d eye frustum.
-        static member getEye3dFrustumImposter world =
-            World.getGameEye3dFrustumImposter Game.Handle world
 
         /// Get the current view 3d eye frustum.
         static member getEye3dFrustumView world =
@@ -415,159 +394,69 @@ module WorldModuleGame =
             let eyeFieldOfView = World.getEye3dFieldOfView world
             Viewport.position2dToRay3d eyeCenter eyeRotation eyeFieldOfView position windowViewport
 
-        /// Get the bounds of the 3d play zone.
-        static member getPlayBounds3d world =
-            let eyeCenter = World.getGameEye3dCenter Game.Handle world
-            let eyeBox = box3 (eyeCenter - Constants.Render.Play3dBoxSize * 0.5f) Constants.Render.Play3dBoxSize
-            let eyeFrustum = World.getGameEye3dFrustumInterior Game.Handle world
-            struct (eyeBox, eyeFrustum)
-
-        /// Check that the given bounds is within the 3d eye's sight (or a light probe that may be lighting something within it).
-        static member boundsInView3d lightProbe presence (bounds : Box3) world =
+        /// Check that the given bounds is within the 3d eye's sight.
+        static member boundsInView3d presence (bounds : Box3) world =
             Presence.intersects3d
                 (ValueSome (World.getGameEye3dFrustumInterior Game.Handle world))
                 (World.getGameEye3dFrustumExterior Game.Handle world)
-                (World.getGameEye3dFrustumImposter Game.Handle world)
-                lightProbe presence bounds
-
-        /// Check that the given bounds is within the 3d eye's play bounds.
-        static member boundsInPlay3d (bounds : Box3) world =
-            let struct (viewBox, viewFrustum) = World.getPlayBounds3d world
-            if bounds.Intersects viewBox then true
-            else
-                let containment = viewFrustum.Contains bounds
-                containment = ContainmentType.Contains ||
-                containment = ContainmentType.Intersects
+                presence bounds
 
         /// Query the octree's spatial bounds for 3D entities.
         static member getSpatialBounds3d (world : World) =
             Octree.getBounds world.Octree
 
-        static member internal getElements2dBy (getElementsFromQuadree : Entity Quadtree -> unit) (world : World) =
-            getElementsFromQuadree world.Quadtree
-
-        static member internal getElements2dInView set world =
+        static member internal getElements2dInView set (world : World) =
             let viewBounds = World.getViewBounds2dRelative world
-            World.getElements2dBy (Quadtree.getElementsInView viewBounds set) world
-
-        static member internal getElements2dInPlay set world =
-            let playBounds = World.getPlayBounds2dRelative world
-            World.getElements2dBy (Quadtree.getElementsInPlay playBounds set) world
+            Quadtree.getElementsInBounds _.VisibleInView viewBounds set world.Quadtree
 
         /// Get all 2d entities in the given bounds, including all uncullable entities.
-        static member getEntities2dInBounds bounds set world =
-            let quadtree = World.getQuadtree world
-            Quadtree.getElementsInBounds bounds set quadtree
+        static member getEntities2dInBounds bounds set (world : World) =
+            Quadtree.getElementsInBounds tautology bounds set world.Quadtree
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
         /// Get all 2d entities at the given point, including all uncullable entities.
-        static member getEntities2dAtPoint point set world =
-            let quadtree = World.getQuadtree world
-            Quadtree.getElementsAtPoint point set quadtree
+        static member getEntities2dAtPoint point set (world : World) =
+            Quadtree.getElementsAtPoint tautology point set world.Quadtree
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
         /// Get all 2d entities in the current selected screen, including all uncullable entities.
-        static member getEntities2d set world =
-            let quadtree = World.getQuadtree world
-            Quadtree.getElements set quadtree
+        static member getEntities2d set (world : World) =
+            Quadtree.getElements tautology set world.Quadtree
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
         /// Get all viewable 2d entities in the current 2d view, including all uncullable entities.
-        static member getEntities2dInView set world =
-            let viewBounds = World.getViewBounds2dRelative world
-            let quadtree = World.getQuadtree world
-            Quadtree.getElementsInView viewBounds set quadtree
+        static member getEntities2dInView set (world : World) =
+            World.getElements2dInView set world
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
-        /// Get all viewable 2d entities needing to update for the current 2d play zone, including all uncullable entities.
-        static member getEntities2dInPlay set world =
-            let playBounds = World.getPlayBounds2dRelative world
-            let quadtree = World.getQuadtree world
-            Quadtree.getElementsInPlay playBounds set quadtree
-            Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
+        static member internal getElements3dInBounds predicate bounds set (world : World) =
+            Octree.getElementsInBounds predicate bounds set world.Octree
 
-        static member internal getElements3dInViewFrustum interior exterior frustum set world =
-            let octree = World.getOctree world
-            Octree.getElementsInViewFrustum interior exterior frustum set octree
+        static member internal getElements3dInFrustum predicate frustum set (world : World) =
+            Octree.getElementsInFrustum predicate frustum set world.Octree
 
-        static member internal getElements3dInViewBox box set world =
-            let octree = World.getOctree world
-            Octree.getElementsInViewBox box set octree
-
-        static member internal getElements3dInView set world =
-            let octree = World.getOctree world
-            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior world.Eye3dFrustumImposter set octree
-
-        static member internal getElements3dInPlay set world =
-            let struct (playBox, playFrustum) = World.getPlayBounds3d world
-            let octree = World.getOctree world
-            Octree.getElementsInPlay playBox playFrustum set octree
+        static member internal getElements3dInView set (world : World) =
+            Octree.getElementsInFrustum (Octelement.visibleInView true false) world.Eye3dFrustumInterior set world.Octree
+            Octree.getElementsInFrustum (Octelement.visibleInView false true) world.Eye3dFrustumExterior set world.Octree
 
         /// Get all 3d entities in the given bounds, including all uncullable entities.
-        static member getEntities3dInBounds bounds set world =
-            let octree = World.getOctree world
-            Octree.getElementsInBounds bounds set octree
+        static member getEntities3dInBounds bounds set (world : World) =
+            Octree.getElementsInBounds tautology bounds set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all 3d entities at the given point, including all uncullable entities.
-        static member getEntities3dAtPoint point set world =
-            let octree = World.getOctree world
-            Octree.getElementsAtPoint point set octree
+        static member getEntities3dAtPoint point set (world : World) =
+            Octree.getElementsAtPoint tautology point set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all 3d entities in the current selected screen, including all uncullable entities.
-        static member getEntities3d set world =
-            let octree = World.getOctree world
-            Octree.getElements set octree
+        static member getEntities3d set (world : World) =
+            Octree.getElements tautology set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all viewable 3d entities in the current 3d view, including all uncullable entities.
-        static member getEntities3dInView set world =
-            let octree = World.getOctree world
-            Octree.getElementsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior world.Eye3dFrustumImposter set octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable light probe entities in the given view frustum, including all uncullable light probes.
-        static member getLightProbesInViewFrustum frustum set world =
-            let octree = World.getOctree world
-            Octree.getLightProbesInViewFrustum frustum set octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable light probe entities in the current 3d view, including all uncullable lights.
-        static member getLightProbesInView set world =
-            let octree = World.getOctree world
-            Octree.getLightProbesInView set octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all light probe entities in the given frustum, including all uncullable light probes.
-        static member getLightProbesInFrustum frustum set world =
-            let octree = World.getOctree world
-            Octree.getLightProbesInFrustum frustum set octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable 3d light entities in the given view frustum, including all uncullable lights.
-        static member getLights3dInViewFrustum frustum set world =
-            let octree = World.getOctree world
-            Octree.getLightsInViewFrustum frustum set octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable 3d light entities in the current 3d view, including all uncullable entities.
-        static member getLights3dInView set world =
-            let octree = World.getOctree world
-            Octree.getLightsInView world.Eye3dFrustumInterior world.Eye3dFrustumExterior set octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all 3d light entities in the given frustum, including all uncullable lights.
-        static member getLights3dInFrustum frustum set world =
-            let octree = World.getOctree world
-            Octree.getLightsInFrustum frustum set octree
-            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
-
-        /// Get all viewable 3d entities in the current 3d play zone, including all uncullable entities.
-        static member getEntities3dInPlay set world =
-            let struct (playBox, playFrustum) = World.getPlayBounds3d world
-            let octree = World.getOctree world
-            Octree.getElementsInPlay playBox playFrustum set octree
+        static member getEntities3dInView set (world : World) =
+            World.getElements3dInView set world
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Fetch an asset with the given tag and convert it to a value of type 'a.
@@ -599,7 +488,7 @@ module WorldModuleGame =
                     | _ -> true
                 else false
 
-        static member internal tryGetGameXtensionValueObj<'a> propertyName game world =
+        static member internal tryGetGameXtensionValueObj<'a> propertyName game world : obj voption =
             let gameState = World.getGameState game world
             let mutable property = Unchecked.defaultof<_>
             if GameState.tryGetProperty (propertyName, gameState, &property) then
@@ -609,8 +498,8 @@ module WorldModuleGame =
                     | :? ComputedProperty as cp -> cp.ComputedGet game world
                     | _ -> property.PropertyValue
                 match valueObj with
-                | :? 'a -> Some valueObj
-                | null -> null :> obj |> Some
+                | :? 'a -> ValueSome valueObj
+                | null -> null :> obj |> ValueSome
                 | _ ->
                     let valueObj =
                         try valueObj |> valueToSymbol |> symbolToValue<'a> :> obj
@@ -624,7 +513,7 @@ module WorldModuleGame =
                     | _ ->
                         property.PropertyType <- typeof<'a>
                         property.PropertyValue <- valueObj
-                    Some valueObj
+                    ValueSome valueObj
             else
                 let definitions = Reflection.getPropertyDefinitions (getType gameState.Dispatcher)
                 let valueObj =
@@ -637,17 +526,17 @@ module WorldModuleGame =
                     | None -> failwith ("Game property '" + propertyName + "' not found on '" + scstring Game.Handle + "' (sentinel properties are only supported by Entities).")
                 let property = { PropertyType = typeof<'a>; PropertyValue = valueObj }
                 Xtension.attachProperty propertyName property gameState.Xtension
-                Some valueObj
+                ValueSome valueObj
 
         static member internal tryGetGameXtensionValue<'a> propertyName game world : 'a voption =
             match World.tryGetGameXtensionValueObj<'a> propertyName game world with
-            | Some valueObj -> valueObj :?> 'a |> ValueSome
-            | None -> ValueNone
+            | ValueSome valueObj -> valueObj :?> 'a |> ValueSome
+            | ValueNone -> ValueNone
 
         static member internal getGameXtensionValue<'a> propertyName game (world : World) =
             match World.tryGetGameXtensionValueObj<'a> propertyName game world with
-            | Some valueObj -> valueObj :?> 'a
-            | None ->
+            | ValueSome valueObj -> valueObj :?> 'a
+            | ValueNone ->
                 Log.warnOnce ("Getting sentinel property '" + propertyName + "' for '" + scstringMemo game + "'.")
                 scsentinel<'a> ()
 

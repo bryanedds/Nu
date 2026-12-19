@@ -110,6 +110,11 @@ type SetBodyJointMotorSpeedMessage =
     { BodyJointId : BodyJointId
       MotorSpeed : single }
 
+/// A message to the physics system to set spring enabled state of a body joint.
+type SetBodyJointSpringEnabledMessage =
+    { BodyJointId : BodyJointId
+      SpringEnabled : bool }
+
 /// A message to the physics system to set target angle of a body joint.
 type SetBodyJointTargetAngleMessage =
     { BodyJointId : BodyJointId
@@ -241,6 +246,7 @@ type PhysicsMessage =
     | SetBodyVehicleHandBrakeInputMessage of SetBodyVehicleHandBrakeInputMessage
     | SetBodyJointMotorEnabledMessage of SetBodyJointMotorEnabledMessage
     | SetBodyJointMotorSpeedMessage of SetBodyJointMotorSpeedMessage
+    | SetBodyJointSpringEnabledMessage of SetBodyJointSpringEnabledMessage
     | SetBodyJointTargetAngleMessage of SetBodyJointTargetAngleMessage
     | UpdateFluidEmitterMessage of UpdateFluidEmitterMessage
     | SetFluidParticlesMessage of SetFluidParticlesMessage
@@ -330,6 +336,9 @@ type PhysicsEngine =
     /// Get the motor speed of the body joint with the given body joint id.
     abstract GetBodyJointMotorSpeed : bodyJointId : BodyJointId -> single
 
+    /// Check that the spring of the body joint with the given body joint id is enabled.
+    abstract GetBodyJointSpringEnabled : bodyJointId : BodyJointId -> bool
+
     /// Get the target angle of the body joint with the given body joint id.
     abstract GetBodyJointTargetAngle : bodyJointId : BodyJointId -> single
     
@@ -390,6 +399,7 @@ type [<ReferenceEquality>] StubPhysicsEngine =
         member physicsEngine.GetBodyJointExists _ = failwith "No body joints in StubPhysicsEngine"
         member physicsEngine.GetBodyJointBroken _ = failwith "No body joints in StubPhysicsEngine"
         member physicsEngine.GetBodyJointMotorSpeed _ = failwith "No body joints in StubPhysicsEngine"
+        member physicsEngine.GetBodyJointSpringEnabled _ = failwith "No body joints in StubPhysicsEngine"
         member physicsEngine.GetBodyJointTargetAngle _ = failwith "No body joints in StubPhysicsEngine"
         member physicsEngine.GetFluidEmitterExists _ = failwith "No fluid emitters in StubPhysicsEngine"
         member physicsEngine.GetFluidEmitterFluidGrounded _ = failwith "No fluid emitters in StubPhysicsEngine"

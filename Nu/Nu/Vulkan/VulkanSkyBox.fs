@@ -16,6 +16,9 @@ open Nu
 type SkyBoxStruct =
     [<FieldOffset(0)>] val mutable color : Vector3
     [<FieldOffset(12)>] val mutable brightness : single
+    [<FieldOffset(16)>] val mutable fogColor : Vector4
+    [<FieldOffset(32)>] val mutable fogParams : Vector4
+    [<FieldOffset(48)>] val mutable fogHeight : Vector4
 
 /// Describes a sky box pipeline that's loaded into GPU.
 type SkyBoxPipeline =
@@ -31,8 +34,8 @@ module SkyBox =
     let createSkyBoxPipeline colorAttachmentFormat depthAttachmentFormat (context : VulkanContext) =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let skyBoxPropertiesUniform = VulkanBuffer.create Uniform sizeof<SkyBoxStruct> context
+        let eyeUniform = VulkanBuffer.create "Sky Box Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let skyBoxPropertiesUniform = VulkanBuffer.create "Sky Box Properties Uniform" Uniform sizeof<SkyBoxStruct> context
 
         // create pipeline
         let pipeline =
@@ -43,7 +46,8 @@ module SkyBox =
                     [|Pipeline.attribute 0 Single3 0|]|]
                 [|Pipeline.descriptorSet<int>
                     [|Pipeline.descriptor 0 UniformBuffer VertexStage 1
-                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1|]
+                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1|]
                   Pipeline.descriptorSet<Texture>
                     [|Pipeline.descriptor 0 SampledImage FragmentStage 1|]
                   Pipeline.descriptorSet<Unit>
@@ -71,7 +75,11 @@ module SkyBox =
         (projectionUnflipped : Matrix4x4)
         (color : Color)
         (brightness : single)
+        (fogColor : Color)
+        (fogParams : Vector4)
+        (fogHeight : Vector4)
         (cubeMap : Texture)
+        (fogAccumTexture : Texture)
         (geometry : CubeMapGeometry)
         (sampler : Sampler)
         (colorAttachment : Texture)
@@ -80,9 +88,9 @@ module SkyBox =
         (pipeline : SkyBoxPipeline)
         (context : VulkanContext) =
 
-        // compute vulkan-appropriate matrices
+        // compute vulkan-appropriate matrices, reversing depth as the geometry passes do
         let viewInverse = view.Inverted
-        let projection = projectionUnflipped.Flipped
+        let projection = projectionUnflipped.FlippedReversed
         let projectionInverse = projection.Inverted
         let viewProjection = view * projection
 
@@ -99,9 +107,10 @@ module SkyBox =
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
 
                 // specify sky box
-                let skyBox = SkyBoxStruct (color = color.V3, brightness = brightness)
+                let skyBox = SkyBoxStruct (color = color.V3, brightness = brightness, fogColor = Vector4 (fogColor.R, fogColor.G, fogColor.B, fogColor.A), fogParams = fogParams, fogHeight = fogHeight)
                 VulkanBuffer.uploadValue skyBox pipeline.SkyBoxPropertiesUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.SkyBoxPropertiesUniform vkSet
+                Pipeline.writeDescriptorSampledTexture 2 0 fogAccumTexture vkSet
 
             // specify material
             let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 1 cubeMap pipeline.Pipeline $ fun vkSet ->
@@ -114,7 +123,7 @@ module SkyBox =
             // set up render
             let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment.ImageView|] (Some depthAttachment.ImageView) renderArea LoadAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] (Some depthAttachment.ImageView) renderArea LoadAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
@@ -124,7 +133,7 @@ module SkyBox =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, false)
-            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.LessOrEqual)
+            DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.GreaterOrEqual)
                 
             // bind vertex and index buffers
             let mutable vertexBuffer = geometry.VertexBuffer.VkBuffer
@@ -148,9 +157,6 @@ module SkyBox =
 
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
-
-            // advance rendering command buffer
-            VulkanContext.advanceRenderCommandBuffer context
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")

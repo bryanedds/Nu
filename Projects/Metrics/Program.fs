@@ -6,7 +6,7 @@ open Prime
 open Nu
 
 type MetricsEntityDispatcher () =
-    inherit Entity3dDispatcher<StaticModel AssetTag, Message, Command> (false, false, false, Assets.Default.StaticModel)
+    inherit Entity3dDispatcher<StaticModel AssetTag, Message, Command> (false, Assets.Default.StaticModel)
 
 #if !MMCC
     override this.Update (entity, world) =
@@ -20,7 +20,7 @@ type MetricsEntityDispatcher () =
         let affineMatrix = transform.AffineMatrix
         let castShadow = transform.CastShadow
         let presence = transform.Presence
-        World.renderStaticModelFast (&affineMatrix, castShadow, presence, ValueNone, Material.empty, MaterialProperties.empty, staticModel, DeferredRenderType, renderPass, world)
+        World.renderStaticModelFast (&affineMatrix, castShadow, transform.Static, presence, ValueNone, Material.empty, MaterialProperties.empty, staticModel, DeferredRenderType, renderPass, world)
 
     override this.GetAttributesInferred (entity, world) =
         let staticModel = entity.GetModelGeneric world

@@ -28,15 +28,19 @@ open Nu
 type LoadOperation =
     | LoadAttachments
     | DontCareAttachments
-    | ClearAttachments of Color
+    | ClearAttachments of Color // clearing depth to the far plane of unreversed depth
+    | ClearAttachmentsReversed of Color // clearing depth to the far plane of reversed depth
 
 /// The format of an image.
 type ImageFormat =
     | Rgba8
+    | Rg8
+    | R8
     | Rgba16f
     | Rgba32f
     | Rgb32f
     | Rg32f
+    | Rg16f
     | R16f
     | R32f
     | Bc3
@@ -53,10 +57,13 @@ type ImageFormat =
     member this.VkFormat =
         match this with
         | Rgba8 -> VkFormat.R8G8B8A8Unorm
+        | Rg8 -> VkFormat.R8G8Unorm
+        | R8 -> VkFormat.R8Unorm
         | Rgba16f -> VkFormat.R16G16B16A16Sfloat
         | Rgba32f -> VkFormat.R32G32B32A32Sfloat
         | Rgb32f -> VkFormat.R32G32B32Sfloat
         | Rg32f -> VkFormat.R32G32Sfloat
+        | Rg16f -> VkFormat.R16G16Sfloat
         | R16f -> VkFormat.R16Sfloat
         | R32f -> VkFormat.R32Sfloat
         | Bc3 -> VkFormat.Bc3UnormBlock
@@ -73,6 +80,8 @@ type ImageFormat =
     member this.Blendable =
         match this with
         | Rgba8
+        | Rg8
+        | R8
         | Rgba16f
         | Rgba32f
         | Bc3
@@ -80,6 +89,7 @@ type ImageFormat =
         | Astc -> true
         | Rgb32f
         | Rg32f
+        | Rg16f
         | R16f
         | R32f
         | D16
@@ -93,10 +103,13 @@ type ImageFormat =
     member this.VkImageAspectFlags =
         match this with
         | Rgba8
+        | Rg8
+        | R8
         | Rgba16f
         | Rgba32f
         | Rgb32f
         | Rg32f
+        | Rg16f
         | R16f
         | R32f
         | Bc3
@@ -113,10 +126,13 @@ type ImageFormat =
     static member getImageSize width height imageFormat =
         match imageFormat with
         | Rgba8 -> width * height * 4
+        | Rg8 -> width * height * 2
+        | R8 -> width * height
         | Rgba16f -> width * height * 8
         | Rgba32f -> width * height * 16
         | Rgb32f -> width * height * 12
         | Rg32f -> width * height * 8
+        | Rg16f -> width * height * 4
         | R16f -> width * height * 2
         | R32f -> width * height * 4
         | Bc3
@@ -307,6 +323,12 @@ type BackgroundingResponseState =
     /// Presentation resources have been destroyed and restoration will commence when app is back in foreground.
     | PresentationTeardownComplete
 
+/// The GPU time a labeled region of a frame took, as measured by timestamp queries under RenderDebug.
+type [<Struct>] GpuTiming =
+    { Name : string
+      Depth : int // how many regions the region is nested in
+      Milliseconds : single }
+
 /// Vulkan operations.
 [<AutoOpen>]
 module Vulkan =
@@ -352,6 +374,14 @@ module Hl =
     let mutable internal ImageIndex_ = 0u
     let inline internal ImageIndex<'a> = ImageIndex_
 
+    // index of the current frame in flight.
+    let mutable internal FrameIndex_ = 0
+    let inline internal FrameIndex<'a> = FrameIndex_
+
+    // number of the current frame, counting every frame begun.
+    let mutable internal FrameNumber_ = 0L
+    let inline internal FrameNumber<'a> = FrameNumber_
+
     // the currently utilized vulkan surface
     let mutable internal Surface_ = SurfaceDestroyed
     let inline internal Surface<'a> = Surface_
@@ -373,11 +403,24 @@ module Hl =
     let mutable private ImageMemoryCountLock = obj ()
     let mutable private ImageMemoryCount = 0L
 
-    // draw counters
+    // whether VK_EXT_debug_utils is enabled, as it is under RenderDebug, so that objects and command regions are named
+    // for debugging and profiling tools
+    let mutable internal DebugUtilsEnabled_ = false
+    let inline internal DebugUtilsEnabled<'a> = DebugUtilsEnabled_
+
+    // the gpu timings of the latest frame measured
+    let mutable private GpuTimingsLock = obj ()
+    let mutable private GpuTimings : GpuTiming array = [||]
+
+    // draw counters, running for the frame being rendered and latched for the last frame rendered so that they can be
+    // read from another thread without catching a frame partway through
     let mutable private DrawCountersLock = obj ()
     let mutable private DrawInstanceCount = 0
+    let mutable private DrawInstanceCountLast = 0
     let mutable private DrawCallCount = 0
+    let mutable private DrawCallCountLast = 0
     let mutable private DrawScopeCount = 0
+    let mutable private DrawScopeCountLast = 0
 
     /// Check the given Vulkan operation result, logging on non-Success.
     let check (result : VkResult) =
@@ -395,6 +438,11 @@ module Hl =
         if EmptyTextureOpt_.IsNone then
             EmptyTextureOpt_ <- Some emptyTexture
 
+    /// Clean=up the empty texture value.
+    let internal cleanUpEmptyTexture () =
+        if EmptyTextureOpt_.IsSome then
+            EmptyTextureOpt_ <- None
+
     /// Set the window properties coming in from SDL.
     let internal setWindowProperties windowProperties =
         WindowProperties_ <- windowProperties
@@ -402,6 +450,11 @@ module Hl =
     /// Set the index of the current swapchain image.
     let internal setImageIndex imageIndex =
         ImageIndex_ <- imageIndex
+
+    /// Advance to the next frame in flight.
+    let internal advanceFrame () =
+        FrameIndex_ <- (inc FrameIndex_) % Constants.Vulkan.FramesInFlight
+        FrameNumber_ <- inc FrameNumber_
 
     /// Callback to inform render loop about app backgrounding. Official documentation for android case -
     /// https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md#activity-lifecycle
@@ -471,34 +524,48 @@ module Hl =
             DrawCallCount <- inc DrawCallCount
             if drawScope then DrawScopeCount <- inc DrawScopeCount )
 
-    /// Reset the running counts of draw events.
+    /// Set the gpu timings of the latest frame measured.
+    let internal setGpuTimings gpuTimings =
+        lock GpuTimingsLock (fun () -> GpuTimings <- gpuTimings)
+
+    /// Get the gpu timings of the latest frame measured, which are measured only under RenderDebug.
+    let getGpuTimings () =
+        lock GpuTimingsLock (fun () -> GpuTimings)
+
+    /// Reset the running counts of draw events, latching them as the counts of the last frame rendered.
     let resetDrawCounters () =
         lock DrawCountersLock (fun () ->
+            DrawInstanceCountLast <- DrawInstanceCount
+            DrawCallCountLast <- DrawCallCount
+            DrawScopeCountLast <- DrawScopeCount
             DrawInstanceCount <- 0
             DrawCallCount <- 0
             DrawScopeCount <- 0)
 
-    /// Get the running number of draw scopes.
+    /// Get the number of draw scopes of the last frame rendered.
     let getDrawScopeCount () =
-        lock DrawCountersLock (fun () -> DrawScopeCount)
+        lock DrawCountersLock (fun () -> DrawScopeCountLast)
 
-    /// Get the running number of draw calls.
+    /// Get the number of draw calls of the last frame rendered.
     let getDrawCallCount () =
-        lock DrawCountersLock (fun () -> DrawCallCount)
+        lock DrawCountersLock (fun () -> DrawCallCountLast)
 
-    /// Get the running number of draw calls.
+    /// Get the number of draw instances of the last frame rendered.
     let getDrawInstanceCount () =
-        lock DrawCountersLock (fun () -> DrawInstanceCount)
+        lock DrawCountersLock (fun () -> DrawInstanceCountLast)
 
     /// Determine whether format is supported for use as an attachment.
     let supportsAttachment vkPhysicalDevice format =
         let requiredFeatures =
             match format with
             | Rgba8
+            | Rg8
+            | R8
             | Rgba16f
             | Rgba32f
             | Rgb32f
             | Rg32f
+            | Rg16f
             | R16f
             | R32f
             | Bc3
@@ -528,7 +595,7 @@ module Hl =
                     checkAttachmentFormat vkPhysicalDevice Rgba32f
                 | Rgba32f ->
                     checkAttachmentFormat vkPhysicalDevice Rgba16f
-                | Rgba8 | Rgba16f | Rg32f | R16f | R32f ->
+                | Rgba8 | Rg8 | R8 | Rgba16f | Rg32f | Rg16f | R16f | R32f ->
                     Log.fail ("Vulkan attachment image format '" + scstring format.VkFormat + "' support is absent but required. Further, it's a requirement in the Vulkan specification!")
                 | D32f ->
                     checkAttachmentFormat vkPhysicalDevice D32fs8ui
@@ -665,8 +732,9 @@ module Hl =
         blit.dstOffsets <- NativePtr.writeArrayToFixedBuffer [|dstOffsetMin; dstOffsetMax|] blit.dstOffsets
         blit
         
-    /// Make a VkRenderingInfo and utilize within the given scope for memory safety.
-    let withRenderingInfo (colorAttachments : VkImageView array) depthAttachmentOpt renderArea loadOperation action =
+    /// Make a VkRenderingInfo and utilize within the given scope for memory safety, storing the depth attachment's
+    /// contents at the end of rendering only when depthStored is true.
+    let withRenderingInfo (colorAttachments : VkImageView array) depthAttachmentOpt renderArea loadOperation depthStored action =
         
         // color attachment infos
         let colorInfos = Array.zeroCreate colorAttachments.Length
@@ -680,7 +748,7 @@ module Hl =
                 colorInfo.loadOp <- VkAttachmentLoadOp.Load
             | DontCareAttachments ->
                 colorInfo.loadOp <- VkAttachmentLoadOp.DontCare
-            | ClearAttachments color ->
+            | ClearAttachments color | ClearAttachmentsReversed color ->
                 colorInfo.loadOp <- VkAttachmentLoadOp.Clear
                 colorInfo.clearValue <- VkClearValue (color.R, color.G, color.B, color.A)
             colorInfos[i] <- colorInfo
@@ -692,7 +760,7 @@ module Hl =
         | Some depthAttachment ->
             depthInfo.imageView <- depthAttachment
             depthInfo.imageLayout <- DepthAttachmentWrite.VkImageLayout
-            depthInfo.storeOp <- VkAttachmentStoreOp.Store
+            depthInfo.storeOp <- if depthStored then VkAttachmentStoreOp.Store else VkAttachmentStoreOp.DontCare
             match loadOperation with
             | LoadAttachments ->
                 depthInfo.loadOp <- VkAttachmentLoadOp.Load
@@ -701,6 +769,9 @@ module Hl =
             | ClearAttachments _ ->
                 depthInfo.loadOp <- VkAttachmentLoadOp.Clear
                 depthInfo.clearValue <- VkClearValue (1.0f, 0u)
+            | ClearAttachmentsReversed _ ->
+                depthInfo.loadOp <- VkAttachmentLoadOp.Clear
+                depthInfo.clearValue <- VkClearValue (0.0f, 0u)
         | None -> ()
 
         // rendering info
@@ -823,10 +894,9 @@ module Hl =
                         // decide the minimum number of images in the swapchain. Sellers, Vulkan Programming Guide p. 144, recommends
                         // at least 3 for performance, but to keep latency low let's start with the more conservative recommendation of
                         // https://vulkan-tutorial.com/Drawing_a_triangle/Presentation/Swap_chain#page_Creating-the-swap-chain.
-                        let minImageCount =
-                            if capabilities.maxImageCount = 0u
-                            then capabilities.minImageCount + 1u
-                            else min (capabilities.minImageCount + 1u) capabilities.maxImageCount
+                        // Further, ask for an image more than there are frames in flight so that each can acquire one.
+                        let minImageCountDesired = max (capabilities.minImageCount + 1u) (uint Constants.Vulkan.FramesInFlight + 1u)
+                        let minImageCount = if capabilities.maxImageCount = 0u then minImageCountDesired else min minImageCountDesired capabilities.maxImageCount
 
                         // attempt to create swapchain, indicating that the surface is lost when such is indicated on creation failure
                         let surfaceExtent = VkExtent2D (width, height)
@@ -854,7 +924,7 @@ module Hl =
                             else VkCompositeAlphaFlagsKHR.Inherit
                         info.presentMode <-
                             if Constants.Render.RenderVsync
-                            then VkPresentModeKHR.Fifo
+                            then VkPresentModeKHR.Fifo // should work with VRR
                             else VkPresentModeKHR.Immediate
                         info.clipped <- true
                         let mutable vkSwapchain = Unchecked.defaultof<VkSwapchainKHR>
@@ -873,11 +943,50 @@ module Hl =
             | None -> None
         | SurfaceLost _ | SurfaceDestroyed -> None
 
-    /// Try to compile GLSL file to SPIR-V code.
+    /// Name a vulkan object for debugging and profiling tools when debug utils are enabled.
+    let setObjectName (objectType : VkObjectType) (handle : uint64) (name : string) =
+        if DebugUtilsEnabled_ then
+            InstanceApi.vkSetDebugUtilsObjectNameEXT (DeviceApi.Device, objectType, handle, name) |> check
+
+    /// Make a debug utils label for a command buffer or queue region.
+    let private makeLabel (name : StringWrap) =
+        let mutable label = VkDebugUtilsLabelEXT ()
+        label.sType <- VkStructureType.DebugUtilsLabelEXT
+        label.pLabelName <- name.Pointer
+        label
+
+    /// Begin a labeled region of a command buffer when debug utils are enabled. Every begun region must be ended in the
+    /// same command buffer.
+    let beginLabel (name : string) commandBuffer =
+        if DebugUtilsEnabled_ then
+            use nameWrap = new StringWrap (name)
+            let mutable label = makeLabel nameWrap
+            InstanceApi.vkCmdBeginDebugUtilsLabelEXT (commandBuffer, &&label)
+
+    /// End the innermost labeled region of a command buffer when debug utils are enabled.
+    let endLabel commandBuffer =
+        if DebugUtilsEnabled_ then
+            InstanceApi.vkCmdEndDebugUtilsLabelEXT commandBuffer
+
+    /// Mark a single point of a command buffer when debug utils are enabled.
+    let insertLabel (name : string) commandBuffer =
+        if DebugUtilsEnabled_ then
+            use nameWrap = new StringWrap (name)
+            let mutable label = makeLabel nameWrap
+            InstanceApi.vkCmdInsertDebugUtilsLabelEXT (commandBuffer, &&label)
+
+    /// Mark a single point of a queue's work, such as a submission, when debug utils are enabled.
+    let insertQueueLabel (name : string) queue =
+        if DebugUtilsEnabled_ then
+            use nameWrap = new StringWrap (name)
+            let mutable label = makeLabel nameWrap
+            InstanceApi.vkQueueInsertDebugUtilsLabelEXT (queue, &&label)
+
+    /// Try to compile GLSL file to SPIR-V code, with debug info for debugging tools under engine or render debugging.
     let tryCompileShader shaderPath shaderKind =
         let shaderStr = File.ReadAllText shaderPath
         let optimizationLevel = if Constants.Render.RenderDebug then OptimizationLevel.Zero else OptimizationLevel.Performance
-        let generatedDebug = Constants.Engine.EngineDebug
+        let generatedDebug = Constants.Engine.EngineDebug || Constants.Render.RenderDebug
         let cacheKey = shaderStr + scstring shaderKind + "|" + scstring optimizationLevel + "|" + scstring generatedDebug
         let cacheHash = Convert.ToHexString (SHA256.HashData (Encoding.UTF8.GetBytes cacheKey))
         try Directory.CreateDirectory "ShaderCache" |> ignore<DirectoryInfo>
@@ -904,6 +1013,7 @@ module Hl =
             // alignment; see - https://vulkan-tutorial.com/Drawing_a_triangle/Graphics_pipeline_basics/Shader_modules#page_Creating-shader-modules
             let mutable shaderModule = Unchecked.defaultof<VkShaderModule>
             DeviceApi.vkCreateShaderModule (shader.AsSpan (), nullPtr, &shaderModule) |> check
+            setObjectName VkObjectType.ShaderModule shaderModule.Handle (PathF.GetFileName shaderPath)
             Right shaderModule
 
         | Left msg -> Left msg
@@ -946,7 +1056,7 @@ module Hl =
              1u, &&barrier)
 
     /// Create an image view.
-    let createImageView pixelFormat vkFormat mipLevel mipCount (layer : int) (layerCount : int) viewType imageAspect image =
+    let createImageView name pixelFormat vkFormat mipLevel mipCount (layer : int) (layerCount : int) viewType imageAspect image =
         let mutable info = VkImageViewCreateInfo ()
         info.image <- image
         info.viewType <- viewType
@@ -955,10 +1065,11 @@ module Hl =
         info.subresourceRange <- makeSubresourceRange mipLevel mipCount layer layerCount imageAspect
         let mutable imageView = Unchecked.defaultof<VkImageView>
         DeviceApi.vkCreateImageView (&info, nullPtr, &imageView) |> check
+        setObjectName VkObjectType.ImageView imageView.Handle name
         imageView
 
     /// Allocate an array of command buffers.
-    let allocateCommandBuffers count commandBufferLevel commandPool =
+    let allocateCommandBuffers name count commandBufferLevel commandPool =
         let mutable info = VkCommandBufferAllocateInfo ()
         info.commandPool <- commandPool
         info.level <- commandBufferLevel
@@ -966,35 +1077,39 @@ module Hl =
         let commandBuffers = Array.zeroCreate<VkCommandBuffer> count
         use commandBuffersPin = new ArrayPin<_> (commandBuffers)
         DeviceApi.vkAllocateCommandBuffers (&&info, commandBuffersPin.Pointer) |> check
+        for commandBuffer in commandBuffers do
+            setObjectName VkObjectType.CommandBuffer (uint64 commandBuffer.Handle) name
         commandBuffers
 
     /// Allocate a command buffer.
-    let allocateCommandBuffer commandBufferLevel commandPool =
-        let commandBuffers = allocateCommandBuffers 1 commandBufferLevel commandPool
+    let allocateCommandBuffer name commandBufferLevel commandPool =
+        let commandBuffers = allocateCommandBuffers name 1 commandBufferLevel commandPool
         commandBuffers[0]
 
     /// Create a semaphore.
     /// TODO: create matching destroy fn and use that?
-    let createSemaphore () =
+    let createSemaphore name =
         let info = VkSemaphoreCreateInfo ()
         let mutable semaphore = Unchecked.defaultof<VkSemaphore>
         DeviceApi.vkCreateSemaphore (&info, nullPtr, &semaphore) |> check
+        setObjectName VkObjectType.Semaphore semaphore.Handle name
         semaphore
 
     /// Create a fence.
     /// TODO: create matching destroy fn and use that?
-    let createFence createSignaled =
+    let createFence name createSignaled =
         let info =
             if createSignaled then VkFenceCreateInfo (flags = VkFenceCreateFlags.Signaled)
             else VkFenceCreateInfo ()
         let mutable fence = Unchecked.defaultof<VkFence>
         DeviceApi.vkCreateFence (&info, nullPtr, &fence) |> check
+        setObjectName VkObjectType.Fence fence.Handle name
         fence
 
     /// Create a transient command buffer.
     /// TODO: create matching destroy fn and use that?
-    let createTransientCommandBuffer commandPool =
-        let commandBuffer = allocateCommandBuffer VkCommandBufferLevel.Primary commandPool
+    let createTransientCommandBuffer name commandPool =
+        let commandBuffer = allocateCommandBuffer name VkCommandBufferLevel.Primary commandPool
         let mutable cbInfo = VkCommandBufferBeginInfo (flags = VkCommandBufferUsageFlags.OneTimeSubmit)
         DeviceApi.vkBeginCommandBuffer (commandBuffer, &&cbInfo) |> check
         commandBuffer
@@ -1020,17 +1135,52 @@ module Hl =
         | Some memoryType -> memoryType
         | None -> Log.fail "Failed to find suitable memory type!"
 
-    /// Record command to copy buffer to image.
-    let recordCopyBufferToImage commandBuffer width height mipLevel layer vkBuffer vkImage =
+    /// Record command to copy buffer from the given byte offset to image.
+    let recordCopyBufferToImage commandBuffer width height mipLevel layer (bufferOffset : uint64) vkBuffer vkImage =
         recordTransitionLayout false mipLevel layer 1 VkImageAspectFlags.Color Undefined TransferDst vkImage commandBuffer
         let mutable region = VkBufferImageCopy ()
+        region.bufferOffset <- bufferOffset
         region.imageSubresource <- makeSubresourceLayers mipLevel layer VkImageAspectFlags.Color
         region.imageExtent <- VkExtent3D (width, height, 1)
         DeviceApi.vkCmdCopyBufferToImage
-            (commandBuffer, vkBuffer, vkImage,
+            (commandBuffer,
+             vkBuffer,
+             vkImage,
              TransferDst.VkImageLayout,
              1u, &&region)
         recordTransitionLayout false mipLevel layer 1 VkImageAspectFlags.Color TransferDst ColorAttachmentRead vkImage commandBuffer
+
+    /// Record command to copy an image in the transfer source layout to a buffer at the given byte offset, making the
+    /// copy visible to the host once the command buffer has finished executing.
+    let recordCopyImageToBuffer commandBuffer width height mipLevel layer vkImage (bufferOffset : uint64) vkBuffer =
+        let mutable region = VkBufferImageCopy ()
+        region.bufferOffset <- bufferOffset
+        region.imageSubresource <- makeSubresourceLayers mipLevel layer VkImageAspectFlags.Color
+        region.imageExtent <- VkExtent3D (width, height, 1)
+        DeviceApi.vkCmdCopyImageToBuffer (commandBuffer, vkImage, TransferSrc.VkImageLayout, vkBuffer, 1u, &&region)
+        let mutable barrier = VkMemoryBarrier ()
+        barrier.srcAccessMask <- VkAccessFlags.TransferWrite
+        barrier.dstAccessMask <- VkAccessFlags.HostRead
+        DeviceApi.vkCmdPipelineBarrier
+            (commandBuffer,
+             VkPipelineStageFlags.Transfer,
+             VkPipelineStageFlags.Host,
+             VkDependencyFlags.None,
+             1u, &&barrier, 0u, nullPtr, 0u, nullPtr)
+
+    /// Record command to copy buffer to a mip level of a 3d image.
+    let recordCopyBufferToImage3d commandBuffer (width : int) (height : int) (depth : int) mipLevel vkBuffer vkImage =
+        recordTransitionLayout false mipLevel 0 1 VkImageAspectFlags.Color Undefined TransferDst vkImage commandBuffer
+        let mutable region = VkBufferImageCopy ()
+        region.imageSubresource <- makeSubresourceLayers mipLevel 0 VkImageAspectFlags.Color
+        region.imageExtent <- VkExtent3D (width, height, depth)
+        DeviceApi.vkCmdCopyBufferToImage
+            (commandBuffer,
+             vkBuffer,
+             vkImage,
+             TransferDst.VkImageLayout,
+             1u, &&region)
+        recordTransitionLayout false mipLevel 0 1 VkImageAspectFlags.Color TransferDst ColorAttachmentRead vkImage commandBuffer
 
     /// Record commands to generate mipmaps.
     let recordGenerateMipmaps commandBuffer width height mipLevels layer vkImage =
@@ -1136,12 +1286,22 @@ module Hl =
         name.EndsWith "_f" ||
         name.EndsWith "Filtered"
         
+    /// Infer that the texture at the given file path is a 3d texture, which is always uncompressed.
+    let inferTexture3d filePath =
+        let name = PathF.GetFileNameWithoutExtension filePath
+        name.EndsWith "_v" ||
+        name.EndsWith "Volume" ||
+        name.EndsWith "3d" // works for "_3d" as well
+        
     /// Infer whether the texture at the given file path may be compressed.
     let inferTextureCompressible filePath =
-        match PathF.GetExtensionLower filePath with
-        | ".dds" | ".ktx" -> true
-        | _ -> false
-        
+        if inferTexture3d filePath then
+            false
+        else
+            match PathF.GetExtensionLower filePath with
+            | ".dds" | ".ktx" -> true
+            | _ -> false
+
     /// Infer the type of block compression that an asset with the given file path should utilize.
     let inferTextureCompression filePath =
         if inferTextureCompressible filePath then

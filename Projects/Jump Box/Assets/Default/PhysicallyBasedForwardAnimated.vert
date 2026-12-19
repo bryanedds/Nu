@@ -1,6 +1,7 @@
 #version 450 core
 
 const int TEX_COORDS_OFFSET_VERTS = 6;
+const int MORPH_TARGETS_ACTIVE_MAX = 8;
 const int BONES_MAX = 128;
 const int BONES_INFLUENCE_MAX = 4;
 
@@ -32,13 +33,26 @@ struct Eye3dStruct
     mat4 viewProjection;
 };
 
+struct MorphTargetStruct
+{
+    int target;
+    float weight;
+};
+
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 
 layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
 layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
 layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
 
-layout(set = 2, binding = 0) uniform BonesUniform { mat4 bones[BONES_MAX]; };
+layout(set = 2, binding = 0) readonly buffer MorphTargetOffsetsBuffer { vec4 morphTargetOffsets[]; };
+layout(set = 2, binding = 1) uniform MorphTargetsUniform
+{
+    int morphTargetCount;
+    int morphTargetActiveCount;
+    MorphTargetStruct morphTargetsActive[MORPH_TARGETS_ACTIVE_MAX];
+};
+layout(set = 2, binding = 2) uniform BonesUniform { mat4 bones[BONES_MAX]; };
 
 layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 3, binding = 1) uniform sampler filteredSampler;
@@ -78,6 +92,20 @@ layout(location = 8) flat out vec4 userDefinedSettingsOut[2];
 
 void main()
 {
+    // offset the vertex toward its active morph targets, before skinning since morph targets are authored in the bind
+    // pose
+    vec3 positionMorphed = position;
+    vec3 normalMorphed = normal;
+    vec3 tangentMorphed = tangent;
+    for (int i = 0; i < morphTargetActiveCount; ++i)
+    {
+        int offsetIndex = (gl_VertexIndex * morphTargetCount + morphTargetsActive[i].target) * 3;
+        float weight = morphTargetsActive[i].weight;
+        positionMorphed += morphTargetOffsets[offsetIndex].xyz * weight;
+        normalMorphed += morphTargetOffsets[offsetIndex + 1].xyz * weight;
+        tangentMorphed += morphTargetOffsets[offsetIndex + 2].xyz * weight;
+    }
+
     // compute blended bone influences
     mat4 boneBlended = mat4(0.0);
     for (int i = 0; i < BONES_INFLUENCE_MAX; ++i)
@@ -87,9 +115,9 @@ void main()
     }
 
     // compute blended position and normal
-    vec4 positionBlended = boneBlended * vec4(position, 1.0);
-    vec4 normalBlended = boneBlended * vec4(normal, 0.0);
-    vec4 tangentBlended = boneBlended * vec4(tangent, 0.0);
+    vec4 positionBlended = boneBlended * vec4(positionMorphed, 1.0);
+    vec4 normalBlended = boneBlended * vec4(normalMorphed, 0.0);
+    vec4 tangentBlended = boneBlended * vec4(tangentMorphed, 0.0);
 
     // compute remaining values
     positionOut = model * positionBlended;

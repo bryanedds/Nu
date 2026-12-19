@@ -4,19 +4,20 @@ const float PI = 3.141592654;
 const float TWO_PI = PI * 2.0;
 const float PI_OVER_2 = PI / 2.0;
 const float ATTENUATION_CONSTANT = 1.0;
-const int LIGHTS_MAX = 64;
-const int SHADOW_TEXTURES_MAX = 12;
-const int SHADOW_MAPS_MAX = 12;
+const int LIGHTS_MAX = 96;
+const int SHADOW_TEXTURES_MAX = 24;
 const float SHADOW_DIRECTIONAL_SEAM_INSET = 0.05; // TODO: see if this should be proportionate to shadow texel size.
 const float SHADOW_DIRECTIONAL_CUTOFF = 0.75;
 const int SHADOW_CASCADES_MAX = 1;
 const int SHADOW_CASCADE_LEVELS = 3;
+const int SHADOW_MATRICES_MAX = SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS + SHADOW_CASCADES_MAX; // the vista matrix of each cascaded shadow follows the cascade matrices
 const float SHADOW_CASCADE_SEAM_TEXELS = 6.0; // cascade edge inset in shadow texels, covering the shadow blur's reach
 const float SHADOW_CASCADE_BLEND = 0.15; // fraction of a cascade's depth range over which it cross-fades into the next
 const float SHADOW_FOV_MAX = 2.1;
 const float CLEAR_COAT_REFRACTIVE_INDEX = 1.5; // typical for automotive clear coat
 const float SSS_TRAVEL_MAX = 2.0; // the most travel any one shadow sample contributes; past this no scatter type passes light, and capping keeps a far occluder from swamping the average
 const float SSS_TRAVEL_RADIUS = 0.3; // world radius over which travel is averaged so scattering fades in and out across an occluder's silhouette like a soft shadow
+const float SSS_SHADOW_FADE = 0.25; // portion of the shadow distance, at its far end, foliage scattering fades over
 const int SSS_TRAVEL_TAPS = 2; // taps to each side of center, so (2 * SSS_TRAVEL_TAPS + 1)^2 samples
 const float SSS_TRAVEL_SPOT_SPREAD = 4.0; // texels between spot light samples, which lack an orthographic world scale
 
@@ -42,6 +43,7 @@ struct Lighting3d2Struct
     int lightsCount;
     float shadowNear;
     float shadowCascadeSplitLambda;
+    vec4 lightShadowExponents; // the exponents of each shadow cascade and then the vista
 };
 
 struct Light3dStruct
@@ -65,9 +67,9 @@ struct Light3dStruct
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 layout(set = 0, binding = 1) uniform Lighting2Uniform { Lighting3d2Struct lighting2; };
 layout(set = 0, binding = 2) uniform Light3dsUniform { Light3dStruct lights[LIGHTS_MAX]; };
-layout(set = 0, binding = 3) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_TEXTURES_MAX + SHADOW_CASCADES_MAX * SHADOW_CASCADE_LEVELS]; };
+layout(set = 0, binding = 3) uniform ShadowMatricesUniform { mat4 shadowMatrices[SHADOW_MATRICES_MAX]; };
 layout(set = 0, binding = 4) uniform texture2D depthTexture;
-layout(set = 0, binding = 5) uniform texture2D albedoTexture;
+layout(set = 0, binding = 5) uniform texture2D albedoPlusTexture;
 layout(set = 0, binding = 6) uniform texture2D materialTexture;
 layout(set = 0, binding = 7) uniform texture2D normalPlusTexture;
 layout(set = 0, binding = 8) uniform texture2D subdermalPlusTexture;
@@ -75,8 +77,9 @@ layout(set = 0, binding = 9) uniform texture2D scatterPlusTexture;
 layout(set = 0, binding = 10) uniform texture2D clearCoatPlusTexture;
 layout(set = 0, binding = 11) uniform texture2D userDefinedBufferTexture;
 layout(set = 0, binding = 12) uniform texture2DArray shadowTextures;
-layout(set = 0, binding = 13) uniform textureCube shadowMaps[SHADOW_MAPS_MAX];
+layout(set = 0, binding = 13) uniform textureCubeArray shadowMaps;
 layout(set = 0, binding = 14) uniform texture2DArray shadowCascades[SHADOW_CASCADES_MAX];
+layout(set = 0, binding = 15) uniform texture2D shadowVistas[SHADOW_CASCADES_MAX];
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
 layout(set = 1, binding = 1) uniform sampler filteredSampler;
@@ -223,7 +226,7 @@ float computeShadowScalarPoint(vec4 position, vec3 lightOrigin, int shadowIndex)
             for (int k = 0; k < lighting2.lightShadowSamples; ++k)
             {
                 vec3 offset = (vec3(i, j, k) + dither - vec3(lighting2.lightShadowSamples * 0.5)) * (lighting2.lightShadowSampleScalar / lighting2.lightShadowSamples);
-                shadowHits += shadowZ - lighting2.lightShadowBias > texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow + offset).x ? 1.0 : 0.0;
+                shadowHits += shadowZ - lighting2.lightShadowBias > texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow + offset, float(shadowIndex - SHADOW_TEXTURES_MAX))).x ? 1.0 : 0.0;
             }
         }
     }
@@ -283,8 +286,26 @@ float sampleShadowCascade(vec4 position, int shadowIndex, int cascade, float ins
     vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
     if (max(abs(shadowTexCoordsProj.x), abs(shadowTexCoordsProj.y)) >= 1.0 - inset || shadowTexCoordsProj.z < 0.0 || shadowTexCoordsProj.z >= 1.0) return -1.0;
     vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
-    float shadowZExp = exp(-lighting2.lightShadowExponent * shadowTexCoordsProj.z);
+    float shadowZExp = exp(-lighting2.lightShadowExponents[cascade] * shadowTexCoordsProj.z);
     float shadowDepthExp = texture(sampler2DArray(shadowCascades[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), vec3(shadowTexCoords, float(cascade))).y;
+    float shadowScalar = clamp(shadowZExp * shadowDepthExp, 0.0, 1.0);
+    return pow(shadowScalar, lighting2.lightShadowDensity);
+}
+
+float sampleShadowVista(vec4 position, int shadowIndex)
+{
+    // returns -1.0 when the light has no vista shadow, as a zero matrix tells, or when the position falls outside its
+    // usable area (inset by the shadow blur's reach)
+    mat4 shadowMatrix = shadowMatrices[SHADOW_MATRICES_MAX - SHADOW_CASCADES_MAX + shadowIndex - SHADOW_TEXTURES_MAX];
+    if (shadowMatrix[3][3] == 0.0) return -1.0;
+    vec2 shadowTextureSize = textureSize(sampler2D(shadowVistas[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), 0);
+    float inset = 2.0 * SHADOW_CASCADE_SEAM_TEXELS / shadowTextureSize.x;
+    vec4 positionShadowClip = shadowMatrix * position;
+    vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
+    if (max(abs(shadowTexCoordsProj.x), abs(shadowTexCoordsProj.y)) >= 1.0 - inset || shadowTexCoordsProj.z < 0.0 || shadowTexCoordsProj.z >= 1.0) return -1.0;
+    vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
+    float shadowZExp = exp(-lighting2.lightShadowExponents.w * shadowTexCoordsProj.z);
+    float shadowDepthExp = texture(sampler2D(shadowVistas[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), shadowTexCoords).y;
     float shadowScalar = clamp(shadowZExp * shadowDepthExp, 0.0, 1.0);
     return pow(shadowScalar, lighting2.lightShadowDensity);
 }
@@ -318,16 +339,21 @@ float computeShadowScalarCascaded(vec4 position, float shadowCutoff, int shadowI
                 float blend = (splitFar - depthView) / ((splitFar - splitNear) * SHADOW_CASCADE_BLEND); // 0 at the split, 1 at the band's start
                 if (blend < 1.0)
                 {
-                    // cross-fade into the next cascade over the end of this one's depth range, or fade out past the last
-                    float shadowScalarNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleShadowCascade(position, shadowIndex, i + 1, inset) : 1.0;
-                    if (shadowScalarNext < 0.0) shadowScalarNext = shadowScalar;
+                    // cross-fade into the next cascade over the end of this one's depth range, or into the vista shadow past
+                    // the last, fading out where there's none
+                    bool last = i == SHADOW_CASCADE_LEVELS - 1;
+                    float shadowScalarNext = last ? sampleShadowVista(position, shadowIndex) : sampleShadowCascade(position, shadowIndex, i + 1, inset);
+                    if (shadowScalarNext < 0.0) shadowScalarNext = last ? 1.0 : shadowScalar;
                     shadowScalar = mix(shadowScalarNext, shadowScalar, smoothstep(0.0, 1.0, blend));
                 }
                 return shadowScalar;
             }
         }
     }
-    return 1.0;
+
+    // beyond the cascades, the vista shadow where there is one
+    float shadowScalarVista = sampleShadowVista(position, shadowIndex);
+    return shadowScalarVista >= 0.0 ? shadowScalarVista : 1.0;
 }
 
 float geometryTravelPoint(vec4 position, Light3dStruct light, int shadowIndex)
@@ -343,7 +369,7 @@ float geometryTravelPoint(vec4 position, Light3dStruct light, int shadowIndex)
             for (int k = -1; k <= 1; k += 2)
             {
                 vec3 offset = vec3(i, j, k) * lighting2.lightShadowSampleScalar;
-                float shadowDepth = texture(samplerCube(shadowMaps[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), positionShadow + offset).x;
+                float shadowDepth = texture(samplerCubeArray(shadowMaps, filteredSampler), vec4(positionShadow + offset, float(shadowIndex - SHADOW_TEXTURES_MAX))).x;
                 float delta = shadowZ - shadowDepth;
                 travel += clamp(delta, 0.0, SSS_TRAVEL_MAX);
             }
@@ -429,7 +455,7 @@ float geometryTravelDirectional(vec4 position, Light3dStruct light, int shadowIn
     return 0.0;
 }
 
-float sampleTravelCascade(vec4 position, Light3dStruct light, int shadowIndex, int cascade, float inset)
+float sampleTravelCascade(vec4 position, int shadowIndex, int cascade, float inset)
 {
     // returns -1.0 when the position falls outside the cascade's usable area (inset by the shadow blur's reach)
     mat4 shadowMatrix = shadowMatrices[SHADOW_TEXTURES_MAX + (shadowIndex - SHADOW_TEXTURES_MAX) * SHADOW_CASCADE_LEVELS + cascade];
@@ -441,7 +467,7 @@ float sampleTravelCascade(vec4 position, Light3dStruct light, int shadowIndex, i
     // world radius so that it fades across an occluder's silhouette instead of stepping at a single texel
     vec2 shadowTexCoords = shadowTexCoordsProj.xy * 0.5 + 0.5;
     float shadowZScreen = shadowTexCoordsProj.z; // linear, screen space
-    float shadowFar = light.cutoff;
+    float shadowDepthSpan = 1.0 / length(vec3(shadowMatrix[0][2], shadowMatrix[1][2], shadowMatrix[2][2])); // orthographic depth span
     vec2 worldToTexCoords = 0.5 * vec2(length(vec3(shadowMatrix[0][0], shadowMatrix[1][0], shadowMatrix[2][0])), length(vec3(shadowMatrix[0][1], shadowMatrix[1][1], shadowMatrix[2][1]))); // orthographic scale
     vec2 tapSpacing = worldToTexCoords * (SSS_TRAVEL_RADIUS / float(SSS_TRAVEL_TAPS));
     float travel = 0.0;
@@ -450,7 +476,7 @@ float sampleTravelCascade(vec4 position, Light3dStruct light, int shadowIndex, i
         for (int k = -SSS_TRAVEL_TAPS; k <= SSS_TRAVEL_TAPS; ++k)
         {
             float shadowDepthScreen = texture(sampler2DArray(shadowCascades[shadowIndex - SHADOW_TEXTURES_MAX], filteredSampler), vec3(shadowTexCoords + vec2(j, k) * tapSpacing, float(cascade))).x; // linear, screen space
-            float delta = (shadowZScreen - shadowDepthScreen) * shadowFar;
+            float delta = (shadowZScreen - shadowDepthScreen) * shadowDepthSpan;
             travel += clamp(delta, 0.0, SSS_TRAVEL_MAX);
         }
     }
@@ -469,7 +495,7 @@ float geometryTravelCascaded(vec4 position, Light3dStruct light, int shadowIndex
         float splitFar = computeShadowCascadeSplit(light.cutoff, i);
         if (depthView < splitFar)
         {
-            float travel = sampleTravelCascade(position, light, shadowIndex, i, inset);
+            float travel = sampleTravelCascade(position, shadowIndex, i, inset);
             if (travel >= 0.0) // otherwise outside this cascade's map, so try the next
             {
                 float splitNear = i == 0 ? 0.0 : computeShadowCascadeSplit(light.cutoff, i - 1);
@@ -477,7 +503,7 @@ float geometryTravelCascaded(vec4 position, Light3dStruct light, int shadowIndex
                 if (blend < 1.0)
                 {
                     // cross-fade into the next cascade over the end of this one's depth range, or toward unoccluded past the last
-                    float travelNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleTravelCascade(position, light, shadowIndex, i + 1, inset) : 0.0;
+                    float travelNext = i < SHADOW_CASCADE_LEVELS - 1 ? sampleTravelCascade(position, shadowIndex, i + 1, inset) : 0.0;
                     if (travelNext < 0.0) travelNext = travel;
                     travel = mix(travelNext, travel, smoothstep(0.0, 1.0, blend));
                 }
@@ -488,6 +514,31 @@ float geometryTravelCascaded(vec4 position, Light3dStruct light, int shadowIndex
 
     // tracing out of range where nothing is shadowed, so nothing occludes
     return 0.0;
+}
+
+float computeShadowCoverage(vec4 position, Light3dStruct light)
+{
+    // find how fully a light's shadow covers a position, fading out toward where the shadow ends, so that what relies
+    // on the shadow to know what's occluded can fade out with it rather than treating everything beyond as unoccluded
+    switch (light.lightType)
+    {
+    case 2: // directional light, fading out toward its shadow map's edges as its shadow does
+    {
+        vec4 positionShadowClip = shadowMatrices[light.shadowIndex] * position;
+        vec3 shadowTexCoordsProj = positionShadowClip.xyz / positionShadowClip.w; // ndc space
+        float edgeX = abs(shadowTexCoordsProj.x);
+        float edgeY = abs(shadowTexCoordsProj.y);
+        float edgeZ = abs(shadowTexCoordsProj.z * 2.0 - 1.0);
+        float edge = max(edgeX, max(edgeY, edgeZ));
+        return 1.0 - smoothstep(SHADOW_DIRECTIONAL_CUTOFF, 1.0 - SHADOW_DIRECTIONAL_SEAM_INSET, edge);
+    }
+    case 3: // cascaded light, fading out over the far end of its shadow distance
+    {
+        float depthView = -(eye.view * position).z;
+        return 1.0 - smoothstep(light.cutoff * (1.0 - SSS_SHADOW_FADE), light.cutoff, depthView);
+    }
+    default: return 1.0; // point and spot lights, whose shadows reach as far as they light
+    }
 }
 
 vec3 computeSubsurfaceScatter(vec4 position, vec3 albedo, vec4 subdermalPlus, vec4 scatterPlus, float nDotL, vec2 texCoords, Light3dStruct light)
@@ -534,12 +585,14 @@ vec3 computeSubsurfaceScatter(vec4 position, vec3 albedo, vec4 subdermalPlus, ve
     }
     if (scatterType > 0.19 && scatterType < 0.21) // foliage formula
     {
+        // fading out where the shadow does, past which foliage can't be known to be lit through rather than occluded
         const float density = 5.0;
         vec3 radii = finenessSquared * scatter.rgb * clamp(exp(-travel * density), 0.0, 1.0);
         vec3 scalar =
             0.2 *
             exp(-3.0 * abs(nDotL) / (radii + 0.001));
-        return subdermal * radii * scalar;
+        float coverage = shadowIndex >= 0 ? computeShadowCoverage(position, light) : 1.0;
+        return subdermal * radii * scalar * coverage;
     }
     if (scatterType > 0.29 && scatterType < 0.31) // wax formula
     {
@@ -575,7 +628,7 @@ void main()
         vec4 position = depthToPosition(depth, texCoords);
 
         // retrieve remaining data from geometry buffers
-        vec3 albedo = texture(sampler2D(albedoTexture, unfilteredSampler), texCoords).rgb;
+        vec3 albedo = texture(sampler2D(albedoPlusTexture, unfilteredSampler), texCoords).rgb;
         vec4 material = texture(sampler2D(materialTexture, unfilteredSampler), texCoords);
         vec3 normal = normalize(texture(sampler2D(normalPlusTexture, unfilteredSampler), texCoords).xyz);
         vec4 subdermalPlus = vec4(0.0);

@@ -553,6 +553,24 @@ module Content =
     let skyBox entityName definitions = entity<SkyBoxDispatcher> entityName definitions
 
     /// <summary>
+    /// Describe a physically-based atmosphere with the given definitions.
+    /// See <see cref="AtmosphereDispatcher"/>.
+    /// </summary>
+    let atmosphere entityName definitions = entity<AtmosphereDispatcher> entityName definitions
+
+    /// <summary>
+    /// Describe weather with the given definitions.
+    /// See <see cref="WeatherDispatcher"/>.
+    /// </summary>
+    let weather entityName definitions = entity<WeatherDispatcher> entityName definitions
+
+    /// <summary>
+    /// Describe an environment with the given definitions.
+    /// See <see cref="EnvironmentDispatcher"/>.
+    /// </summary>
+    let environment entityName definitions = entity<EnvironmentDispatcher> entityName definitions
+
+    /// <summary>
     /// Describe a basic static billboard emitter with the given definitions.
     /// See <see cref="BasicStaticBillboardEmitterDispatcher"/>.
     /// </summary>
@@ -593,6 +611,12 @@ module Content =
     /// See <see cref="StaticBillboardDispatcher"/>.
     /// </summary>
     let staticBillboard entityName definitions = entity<StaticBillboardDispatcher> entityName definitions
+
+    /// <summary>
+    /// Describe a decal with the given definitions.
+    /// See <see cref="DecalDispatcher"/>.
+    /// </summary>
+    let decal entityName definitions = entity<DecalDispatcher> entityName definitions
 
     /// <summary>
     /// Describe an animated billboard with the given definitions.
@@ -659,6 +683,12 @@ module Content =
     /// See <see cref="TerrainDispatcher"/>.
     /// </summary>
     let terrain entityName definitions = entity<TerrainDispatcher> entityName definitions
+
+    /// <summary>
+    /// Describe foliage with the given definitions.
+    /// See <see cref="FoliageDispatcher"/>.
+    /// </summary>
+    let foliage entityName definitions = entity<FoliageDispatcher> entityName definitions
 
     /// <summary>
     /// Describe a 3d navigation configuration.

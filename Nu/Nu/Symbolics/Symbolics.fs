@@ -70,14 +70,14 @@ module Symbolics =
                     symbolPackage.Assets[asset.AssetTag.AssetName] <- (lastWriteTime, asset, symbol)
                 | None -> ()
         | Left error ->
-            Log.info ("Symbol package load failed due to unloadable assets '" + error + "' for package '" + packageName + "'.")
+            Log.infoOnce ("Symbol package load failed due to unloadable assets '" + error + "' for package '" + packageName + "'.")
 
     /// Attempt to load a symbol with the given asset tag.
     let tryLoadSymbol (assetTag : Symbol AssetTag) metadata symbolics =
         match Dictionary.tryFind assetTag.PackageName symbolics.SymbolPackages with
         | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c
         | None ->
-            Log.info ("Loading Symbol package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
+            Log.infoOnce ("Loading Symbol package '" + assetTag.PackageName + "' for asset '" + assetTag.AssetName + "' on the fly.")
             tryLoadSymbolPackage assetTag.PackageName metadata symbolics
             match Dictionary.tryFind assetTag.PackageName symbolics.SymbolPackages with
             | Some package -> package.Assets |> Dictionary.tryFind assetTag.AssetName |> Option.map __c
