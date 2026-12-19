@@ -9,6 +9,7 @@ const float DITHER_STRENGTH = 0.005;
 struct ColorGradeStruct
 {
     float colorGradeStrength;
+    ivec2 resolution;
 };
 
 layout(set = 0, binding = 0) uniform ColorGradeUniform { ColorGradeStruct colorGrade; };
@@ -53,10 +54,39 @@ vec3 applyColorGradeLut(vec3 color)
     return mix(color0, color1, sliceBlend);
 }
 
+// Average the linear color over the output pixel. A footprint up to two texels wide can overlap three texels
+// along an axis. Measure both grids in integer units so their shared boundaries agree at fractional scales.
+vec3 sampleScene()
+{
+    ivec2 sourceSize = textureSize(sampler2D(inputTexture, inputSampler), 0);
+    ivec2 targetSize = colorGrade.resolution;
+    if (sourceSize == targetSize)
+        return texture(sampler2D(inputTexture, inputSampler), texCoords, 0).rgb;
+
+    // an output pixel spans sourceSize units and an input texel spans targetSize units
+    ivec2 low = ivec2(gl_FragCoord.xy) * sourceSize;
+    ivec2 high = low + sourceSize;
+    ivec2 first = low / targetSize;
+    vec3 sum = vec3(0.0);
+    for (int y = 0; y < 3; ++y)
+    {
+        for (int x = 0; x < 3; ++x)
+        {
+            ivec2 source = first + ivec2(x, y);
+            ivec2 origin = source * targetSize;
+            ivec2 overlap = max(min(high, origin + targetSize) - max(low, origin), ivec2(0));
+            ivec2 coords = min(source, sourceSize - 1);
+            vec3 color = texelFetch(sampler2D(inputTexture, inputSampler), coords, 0).rgb;
+            sum += color * float(overlap.x * overlap.y);
+        }
+    }
+    return sum / float(sourceSize.x * sourceSize.y);
+}
+
 void main()
 {
     // sample color
-    vec3 color = texture(sampler2D(inputTexture, inputSampler), texCoords, 0).rgb;
+    vec3 color = sampleScene();
 
     // apply gamma correction
     color = pow(color, vec3(1.0 / GAMMA));
