@@ -5690,9 +5690,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
             if ImGui.BeginChild ("##history", v2 -1.0f -1.0f, ImGuiChildFlags.FrameStyle, ImGuiWindowFlags.NoNavInputs) then
+                let mutable timeAdvancedFound = false
                 for (snapshotType, _) in List.rev Pasts do
                     let snapshotLabel = snapshotType.Label
+                    let timeAdvancedFirst = not timeAdvancedFound && (snapshotType.IsAdvance || snapshotType.IsStep)
+                    if timeAdvancedFirst then
+                        timeAdvancedFound <- true
+                        ImGui.PushStyleColor (ImGuiCol.Text, Color.PaleGoldenrod.Abgr)
                     ImGui.Text snapshotLabel
+                    if timeAdvancedFirst then ImGui.PopStyleColor ()
                     if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                         ImGui.Text snapshotLabel
                         ImGui.EndTooltip ()
