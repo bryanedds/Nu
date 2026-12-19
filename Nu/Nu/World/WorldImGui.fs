@@ -1590,7 +1590,7 @@ module WorldImGui =
                 let mutable cloudAltitudeTop = atmosphereProperties.CloudAltitudeTop
                 let mutable cloudAmbientBrightness = atmosphereProperties.CloudAmbientBrightness
                 let mutable cloudDensity = atmosphereProperties.CloudDensity
-                let mutable cloudDiffusionStrength = atmosphereProperties.CloudDiffusionStrength
+                let mutable cloudDiffusion = atmosphereProperties.CloudDiffusion
                 let mutable cloudGroundBounceBrightness = atmosphereProperties.CloudGroundBounceBrightness
                 let mutable cloudScale = atmosphereProperties.CloudScale
                 let mutable cloudsEnabled = atmosphereProperties.CloudsEnabled
@@ -1615,7 +1615,7 @@ module WorldImGui =
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Altitude Top", &cloudAltitudeTop, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ambient Brightness", &cloudAmbientBrightness, 0.0f, 4.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Density", &cloudDensity, 0.0f, 0.128f, "%.4f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Strength", &cloudDiffusionStrength, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion", &cloudDiffusion, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ground Bounce Brightness", &cloudGroundBounceBrightness, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Scale", &cloudScale, 100.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.Checkbox (ImGui.LabelLeft "Clouds Enabled", &cloudsEnabled) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1642,7 +1642,7 @@ module WorldImGui =
                           CloudAltitudeTop = cloudAltitudeTop
                           CloudAmbientBrightness = cloudAmbientBrightness
                           CloudDensity = cloudDensity
-                          CloudDiffusionStrength = cloudDiffusionStrength
+                          CloudDiffusion = cloudDiffusion
                           CloudGroundBounceBrightness = cloudGroundBounceBrightness
                           CloudScale = cloudScale
                           CloudsEnabled = cloudsEnabled
@@ -1666,7 +1666,7 @@ module WorldImGui =
             | :? WeatherState as weatherState ->
                 let mutable weatherEdited = false
                 let mutable cloudCoverage = weatherState.CloudCoverage
-                let mutable cloudDiffusionStrength = weatherState.CloudDiffusionStrength
+                let mutable cloudDiffusion = weatherState.CloudDiffusion
                 let mutable cloudEvolution = weatherState.CloudEvolution
                 let mutable fogColor = let color = weatherState.FogColor in color.V4
                 let mutable fogDensity = weatherState.FogDensity
@@ -1692,7 +1692,7 @@ module WorldImGui =
                 let mutable windVelocity = weatherState.WindVelocity
                 if ImGui.TreeNode name then
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Coverage", &cloudCoverage, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Strength", &cloudDiffusionStrength, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion", &cloudDiffusion, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Evolution", &cloudEvolution, 0.0f, 4.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Fog Color", &fogColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if fogType <> LinearFog.Enumerate then
@@ -1723,7 +1723,7 @@ module WorldImGui =
                 if weatherEdited then
                     let weatherState =
                         { CloudCoverage = cloudCoverage
-                          CloudDiffusionStrength = cloudDiffusionStrength
+                          CloudDiffusion = cloudDiffusion
                           CloudEvolution = cloudEvolution
                           FogColor = Color fogColor
                           FogDensity = fogDensity

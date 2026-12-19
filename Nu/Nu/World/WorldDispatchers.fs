@@ -815,8 +815,8 @@ type EnvironmentDispatcher () =
             atmosphere.SetCloudCoverage state.CloudCoverage world
             atmosphere.SetCloudVelocity (v3 cloudWind.X state.CloudEvolution cloudWind.Y) world
             let properties = atmosphere.GetAtmosphereProperties world
-            if properties.CloudDiffusionStrength <> state.CloudDiffusionStrength then
-                atmosphere.SetAtmosphereProperties { properties with CloudDiffusionStrength = state.CloudDiffusionStrength } world
+            if properties.CloudDiffusion <> state.CloudDiffusion then
+                atmosphere.SetAtmosphereProperties { properties with CloudDiffusion = state.CloudDiffusion } world
         | None -> ()
 
         // drive the fog of the lighting configuration entity, if any, otherwise leaving rendering to configure lighting

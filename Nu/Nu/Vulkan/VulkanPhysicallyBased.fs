@@ -334,15 +334,15 @@ type AtmosphereStruct =
     [<FieldOffset(224)>] val mutable ozoneWidth : single
     [<FieldOffset(228)>] val mutable aerialPerspectiveDistanceScalar : single
     [<FieldOffset(232)>] val mutable cloudsEnabled : int
-    [<FieldOffset(236)>] val mutable cloudCoverage : single
-    [<FieldOffset(240)>] val mutable cloudBottom : single
-    [<FieldOffset(244)>] val mutable cloudTop : single
-    [<FieldOffset(248)>] val mutable cloudDensity : single
-    [<FieldOffset(252)>] val mutable cloudScale : single
-    [<FieldOffset(256)>] val mutable cloudOffset : Vector3
-    [<FieldOffset(268)>] val mutable cloudAmbientBrightness : single
-    [<FieldOffset(272)>] val mutable cloudDiffusionStrength : single
-    [<FieldOffset(276)>] val mutable cloudGroundBounceBrightness : single
+    [<FieldOffset(236)>] val mutable cloudAmbientBrightness : single
+    [<FieldOffset(240)>] val mutable cloudGroundBounceBrightness : single
+    [<FieldOffset(244)>] val mutable cloudCoverage : single
+    [<FieldOffset(248)>] val mutable cloudDiffusion : single
+    [<FieldOffset(252)>] val mutable cloudDensity : single
+    [<FieldOffset(256)>] val mutable cloudScale : single
+    [<FieldOffset(260)>] val mutable cloudBottom : single
+    [<FieldOffset(264)>] val mutable cloudTop : single
+    [<FieldOffset(272)>] val mutable cloudOffset : Vector3
     [<FieldOffset(288)>] val mutable lightningPosition : Vector3
     [<FieldOffset(304)>] val mutable lightningColor : Vector3
     [<FieldOffset(316)>] val mutable lightningBrightness : single

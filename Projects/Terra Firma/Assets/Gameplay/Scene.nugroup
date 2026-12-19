@@ -13,7 +13,7 @@
     [Weather ~/Weather]
     [WeatherState
      [[CloudCoverage 0.5]
-      [CloudDiffusionStrength 0.6]
+      [CloudDiffusion 0.6]
       [CloudEvolution 0.3]
       [WindVelocity [4 2]]
       [WindStrength 0.2]
@@ -39,7 +39,7 @@
       [SkyBoxBrightness 0.7]]]
     [WeatherTarget
      [[CloudCoverage 0.5]
-      [CloudDiffusionStrength 0.6]
+      [CloudDiffusion 0.6]
       [CloudEvolution 0.3]
       [WindVelocity [4 2]]
       [WindStrength 0.2]
@@ -148,8 +148,8 @@
         [CloudAltitudeTop 4000]
         [CloudDensity 0.032]
         [CloudScale 12000]
+        [CloudDiffusion 0.6]
         [CloudAmbientBrightness 1]
-        [CloudDiffusionStrength 0.6]
         [CloudGroundBounceBrightness 0.25]]]
       [CloudCoverage 0.5]
       [CloudVelocity [8 0.3 4]]

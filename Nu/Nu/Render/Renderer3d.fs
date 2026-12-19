@@ -443,8 +443,8 @@ type [<SymbolicExpansion>] AtmosphereProperties =
       CloudAltitudeTop : single
       CloudDensity : single
       CloudScale : single
+      CloudDiffusion : single
       CloudAmbientBrightness : single
-      CloudDiffusionStrength : single
       CloudGroundBounceBrightness : single }
 
     /// Compute the extinction per kilometer at the given altitude in meters. Must match computeExtinction in the
@@ -503,8 +503,8 @@ type [<SymbolicExpansion>] AtmosphereProperties =
           CloudAltitudeTop = 4000.0f
           CloudDensity = 0.032f // extinction per meter at full density
           CloudScale = 12000.0f // the span over which the clouds' noise repeats
+          CloudDiffusion = 0.25f // light diffusing through thick cloud, which overcast skies want more of
           CloudAmbientBrightness = 1.0f
-          CloudDiffusionStrength = 0.25f // light diffusing through thick cloud, which overcast skies want more of
           CloudGroundBounceBrightness = 0.25f } // light reflected onto cloud bases by the sunlit ground
 
 /// A mutable light probe value.
@@ -3105,15 +3105,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
              ozoneWidth = properties.OzoneWidth * 0.001f,
              aerialPerspectiveDistanceScalar = properties.AerialPerspectiveDistanceScalar,
              cloudsEnabled = (if properties.CloudsEnabled then 1 else 0),
+             cloudAmbientBrightness = properties.CloudAmbientBrightness,
+             cloudGroundBounceBrightness = properties.CloudGroundBounceBrightness,
              cloudCoverage = atmosphere.CloudCoverage,
-             cloudBottom = properties.CloudAltitudeBottom * 0.001f,
-             cloudTop = max properties.CloudAltitudeTop (properties.CloudAltitudeBottom + 10.0f) * 0.001f,
+             cloudDiffusion = properties.CloudDiffusion,
              cloudDensity = properties.CloudDensity * 1000.0f,
              cloudScale = max properties.CloudScale 10.0f * 0.001f,
+             cloudBottom = properties.CloudAltitudeBottom * 0.001f,
+             cloudTop = max properties.CloudAltitudeTop (properties.CloudAltitudeBottom + 10.0f) * 0.001f,
              cloudOffset = atmosphere.CloudOffset * 0.001f, // to kilometers
-             cloudAmbientBrightness = properties.CloudAmbientBrightness,
-             cloudDiffusionStrength = properties.CloudDiffusionStrength,
-             cloudGroundBounceBrightness = properties.CloudGroundBounceBrightness,
              lightningPosition = lightningPosition,
              lightningColor = lightningColor,
              lightningBrightness = lightningBrightness,
