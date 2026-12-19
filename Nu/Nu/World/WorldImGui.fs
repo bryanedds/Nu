@@ -2001,7 +2001,7 @@ module WorldImGui =
                         lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Tone Map Slope", &toneMapSlope, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                         lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Tone Map Offset", &toneMapOffset, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                         lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Tone Map Power", &toneMapPower, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Tone Map Saturation", &toneMapSaturation, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Tone Map Saturation", &toneMapSaturation, 0.0f, 2.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if toneMapType = ReinhardExtendedToneMap.Enumerate then
                         lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Tone Map White Point", &toneMapWhitePoint, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Color Grading" then
