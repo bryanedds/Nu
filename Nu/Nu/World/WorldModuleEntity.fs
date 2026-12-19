@@ -388,7 +388,9 @@ module WorldModuleEntity =
         static member internal getEntityPickable entity world = (World.getEntityState entity world).Pickable
         static member internal getEntityAlwaysUpdate entity world = (World.getEntityState entity world).AlwaysUpdate
         static member internal getEntityAlwaysRender entity world = (World.getEntityState entity world).AlwaysRender
+        static member internal getEntityPublishPreUpdates entity world = (World.getEntityState entity world).PublishPreUpdates
         static member internal getEntityPublishUpdates entity world = (World.getEntityState entity world).PublishUpdates
+        static member internal getEntityPublishPostUpdates entity world = (World.getEntityState entity world).PublishPostUpdates
         static member internal getEntityPersistent entity world = (World.getEntityState entity world).Persistent
         static member internal getEntityOverflowAbsolute entity world = (World.getEntityState entity world).Transform.OverflowAbsolute
         static member internal getEntityMounted entity world = (World.getEntityState entity world).Mounted
@@ -420,6 +422,20 @@ module WorldModuleEntity =
                 true
             else false
 
+        static member internal setEntityPublishPreUpdates value entity world =
+            let entityState = World.getEntityState entity world
+            let previous = entityState.PublishPreUpdates
+            if value <> previous then
+                if world.Imperative then
+                    entityState.PublishPreUpdates <- value
+                else
+                    let entityState = EntityState.copy entityState
+                    entityState.PublishPreUpdates <- value
+                    World.setEntityState entityState entity world
+                World.publishEntityChange (nameof entityState.PublishPreUpdates) previous value entityState.PublishChangeEvents entity world
+                true
+            else false
+
         static member internal setEntityPublishUpdates value entity world =
             let entityState = World.getEntityState entity world
             let previous = entityState.PublishUpdates
@@ -431,6 +447,20 @@ module WorldModuleEntity =
                     entityState.PublishUpdates <- value
                     World.setEntityState entityState entity world
                 World.publishEntityChange (nameof entityState.PublishUpdates) previous value entityState.PublishChangeEvents entity world
+                true
+            else false
+
+        static member internal setEntityPublishPostUpdates value entity world =
+            let entityState = World.getEntityState entity world
+            let previous = entityState.PublishPostUpdates
+            if value <> previous then
+                if world.Imperative then
+                    entityState.PublishPostUpdates <- value
+                else
+                    let entityState = EntityState.copy entityState
+                    entityState.PublishPostUpdates <- value
+                    World.setEntityState entityState entity world
+                World.publishEntityChange (nameof entityState.PublishPostUpdates) previous value entityState.PublishChangeEvents entity world
                 true
             else false
 
@@ -2202,8 +2232,20 @@ module WorldModuleEntity =
                 [|Intersection.ofNullable intersectionOpt|]
             else Array.sort intersections
 
+        static member internal updateEntityPublishPreUpdateFlag entity world =
+            World.updateEntityPublishEventFlag World.setEntityPublishPreUpdates entity (atooa (Events.PreUpdateEvent --> entity)) world
+
         static member internal updateEntityPublishUpdateFlag entity world =
             World.updateEntityPublishEventFlag World.setEntityPublishUpdates entity (atooa (Events.UpdateEvent --> entity)) world
+
+        static member internal updateEntityPublishPostUpdateFlag entity world =
+            World.updateEntityPublishEventFlag World.setEntityPublishPostUpdates entity (atooa (Events.PostUpdateEvent --> entity)) world
+
+        static member internal updateEntityPublishUpdateFlags entity world =
+            let preUpdateChanged = World.updateEntityPublishPreUpdateFlag entity world
+            let updateChanged = World.updateEntityPublishUpdateFlag entity world
+            let postUpdateChanged = World.updateEntityPublishPostUpdateFlag entity world
+            preUpdateChanged || updateChanged || postUpdateChanged
 
         static member internal divergeEntity entity world =
             let entityState = World.getEntityState entity world
@@ -2284,7 +2326,7 @@ module WorldModuleEntity =
 
             // update bookkeeping
             World.updateEntityUpdatingOrProcessing entity world
-            World.updateEntityPublishUpdateFlag entity world |> ignore<bool>
+            World.updateEntityPublishUpdateFlags entity world |> ignore<bool>
 
             // publish related events
             let eventTrace = EventTrace.debug "World" "registerEntity" "Register" EventTrace.empty
@@ -2927,7 +2969,9 @@ module WorldModuleEntity =
                  ("Pickable", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityPickable entity world })
                  ("AlwaysUpdate", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityAlwaysUpdate entity world })
                  ("AlwaysRender", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityAlwaysRender entity world })
+                 ("PublishPreUpdates", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityPublishPreUpdates entity world })
                  ("PublishUpdates", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityPublishUpdates entity world })
+                 ("PublishPostUpdates", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityPublishPostUpdates entity world })
                  ("Persistent", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityPersistent entity world })
                  ("OverflowAbsolute", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityOverflowAbsolute entity world })
                  ("Mounted", fun entity world -> { PropertyType = typeof<bool>; PropertyValue = World.getEntityMounted entity world })

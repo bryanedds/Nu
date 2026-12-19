@@ -628,6 +628,7 @@ type Timers =
       PreUpdateGameTimer : Stopwatch
       PreUpdateScreensTimer : Stopwatch
       PreUpdateGroupsTimer : Stopwatch
+      PreUpdateEntitiesTimer : Stopwatch
       UpdateTimer : Stopwatch
       UpdateGatherTimer : Stopwatch
       UpdateGameTimer : Stopwatch
@@ -639,6 +640,7 @@ type Timers =
       PostUpdateGameTimer : Stopwatch
       PostUpdateScreensTimer : Stopwatch
       PostUpdateGroupsTimer : Stopwatch
+      PostUpdateEntitiesTimer : Stopwatch
       CoroutinesTimer : Stopwatch
       TaskletsTimer : Stopwatch
       DestructionTimer : Stopwatch
@@ -666,6 +668,7 @@ type Timers =
           PreUpdateGameTimer = Stopwatch ()
           PreUpdateScreensTimer = Stopwatch ()
           PreUpdateGroupsTimer = Stopwatch ()
+          PreUpdateEntitiesTimer = Stopwatch ()
           UpdateTimer = Stopwatch ()
           UpdateGatherTimer = Stopwatch ()
           UpdateGameTimer = Stopwatch ()
@@ -677,6 +680,7 @@ type Timers =
           PostUpdateGameTimer = Stopwatch ()
           PostUpdateScreensTimer = Stopwatch ()
           PostUpdateGroupsTimer = Stopwatch ()
+          PostUpdateEntitiesTimer = Stopwatch ()
           CoroutinesTimer = Stopwatch ()
           TaskletsTimer = Stopwatch ()
           DestructionTimer = Stopwatch ()
