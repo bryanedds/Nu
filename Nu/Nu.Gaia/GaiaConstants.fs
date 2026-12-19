@@ -28,6 +28,7 @@ module Constants =
         let [<Literal>] DragMinimumSeconds = 0.25
         let [<Literal>] PropertyValueStrMemoEvictionAge = 5.0 // NOTE: this is a somewhat arbitrary number that works well for Omni Blade, but it's unknown how well it will hold up for more complex games.
         let [<Literal>] NamePickTimeoutSeconds = 1.0 // how long after the last character typed a quick-pick starts over.
+        let [<Literal>] EntityHighlightFadeSeconds = 1.0 // how long modified-entity highlighting takes to fade once cleared.
         let [<Literal>] HeightRegularPickOffset = 0.0f // NOTE: this used to be a value of -0.05f in order to make quick-picked names align with the top of drop downs better, but it had to be zero'd out to satisfy an assertion that it be in range from 0.0f - 1.0f.
         let [<Literal>] Eye2dPanSpeed = 2.0f // NOTE: might be nice to be able to configure this just like entity creation elevation in the editor.
         let [<Literal>] Eye2dPanSpeedFast = 6.0f // how many times faster than the mouse the 2d eye pans with enter or ctrl held.

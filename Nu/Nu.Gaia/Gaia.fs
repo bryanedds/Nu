@@ -138,6 +138,7 @@ module Gaia =
     let mutable private ImGuiDebugWindow = false
     let mutable private EntityHierarchySearchStr = ""
     let mutable private EntityModificationsOpt = Option<EntityModifications>.None
+    let mutable private EntityModificationsFadeStartOpt = Option<DateTimeOffset>.None
     let mutable private PropagationSourcesSearchStr = ""
     let mutable private AssetViewerSearchStr = ""
     let mutable private LoadPackageName = ""
@@ -608,10 +609,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         not io.WantCaptureKeyboardGlobal &&
         (world.TimeHalted || EditWhileAdvancing)
 
+    let private fadeEntityModifications () =
+        if EntityModificationsOpt.IsSome && EntityModificationsFadeStartOpt.IsNone then
+            EntityModificationsFadeStartOpt <- Some DateTimeOffset.Now // NOTE: not world time since undo and redo switch it.
+
     let private snapshot snapshotType (world : World) =
         Pasts <- (snapshotType, world.CurrentState) :: Pasts
         Futures <- []
         TimelineChanged <- true
+        fadeEntityModifications ()
 
     let private makeGaiaState projectDllPath editModeOpt freshlyLoaded world : GaiaState =
         GaiaState.make
@@ -1008,6 +1014,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 true
             | [] -> false
         then
+            fadeEntityModifications ()
             focusPropertyOpt None world
             selectScreen false (World.getSelectedScreen world)
             if not (SelectedGroup.GetExists world) || not (SelectedGroup.GetSelected world) then
@@ -1033,6 +1040,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 true
             | [] -> false
         then
+            fadeEntityModifications ()
             focusPropertyOpt None world
             selectScreen false (World.getSelectedScreen world)
             if not (SelectedGroup.GetExists world) || not (SelectedGroup.GetSelected world) then
@@ -1788,6 +1796,16 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         | Some modifications -> entity.Group = modifications.Group && modifications.EntitiesModified.Contains entity
         | None -> false
 
+    let private tryGetEntityHighlightColor (entity : Entity) =
+        if getEntityModified entity then
+            match EntityModificationsFadeStartOpt with
+            | Some fadeStart ->
+                let progress = single ((DateTimeOffset.Now - fadeStart).TotalSeconds / Constants.Gaia.EntityHighlightFadeSeconds)
+                let textColor = Color (ImGui.GetStyle().Colors[int ImGuiCol.Text])
+                Some (Color.Lerp (Color.LightSkyBlue, textColor, min progress 1.0f))
+            | None -> Some Color.LightSkyBlue
+        else None
+
     let private tryRefreshEntitiesModified (world : World) =
         if world.Functional then
             match Map.tryFind SelectedGroup GroupWorldStates with
@@ -1798,6 +1816,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         { Group = SelectedGroup
                           EntitiesDiffering = entitiesDiffering
                           EntitiesModified = World.getEntityLineages entitiesDiffering }
+                EntityModificationsFadeStartOpt <- None // NOTE: highlighting ends any fade early.
             | None -> ()
 
     let private tryRefreshEntityFamiliesModified (entities : Entity seq) (world : World) =
@@ -4493,10 +4512,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let treeNodeLabel = if filtering then entity.Name + "##" + scstringMemo entity else entity.Name
         ImGui.SetNextItemSelectionUserData (int64 EntityHierarchyIndexed.Count)
         EntityHierarchyIndexed.Add entity
-        let modified = getEntityModified entity
-        if modified then ImGui.PushStyleColor (ImGuiCol.Text, Color.Gold.Abgr)
+        let highlightColorOpt = tryGetEntityHighlightColor entity
+        match highlightColorOpt with Some highlightColor -> ImGui.PushStyleColor (ImGuiCol.Text, highlightColor.Abgr) | None -> ()
         let expanded = ImGui.TreeNodeEx (treeNodeLabel, treeNodeFlags)
-        if modified then ImGui.PopStyleColor ()
+        if highlightColorOpt.IsSome then ImGui.PopStyleColor ()
         if ShowSelectedEntity && SelectedEntities.Contains entity then
             ImGui.SetScrollHereY 0.5f
         if  ImGui.IsItemFocused () &&
@@ -7729,6 +7748,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
                 // highlighting modified entities dialog
                 if HighlightModifiedEntitiesRequested > 0 then imGuiHighlightingModifiedEntitiesDialog world
+
+                // clear modified entity highlighting once it has faded
+                match EntityModificationsFadeStartOpt with
+                | Some fadeStart when (DateTimeOffset.Now - fadeStart).TotalSeconds >= Constants.Gaia.EntityHighlightFadeSeconds ->
+                    EntityModificationsOpt <- None
+                    EntityModificationsFadeStartOpt <- None
+                | Some _ | None -> ()
 
                 // attempt to update window viewport
                 if OverlayMode then
