@@ -27,7 +27,7 @@ module CameraZoneDispatcherExtensions =
 /// A stretch of an area's floor watched by a fixed eye - where the eye stands, what it looks at, and how wide it sees.
 /// The first declared holding the player wins.
 type CameraZoneDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Properties =
         [define Entity.Zone (box2 v2Zero v2One)

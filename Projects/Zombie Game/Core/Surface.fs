@@ -37,8 +37,8 @@ type SurfaceType =
             RoughnessImageOpt = ValueSome Assets.Gameplay.WhiteImage
             MetallicImageOpt = ValueSome Assets.Gameplay.WhiteImage
             EmissionImageOpt = ValueSome Assets.Gameplay.WhiteImage
-            ClearCoatImageOpt = ValueSome Assets.Gameplay.WhiteImage
-            ClearCoatRoughnessImageOpt = ValueSome Assets.Gameplay.WhiteImage }
+            SharedImage0Opt = ValueSome Assets.Gameplay.WhiteImage // clear coat
+            SharedImage1Opt = ValueSome Assets.Gameplay.WhiteImage } // clear coat roughness
 
     /// The material for see-through surfaces, as lantern glass - forward rendered and blended, since deferred surfaces
     /// can't be transparent. Draw with it any surface whose color isn't opaque.
@@ -73,5 +73,5 @@ type SurfaceData =
             AmbientOcclusionOpt = ValueSome 1.0f
             EmissionOpt = ValueSome emission
             ScatterTypeOpt = ValueSome data.ScatterType
-            ClearCoatOpt = ValueSome data.ClearCoat
-            ClearCoatRoughnessOpt = ValueSome 0.04f }
+            SharedSetting0Opt = ValueSome data.ClearCoat // clear coat
+            SharedSetting1Opt = ValueSome 0.04f } // clear coat roughness

@@ -23,7 +23,7 @@ module HeadBurstDispatcherExtensions =
 /// the time since the burst, so it's the same however often it's drawn. A creature shot dead in the head declares one
 /// as its child while its body's there.
 type HeadBurstDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     /// A bit's value between zero and one, set apart by the burst's address, the bit and what it's for. A struct
     /// tuple, so rolling every bit every frame allocates nothing.

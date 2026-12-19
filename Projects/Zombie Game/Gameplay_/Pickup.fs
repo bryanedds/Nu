@@ -20,7 +20,7 @@ module PickupDispatcherExtensions =
 
 /// Something lying about to pick up, drawn as it looks with a faint glint over it, as the old games' items were.
 type PickupDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     /// Draw a part of a pickup, offset from where it lies.
     static let renderPart renderPass surface shape (position : Vector3) (offset : Vector3) (size : Vector3) color world =

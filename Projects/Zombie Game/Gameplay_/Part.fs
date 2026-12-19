@@ -32,7 +32,7 @@ module PartDispatcherExtensions =
 /// flickering until it's restored, or one there only while a condition holds - drawn as its shape, made of its surface
 /// in its color.
 type PartDispatcher () =
-    inherit Entity3dDispatcherImSim (false, false, false)
+    inherit Entity3dDispatcherImSim (false)
 
     static member Facets =
         [typeof<StaticModelFacet>]

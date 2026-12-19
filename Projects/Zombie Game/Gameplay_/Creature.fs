@@ -147,7 +147,7 @@ module CreatureDispatcherExtensions =
 /// walks the floor among the area's colliders, and raises its attacks on itself for the gameplay screen to land - which
 /// lands the player's hits on it in turn, a shambler shot dead in the head losing its head in a burst.
 type CreatureDispatcher () =
-    inherit Entity3dDispatcherImSim (false, false, false)
+    inherit Entity3dDispatcherImSim (false)
 
     /// How a creature fights, by what it is.
     static let getData (entity : Entity) world =

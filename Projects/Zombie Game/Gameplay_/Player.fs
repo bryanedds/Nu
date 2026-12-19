@@ -89,7 +89,7 @@ module PlayerDispatcherExtensions =
 /// and opening what it acts on, seized, bitten and struck by what reaches it. It keeps its health, inventory and
 /// action on itself, and lives in the scene group so it goes on from area to area.
 type PlayerDispatcher () =
-    inherit Entity3dDispatcherImSim (false, false, false)
+    inherit Entity3dDispatcherImSim (false)
 
     /// The creatures of the area the player's in.
     static let getCreatures (entity : Entity) world =
@@ -313,7 +313,6 @@ type PlayerDispatcher () =
 
     /// How the player's puppet poses now - its animation, how far into it, and what's in hand.
     static let getPose (entity : Entity) world =
-        let screen = entity.Screen
         let armed = (entity.GetInventory world).EquippedOpt
         match entity.GetAction world with
         | Dying start -> (WoundAnimation, (world.LocalTime start).SecondsF, None)

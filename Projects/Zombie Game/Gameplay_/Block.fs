@@ -10,7 +10,7 @@ open Nu
 /// A box of an area - a wall, a floor, a desk's top, a cabinet - a static model sized by its scale, flat colored by
 /// its material properties. What's solid to walkers is the plan's say, not the block's.
 type BlockDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static member Facets =
         [typeof<StaticModelFacet>]

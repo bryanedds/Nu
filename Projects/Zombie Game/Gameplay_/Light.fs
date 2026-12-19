@@ -22,7 +22,7 @@ module LightDispatcherExtensions =
 /// A light of an area - dimmed and flickering as much as the power scale it's told. Its reach is its cutoff and its
 /// shadowing whether it casts shadows.
 type LightDispatcher () =
-    inherit Entity3dDispatcherImSim (false, false, true)
+    inherit Entity3dDispatcherImSim (false)
 
     static member Facets =
         [typeof<Light3dFacet>]

@@ -21,13 +21,13 @@ type Drawing =
 [<RequireQualifiedAccess>]
 module Draw =
 
-    /// Whether a render pass draws dynamic visuals at all, and whether it draws ones that don't cast shadows. Light maps
-    /// and reflections capture only the static scene.
+    /// Whether a render pass draws dynamic visuals at all, and whether it draws ones that don't cast shadows. Light maps,
+    /// reflections and obstruction capture only the static scene.
     let passes (renderPass : RenderPass) castShadow (world : World) =
         match renderPass with
         | NormalPass -> true
         | ShadowPass _ -> castShadow && (World.getRenderer3dConfig world).LightShadowingEnabled
-        | LightMapPass _ | ReflectionPass _ -> false
+        | LightMapPass _ | ReflectionPass _ | ObstructionPass _ -> false
 
     /// Make a shape with a model matrix and material properties ready to draw.
     let prepareProperties partShape (matrix : Matrix4x4) (properties : MaterialProperties) castShadow =
@@ -45,7 +45,7 @@ module Draw =
         if passes renderPass drawing.DrawingCastShadow world then
             let mutable matrix = drawing.DrawingMatrix
             World.renderStaticModelFast
-                (&matrix, drawing.DrawingCastShadow, Exterior, ValueNone, SurfaceType.BasicMaterial, drawing.DrawingProperties,
+                (&matrix, drawing.DrawingCastShadow, false, Exterior, ValueNone, SurfaceType.BasicMaterial, drawing.DrawingProperties,
                  drawing.DrawingModel, DeferredRenderType, renderPass, world)
 
     /// Draw a shape with a model matrix.
@@ -77,5 +77,6 @@ module Draw =
                       LightType = PointLight (0.0f, None)
                       ShadowingType = NoShadowing
                       DesireFog = false
+                      VistaShadowFilePathOpt = None
                       RenderPass = renderPass })
                 world

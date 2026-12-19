@@ -59,7 +59,7 @@ type PuppetPosing =
 /// player or creature declares one as its child each frame, telling it how to pose. It's posed once for however many
 /// render passes draw it, and posed afresh only when how it's told to pose changes.
 type PuppetDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     /// Each puppet's posing, as of the last time it was drawn or asked where its hand is.
     static let posings = Dictionary<Entity, PuppetPosing> HashIdentity.Structural

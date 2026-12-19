@@ -18,7 +18,7 @@ module SceneryDispatcherExtensions =
 /// An area's static parts, created once as its own children when told whose scenery it is, and frozen into batches. The
 /// area's dynamic parts, declared by the area each frame, aren't static, so the freezing passes them by.
 type SceneryDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     /// Create a static part as a child of the scenery, its look set once.
     static let createPart index (part : Part) (scenery : Entity) world =

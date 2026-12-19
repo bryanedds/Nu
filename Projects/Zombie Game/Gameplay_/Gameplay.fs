@@ -158,7 +158,7 @@ type GameplayDispatcher () =
     /// Land a creature's blow on the player - striking, seizing or biting it - unless it's reeling or falling, or
     /// still in the grace after a reel, when it's spared, so creatures striking in turn can't wear it down at once. A
     /// creature holding it bites it all the same.
-    static let takeAttack (attack : Attack) (screen : Screen) (world : World) =
+    static let takeAttack (attack : Attack) (world : World) =
         let player = Simulants.GameplayPlayer
         let now = world.ScaledTime
         match player.GetAction world with
@@ -678,7 +678,7 @@ type GameplayDispatcher () =
                          Entity.WillRise |= (fate < data.RiseChance)
                          Entity.LastCry |= world.ScaledTime + GameTime.ofSeconds (double (name.Length % 5))
                          Entity.Enraged @= screen.HasTranspired (Enraged name) world] world
-                    for attack in World.doSubscription "Attack" world.DeclaredEntity.AttackEvent world do takeAttack attack screen world
+                    for attack in World.doSubscription "Attack" world.DeclaredEntity.AttackEvent world do takeAttack attack world
 
             // end area declaration
             World.endEntity world

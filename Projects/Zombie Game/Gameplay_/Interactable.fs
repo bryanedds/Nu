@@ -22,7 +22,7 @@ module InteractableFacetExtensions =
 /// Makes an entity something the player can interact with - a door, a pickup, a feature - standing at its middle, its
 /// interaction type named on the prompt, and how far its body reaches out from its middle, so it's reached across it. Acting on it publishes its interact event, which the gameplay screen answers.
 type InteractableFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static member Properties =
         [define Entity.InteractionType Examine
