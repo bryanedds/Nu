@@ -6,12 +6,13 @@
 
 const float PI = 3.141592654;
 const float TWO_PI = PI * 2.0;
+const float FLOAT_MAX = 3.402823466e+38;
 const float REFLECTION_LOD_MAX = 6.0;
 const float GAMMA = 2.2;
 const float ATTENUATION_CONSTANT = 1.0f;
 const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
-const int LIGHT_MAPS_MAX = 2;
-const int LIGHTS_MAX = 9;
+const int LIGHT_MAPS_MAX = 26;
+const int LIGHTS_MAX = 96;
 const int SHADOW_TEXTURES_MAX = 24;
 const float SHADOW_DIRECTIONAL_SEAM_INSET = 0.05; // TODO: see if this should be proportionate to shadow texel size.
 const float SHADOW_DIRECTIONAL_CUTOFF = 0.75;
@@ -262,6 +263,15 @@ bool inBounds(vec3 point, vec3 min, vec3 size)
     return
         all(greaterThanEqual(point, min)) &&
         all(lessThanEqual(point, min + size));
+}
+
+bool contains(vec3 min1, vec3 size1, vec3 min2, vec3 size2)
+{
+    vec3 max1 = min1 + size1;
+    vec3 max2 = min2 + size2;
+    return
+        all(greaterThanEqual(min1, min2)) &&
+        all(lessThanEqual(max1, max2));
 }
 
 vec4 depthToPosition(float depth, vec2 texCoords)
@@ -1272,11 +1282,53 @@ void main()
         }
     }
 
-    // determine light map indices, including their validity
-    int lm1 = lighting3.lightMapsCount > 0 && !ignoreLightMaps ? 0 : -1;
-    int lm2 = lighting3.lightMapsCount > 1 && !ignoreLightMaps ? 1 : -1;
-    if (lm2 != -1 && !inBounds(position.xyz, lightMaps[lm2].min, lightMaps[lm2].size)) lm2 = -1;
-    if (lm1 != -1 && !inBounds(position.xyz, lightMaps[lm1].min, lightMaps[lm1].size)) lm1 = lm2;
+    // compute nearest light map indices among those containing the fragment, as deferred light mapping does
+    int lm1 = -1;
+    int lm2 = -1;
+    float lm1DistanceSquared = FLOAT_MAX;
+    float lm2DistanceSquared = FLOAT_MAX;
+    if (!ignoreLightMaps)
+    {
+        for (int i = 0; i < lighting3.lightMapsCount; ++i)
+        {
+            LightMapStruct lightMap = lightMaps[i];
+            if (inBounds(position.xyz, lightMap.min, lightMap.size))
+            {
+                vec3 delta = lightMap.origin - position.xyz;
+                float distanceSquared = dot(delta, delta);
+                if (distanceSquared < lm1DistanceSquared)
+                {
+                    lm2 = lm1;
+                    lm1 = i;
+                    lm2DistanceSquared = lm1DistanceSquared;
+                    lm1DistanceSquared = distanceSquared;
+                }
+                else if (distanceSquared < lm2DistanceSquared)
+                {
+                    lm2 = i;
+                    lm2DistanceSquared = distanceSquared;
+                }
+            }
+        }
+    }
+
+    // use only the inner light map when one contains the other
+    if (lm1 != -1 && lm2 != -1)
+    {
+        vec3 min1 = lightMaps[lm1].min;
+        vec3 size1 = lightMaps[lm1].size;
+        vec3 min2 = lightMaps[lm2].min;
+        vec3 size2 = lightMaps[lm2].size;
+        if (contains(min1, size1, min2, size2))
+        {
+            lm2 = -1;
+        }
+        else if (contains(min2, size2, min1, size1))
+        {
+            lm1 = lm2;
+            lm2 = -1;
+        }
+    }
 
     // compute light mapping terms
     vec3 ambientColor = vec3(0.0);

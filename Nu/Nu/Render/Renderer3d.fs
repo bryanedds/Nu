@@ -2698,12 +2698,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 (Constants.Render.LightMapsMaxDeferred, Constants.Render.LightsMaxDeferred, PhysicallyBased.StaticVertices)
             | DeferredAnimatedPipeline ->
                 (Constants.Render.LightMapsMaxDeferred, Constants.Render.LightsMaxDeferred, PhysicallyBased.AnimatedVertices)
-            | ForwardStaticPipeline | WaterPipeline ->
+            | ForwardStaticPipeline ->
                 (Constants.Render.LightMapsMaxForward, Constants.Render.LightsMaxForward, PhysicallyBased.StaticVertices)
             | ForwardAnimatedPipeline ->
                 (Constants.Render.LightMapsMaxForward, Constants.Render.LightsMaxForward, PhysicallyBased.AnimatedVertices)
             | TerrainPipeline ->
                 (Constants.Render.LightMapsMaxDeferred, Constants.Render.LightsMaxDeferred, PhysicallyBased.TerrainVertices)
+            | WaterPipeline ->
+                (Constants.Render.LightMapsMaxWater, Constants.Render.LightsMaxWater, PhysicallyBased.StaticVertices)
 
         match descriptor.Pipeline3dType with
         | DeferredStaticPipeline ->
@@ -5257,8 +5259,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // draw forward surfaces
         PhysicallyBased.drawPhysicallyBasedForwardSurfaces
             morphTargetWeights bonesArrays parameters.Length renderer.InstanceFields
-            irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
-            lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
+            irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses Constants.Render.LightMapsMaxForward lightMapsCount lightMapSingletonBlendMargin
+            lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices Constants.Render.LightsMaxForward lightsCount shadowMatricesFlipped
             surface.SurfaceMaterial surface.PhysicallyBasedGeometry uniformsDescriptorSet samplersDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -5416,8 +5418,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // draw water
         PhysicallyBased.drawPhysicallyBasedForwardSurfaces
             [||] [||] patches.Count fields
-            irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
-            lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
+            irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses Constants.Render.LightMapsMaxWater lightMapsCount lightMapSingletonBlendMargin
+            lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices Constants.Render.LightsMaxWater lightsCount shadowMatricesFlipped
             material renderer.WaterGeometry uniformsDescriptorSet samplersDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -7638,15 +7640,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | (true, pipeline) -> pipeline
                 | (false, _) -> renderer.PhysicallyBasedPipelines.ForwardWaterPipeline
             let (lightMapOrigins, lightMapMins, lightMapSizes, lightMapAmbientColors, lightMapAmbientBrightnesses, lightMapIrradianceMaps, lightMapEnvironmentFilterMaps) =
-                SortableLightMap.sortLightMaps Constants.Render.LightMapsMaxForward eyeCenter None lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap lightMaps
+                SortableLightMap.sortLightMaps Constants.Render.LightMapsMaxWater eyeCenter None lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap lightMaps
             let (lightIds, lightOrigins, lightDirections, lightColors, lightBrightnesses, lightAttenuationLinears, lightAttenuationQuadratics, lightSpecularities, lightCutoffs, lightTypes, lightRadii, lightConeInners, lightConeOuters, lightDesireFogs) =
-                SortableLight.sortLights Constants.Render.LightsMaxForward eyeCenter renderTasks.Lights
+                SortableLight.sortLights Constants.Render.LightsMaxWater eyeCenter renderTasks.Lights
             let lightShadowIndices =
                 SortableLight.sortLightShadowIndices renderer.LightShadowIndices lightIds
             let (uniformsDescriptorSet, samplersDescriptorSet) = beginForwardSurfaces pipeline
             VulkanRenderer3d.renderPhysicallyBasedWater
                 eyeCenter geometryFrustum water
-                lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
+                lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses (min lightMaps.Length Constants.Render.LightMapsMaxWater) renderer.LightingConfig.LightMapSingletonBlendMargin
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 uniformsDescriptorSet samplersDescriptorSet pipeline renderer
             VulkanRenderer3d.endPhysicallyBasedForwardSurfaces pipeline renderer.VulkanContext

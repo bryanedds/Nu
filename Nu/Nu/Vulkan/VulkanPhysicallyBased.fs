@@ -7849,6 +7849,7 @@ module PhysicallyBased =
         (lightMapSizes : Vector3 array)
         (lightMapAmbientColors : Color array)
         (lightMapAmbientBrightnesses : single array)
+        (lightMapsMax : int)
         (lightMapsCount : int)
         (lightMapSingletonBlendMargin : single)
         (lightOrigins : Vector3 array)
@@ -7865,6 +7866,7 @@ module PhysicallyBased =
         (lightConeOuters : single array)
         (lightDesireFogs : int array)
         (lightShadowIndices : int array)
+        (lightsMax : int)
         (lightsCount : int)
         (shadowMatrices : Matrix4x4 array)
         (material : PhysicallyBasedMaterial)
@@ -7923,7 +7925,7 @@ module PhysicallyBased =
                 // specify light maps
                 let mutable lightMap = LightMapStruct ()
                 use lightMapPtr = fixed &lightMap
-                for i in 0 .. dec Constants.Render.LightMapsMaxForward do
+                for i in 0 .. dec lightMapsMax do
                     if i < lightMapOrigins.Length then
                         lightMap.origin <- lightMapOrigins[i]
                         lightMap.min <- lightMapMins[i]
@@ -7932,7 +7934,7 @@ module PhysicallyBased =
                         lightMap.ambientBrightness <- lightMapAmbientBrightnesses[i]
                     else lightMap <- Unchecked.defaultof<_>
                     VulkanBuffer.writeSubdata (i * sizeof<LightMapStruct>) 0 sizeof<LightMapStruct> 1 (NativePtr.toNativeInt lightMapPtr) pipeline.LightMapUniform context
-                VulkanBuffer.flushSubdata 0 0 sizeof<LightMapStruct> Constants.Render.LightMapsMaxForward pipeline.LightMapUniform context
+                VulkanBuffer.flushSubdata 0 0 sizeof<LightMapStruct> lightMapsMax pipeline.LightMapUniform context
                 Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.LightMapUniform vkSet
 
                 // specify lighting 3
@@ -7946,7 +7948,7 @@ module PhysicallyBased =
                 // specify lights
                 let mutable light = Light3dStruct ()
                 use lightPtr = fixed &light
-                for i in 0 .. dec Constants.Render.LightsMaxForward do
+                for i in 0 .. dec lightsMax do
                     if i < lightOrigins.Length then
                         light.origin <- lightOrigins[i]
                         light.direction <- lightDirections[i]
@@ -7964,7 +7966,7 @@ module PhysicallyBased =
                         light.shadowIndex <- lightShadowIndices[i]
                     else light <- Unchecked.defaultof<_>
                     VulkanBuffer.writeSubdata (i * sizeof<Light3dStruct>) 0 sizeof<Light3dStruct> 1 (NativePtr.toNativeInt lightPtr) pipeline.LightUniform context
-                VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> Constants.Render.LightsMaxForward pipeline.LightUniform context
+                VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> lightsMax pipeline.LightUniform context
                 Pipeline.writeDescriptorUniformBuffer 5 0 pipeline.LightUniform vkSet
 
                 // specify shadow matrices
@@ -7974,8 +7976,8 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorUniformBuffer 6 0 pipeline.ShadowMatrixUniform vkSet
 
                 // specify dynamic environment textures
-                Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake Constants.Render.LightMapsMaxForward irradianceMaps) vkSet
-                Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.LightMapsMaxForward environmentFilterMaps) vkSet
+                Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake lightMapsMax irradianceMaps) vkSet
+                Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake lightMapsMax environmentFilterMaps) vkSet
                 Pipeline.writeDescriptorSampledTexture 9 0 shadowTextureArray vkSet
                 Pipeline.writeDescriptorSampledTexture 10 0 shadowMapArray vkSet
                 Pipeline.writeDescriptorSampledTextures 11 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
@@ -8344,8 +8346,8 @@ module PhysicallyBased =
         // create forward water pipeline
         let forwardWaterPipeline =
             createPhysicallyBasedPipeline
-                Constants.Render.LightMapsMaxForward
-                Constants.Render.LightsMaxForward
+                Constants.Render.LightMapsMaxWater
+                Constants.Render.LightsMaxWater
                 Constants.Paths.PhysicallyBasedForwardWaterShaderFilePath
                 [|VulkanUnblended; VulkanTransparent; VulkanAdditive; VulkanSummation; VulkanOverwrite|]
                 [|CullNone; CullBack; CullFront|]
