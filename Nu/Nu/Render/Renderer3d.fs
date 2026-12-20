@@ -874,7 +874,7 @@ type [<ReferenceEquality>] WaterShoreMap =
 /// Describes how to render a body of water whose surface follows the eye out to the horizon.
 type RenderWater =
     { WaterId : uint64
-      SeaLevel : single
+      WaterLevel : single
       WaveDirection : Vector2 // horizontal direction (x, z) that waves travel toward
       WaveHeight : single // from trough to crest of the largest waves
       WaveChoppiness : single // from 0 to 1, how steep and sharp-crested waves become
@@ -5298,11 +5298,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     // NOTE: a level's range must exceed 2 * sqrt 2 patches of its cells so that each level borders only the next one,
     // whose vertices it morphs onto by the end of its range.
     // Patches outside the frustum are culled along with the finer patches they'd subdivide into, their bounds reaching
-    // as far beyond sea level as waves and washes may displace the water.
-    static member private selectWaterPatches (eyeCenter : Vector3) (seaLevel : single) (waveHeight : single) (frustum : Frustum) =
+    // as far beyond water level as waves and washes may displace the water.
+    static member private selectWaterPatches (eyeCenter : Vector3) (waterLevel : single) (waveHeight : single) (frustum : Frustum) =
 
-        // find whether a square at sea level comes within a distance of the eye
-        let eyeHeight = eyeCenter.Y - seaLevel
+        // find whether a square at water level comes within a distance of the eye
+        let eyeHeight = eyeCenter.Y - waterLevel
         let within (min : Vector2) (size : single) (distance : single) =
             let dx = max (max (min.X - eyeCenter.X) (eyeCenter.X - min.X - size)) 0.0f
             let dz = max (max (min.Y - eyeCenter.Z) (eyeCenter.Z - min.Y - size)) 0.0f
@@ -5311,7 +5311,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // find whether a patch's bounds, reaching as far as waves and washes may displace its water, meet the frustum
         let margin = Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max waveHeight 0.0f
         let visible (min : Vector2) (size : single) =
-            let boundsMin = v3 (min.X - margin) (seaLevel - margin) (min.Y - margin)
+            let boundsMin = v3 (min.X - margin) (waterLevel - margin) (min.Y - margin)
             let boundsSize = v3 (size + margin * 2.0f) (margin * 2.0f) (size + margin * 2.0f)
             frustum.Intersects (box3 boundsMin boundsSize)
 
@@ -5341,7 +5341,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 if within min nodeSize reach then selectNode levelMax min
         patches
 
-    /// How far above its sea level a water's waves and washes may displace it.
+    /// How far above its water level a water's waves and washes may displace it.
     static member private getWaterReach (water : RenderWater) =
         Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max water.WaveHeight 0.0f
 
@@ -5359,10 +5359,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | None -> (material, box2Zero)
 
         // draw both of the water's sides when the eye may be beneath its waves so that it's seen from below
-        let material = if eyeCenter.Y < water.SeaLevel + VulkanRenderer3d.getWaterReach water then { material with CullMode = CullNone } else material
+        let material = if eyeCenter.Y < water.WaterLevel + VulkanRenderer3d.getWaterReach water then { material with CullMode = CullNone } else material
 
         // select the visible patches of the water's grid around the eye
-        let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.SeaLevel water.WaveHeight frustum
+        let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.WaterLevel water.WaveHeight frustum
 
         // ensure we have a large enough instance fields array
         let mutable length = renderer.InstanceFields.Length
@@ -5415,7 +5415,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for i in 0 .. dec patches.Count do
             let struct (patchMin, cellSize) = patches[i]
             let scale = Matrix4x4.CreateScale (cellSize, 1.0f, cellSize)
-            let model = scale * Matrix4x4.CreateTranslation (patchMin.X, water.SeaLevel, patchMin.Y)
+            let model = scale * Matrix4x4.CreateTranslation (patchMin.X, water.WaterLevel, patchMin.Y)
             let offset = i * Constants.Render.InstanceFieldCount
             model.ToArray (fields, offset)
             if i > 0 then
@@ -7593,15 +7593,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let underwaterOpt =
             if topLevelRender then
                 renderTasks.Waters
-                |> Seq.filter (fun water -> eyeCenter.Y < water.SeaLevel + VulkanRenderer3d.getWaterReach water)
-                |> Seq.sortBy (fun water -> water.SeaLevel)
+                |> Seq.filter (fun water -> eyeCenter.Y < water.WaterLevel + VulkanRenderer3d.getWaterReach water)
+                |> Seq.sortBy (fun water -> water.WaterLevel)
                 |> Seq.tryHead
             else None
 
         // deferred render composition quad to composition attachment, without the air's distance fog while the eye is
-        // beneath sea level
-        let underSeaLevel = match underwaterOpt with Some water -> eyeCenter.Y < water.SeaLevel | None -> false
-        let fogEnabled = if renderer.LightingConfig.FogEnabled && not underSeaLevel then 1 else 0
+        // beneath water level
+        let beneathWaterLevel = match underwaterOpt with Some water -> eyeCenter.Y < water.WaterLevel | None -> false
+        let fogEnabled = if renderer.LightingConfig.FogEnabled && not beneathWaterLevel then 1 else 0
         let fogType = renderer.LightingConfig.FogType.Enumerate
         let fogObstructionOpt = if renderer.LightingConfig.FogObstructing then renderer.ObstructionOpt else ValueNone
         PhysicallyBased.drawPhysicallyBasedDeferredCompositionSurface
@@ -7694,7 +7694,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     eyeCenter view geometryProjection
                     precipitation.Wind precipitation.WindOffset precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
                     precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.SkyLight precipitation.CeilingOpt
-                    (match underwaterOpt with Some water -> water.SeaLevel | None -> Single.NegativeInfinity) renderer.LightingConfig.LightCutoffMargin
+                    (match underwaterOpt with Some water -> water.WaterLevel | None -> Single.NegativeInfinity) renderer.LightingConfig.LightCutoffMargin
                     lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
                     renderer.ShadowMatricesFlipped renderer.ObstructionOpt renderer.ObstructionColorTexture shadowTextureArray shadowMapArray renderer.UnfilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.QuadGeometry renderer.PrecipitationPipeline renderer.VulkanContext
@@ -7782,7 +7782,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let colorFull0Texture = renderer.PhysicallyBasedAttachments.ColorFull0Attachment
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawPhysicallyBasedDeferredUnderwaterSurface
-                eyeCenter view geometryProjection water.MaterialProperties.Albedo water.SeaLevel lightAmbientColor lightAmbientBrightness lightDownward
+                eyeCenter view geometryProjection water.MaterialProperties.Albedo water.WaterLevel lightAmbientColor lightAmbientBrightness lightDownward
                 (VulkanRenderer3d.getWaterReach water) (atan2 water.WaveDirection.Y water.WaveDirection.X) water.WaveHeight water.WaveChoppiness water.WavePhase shoreBounds
                 depthTexture compositionTexture lightMapFallback.IrradianceMap shoreTexture renderer.UnfilteredSampler renderer.FilteredSampler colorFull0Texture geometryResolution
                 renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredUnderwaterPipeline renderer.VulkanContext

@@ -1,6 +1,6 @@
 #version 450 core
 
-// Displaces the water grid, patches of cells at sea level fixed in the world that coarsen by levels away from the
+// Displaces the water grid, patches of cells at water level fixed in the world that coarsen by levels away from the
 // eye, by a sum of Gerstner waves that travel toward the wave direction and steepen with choppiness. The waves'
 // frequencies are whole multiples of the wave cycle so that their motion repeats seamlessly, their wavelengths
 // follow from their frequencies by the dispersion of deep water, and they shrink where the shore map finds the water
@@ -23,7 +23,7 @@ const float GRID_LEVEL_RANGE = 96.0; // distance each grid level reaches in its 
 const float GRID_MORPH_BEGIN = 0.85; // portion of a level's range where its vertices begin morphing onto the next's
 const float GRID_WAVE_CELLS_MIN = 4.0; // cells across a wavelength beneath which the grid can't carry a wave
 const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
-const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the seabed's slope is found
+const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the bed's slope is found
 const float SHORE_DISTANCE_MAX = 256.0; // distance from shore assumed far out (Constants.Water.ShoreDistanceMax)
 
 // washes, which the fragment shader and PhysicallyBasedDeferredUnderwater.frag share, so these must match them
@@ -38,7 +38,7 @@ const float SWASH_HEIGHT = 0.1; // how high the water washes up the beach, growi
 const float SWASH_HEIGHT_PER_HEIGHT = 1.25; // how much the height of the water's washing grows per meter of wave height
 const float SWASH_TRAIL = 2.0; // distance out from shore over which washes fade, growing with wave height
 const float SWASH_TRAIL_PER_HEIGHT = 3.0; // growth of the distance over which washes fade per meter of wave height
-const float SWASH_SHELF_SLOPE = 0.05; // slope added to the seabed when placing bores, steadying them over shelves
+const float SWASH_SHELF_SLOPE = 0.05; // slope added to the bed when placing bores, steadying them over shelves
 const float SWASH_STEP = 0.4; // height of the water raised behind each bore's front, as a fraction of its height
 const float SWASH_STEP_FRONT = 1.0; // distance behind each bore's front over which its raised water rises
 const float SWASH_FOAM_FRONT = 1.5; // distance over which each bore's foam rises at its front
@@ -143,8 +143,8 @@ vec2 sampleShore(vec2 positionHorizontal, vec4 shoreBounds)
     return textureLod(sampler2D(sharedImage0Texture, materialClampToEdge), shoreTexCoords, 0.0).rg;
 }
 
-// sample the shore map's depth at a horizontal position clamped into the map, so that the seabed's slope found
-// near the map's edge doesn't take the deep water assumed beyond it for a drop in the seabed
+// sample the shore map's depth at a horizontal position clamped into the map, so that the bed's slope found
+// near the map's edge doesn't take the deep water assumed beyond it for a drop in the bed
 // (must match PhysicallyBasedForwardWater.frag and PhysicallyBasedDeferredUnderwater.frag)
 float sampleShoreDepthClamped(vec2 positionHorizontal, vec4 shoreBounds)
 {
@@ -180,10 +180,10 @@ float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 // bore's front (must match the fragment shader and PhysicallyBasedDeferredUnderwater.frag)
 vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
 {
-    // find the depth that fronts are placed by - the seabed's depth plus a slight slope out from shore so that fronts
+    // find the depth that fronts are placed by - the bed's depth plus a slight slope out from shore so that fronts
     // cross flat shelves steadily rather than sweeping across them at once while lining up with the water's edge on
     // shore - and how steeply it falls away, so that distances behind fronts can be measured from depths beneath them,
-    // making the water and foam behind them as wide over steep seabeds as over flat ones
+    // making the water and foam behind them as wide over steep beds as over flat ones
     float height = SWASH_HEIGHT + waveHeight * SWASH_HEIGHT_PER_HEIGHT;
     float trail = SWASH_TRAIL + waveHeight * SWASH_TRAIL_PER_HEIGHT;
     float spread = SWASH_FOAM_SPREAD + waveHeight * SWASH_FOAM_SPREAD_PER_HEIGHT;
@@ -201,8 +201,8 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
         exp(-max(slideBehind, 0.0) / spread);
 
     // compute the level of this wash's bore as it rises, overtaking the water sliding back, the step of water it raises
-    // behind its front, and its foam, the bore rolling in from a little before it rises so that its foam forms out to
-    // sea as a thin line at full strength, then widens as it rolls in
+    // behind its front, and its foam, the bore rolling in from a little before it rises so that its foam forms
+    // offshore as a thin line at full strength, then widens as it rolls in
     float step = 0.0;
     float boreFoam = 0.0;
     float behindDistance = SHORE_DISTANCE_MAX;
@@ -243,7 +243,7 @@ void main()
     float steepness = mix(WAVE_STEEPNESS_CALM, WAVE_STEEPNESS_CHOPPY, waveChoppiness);
     float waveLength = max(waveHeight / steepness, WAVE_LENGTH_MIN);
 
-    // place the grid vertex at sea level, morphing its odd vertices onto the next coarser level's by the end of its
+    // place the grid vertex at water level, morphing its odd vertices onto the next coarser level's by the end of its
     // level's range so that levels meet without seams, then find how deep the water is beneath it and how coarse the
     // grid is there
     float levelCellSize = length(model[0].xyz);

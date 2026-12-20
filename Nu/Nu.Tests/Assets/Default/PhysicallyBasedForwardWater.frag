@@ -39,7 +39,7 @@ const float SWASH_HEIGHT = 0.1; // how high the water washes up the beach, growi
 const float SWASH_HEIGHT_PER_HEIGHT = 1.25; // how much the height of the water's washing grows per meter of wave height
 const float SWASH_TRAIL = 2.0; // distance out from shore over which washes fade, growing with wave height
 const float SWASH_TRAIL_PER_HEIGHT = 3.0; // growth of the distance over which washes fade per meter of wave height
-const float SWASH_SHELF_SLOPE = 0.05; // slope added to the seabed when placing bores, steadying them over shelves
+const float SWASH_SHELF_SLOPE = 0.05; // slope added to the bed when placing bores, steadying them over shelves
 const float SWASH_STEP = 0.4; // height of the water raised behind each bore's front, as a fraction of its height
 const float SWASH_STEP_FRONT = 1.0; // distance behind each bore's front over which its raised water rises
 const float SWASH_FOAM_FRONT = 1.5; // distance over which each bore's foam rises at its front
@@ -51,7 +51,7 @@ const float SWASH_TONGUE_STAGGER = 0.08; // fraction of a wash by which its tong
 const float SWASH_TONGUE_SIZE = 6.0; // size in meters of the tongues that washes arrive in
 const float SWASH_TONGUE_PERIOD = 4096.0; // tongues after which the pattern of tongues repeats
 
-const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the seabed's slope is found
+const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the bed's slope is found
 const float SHORE_DISTANCE_MAX = 256.0; // distance from shore assumed far out (Constants.Water.ShoreDistanceMax)
 // absorption, which PhysicallyBasedDeferredUnderwater.frag shares, so it must match it
 const vec3 ABSORPTION = vec3(0.45, 0.06, 0.03); // fraction of red, green, and blue light absorbed per meter of water
@@ -981,8 +981,8 @@ vec2 sampleShore(vec2 positionHorizontal, vec4 shoreBounds)
     return texture(sampler2D(sharedImage0Texture, materialClampToEdge), shoreTexCoords).rg;
 }
 
-// sample the shore map's depth at a horizontal position clamped into the map, so that the seabed's slope found
-// near the map's edge doesn't take the deep water assumed beyond it for a drop in the seabed
+// sample the shore map's depth at a horizontal position clamped into the map, so that the bed's slope found
+// near the map's edge doesn't take the deep water assumed beyond it for a drop in the bed
 // (must match PhysicallyBasedForwardWater.vert and PhysicallyBasedDeferredUnderwater.frag)
 float sampleShoreDepthClamped(vec2 positionHorizontal, vec4 shoreBounds)
 {
@@ -1018,10 +1018,10 @@ float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 // bore's front (must match the vertex shader and PhysicallyBasedDeferredUnderwater.frag)
 vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
 {
-    // find the depth that fronts are placed by - the seabed's depth plus a slight slope out from shore so that fronts
+    // find the depth that fronts are placed by - the bed's depth plus a slight slope out from shore so that fronts
     // cross flat shelves steadily rather than sweeping across them at once while lining up with the water's edge on
     // shore - and how steeply it falls away, so that distances behind fronts can be measured from depths beneath them,
-    // making the water and foam behind them as wide over steep seabeds as over flat ones
+    // making the water and foam behind them as wide over steep beds as over flat ones
     float height = SWASH_HEIGHT + waveHeight * SWASH_HEIGHT_PER_HEIGHT;
     float trail = SWASH_TRAIL + waveHeight * SWASH_TRAIL_PER_HEIGHT;
     float spread = SWASH_FOAM_SPREAD + waveHeight * SWASH_FOAM_SPREAD_PER_HEIGHT;
@@ -1039,8 +1039,8 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
         exp(-max(slideBehind, 0.0) / spread);
 
     // compute the level of this wash's bore as it rises, overtaking the water sliding back, the step of water it raises
-    // behind its front, and its foam, the bore rolling in from a little before it rises so that its foam forms out to
-    // sea as a thin line at full strength, then widens as it rolls in
+    // behind its front, and its foam, the bore rolling in from a little before it rises so that its foam forms
+    // offshore as a thin line at full strength, then widens as it rolls in
     float step = 0.0;
     float boreFoam = 0.0;
     float behindDistance = SHORE_DISTANCE_MAX;
@@ -1147,7 +1147,7 @@ void main()
     float foamDepth = FOAM_DEPTH + waveHeight * FOAM_DEPTH_PER_HEIGHT;
     float foamEdge = 1.0 - smoothstep(0.0, foamDepth, sceneBeneath);
 
-    // compute the foam that each wash brings to shore, finding the seabed's slope from the shore map's depths
+    // compute the foam that each wash brings to shore, finding the bed's slope from the shore map's depths
     // about this point to measure how far behind each bore's front it is
     float shoreSlope =
         length(vec2(

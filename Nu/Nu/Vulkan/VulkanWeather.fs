@@ -36,11 +36,14 @@ type PrecipitationStruct =
     [<FieldOffset(116)>] val mutable lightScalar : single
     [<FieldOffset(120)>] val mutable ceilingBegin : single
     [<FieldOffset(124)>] val mutable ceilingEnd : single
-    [<FieldOffset(128)>] val mutable obstructionMatrix : Matrix4x4
-    [<FieldOffset(192)>] val mutable obstructionDepth : single
-    [<FieldOffset(196)>] val mutable obstructionEnabled : int
-    [<FieldOffset(200)>] val mutable precipitationType : int // 0 for rain, 1 for snow
-    [<FieldOffset(204)>] val mutable seaLevel : single // beneath which the water the eye is near hides precipitation
+    [<FieldOffset(128)>] val mutable waterLevel : single // beneath which the water the eye is near hides precipitation
+    [<FieldOffset(132)>] val mutable padding4 : single
+    [<FieldOffset(136)>] val mutable padding5 : single
+    [<FieldOffset(140)>] val mutable padding6 : single
+    [<FieldOffset(144)>] val mutable obstructionMatrix : Matrix4x4
+    [<FieldOffset(208)>] val mutable obstructionDepth : single
+    [<FieldOffset(212)>] val mutable obstructionEnabled : int
+    [<FieldOffset(216)>] val mutable precipitationType : int // 0 for rain, 1 for snow
 
 /// Describes the pipeline that renders rain and snow around the eye.
 type PrecipitationPipeline =
@@ -156,7 +159,7 @@ module Weather =
         (swayTime : single)
         (skyLight : Color)
         (ceilingOpt : Vector2 option)
-        (seaLevel : single)
+        (waterLevel : single)
         (lightCutoffMargin : single)
         (lightOrigins : Vector3 array)
         (lightDirections : Vector3 array)
@@ -254,11 +257,11 @@ module Weather =
                                  lightScalar = Constants.Environment.WeatherLightScalar,
                                  ceilingBegin = ceiling.X,
                                  ceilingEnd = ceiling.Y,
+                                 waterLevel = waterLevel,
                                  obstructionMatrix = obstructionMatrix,
                                  obstructionDepth = obstructionDepth,
                                  obstructionEnabled = obstructionEnabled,
-                                 precipitationType = precipitationType,
-                                 seaLevel = seaLevel)
+                                 precipitationType = precipitationType)
                         VulkanBuffer.uploadValue precipitation pipeline.PrecipitationUniform context
                         Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.PrecipitationUniform vkSet
                         Pipeline.writeDescriptorSampledTexture 2 0 obstructionTexture vkSet

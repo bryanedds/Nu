@@ -25,7 +25,7 @@ const float GRID_LEVEL_RANGE = 96.0; // distance each grid level reaches in its 
 const float GRID_MORPH_BEGIN = 0.85; // portion of a level's range where its vertices begin morphing onto the next's
 const float GRID_WAVE_CELLS_MIN = 4.0; // cells across a wavelength beneath which the grid can't carry a wave
 const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
-const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the seabed's slope is found
+const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the bed's slope is found
 const float SHORE_DISTANCE_MAX = 256.0; // distance from shore assumed far out (Constants.Water.ShoreDistanceMax)
 
 // washes, which PhysicallyBasedForwardWater.vert and .frag share, so these must match them
@@ -40,7 +40,7 @@ const float SWASH_HEIGHT = 0.1; // how high the water washes up the beach, growi
 const float SWASH_HEIGHT_PER_HEIGHT = 1.25; // how much the height of the water's washing grows per meter of wave height
 const float SWASH_TRAIL = 2.0; // distance out from shore over which washes fade, growing with wave height
 const float SWASH_TRAIL_PER_HEIGHT = 3.0; // growth of the distance over which washes fade per meter of wave height
-const float SWASH_SHELF_SLOPE = 0.05; // slope added to the seabed when placing bores, steadying them over shelves
+const float SWASH_SHELF_SLOPE = 0.05; // slope added to the bed when placing bores, steadying them over shelves
 const float SWASH_STEP = 0.4; // height of the water raised behind each bore's front, as a fraction of its height
 const float SWASH_STEP_FRONT = 1.0; // distance behind each bore's front over which its raised water rises
 const float SWASH_FOAM_FRONT = 1.5; // distance over which each bore's foam rises at its front
@@ -69,11 +69,11 @@ struct Eye3dStruct
 struct UnderwaterStruct
 {
     vec3 scattering; // the color that light scattered within the water takes on
-    float seaLevel;
+    float waterLevel;
     vec3 ambientColor;
     float ambientBrightness;
     vec3 lightDownward; // light from global lights, weighted by how directly it heads down
-    float reach; // how far above sea level waves and washes may displace the water
+    float reach; // how far above water level waves and washes may displace the water
     vec4 waveSettings; // wave angle, height, choppiness, and phase
     vec4 shoreBounds;
 };
@@ -160,8 +160,8 @@ vec2 sampleShore(vec2 positionHorizontal, vec4 shoreBounds)
     return textureLod(sampler2D(shoreTexture, filteredSampler), shoreTexCoords, 0.0).rg;
 }
 
-// sample the shore map's depth at a horizontal position clamped into the map, so that the seabed's slope found
-// near the map's edge doesn't take the deep water assumed beyond it for a drop in the seabed
+// sample the shore map's depth at a horizontal position clamped into the map, so that the bed's slope found
+// near the map's edge doesn't take the deep water assumed beyond it for a drop in the bed
 // (must match PhysicallyBasedForwardWater.vert and .frag)
 float sampleShoreDepthClamped(vec2 positionHorizontal, vec4 shoreBounds)
 {
@@ -197,10 +197,10 @@ float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 // bore's front (must match PhysicallyBasedForwardWater.vert and .frag)
 vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
 {
-    // find the depth that fronts are placed by - the seabed's depth plus a slight slope out from shore so that fronts
+    // find the depth that fronts are placed by - the bed's depth plus a slight slope out from shore so that fronts
     // cross flat shelves steadily rather than sweeping across them at once while lining up with the water's edge on
     // shore - and how steeply it falls away, so that distances behind fronts can be measured from depths beneath them,
-    // making the water and foam behind them as wide over steep seabeds as over flat ones
+    // making the water and foam behind them as wide over steep beds as over flat ones
     float height = SWASH_HEIGHT + waveHeight * SWASH_HEIGHT_PER_HEIGHT;
     float trail = SWASH_TRAIL + waveHeight * SWASH_TRAIL_PER_HEIGHT;
     float spread = SWASH_FOAM_SPREAD + waveHeight * SWASH_FOAM_SPREAD_PER_HEIGHT;
@@ -218,8 +218,8 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
         exp(-max(slideBehind, 0.0) / spread);
 
     // compute the level of this wash's bore as it rises, overtaking the water sliding back, the step of water it raises
-    // behind its front, and its foam, the bore rolling in from a little before it rises so that its foam forms out to
-    // sea as a thin line at full strength, then widens as it rolls in
+    // behind its front, and its foam, the bore rolling in from a little before it rises so that its foam forms
+    // offshore as a thin line at full strength, then widens as it rolls in
     float step = 0.0;
     float boreFoam = 0.0;
     float behindDistance = SHORE_DISTANCE_MAX;
@@ -342,10 +342,10 @@ float computeSurfaceHeight(vec2 positionHorizontal)
     vec2 ac = c.xz - a.xz;
     vec2 ap = positionHorizontal - a.xz;
     float determinant = ab.x * ac.y - ac.x * ab.y;
-    if (abs(determinant) < 1e-8) return underwater.seaLevel + a.y;
+    if (abs(determinant) < 1e-8) return underwater.waterLevel + a.y;
     float weightB = (ap.x * ac.y - ac.x * ap.y) / determinant;
     float weightC = (ab.x * ap.y - ap.x * ab.y) / determinant;
-    return underwater.seaLevel + a.y + (b.y - a.y) * weightB + (c.y - a.y) * weightC;
+    return underwater.waterLevel + a.y + (b.y - a.y) * weightB + (c.y - a.y) * weightC;
 }
 
 void main()
@@ -354,8 +354,8 @@ void main()
     // its grid draws it, and otherwise leave the scene as it is
     vec4 composition = texture(sampler2D(compositionTexture, unfilteredSampler), texCoords);
     vec3 positionNear = nearToPosition(texCoords);
-    bool beneath = positionNear.y < underwater.seaLevel - underwater.reach;
-    if (!beneath && positionNear.y < underwater.seaLevel + underwater.reach)
+    bool beneath = positionNear.y < underwater.waterLevel - underwater.reach;
+    if (!beneath && positionNear.y < underwater.waterLevel + underwater.reach)
         beneath = positionNear.y < computeSurfaceHeight(positionNear.xz);
     if (!beneath)
     {
@@ -373,7 +373,7 @@ void main()
     vec3 irradiance = computeIrradiance(irradianceMap, vec3(0.0, 1.0, 0.0));
     vec3 ambient = underwater.ambientColor * underwater.ambientBrightness;
     vec3 light = irradiance * ambient + underwater.lightDownward / PI;
-    float eyeDepth = max(underwater.seaLevel - eye.center.y, 0.0);
+    float eyeDepth = max(underwater.waterLevel - eye.center.y, 0.0);
     vec3 scattered = underwater.scattering * light * exp(-ABSORPTION * eyeDepth);
 
     // fade the scene by absorption over its distance into what scatters within the water

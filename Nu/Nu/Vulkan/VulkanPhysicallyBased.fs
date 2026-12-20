@@ -353,11 +353,11 @@ type AtmosphereStruct =
 [<Struct; StructLayout (LayoutKind.Explicit, Size = 80)>]
 type UnderwaterStruct =
     [<FieldOffset(0)>] val mutable scattering : Vector3 // the color that light scattered within the water takes on
-    [<FieldOffset(12)>] val mutable seaLevel : single
+    [<FieldOffset(12)>] val mutable waterLevel : single
     [<FieldOffset(16)>] val mutable ambientColor : Vector3
     [<FieldOffset(28)>] val mutable ambientBrightness : single
     [<FieldOffset(32)>] val mutable lightDownward : Vector3 // light from global lights, weighted by how directly it heads down
-    [<FieldOffset(44)>] val mutable reach : single // how far above sea level waves and washes may displace the water
+    [<FieldOffset(44)>] val mutable reach : single // how far above water level waves and washes may displace the water
     [<FieldOffset(48)>] val mutable waveSettings : Vector4 // wave angle, height, choppiness, and phase
     [<FieldOffset(64)>] val mutable shoreBounds : Vector4
 
@@ -7762,7 +7762,7 @@ module PhysicallyBased =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (scattering : Color)
-        (seaLevel : single)
+        (waterLevel : single)
         (ambientColor : Color)
         (ambientBrightness : single)
         (lightDownward : Vector3)
@@ -7806,7 +7806,7 @@ module PhysicallyBased =
                 let underwater =
                     UnderwaterStruct
                         (scattering = scattering.V3,
-                         seaLevel = seaLevel,
+                         waterLevel = waterLevel,
                          ambientColor = ambientColor.V3,
                          ambientBrightness = ambientBrightness,
                          lightDownward = lightDownward,

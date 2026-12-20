@@ -6031,7 +6031,7 @@ module WaterFacetExtensions =
         member this.SetWaterShoreMapOpt (value : WaterShoreMap option) world = this.Set (nameof this.WaterShoreMapOpt) value world
         member this.WaterShoreMapOpt = lens (nameof this.WaterShoreMapOpt) this this.GetWaterShoreMapOpt this.SetWaterShoreMapOpt
 
-/// Augments an entity with a body of water whose surface follows the eye out to the horizon. Its height is the sea
+/// Augments an entity with a body of water whose surface follows the eye out to the horizon. Its height is the water
 /// level, its waves travel and steepen with the wind, and its shallows, shoreline, and foam are measured from the depth
 /// of the water above the terrain that it surrounds.
 type WaterFacet () =
@@ -6091,7 +6091,7 @@ type WaterFacet () =
     // terrain's height at each texel's center
     static let tryCreateShoreMap (entity : Entity) (terrain : Entity) world =
         let terrainBounds = terrain.GetBounds world
-        let seaLevel = (entity.GetPosition world).Y
+        let waterLevel = (entity.GetPosition world).Y
         match HeightMap.tryGetMetadata Metadata.tryGetFilePath terrainBounds v2One (terrain.GetHeightMap world) with
         | ValueSome heightMapMetadata when heightMapMetadata.Resolution.X > 1 && heightMapMetadata.Resolution.Y > 1 ->
 
@@ -6116,7 +6116,7 @@ type WaterFacet () =
                 Array.init (resolution.X * resolution.Y) (fun i ->
                     let u = (single (i % resolution.X) + 0.5f) / single resolution.X
                     let v = (single (i / resolution.X) + 0.5f) / single resolution.Y
-                    seaLevel - sampleHeight u v)
+                    waterLevel - sampleHeight u v)
 
             // measure distances out from shore, capped where shore maps stop measuring them
             let cellSize = v2 (terrainBounds.Size.X / single resolution.X) (terrainBounds.Size.Z / single resolution.Y)
@@ -6212,7 +6212,7 @@ type WaterFacet () =
             World.enqueueRenderMessage3d
                 (RenderWater
                     { WaterId = entity.GetId world
-                      SeaLevel = (entity.GetPosition world).Y
+                      WaterLevel = (entity.GetPosition world).Y
                       WaveDirection = if waveDirection.MagnitudeSquared > 0.0f then waveDirection.Normalized else v2 1.0f 0.0f
                       WaveHeight = max (entity.GetWaveHeight world) 0.0f
                       WaveChoppiness = Math.Clamp (entity.GetWaveChoppiness world, 0.0f, 1.0f)

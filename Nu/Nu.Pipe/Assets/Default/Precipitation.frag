@@ -27,11 +27,14 @@ struct PrecipitationStruct
     float lightScalar; // the portion of a light that precipitation scatters
     float ceilingBegin;
     float ceilingEnd;
+    float waterLevel; // beneath which the water the eye is near hides precipitation
+    float padding4;
+    float padding5;
+    float padding6;
     mat4 obstructionMatrix;
     float obstructionDepth;
     int obstructionEnabled;
     int precipitationType; // 0 for rain, 1 for snow
-    float seaLevel; // beneath which the water the eye is near hides precipitation
 };
 
 layout(set = 0, binding = 1) uniform PrecipitationUniform { PrecipitationStruct precipitation; };
