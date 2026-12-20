@@ -6,6 +6,8 @@
 // follow from their frequencies by the dispersion of deep water, and they shrink where the shore map finds the water
 // shallow and fade with distance as the grid grows too coarse to carry them. Near shore, washes roll in, run up the
 // beach, and slide back a whole number of times per wave cycle, arriving out of step along the shore.
+// NOTE: PhysicallyBasedDeferredUnderwater.frag finds the water's surface as this shader displaces it, so the waves and
+// washes here, from their constants to the displacement summed in main, must match it.
 
 const float PI = 3.141592654;
 const float TAU = 6.28318530718;
@@ -24,7 +26,7 @@ const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore m
 const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the seabed's slope is found
 const float SHORE_DISTANCE_MAX = 256.0; // distance from shore assumed far out (Constants.Water.ShoreDistanceMax)
 
-// washes, which the fragment shader shares, so these must match it
+// washes, which the fragment shader and PhysicallyBasedDeferredUnderwater.frag share, so these must match them
 const float SWASH_COUNT = 32.0; // times the water washes up the beach per wave cycle
 const float SWASH_RISE = 0.55; // fraction of each wash over which its bore rises from offshore to its peak up the beach
 const float SWASH_LEAD = 0.125; // fraction of a wash before each bore rises over which its foam forms offshore
@@ -48,6 +50,7 @@ const float SWASH_TONGUE_STAGGER = 0.08; // fraction of a wash by which its tong
 const float SWASH_TONGUE_SIZE = 6.0; // size in meters of the tongues that washes arrive in
 const float SWASH_TONGUE_PERIOD = 4096.0; // tongues after which the pattern of tongues repeats
 
+// waves, which PhysicallyBasedDeferredUnderwater.frag shares, so these must match it
 const float WAVE_LENGTH_RATIOS[WAVES_COUNT] = float[WAVES_COUNT](1.0, 0.71, 0.53, 0.37, 0.27, 0.19, 0.14, 0.1);
 const float WAVE_TURNS[WAVES_COUNT] = float[WAVES_COUNT](0.0, 0.62, -0.48, 0.91, -0.83, 0.27, -0.66, 0.44);
 const float WAVE_PHASES[WAVES_COUNT] = float[WAVES_COUNT](0.0, 2.3, 4.1, 1.2, 5.6, 3.3, 0.7, 4.9);
@@ -104,7 +107,8 @@ layout(location = 8) flat out vec4 userDefinedSettingsOut[2];
 layout(location = 10) flat out vec4 waterSettingsOut[2];
 layout(location = 12) out float crestOut;
 
-// hash a point to a pseudo-random value in [0, 1) (must match the fragment shader, whose washes share it)
+// hash a point to a pseudo-random value in [0, 1) (must match the fragment shader and
+// PhysicallyBasedDeferredUnderwater.frag, whose washes share it)
 float hash(vec2 p)
 {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -113,7 +117,7 @@ float hash(vec2 p)
 }
 
 // smooth value noise in [0, 1) that repeats along x after a period of whole cells (must match the fragment
-// shader, whose washes share it)
+// shader and PhysicallyBasedDeferredUnderwater.frag, whose washes share it)
 float noise(vec2 p, float period)
 {
     vec2 i = floor(p);
@@ -139,9 +143,19 @@ vec2 sampleShore(vec2 positionHorizontal, vec4 shoreBounds)
     return textureLod(sampler2D(sharedImage0Texture, materialClampToEdge), shoreTexCoords, 0.0).rg;
 }
 
+// sample the shore map's depth at a horizontal position clamped into the map, so that the seabed's slope found
+// near the map's edge doesn't take the deep water assumed beyond it for a drop in the seabed
+// (must match PhysicallyBasedForwardWater.frag and PhysicallyBasedDeferredUnderwater.frag)
+float sampleShoreDepthClamped(vec2 positionHorizontal, vec4 shoreBounds)
+{
+    if (shoreBounds.z <= 0.0 || shoreBounds.w <= 0.0) return SHORE_DEPTH_DEEP;
+    vec2 shoreTexCoords = (positionHorizontal - shoreBounds.xy) / shoreBounds.zw;
+    return textureLod(sampler2D(sharedImage0Texture, materialClampToEdge), clamp(shoreTexCoords, vec2(0.0), vec2(1.0)), 0.0).r;
+}
+
 // find how far through its wash the water is at a horizontal position, washes arriving out of step along shore and
 // their fronts arriving in tongues that run furthest up the beach where they arrive first
-// (must match PhysicallyBasedForwardWater.frag)
+// (must match PhysicallyBasedForwardWater.frag and PhysicallyBasedDeferredUnderwater.frag)
 float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 {
     vec2 tongueCoords = positionHorizontal / SWASH_TONGUE_SIZE;
@@ -163,7 +177,7 @@ float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 // offshore, fading as it nears its peak. Its foam rides its front, trailing behind it, then rides the water's edge
 // as it slides back, thinning as it goes, the two foams sharing one shape so that one hands over to the other
 // unseen. Returns the level, the foam left by the water sliding back, the bore's foam, and the distance behind the
-// bore's front (must match the fragment shader)
+// bore's front (must match the fragment shader and PhysicallyBasedDeferredUnderwater.frag)
 vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
 {
     // find the depth that fronts are placed by - the seabed's depth plus a slight slope out from shore so that fronts
@@ -250,7 +264,8 @@ void main()
     float weightsTotal = 0.0;
     for (int i = 0; i < WAVES_COUNT; ++i) weightsTotal += WAVE_LENGTH_RATIOS[i];
 
-    // sum the waves' displacements and normals, along with how near their crests come to folding over
+    // sum the waves' displacements and normals, along with how near their crests come to folding over (the
+    // displacements must match PhysicallyBasedDeferredUnderwater.frag)
     vec3 displacement = vec3(0.0);
     vec3 normalSum = vec3(0.0, 1.0, 0.0);
     float crest = 0.0;
@@ -292,10 +307,10 @@ void main()
     float swashProgress = computeSwashProgress(positionHorizontal, waterSettings[0].w);
     float shoreSlope =
         length(vec2(
-            sampleShore(positionHorizontal + vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds).r -
-            sampleShore(positionHorizontal - vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds).r,
-            sampleShore(positionHorizontal + vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds).r -
-            sampleShore(positionHorizontal - vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds).r)) /
+            sampleShoreDepthClamped(positionHorizontal + vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds) -
+            sampleShoreDepthClamped(positionHorizontal - vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds),
+            sampleShoreDepthClamped(positionHorizontal + vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds) -
+            sampleShoreDepthClamped(positionHorizontal - vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds))) /
         (2.0 * SHORE_SLOPE_SPAN);
     float swash =
         computeSwash(shoreDistance, depth, shoreSlope, swashProgress, waveHeight).x * swashHeight *

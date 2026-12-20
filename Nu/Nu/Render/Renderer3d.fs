@@ -5341,6 +5341,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 if within min nodeSize reach then selectNode levelMax min
         patches
 
+    /// How far above its sea level a water's waves and washes may displace it.
+    static member private getWaterReach (water : RenderWater) =
+        Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max water.WaveHeight 0.0f
+
     static member private renderPhysicallyBasedWater
         (eyeCenter : Vector3) (frustum : Frustum) (water : RenderWater)
         irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
@@ -5353,6 +5357,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match water.ShoreMapOpt with
             | Some shoreMap -> ({ material with SharedImage0Texture = VulkanRenderer3d.getWaterShoreTexture shoreMap renderer }, shoreMap.Bounds)
             | None -> (material, box2Zero)
+
+        // draw both of the water's sides when the eye may be beneath its waves so that it's seen from below
+        let material = if eyeCenter.Y < water.SeaLevel + VulkanRenderer3d.getWaterReach water then { material with CullMode = CullNone } else material
 
         // select the visible patches of the water's grid around the eye
         let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.SeaLevel water.WaveHeight frustum
@@ -7581,8 +7588,20 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depthTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite compositionTexture renderer.VulkanContext.RenderCommandBuffer
 
-        // deferred render composition quad to composition attachment
-        let fogEnabled = if renderer.LightingConfig.FogEnabled then 1 else 0
+        // find the water whose waves the eye may be beneath when rendering from the eye, the lowest should there be
+        // several
+        let underwaterOpt =
+            if topLevelRender then
+                renderTasks.Waters
+                |> Seq.filter (fun water -> eyeCenter.Y < water.SeaLevel + VulkanRenderer3d.getWaterReach water)
+                |> Seq.sortBy (fun water -> water.SeaLevel)
+                |> Seq.tryHead
+            else None
+
+        // deferred render composition quad to composition attachment, without the air's distance fog while the eye is
+        // beneath sea level
+        let underSeaLevel = match underwaterOpt with Some water -> eyeCenter.Y < water.SeaLevel | None -> false
+        let fogEnabled = if renderer.LightingConfig.FogEnabled && not underSeaLevel then 1 else 0
         let fogType = renderer.LightingConfig.FogType.Enumerate
         let fogObstructionOpt = if renderer.LightingConfig.FogObstructing then renderer.ObstructionOpt else ValueNone
         PhysicallyBased.drawPhysicallyBasedDeferredCompositionSurface
@@ -7674,7 +7693,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Weather.drawPrecipitation
                     eyeCenter view geometryProjection
                     precipitation.Wind precipitation.WindOffset precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
-                    precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.SkyLight precipitation.CeilingOpt renderer.LightingConfig.LightCutoffMargin
+                    precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.SkyLight precipitation.CeilingOpt
+                    (match underwaterOpt with Some water -> water.SeaLevel | None -> Single.NegativeInfinity) renderer.LightingConfig.LightCutoffMargin
                     lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
                     renderer.ShadowMatricesFlipped renderer.ObstructionOpt renderer.ObstructionColorTexture shadowTextureArray shadowMapArray renderer.UnfilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.QuadGeometry renderer.PrecipitationPipeline renderer.VulkanContext
@@ -7738,6 +7758,46 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depthTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
+        VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // apply the water the eye is beneath over the scene
+        VulkanRenderer3d.beginTiming "Underwater" topLevelRender renderer
+        match underwaterOpt with
+        | Some water ->
+
+            // compute the light from global lights entering the water, weighted by how directly it heads down
+            let mutable lightDownward = v3Zero
+            for light in renderTasks.Lights do
+                if light.SortableLightType = 2 || light.SortableLightType = 3 then
+                    let downward = max -light.SortableLightDirection.Y 0.0f
+                    lightDownward <- lightDownward + light.SortableLightColor.V3 * light.SortableLightBrightness * downward
+
+            // find the water's shore map, by which its waves shoal and wash up the beach
+            let (shoreTexture, shoreBounds) =
+                match water.ShoreMapOpt with
+                | Some shoreMap -> (VulkanRenderer3d.getWaterShoreTexture shoreMap renderer, shoreMap.Bounds)
+                | None -> (renderer.PhysicallyBasedMaterial.SharedImage0Texture, box2Zero)
+
+            // render the scene beneath the water to color full filter 0 texture
+            let colorFull0Texture = renderer.PhysicallyBasedAttachments.ColorFull0Attachment
+            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
+            PhysicallyBased.drawPhysicallyBasedDeferredUnderwaterSurface
+                eyeCenter view geometryProjection water.MaterialProperties.Albedo water.SeaLevel lightAmbientColor lightAmbientBrightness lightDownward
+                (VulkanRenderer3d.getWaterReach water) (atan2 water.WaveDirection.Y water.WaveDirection.X) water.WaveHeight water.WaveChoppiness water.WavePhase shoreBounds
+                depthTexture compositionTexture lightMapFallback.IrradianceMap shoreTexture renderer.UnfilteredSampler renderer.FilteredSampler colorFull0Texture geometryResolution
+                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredUnderwaterPipeline renderer.VulkanContext
+            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
+
+            // blit color full filter 0 texture to composition texture
+            Texture.recordTransitionLayout ColorAttachmentRead TransferSrc colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
+            Texture.recordTransitionLayout ColorAttachmentRead TransferDst compositionTexture renderer.VulkanContext.RenderCommandBuffer
+            let bounds = VkRect2D (0, 0, uint geometryResolution.X, uint geometryResolution.Y)
+            let mutable region = Hl.makeBlit false 0 0 0 0 bounds bounds
+            DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, compositionTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
+            Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
+            Texture.recordTransitionLayout TransferDst ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
+
+        | None -> ()
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // apply bloom filter when desired

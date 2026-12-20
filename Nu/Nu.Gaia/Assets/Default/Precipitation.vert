@@ -68,6 +68,7 @@ struct PrecipitationStruct
     float obstructionDepth;
     int obstructionEnabled;
     int precipitationType; // 0 for rain, 1 for snow
+    float seaLevel; // beneath which the water the eye is near hides precipitation
 };
 
 struct Light3dStruct
@@ -206,6 +207,7 @@ void main()
     float distance = length(fromEye);
     fade = smoothstep(volume * 0.5, volume * 0.35, length(offset)) * smoothstep(0.0, NEAR_FADE, distance);
     fade *= 1.0 - smoothstep(precipitation.ceilingBegin, precipitation.ceilingEnd, center.y); // forms within the clouds
+    if (center.y < precipitation.seaLevel) fade = 0.0; // hidden beneath the water
     if (precipitation.obstructionEnabled != 0)
     {
         vec4 obstructionClip = precipitation.obstructionMatrix * vec4(center, 1.0);

@@ -743,6 +743,7 @@ module Paths =
     let [<Literal>] PhysicallyBasedDeferredColoringShaderFilePath = "Assets/Default/PhysicallyBasedDeferredColoring"
     let [<Literal>] PhysicallyBasedDeferredCompositionShaderFilePath = "Assets/Default/PhysicallyBasedDeferredComposition"
     let [<Literal>] PhysicallyBasedDeferredAtmosphereShaderFilePath = "Assets/Default/PhysicallyBasedDeferredAtmosphere"
+    let [<Literal>] PhysicallyBasedDeferredUnderwaterShaderFilePath = "Assets/Default/PhysicallyBasedDeferredUnderwater"
     let [<Literal>] PhysicallyBasedForwardStaticShaderFilePath = "Assets/Default/PhysicallyBasedForwardStatic"
     let [<Literal>] PhysicallyBasedForwardAnimatedShaderFilePath = "Assets/Default/PhysicallyBasedForwardAnimated"
     let [<Literal>] PhysicallyBasedForwardWaterShaderFilePath = "Assets/Default/PhysicallyBasedForwardWater"

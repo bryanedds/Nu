@@ -31,6 +31,7 @@ struct PrecipitationStruct
     float obstructionDepth;
     int obstructionEnabled;
     int precipitationType; // 0 for rain, 1 for snow
+    float seaLevel; // beneath which the water the eye is near hides precipitation
 };
 
 layout(set = 0, binding = 1) uniform PrecipitationUniform { PrecipitationStruct precipitation; };

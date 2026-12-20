@@ -27,7 +27,7 @@ const float SAA_THRESHOLD = 0.1; // TODO: consider exposing as lighting config p
 const float SSVF_DIRECTIONAL_SCALAR = 0.01;
 const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
 
-// washes, which the vertex shader shares, so these must match it
+// washes, which the vertex shader and PhysicallyBasedDeferredUnderwater.frag share, so these must match them
 const float SWASH_COUNT = 32.0; // times the water washes up the beach per wave cycle
 const float SWASH_RISE = 0.55; // fraction of each wash over which its bore rises from offshore to its peak up the beach
 const float SWASH_LEAD = 0.125; // fraction of a wash before each bore rises over which its foam forms offshore
@@ -53,6 +53,7 @@ const float SWASH_TONGUE_PERIOD = 4096.0; // tongues after which the pattern of 
 
 const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the seabed's slope is found
 const float SHORE_DISTANCE_MAX = 256.0; // distance from shore assumed far out (Constants.Water.ShoreDistanceMax)
+// absorption, which PhysicallyBasedDeferredUnderwater.frag shares, so it must match it
 const vec3 ABSORPTION = vec3(0.45, 0.06, 0.03); // fraction of red, green, and blue light absorbed per meter of water
 const float SCENE_DISTANCE_MAX = 10000.0; // distance through water to the scene assumed where there's nothing behind it
 const float REFRACTION_DISTORTION = 4.0; // how far ripples offset where the scene behind the water is sampled
@@ -65,6 +66,10 @@ const float RIPPLE_TURN_COS = 0.825336; // cosine of the angle the smaller rippl
 const float RIPPLE_TURN_SIN = 0.564642; // sine of the angle the smaller ripples turn from the wave direction
 const float RIPPLE_STRENGTH_CALM = 0.35; // slope of ripples on unchoppy water
 const float RIPPLE_STRENGTH_CHOPPY = 1.0; // slope of ripples on the choppiest water
+const float RIPPLE_SLOPE_VARIANCE = 0.056; // variance of the slopes in the ripples' normal map (as WaterNormal's)
+const float RIPPLE_FADE_LOD_START = 4.0; // mip level of the ripples' normal map at which they begin fading flat
+const float RIPPLE_FADE_LOD_END = 6.0; // mip level of the ripples' normal map at which they are faded flat
+const float RIPPLE_ANISOTROPY_MAX = 16.0; // anisotropy the ripples' fade assumes the sampler resolves
 const float FOAM_ALBEDO = 0.85;
 const float FOAM_ROUGHNESS = 0.7;
 const float FOAM_OPACITY = 0.9; // how much the thickest foam covers the water beneath it
@@ -940,7 +945,8 @@ vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light)
     return result * light.color * light.brightness;
 }
 
-// hash a point to a pseudo-random value in [0, 1) (must match the vertex shader, whose washes share it)
+// hash a point to a pseudo-random value in [0, 1) (must match the vertex shader and
+// PhysicallyBasedDeferredUnderwater.frag, whose washes share it)
 float hash(vec2 p)
 {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -949,7 +955,7 @@ float hash(vec2 p)
 }
 
 // smooth value noise in [0, 1) that repeats along x after a period of whole cells (must match the vertex
-// shader, whose washes share it)
+// shader and PhysicallyBasedDeferredUnderwater.frag, whose washes share it)
 float noise(vec2 p, float period)
 {
     vec2 i = floor(p);
@@ -975,9 +981,19 @@ vec2 sampleShore(vec2 positionHorizontal, vec4 shoreBounds)
     return texture(sampler2D(sharedImage0Texture, materialClampToEdge), shoreTexCoords).rg;
 }
 
+// sample the shore map's depth at a horizontal position clamped into the map, so that the seabed's slope found
+// near the map's edge doesn't take the deep water assumed beyond it for a drop in the seabed
+// (must match PhysicallyBasedForwardWater.vert and PhysicallyBasedDeferredUnderwater.frag)
+float sampleShoreDepthClamped(vec2 positionHorizontal, vec4 shoreBounds)
+{
+    if (shoreBounds.z <= 0.0 || shoreBounds.w <= 0.0) return SHORE_DEPTH_DEEP;
+    vec2 shoreTexCoords = (positionHorizontal - shoreBounds.xy) / shoreBounds.zw;
+    return texture(sampler2D(sharedImage0Texture, materialClampToEdge), clamp(shoreTexCoords, vec2(0.0), vec2(1.0))).r;
+}
+
 // find how far through its wash the water is at a horizontal position, washes arriving out of step along shore and
 // their fronts arriving in tongues that run furthest up the beach where they arrive first
-// (must match PhysicallyBasedForwardWater.vert)
+// (must match PhysicallyBasedForwardWater.vert and PhysicallyBasedDeferredUnderwater.frag)
 float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 {
     vec2 tongueCoords = positionHorizontal / SWASH_TONGUE_SIZE;
@@ -999,7 +1015,7 @@ float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 // offshore, fading as it nears its peak. Its foam rides its front, trailing behind it, then rides the water's edge
 // as it slides back, thinning as it goes, the two foams sharing one shape so that one hands over to the other
 // unseen. Returns the level, the foam left by the water sliding back, the bore's foam, and the distance behind the
-// bore's front (must match the vertex shader)
+// bore's front (must match the vertex shader and PhysicallyBasedDeferredUnderwater.frag)
 vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
 {
     // find the depth that fronts are placed by - the seabed's depth plus a slight slope out from shore so that fronts
@@ -1052,6 +1068,17 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
     return vec4(level * shallows + step, slideFoam, boreFoam, behindDistance);
 }
 
+float computeRippleVisibility(vec2 rippleTexCoords, vec2 rippleTexSize)
+{
+    // find the mip level that the sampler resolves the ripples at, up to its anisotropy, then fade by it
+    float footprintX = length(dFdx(rippleTexCoords) * rippleTexSize);
+    float footprintY = length(dFdy(rippleTexCoords) * rippleTexSize);
+    float footprintMin = min(footprintX, footprintY);
+    float footprintMax = max(footprintX, footprintY);
+    float lod = log2(max(max(footprintMin, footprintMax / RIPPLE_ANISOTROPY_MAX), 1.0e-6));
+    return 1.0 - smoothstep(RIPPLE_FADE_LOD_START, RIPPLE_FADE_LOD_END, lod);
+}
+
 void main()
 {
     // extract wave settings
@@ -1082,11 +1109,22 @@ void main()
     vec2 rippleTexCoords1 = mat2(RIPPLE_TURN_COS, RIPPLE_TURN_SIN, -RIPPLE_TURN_SIN, RIPPLE_TURN_COS) * waveCoords;
     rippleTexCoords1 = rippleTexCoords1 / RIPPLE_SIZE_1 + vec2(RIPPLE_SCROLLS_1 * wavePhase, 0.0);
 
+    // compute how visible each layer of ripples is, fading it flat as its tile shrinks to a few pixels on screen so
+    // that it neither shows its tiling nor shimmers in moire, its lost slopes instead becoming roughness
+    vec2 rippleTexSize = vec2(textureSize(sampler2D(normalTexture, materialRepeatSampler), 0));
+    float rippleVisibility0 = computeRippleVisibility(rippleTexCoords0, rippleTexSize);
+    float rippleVisibility1 = computeRippleVisibility(rippleTexCoords1, rippleTexSize);
+
     // compute n, t, b in world space, blending the ripples, which grow stronger with choppiness
     vec3 ripple0 = decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), rippleTexCoords0).xy);
     vec3 ripple1 = decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), rippleTexCoords1).xy);
     float rippleStrength = mix(RIPPLE_STRENGTH_CALM, RIPPLE_STRENGTH_CHOPPY, waveChoppiness);
-    vec3 ripple = normalize(vec3((ripple0.xy + ripple1.xy) * rippleStrength, ripple0.z * ripple1.z));
+    vec3 ripple =
+        normalize(vec3(
+            (ripple0.xy * rippleVisibility0 + ripple1.xy * rippleVisibility1) * rippleStrength,
+            mix(1.0, ripple0.z, rippleVisibility0) * mix(1.0, ripple1.z, rippleVisibility1)));
+    float rippleVariance =
+        RIPPLE_SLOPE_VARIANCE * rippleStrength * rippleStrength * (2.0 - rippleVisibility0 - rippleVisibility1);
     vec3 n = normalize(toWorld * ripple);
     vec3 t = normalize(tangent - n * dot(tangent, n));
     vec3 b = normalize(cross(n, t));
@@ -1113,10 +1151,10 @@ void main()
     // about this point to measure how far behind each bore's front it is
     float shoreSlope =
         length(vec2(
-            sampleShore(position.xz + vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds).r -
-            sampleShore(position.xz - vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds).r,
-            sampleShore(position.xz + vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds).r -
-            sampleShore(position.xz - vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds).r)) /
+            sampleShoreDepthClamped(position.xz + vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds) -
+            sampleShoreDepthClamped(position.xz - vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds),
+            sampleShoreDepthClamped(position.xz + vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds) -
+            sampleShoreDepthClamped(position.xz - vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds))) /
         (2.0 * SHORE_SLOPE_SPAN);
     float swashProgress = computeSwashProgress(position.xz, wavePhase);
     vec4 swash = computeSwash(shoreDistance, shoreDepth, shoreSlope, swashProgress, waveHeight);
@@ -1141,7 +1179,9 @@ void main()
     float variance = SAA_VARIANCE * (dot(du, du) + dot(dv, dv));
     float roughnessKernal = min(2.0 * variance, SAA_THRESHOLD);
     float roughnessPerceptual = roughness * roughness;
-    float roughnessPerceptualSquared = clamp(roughnessPerceptual * roughnessPerceptual + roughnessKernal, 0.0, 1.0);
+    float roughnessRipples = 2.0 * rippleVariance;
+    float roughnessPerceptualSquared =
+        clamp(roughnessPerceptual * roughnessPerceptual + roughnessKernal + roughnessRipples, 0.0, 1.0);
     roughness = sqrt(sqrt(roughnessPerceptualSquared));
 
     // compute remaining material properties
@@ -1155,6 +1195,7 @@ void main()
 
     // accumulate light and fog
     vec3 v = normalize(eye.center - position.xyz);
+    vec3 nUp = gl_FrontFacing ? n : -n; // the surface's normal facing the sky, by which it gathers light from above
     float nDotV = saturate(dot(n, v));
     float f0Root = (1.0 - refractiveIndex) / (1.0 + refractiveIndex);
     vec3 f0 = vec3(f0Root * f0Root); // reflectance when facing the surface, following from its refractive index
@@ -1339,7 +1380,7 @@ void main()
     {
         ambientColor = lighting.lightAmbientColor;
         ambientBrightness = lighting.lightAmbientBrightness;
-        irradiance = computeIrradiance(irradianceMap, n);
+        irradiance = computeIrradiance(irradianceMap, nUp);
         vec3 r = reflect(-v, n);
         environmentFilter = textureLod(samplerCube(environmentFilterMap, filteredSampler), r, roughness * REFLECTION_LOD_MAX).rgb;
     }
@@ -1361,8 +1402,8 @@ void main()
         ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), ratio));
 
         // compute blended irradiance
-        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], n);
-        vec3 irradiance2 = computeIrradiance(irradianceMap, n);
+        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], nUp);
+        vec3 irradiance2 = computeIrradiance(irradianceMap, nUp);
         irradiance = mix(irradiance1, irradiance2, ratio);
 
         // compute blended environment filter
@@ -1388,8 +1429,8 @@ void main()
         ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), ratio));
 
         // compute blended irradiance
-        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], n);
-        vec3 irradiance2 = computeIrradiance(irradianceMaps[lm2], n);
+        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], nUp);
+        vec3 irradiance2 = computeIrradiance(irradianceMaps[lm2], nUp);
         irradiance = mix(irradiance1, irradiance2, ratio);
 
         // compute blended environment filter
@@ -1421,24 +1462,58 @@ void main()
     }
     vec3 scene = texture(sampler2D(colorTexture, filteredSampler), sceneTexCoords).rgb;
 
-    // compute light that passes through the water, the scene behind it fading by absorption along the way into what
-    // scatters within it
-    vec3 transmittance = exp(-ABSORPTION * sceneDistance);
+    // compute the light scattered within the water
     vec3 scattered = lightAccumScattered + scattering * irradiance * ambientDiffuse;
-    vec3 transmitted = scene * transmittance + scattered * (1.0 - transmittance);
-
-    // compute diffuse term, foam covering the light that passes through the water
-    vec3 f = fresnelSchlickRoughness(nDotV, f0, roughness);
-    vec3 kD = 1.0 - f;
-    vec3 diffuseFoam = lightAccumDiffuse + kD * irradiance * foamAlbedo * ambientDiffuse;
-    vec3 diffuse = mix(kD * transmitted, diffuseFoam, foam);
-
-    // compute specular term
-    vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
-    vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
 
     // compute color composition
-    vec3 color = diffuse + lightAccumSpecular * specularScalar + specular + fogAccum;
+    vec3 color;
+    if (gl_FrontFacing)
+    {
+        // compute light that passes through the water, the scene behind it fading by absorption along the way into
+        // what scatters within it
+        vec3 transmittance = exp(-ABSORPTION * sceneDistance);
+        vec3 transmitted = scene * transmittance + scattered * (1.0 - transmittance);
+
+        // compute diffuse term, foam covering the light that passes through the water
+        vec3 f = fresnelSchlickRoughness(nDotV, f0, roughness);
+        vec3 kD = 1.0 - f;
+        vec3 diffuseFoam = lightAccumDiffuse + kD * irradiance * foamAlbedo * ambientDiffuse;
+        vec3 diffuse = mix(kD * transmitted, diffuseFoam, foam);
+
+        // compute specular term
+        vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
+        vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
+
+        // compose
+        color = diffuse + lightAccumSpecular * specularScalar + specular + fogAccum;
+    }
+    else
+    {
+        // seen from beneath, light from above passes through the surface within snell's window, beyond which the
+        // surface reflects all of the water back, the light scattered within the water standing in for that reflection
+        // since what lies beneath isn't known here
+        vec3 f = vec3(1.0);
+        vec3 above = vec3(0.0);
+        float sinTransmittedSquared = (1.0 - nDotV * nDotV) / (refractiveIndex * refractiveIndex);
+        if (sinTransmittedSquared < 1.0)
+        {
+            // compute reflectance from the angle at which light passes out of the water, and what lies above along
+            // it, the sky where nothing was rendered, as the environment map holds it rather than scaled by ambient
+            // light as reflections of it are
+            float cosTransmitted = sqrt(1.0 - sinTransmittedSquared);
+            f = fresnelSchlickRoughness(cosTransmitted, f0, roughness);
+            if (sceneDepth == 0.0)
+            {
+                vec3 refracted = refract(-v, n, 1.0 / refractiveIndex);
+                above = textureLod(samplerCube(environmentFilterMap, filteredSampler), refracted, roughness * REFLECTION_LOD_MAX).rgb;
+            }
+            else above = scene;
+        }
+
+        // compose, foam covering the surface
+        vec3 diffuseFoam = lightAccumDiffuse + irradiance * foamAlbedo * ambientDiffuse;
+        color = mix(above * (1.0 - f) + scattered * f, diffuseFoam, foam) + fogAccum;
+    }
 
     // compute and apply distance fog when enabled
     if (lighting.fogEnabled == 1)
