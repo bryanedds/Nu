@@ -367,7 +367,7 @@ Size=288,509
 Collapsed=0
 DockId=0x00000009,2
 
-[Window][Gpu Timings]
+[Window][Render Timing]
 Pos=0,56
 Size=288,509
 Collapsed=0
@@ -3388,13 +3388,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
          "  Render messages: " + String.Format ("{0:f3}", timers.RenderMessagesTimer.Elapsed.TotalMilliseconds)
          "  ImGui: " + String.Format ("{0:f3}", timers.ImGuiTime.TotalMilliseconds)
          "  Main thread: " + String.Format ("{0:f3}", timers.MainThreadTime.TotalMilliseconds)
-         match Vulkan.Hl.getGpuTimings () with
-         | [||] -> "Last frame gpu milliseconds: unavailable (measured only when RenderDebug is enabled)"
-         | gpuTimings ->
-            "Last frame gpu milliseconds:\n" +
-            (gpuTimings
-             |> Array.map (fun gpuTiming ->
-                String (' ', 2 + gpuTiming.Depth * 2) + gpuTiming.Name + ": " + String.Format ("{0:f3}", gpuTiming.Milliseconds))
+         match Vulkan.Hl.getRenderTimings () with
+         | [||] -> "Last frame render timing milliseconds: unavailable (measured only when RenderTiming is enabled)"
+         | renderTimings ->
+            "Last frame render timing milliseconds:\n" +
+            (renderTimings
+             |> Array.map (fun renderTiming ->
+                String (' ', 2 + renderTiming.Depth * 2) + renderTiming.Name + ": " + String.Format ("{0:f3}", renderTiming.Milliseconds))
              |> String.join "\n")]
         |> String.join "\n"
 
@@ -3545,7 +3545,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             getAssetMetadata args), false)
          (McpTool.make<McpArguments.ReadLog> "read_log" "Read Gaia's log since a cursor, getting a cursor to read on from." McpRead (fun args _ ->
             McpText (getLogSince (Option.defaultValue 0L args.Cursor) + "\n[Cursor: " + string LogCharactersTotal + "]")), false)
-         (McpTool.make<unit> "get_metrics" "Get the frame rate averaged over the last second and the draw counts and timings of single recent frames, as Gaia's Metrics and Gpu Timings windows show them. Calls sent together run in the same frame, so this reads frames from before any change sent with it, and repeated reads in one frame match. Draw counts trail the frame the call runs in by a frame or two and gpu timings by a few, so after a change, step several frames before reading, and compare readings taken in separate frames." McpRead (fun () world ->
+         (McpTool.make<unit> "get_metrics" "Get the frame rate averaged over the last second and the draw counts and timings of single recent frames, as Gaia's Metrics and Render Timing windows show them. Calls sent together run in the same frame, so this reads frames from before any change sent with it, and repeated reads in one frame match. Draw counts trail the frame the call runs in by a frame or two and render timings by a few, so after a change, step several frames before reading, and compare readings taken in separate frames." McpRead (fun () world ->
             McpText (getMetrics world)), false)
          (McpTool.make<McpArguments.CaptureViewport> "capture_viewport" "Capture the viewport, or the whole window, as a PNG image." McpRead (fun args world ->
             captureViewport args world), false)
@@ -6015,47 +6015,47 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | Some _ | None -> ()
         ImGui.End ()
 
-    let private imGuiGpuTimingsWindow () =
+    let private imGuiRenderTimingWindow () =
 
-        // gpu timings window
-        let windowName = "Gpu Timings"
+        // render timing window
+        let windowName = "Render Timing"
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
 
             // store focus
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
 
-            // gpu timings of the latest frame measured as a tree of regions, each expandable to the regions within it,
-            // the first levels starting expanded
-            match Vulkan.Hl.getGpuTimings () with
-            | [||] -> ImGui.TextWrapped "Gpu timings are measured only when RenderDebug is enabled."
-            | gpuTimings ->
-                if ImGui.BeginTable ("GpuTimings", 2, ImGuiTableFlags.RowBg ||| ImGuiTableFlags.SizingStretchProp) then
-                    ImGui.TableSetupColumn "Region"
+            // render timings of the latest frame measured as a tree, each expandable to the timings within it, the
+            // first levels starting expanded
+            match Vulkan.Hl.getRenderTimings () with
+            | [||] -> ImGui.TextWrapped "Render timings are measured only when RenderTiming is enabled."
+            | renderTimings ->
+                if ImGui.BeginTable ("RenderTiming", 2, ImGuiTableFlags.RowBg ||| ImGuiTableFlags.SizingStretchProp) then
+                    ImGui.TableSetupColumn "Timing"
                     ImGui.TableSetupColumn "Milliseconds"
                     ImGui.TableHeadersRow ()
                     let mutable index = 0
-                    while index < gpuTimings.Length do
-                        let gpuTiming = gpuTimings[index]
-                        let branch = index + 1 < gpuTimings.Length && gpuTimings[index + 1].Depth > gpuTiming.Depth
+                    while index < renderTimings.Length do
+                        let renderTiming = renderTimings[index]
+                        let branch = index + 1 < renderTimings.Length && renderTimings[index + 1].Depth > renderTiming.Depth
                         ImGui.TableNextRow ()
                         ImGui.TableNextColumn () |> ignore<bool>
                         let treeNodeFlags =
                             (if branch then ImGuiTreeNodeFlags.None else ImGuiTreeNodeFlags.Leaf ||| ImGuiTreeNodeFlags.NoTreePushOnOpen) |||
-                            (if gpuTiming.Depth < Constants.Gaia.GpuTimingsDepthExpanded then ImGuiTreeNodeFlags.DefaultOpen else ImGuiTreeNodeFlags.None) |||
+                            (if renderTiming.Depth < Constants.Gaia.RenderTimingDepthExpanded then ImGuiTreeNodeFlags.DefaultOpen else ImGuiTreeNodeFlags.None) |||
                             ImGuiTreeNodeFlags.SpanFullWidth
-                        let expanded = ImGui.TreeNodeEx (gpuTiming.Name, treeNodeFlags)
+                        let expanded = ImGui.TreeNodeEx (renderTiming.Name, treeNodeFlags)
                         ImGui.TableNextColumn () |> ignore<bool>
-                        ImGui.Text (String.Format ("{0:f3}", gpuTiming.Milliseconds))
+                        ImGui.Text (String.Format ("{0:f3}", renderTiming.Milliseconds))
                         index <- inc index
 
-                        // skip the regions within a collapsed region
+                        // skip the timings within a collapsed timing
                         if branch && not expanded then
-                            while index < gpuTimings.Length && gpuTimings[index].Depth > gpuTiming.Depth do
+                            while index < renderTimings.Length && renderTimings[index].Depth > renderTiming.Depth do
                                 index <- inc index
 
-                        // pop the tree nodes of the expanded regions that the next region isn't within
-                        let depthOpen = if branch && expanded then inc gpuTiming.Depth else gpuTiming.Depth
-                        let depthNext = if index < gpuTimings.Length then gpuTimings[index].Depth else 0
+                        // pop the tree nodes of the expanded timings that the next timing isn't within
+                        let depthOpen = if branch && expanded then inc renderTiming.Depth else renderTiming.Depth
+                        let depthNext = if index < renderTimings.Length then renderTimings[index].Depth else 0
                         for _ in depthNext .. dec depthOpen do ImGui.TreePop ()
                     ImGui.EndTable ()
         ImGui.End ()
@@ -7663,7 +7663,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         imGuiEventTracingWindow world
                         imGuiInteractiveWindow world
                         imGuiMetricsWindow world
-                        imGuiGpuTimingsWindow ()
+                        imGuiRenderTimingWindow ()
                         imGuiLogWindow world
                         imGuiMcpWindow world
                         imGuiChatWindow world

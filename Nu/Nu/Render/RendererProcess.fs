@@ -374,22 +374,22 @@ type RendererInline (windowProperties) =
                 VulkanContext.beginFrame resolveTexture.Image context
 
                 // render 3d
-                VulkanContext.beginRegion "Renderer 3d" context
+                VulkanContext.beginTiming "Renderer 3d" context
                 renderer3d.Render dateTime frustumInterior frustumExterior eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
-                VulkanContext.endRegion context
+                VulkanContext.endTiming context
 
                 // render 2d
-                VulkanContext.beginRegion "Renderer 2d" context
+                VulkanContext.beginTiming "Renderer 2d" context
                 renderer2d.Render eye2dCenter eye2dSize windowViewport resolveTexture
-                VulkanContext.endRegion context
+                VulkanContext.endTiming context
 
                 // capture frame without imgui when requested
                 if frameCaptureRequestOpt' = Some false then frameCaptureOpt <- Some (FrameCapture.capture resolveTexture context)
 
                 // render imgui
-                VulkanContext.beginRegion "Renderer ImGui" context
+                VulkanContext.beginTiming "Renderer ImGui" context
                 rendererImGui.Render windowViewport drawData resolveTexture
-                VulkanContext.endRegion context
+                VulkanContext.endTiming context
 
                 // capture frame with imgui when requested
                 if frameCaptureRequestOpt' = Some true then frameCaptureOpt <- Some (FrameCapture.capture resolveTexture context)
@@ -724,9 +724,8 @@ type RendererThread (windowProperties) =
                 VulkanContext.beginFrame resolveTexture.Image context
 
                 // render 3d, freeing allocated messaages after use
-                VulkanContext.beginRegion "Renderer 3d" context
+                VulkanContext.beginTiming "Renderer 3d" context
                 renderer3d.Render dateTime frustumInterior frustumExterior eye3dCenter eye3dRotation eye3dFieldOfView geometryViewport windowViewport resolveTexture renderGeometry
-                VulkanContext.endRegion context
                 luminance3dAdaptedOpt <- renderer3d.LuminanceAdaptedOpt
                 luminance3dOpt <- renderer3d.LuminanceOpt
                 freeBillboardMessages messages3d
@@ -734,21 +733,22 @@ type RendererThread (windowProperties) =
                 freeStaticModelSurfaceMessages messages3d
                 freeAnimatedModelMessages messages3d
                 freeAnimatedModelSurfaceMessages messages3d
+                VulkanContext.endTiming context
 
                 // render 2d, freeing allocated messaages after use
-                VulkanContext.beginRegion "Renderer 2d" context
+                VulkanContext.beginTiming "Renderer 2d" context
                 renderer2d.Render eye2dCenter eye2dSize windowViewport resolveTexture
-                VulkanContext.endRegion context
                 freeSpriteMessages messages2d
+                VulkanContext.endTiming context
 
                 // capture frame without imgui when requested
                 if frameCaptureRequestOpt' = Some false then frameCaptureOpt <- Some (FrameCapture.capture resolveTexture context)
 
                 // render imgui, freeing allocated messaages after use
-                VulkanContext.beginRegion "Renderer ImGui" context
+                VulkanContext.beginTiming "Renderer ImGui" context
                 rendererImGui.Render windowViewport drawData resolveTexture
-                VulkanContext.endRegion context
                 messagesImGui.Clear ()
+                VulkanContext.endTiming context
 
                 // capture frame with imgui when requested
                 if frameCaptureRequestOpt' = Some true then frameCaptureOpt <- Some (FrameCapture.capture resolveTexture context)

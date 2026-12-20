@@ -60,7 +60,7 @@ module Vulkan =
     let [<Literal>] RenderCommandBufferCountDefault = 32
     let [<Literal>] DescriptorSetCountDefault = 32
     let [<Literal>] SwapchainImageMax = 32 // NOTE: assuming this is a conservative maximum of the number of swapchain images available.
-    let [<Literal>] GpuTimeStampCountMax = 4096
+    let [<Literal>] RenderTimestampCountMax = 4096
 
 [<RequireQualifiedAccess>]
 module ImGui =
@@ -253,6 +253,7 @@ module Render =
     let [<Literal>] PipelineNameName = "PipelineName"
     let [<Literal>] NavShapeName = "NavShape"
     let [<Uniform>] mutable RenderDebug = match ConfigurationManager.AppSettings["RenderDebug"] with null -> false | value -> scvalue value
+    let [<Uniform>] mutable RenderTiming = match ConfigurationManager.AppSettings["RenderTiming"] with null -> false | value -> scvalue value
     let [<Uniform>] mutable RenderVsync = match ConfigurationManager.AppSettings["RenderVsync"] with null -> true | value -> scvalue value
     let [<Uniform>] mutable StubRenderer3d = match ConfigurationManager.AppSettings["StubRenderer3d"] with null -> false | value -> scvalue value
     let [<Uniform>] mutable NearPlaneDistanceInterior = match ConfigurationManager.AppSettings["NearPlaneDistanceInterior"] with null -> 0.125f | value -> scvalue value
