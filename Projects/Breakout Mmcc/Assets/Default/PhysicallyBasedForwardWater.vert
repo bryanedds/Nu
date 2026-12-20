@@ -22,6 +22,7 @@ const float WAVE_SHOALING = 0.5; // fraction of a wavelength of depth beneath wh
 const float GRID_LEVEL_RANGE = 96.0; // distance each grid level reaches in its cells (Constants.Water.GridLevelRange)
 const float GRID_MORPH_BEGIN = 0.85; // portion of a level's range where its vertices begin morphing onto the next's
 const float GRID_WAVE_CELLS_MIN = 4.0; // cells across a wavelength beneath which the grid can't carry a wave
+const float GRID_SWASH_STEP_CELLS_MIN = 2.0; // cells across a bore's step's front beneath which the grid can't carry it
 const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
 const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the bed's slope is found
 const float SHORE_DISTANCE_MAX = 256.0; // distance from shore assumed far out (Constants.Water.ShoreDistanceMax)
@@ -40,7 +41,8 @@ const float SWASH_TRAIL = 2.0; // distance out from shore over which washes fade
 const float SWASH_TRAIL_PER_HEIGHT = 3.0; // growth of the distance over which washes fade per meter of wave height
 const float SWASH_SHELF_SLOPE = 0.05; // slope added to the bed when placing bores, steadying them over shelves
 const float SWASH_STEP = 0.4; // height of the water raised behind each bore's front, as a fraction of its height
-const float SWASH_STEP_FRONT = 1.0; // distance behind each bore's front over which its raised water rises
+const float SWASH_STEP_FRONT = 1.0; // distance over which each bore's step rises, growing with wave height
+const float SWASH_STEP_FRONT_PER_HEIGHT = 3.0; // growth of the step's front per meter of wave height
 const float SWASH_FOAM_FRONT = 1.5; // distance over which each bore's foam rises at its front
 const float SWASH_FOAM_SPREAD = 2.0; // distance each bore's foam trails behind it, growing with wave height
 const float SWASH_FOAM_SPREAD_PER_HEIGHT = 3.0; // growth of how far each bore's foam trails per meter of wave height
@@ -176,8 +178,8 @@ float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 // through the water and up the beach alike. Each bore raises a step of water behind its front as it rolls in from
 // offshore, fading as it nears its peak. Its foam rides its front, trailing behind it, then rides the water's edge
 // as it slides back, thinning as it goes, the two foams sharing one shape so that one hands over to the other
-// unseen. Returns the level, the foam left by the water sliding back, the bore's foam, and the distance behind the
-// bore's front (must match the fragment shader and PhysicallyBasedDeferredUnderwater.frag)
+// unseen. Returns the level, the foam left by the water sliding back, the bore's foam, and the height of the
+// bore's step (must match the fragment shader and PhysicallyBasedDeferredUnderwater.frag)
 vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
 {
     // find the depth that fronts are placed by - the bed's depth plus a slight slope out from shore so that fronts
@@ -187,6 +189,7 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
     float height = SWASH_HEIGHT + waveHeight * SWASH_HEIGHT_PER_HEIGHT;
     float trail = SWASH_TRAIL + waveHeight * SWASH_TRAIL_PER_HEIGHT;
     float spread = SWASH_FOAM_SPREAD + waveHeight * SWASH_FOAM_SPREAD_PER_HEIGHT;
+    float stepFront = SWASH_STEP_FRONT + waveHeight * SWASH_STEP_FRONT_PER_HEIGHT;
     float shallows = exp(-shoreDistance / trail);
     float placingDepth = shoreDepth + shoreDistance * SWASH_SHELF_SLOPE;
     float placingSlope = max(shoreSlope + SWASH_SHELF_SLOPE, 0.01);
@@ -219,7 +222,7 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
         behindDistance = (placingDepth + bore * height) / placingSlope;
         step =
             SWASH_STEP * forming * (1.0 - smoothstep(0.7, 1.0, rise)) *
-            smoothstep(0.0, SWASH_STEP_FRONT, behindDistance) *
+            smoothstep(0.0, stepFront, behindDistance) *
             exp(-max(behindDistance, 0.0) / spread);
         boreFoam =
             appearing *
@@ -227,7 +230,7 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
             exp(-max(behindDistance, 0.0) / (spread * mix(SWASH_FOAM_THIN, 1.0, forming)));
         level = max(level, bore);
     }
-    return vec4(level * shallows + step, slideFoam, boreFoam, behindDistance);
+    return vec4(level * shallows, slideFoam, boreFoam, step);
 }
 
 void main()
@@ -302,7 +305,8 @@ void main()
     }
 
     // wash the water up the beach and back near shore, only where the ground is low enough for it to reach so that
-    // low ground inland doesn't flood, cutting off well above where it reaches so that its edge stays smooth
+    // low ground inland doesn't flood, cutting off well above where it reaches so that its edge stays smooth, and
+    // flattening each bore's step where the grid is too coarse to carry its front
     float swashHeight = SWASH_HEIGHT + waveHeight * SWASH_HEIGHT_PER_HEIGHT;
     float swashProgress = computeSwashProgress(positionHorizontal, waterSettings[0].w);
     float shoreSlope =
@@ -312,10 +316,12 @@ void main()
             sampleShoreDepthClamped(positionHorizontal + vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds) -
             sampleShoreDepthClamped(positionHorizontal - vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds))) /
         (2.0 * SHORE_SLOPE_SPAN);
-    float swash =
-        computeSwash(shoreDistance, depth, shoreSlope, swashProgress, waveHeight).x * swashHeight *
+    vec4 swash = computeSwash(shoreDistance, depth, shoreSlope, swashProgress, waveHeight);
+    float stepFront = SWASH_STEP_FRONT + waveHeight * SWASH_STEP_FRONT_PER_HEIGHT;
+    float stepCarrying = smoothstep(GRID_SWASH_STEP_CELLS_MIN, GRID_SWASH_STEP_CELLS_MIN * 2.0, stepFront / cellSize);
+    displacement.y +=
+        (swash.x + swash.w * stepCarrying) * swashHeight *
         (1.0 - smoothstep(swashHeight * 2.0, swashHeight * 3.0, -depth));
-    displacement.y += swash;
 
     // write out displaced position and outputs, the tangent running along the wave direction to match the ripples
     vec3 waveTangent = vec3(cos(waveAngle), 0.0, sin(waveAngle));

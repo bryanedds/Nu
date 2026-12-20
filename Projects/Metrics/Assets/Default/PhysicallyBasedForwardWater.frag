@@ -41,7 +41,8 @@ const float SWASH_TRAIL = 2.0; // distance out from shore over which washes fade
 const float SWASH_TRAIL_PER_HEIGHT = 3.0; // growth of the distance over which washes fade per meter of wave height
 const float SWASH_SHELF_SLOPE = 0.05; // slope added to the bed when placing bores, steadying them over shelves
 const float SWASH_STEP = 0.4; // height of the water raised behind each bore's front, as a fraction of its height
-const float SWASH_STEP_FRONT = 1.0; // distance behind each bore's front over which its raised water rises
+const float SWASH_STEP_FRONT = 1.0; // distance over which each bore's step rises, growing with wave height
+const float SWASH_STEP_FRONT_PER_HEIGHT = 3.0; // growth of the step's front per meter of wave height
 const float SWASH_FOAM_FRONT = 1.5; // distance over which each bore's foam rises at its front
 const float SWASH_FOAM_SPREAD = 2.0; // distance each bore's foam trails behind it, growing with wave height
 const float SWASH_FOAM_SPREAD_PER_HEIGHT = 3.0; // growth of how far each bore's foam trails per meter of wave height
@@ -1014,8 +1015,8 @@ float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
 // through the water and up the beach alike. Each bore raises a step of water behind its front as it rolls in from
 // offshore, fading as it nears its peak. Its foam rides its front, trailing behind it, then rides the water's edge
 // as it slides back, thinning as it goes, the two foams sharing one shape so that one hands over to the other
-// unseen. Returns the level, the foam left by the water sliding back, the bore's foam, and the distance behind the
-// bore's front (must match the vertex shader and PhysicallyBasedDeferredUnderwater.frag)
+// unseen. Returns the level, the foam left by the water sliding back, the bore's foam, and the height of the
+// bore's step (must match the vertex shader and PhysicallyBasedDeferredUnderwater.frag)
 vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
 {
     // find the depth that fronts are placed by - the bed's depth plus a slight slope out from shore so that fronts
@@ -1025,6 +1026,7 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
     float height = SWASH_HEIGHT + waveHeight * SWASH_HEIGHT_PER_HEIGHT;
     float trail = SWASH_TRAIL + waveHeight * SWASH_TRAIL_PER_HEIGHT;
     float spread = SWASH_FOAM_SPREAD + waveHeight * SWASH_FOAM_SPREAD_PER_HEIGHT;
+    float stepFront = SWASH_STEP_FRONT + waveHeight * SWASH_STEP_FRONT_PER_HEIGHT;
     float shallows = exp(-shoreDistance / trail);
     float placingDepth = shoreDepth + shoreDistance * SWASH_SHELF_SLOPE;
     float placingSlope = max(shoreSlope + SWASH_SHELF_SLOPE, 0.01);
@@ -1057,7 +1059,7 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
         behindDistance = (placingDepth + bore * height) / placingSlope;
         step =
             SWASH_STEP * forming * (1.0 - smoothstep(0.7, 1.0, rise)) *
-            smoothstep(0.0, SWASH_STEP_FRONT, behindDistance) *
+            smoothstep(0.0, stepFront, behindDistance) *
             exp(-max(behindDistance, 0.0) / spread);
         boreFoam =
             appearing *
@@ -1065,7 +1067,7 @@ vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float
             exp(-max(behindDistance, 0.0) / (spread * mix(SWASH_FOAM_THIN, 1.0, forming)));
         level = max(level, bore);
     }
-    return vec4(level * shallows + step, slideFoam, boreFoam, behindDistance);
+    return vec4(level * shallows, slideFoam, boreFoam, step);
 }
 
 float computeRippleVisibility(vec2 rippleTexCoords, vec2 rippleTexSize)
