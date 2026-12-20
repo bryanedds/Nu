@@ -3067,6 +3067,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | None -> Seq.tryLast (VulkanRenderer3d.getRenderTasks NormalPass renderer).Atmospheres
         else None
 
+    static member private beginTiming name enabled (renderer : VulkanRenderer3d) =
+        if enabled then VulkanContext.beginTiming name renderer.VulkanContext
+
+    static member private endTiming enabled (renderer : VulkanRenderer3d) =
+        if enabled then VulkanContext.endTiming renderer.VulkanContext
+
     static member private makeAtmosphereStruct (atmosphere : RenderAtmosphere) (lightningOpt : RenderLightning option) (fogColor : Color) (fogParams : Vector4) (fogHeight : Vector4) =
         let (lightningPosition, lightningBrightness, lightningColor) =
             match lightningOpt with
@@ -3120,12 +3126,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
              fogColor = Vector4 (fogColor.R, fogColor.G, fogColor.B, fogColor.A),
              fogParams = fogParams,
              fogHeight = fogHeight)
-
-    static member private beginTiming name enabled (renderer : VulkanRenderer3d) =
-        if enabled then VulkanContext.beginTiming name renderer.VulkanContext
-
-    static member private endTiming enabled (renderer : VulkanRenderer3d) =
-        if enabled then VulkanContext.endTiming renderer.VulkanContext
 
     static member private createPhysicallyBasedTerrainNormals (resolution : Vector2i) (positionsAndTexCoordses : struct (Vector3 * Vector2) array) =
         [|for y in 0 .. dec resolution.Y do
@@ -5652,6 +5652,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.AtmosphereLightMapRequested <- false
             ResourceDumpster<_>.toss reflectionMap renderer.TextureDumpster
             VulkanRenderer3d.endTiming true renderer
+
         | Some _ | None -> ()
 
         // load the cached light maps of probes whose light map file path changed, such as when first seen, unless
@@ -6305,14 +6306,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             VulkanRenderer3d.renderShadowMapFace eye3dCenter lightOrigin lightCutoff shadowView shadowProjection shadowFrustum shadowResolution shadowColorArrayAttachment.LayerViews[shadowLayer] shadowDepthArrayAttachment renderTasks renderer
                             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead shadowColorArrayAttachment renderer.VulkanContext.RenderCommandBuffer
                             Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead shadowDepthArrayAttachment renderer.VulkanContext.RenderCommandBuffer
-                            VulkanRenderer3d.endTiming true renderer
                             ShadowSlot.remember shadowFace renderPass casterHash shadowMapSlot
+                            VulkanRenderer3d.endTiming true renderer
 
                     | SpotLight (_, _, _) | DirectionalLight _ | CascadedLight -> failwithumf ()
                 | _ -> ()
 
             // update renderer values
             renderer.LightShadowIndices[lightId] <- shadowMapIndex + Constants.Render.ShadowTexturesMax
+
+        // end shadow maps timing
         VulkanRenderer3d.endTiming true renderer
 
         // collect cascaded lights in the order World prioritized their shadows
@@ -6455,10 +6458,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                         not upToDate
                                     else true
                                 | (_, _) -> true
+                            VulkanRenderer3d.beginTiming ("Cascaded Light Level " + string shadowCascadeLevel) shouldDraw renderer
                             let shadowCascadeLayer = shadowCascadeBufferIndex * Constants.Render.ShadowCascadeLevels + shadowCascadeLevel
                             let shadowResolution = renderer.GeometryViewport.ShadowCascadeResolution
                             let (shadowCascadeArray, shadowZTexture) = renderer.PhysicallyBasedAttachments.ShadowCascadeArrayAttachmentsArray[shadowCascadeBufferIndex]
-                            VulkanRenderer3d.beginTiming ("Cascaded Light Level " + string shadowCascadeLevel) shouldDraw renderer
                             if shouldDraw && RenderTasks.shadowEmpty renderTasks then
 
                                 // clear shadow cascade when it has no casters unless its layer already holds just a clear,
@@ -6495,8 +6498,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 Hl.recordTransitionLayout true 1 shadowCascadeLevel 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead shadowCascadeArray.Image renderer.VulkanContext.RenderCommandBuffer
                                 VulkanRenderer3d.endTiming true renderer
 
-                            // remember the utilized index for the next frame
+                            // end cascaded light level timing
                             VulkanRenderer3d.endTiming shouldDraw renderer
+
+                            // remember the utilized index for the next frame
                             renderTasks.ShadowBufferIndexOpt <- Some (shadowCascadeBufferIndex + Constants.Render.ShadowTexturesMax)
 
                             // update renderer values or next shadow
@@ -6975,6 +6980,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         descriptor renderer.MaterialSamplers terrainGeometry renderer.RenderPassIndex pipeline renderer
                 VulkanRenderer3d.endPhysicallyBasedTerrain pipeline renderer.VulkanContext
             VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // end terrain timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // deferred static surface rendering
@@ -7022,6 +7029,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // end deferred static surface rendering
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
             VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // end static timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // deferred static surface clipped rendering
@@ -7068,6 +7077,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // end deferred static surface clipped rendering
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
             VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // end static clipped timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // deferred foliage rendering
@@ -7113,6 +7124,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // end deferred foliage rendering
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces pipeline renderer.VulkanContext
             VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // end foliage timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // deferred animated rendering
@@ -7150,6 +7163,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanRenderer3d.endPhysicallyBasedDeferredSurfaces
                 pipeline renderer.VulkanContext
             VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // end animated timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // clear the geometry textures in a pass of their own when no geometry pass was begun to clear them
@@ -7762,6 +7777,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, bloomApplyTexture.Image, TransferSrc.VkImageLayout, compositionTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead bloomApplyTexture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
+
+        // end bloom filter timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // apply depth of field when desired
@@ -7814,6 +7831,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, compositionTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
+
+        // end depth of field timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // apply auto-exposure adaptation when desired
@@ -7936,6 +7955,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, toneMappingTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+
+        // end smaa filter timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // apply fxaa filter when desired, after smaa when both are so that fxaa only softens what smaa leaves
@@ -7958,6 +7979,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, toneMappingTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+
+        // end fxaa filter timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // apply chromatic aberration texture when desired
@@ -7980,6 +8003,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, colorFull0Texture.Image, TransferSrc.VkImageLayout, toneMappingTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
             Texture.recordTransitionLayout TransferSrc ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             Texture.recordTransitionLayout TransferDst ColorAttachmentRead toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
+
+        // end chromatic aberration timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // run gamma-correction pass, including color grade, when needed
