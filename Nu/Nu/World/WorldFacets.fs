@@ -6098,7 +6098,7 @@ type WaterFacet () =
                         if neighbor <> i && passing depths[i] depths[neighbor] then
                             let step = (v2 (single (neighborX - x)) (single (neighborY - y)) * cellSize).Magnitude
                             let depth = max ((depths[i] + depths[neighbor]) * 0.5f) Constants.Water.ShoreShallowDepthMin
-                            let neighborTime = time + step / sqrt (Constants.Water.Gravity * depth)
+                            let neighborTime = time + step / sqrt (Constants.Physics.GravityDefault.Magnitude * depth)
                             if neighborTime < times[neighbor] then
                                 times[neighbor] <- neighborTime
                                 timing.Enqueue (neighbor, neighborTime)
@@ -6202,7 +6202,7 @@ type WaterFacet () =
                     let slopeY = (sampleDepth depths resolution x (inc y) - sampleDepth depths resolution x (dec y)) / (2.0f * cellSize.Y)
                     let slope = max (v2 slopeX slopeY).Magnitude 0.0001f
                     let depth = max (depths[i] * 0.5f) Constants.Water.ShoreShallowDepthMin
-                    min (depths[i] / slope) cellSize.Magnitude / sqrt (Constants.Water.Gravity * depth)
+                    min (depths[i] / slope) cellSize.Magnitude / sqrt (Constants.Physics.GravityDefault.Magnitude * depth)
                 else Single.MaxValue)
         propagateTimes passingShore ignore shoreTimes depths resolution cellSize
 

@@ -17,13 +17,13 @@
 
 const float PI = 3.141592654;
 const float TAU = 6.28318530718;
-const float GRAVITY = 9.81; // acceleration of gravity that waves travel by (Constants.Water.Gravity)
+const float GRAVITY_ACCELERATION = 9.80665; // acceleration that waves travel by (Constants.Physics.GravityDefault)
 const float WAVE_CYCLE = 256.0; // seconds over which waves repeat (Constants.Water.WaveCycle)
 const int WAVES_COUNT = 16;
 const float WAVE_FREQUENCY_PER_ROOT_HEIGHT = 1.26; // peak frequency in radians per second of a sea a meter high
 const float WAVE_FREQUENCY_CHOPPY = 1.8; // how much choppiness raises the peak frequency, steepening the waves
 const float WAVE_LENGTH_MIN = 1.0; // shortest peak wavelength, keeping calm water from rippling too finely
-const float WAVE_FREQUENCY_MAX = sqrt(GRAVITY * TAU / WAVE_LENGTH_MIN); // the peak frequency of the shortest waves
+const float WAVE_FREQUENCY_MAX = sqrt(GRAVITY_ACCELERATION * TAU / WAVE_LENGTH_MIN); // shortest waves' peak frequency
 const float WAVE_SPREAD = 0.7; // how far in radians waves may turn from the wave direction
 const float WAVE_SHORE_WEIGHT = 0.35355339; // share of the wave height ashore, its square an eighth as at sea
 const float WAVE_SHARPNESS_MAX = 1.0; // most that a wave's crest sharpens, keeping its sway within its height
@@ -179,9 +179,9 @@ WaterPoint computeWater(
     for (int i = 0; i < WAVES_COUNT; ++i)
     {
         float frequency = WAVE_FREQUENCIES[i];
-        float wavelength = TAU * GRAVITY / (frequency * frequency);
+        float wavelength = TAU * GRAVITY_ACCELERATION / (frequency * frequency);
         float green = computeGreen(wavelength, depth);
-        float wavelengthArriving = TAU / max(frequency * arrivalSlopeLength, frequency * frequency / GRAVITY);
+        float wavelengthArriving = TAU / max(frequency * arrivalSlopeLength, frequency * frequency / GRAVITY_ACCELERATION);
         float amplitude = waveHeight * weights[i] * green;
         amplitudes[i] = amplitude * computeCarrying(mix(wavelength, wavelengthArriving, shoring), cellSize);
         amplitudesSquared += amplitude * amplitude * (1.0 - shoring);
@@ -190,7 +190,7 @@ WaterPoint computeWater(
     // find the same of the wave that comes ashore, along with how high it raises the water's edge
     float periodShore = computeShorePeriod(arrivalTime, shoreWave);
     float frequencyShore = TAU / periodShore;
-    float wavenumberSea = frequencyShore * frequencyShore / GRAVITY;
+    float wavenumberSea = frequencyShore * frequencyShore / GRAVITY_ACCELERATION;
     float wavenumberShore = max(frequencyShore * arrivalSlopeLength, wavenumberSea);
     float carryingShore = computeCarrying(mix(TAU / wavenumberSea, TAU / wavenumberShore, shoring), cellSize);
     float amplitudeShore = waveHeight * WAVE_SHORE_WEIGHT * computeGreen(TAU / wavenumberSea, depth);
@@ -215,7 +215,7 @@ WaterPoint computeWater(
     {
         // compute the wave's amplitude and sharpness, the latter from its amplitude at sea
         float frequency = WAVE_FREQUENCIES[i];
-        float wavenumber = frequency * frequency / GRAVITY;
+        float wavenumber = frequency * frequency / GRAVITY_ACCELERATION;
         float waFull = wavenumber * waveHeight * weights[i];
         float sharpness = waFull > 0.0 ? min(choppiness / (waFull * float(WAVES_COUNT)), WAVE_SHARPNESS_MAX) : 0.0;
 
