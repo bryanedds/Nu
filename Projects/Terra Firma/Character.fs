@@ -98,13 +98,13 @@ type CharacterDispatcher () =
             let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
             let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
             Animation.makeMix
-                [|(1.0f, Animation.loop 0L None "Idle")
-                  if forwardness >= 0.01f then (forwardness, Animation.loop 0L None "WalkForward")
-                  elif backness >= 0.01f then (backness, Animation.loop 0L None "WalkBack")
-                  if rightness >= 0.01f then (rightness, Animation.loop 0L None "WalkRight")
-                  elif leftness >= 0.01f then (leftness, Animation.loop 0L None "WalkLeft")
-                  if turnRightness >= 0.01f then (turnRightness, Animation.loop 0L None "TurnRight")
-                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop 0L None "TurnLeft")|]
+                [|(1.0f, Animation.loop "Idle" 0L None)
+                  if forwardness >= 0.01f then (forwardness, Animation.loop "WalkForward" 0L None)
+                  elif backness >= 0.01f then (backness, Animation.loop "WalkBack" 0L None)
+                  if rightness >= 0.01f then (rightness, Animation.loop "WalkRight" 0L None)
+                  elif leftness >= 0.01f then (leftness, Animation.loop "WalkLeft" 0L None)
+                  if turnRightness >= 0.01f then (turnRightness, Animation.loop "TurnRight" 0L None)
+                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop "TurnLeft" 0L None)|]
         | _ -> Animation.defaultAnimation
 
     /// Whether a mark in an action's local time was passed this frame - never while scaled time is held.
@@ -123,15 +123,15 @@ type CharacterDispatcher () =
                 if localTime <= UpdateTime 55L
                 then (attack.AttackTime, "AttackVertical")
                 else (attack.AttackTime + UpdateTime 55L, "AttackHorizontal")
-            let animation = Animation.once animationTime None animationName
+            let animation = Animation.once animationName animationTime None
             (true, animation)
         | InjuryState injury ->
-            let animation = Animation.once injury.InjuryTime None "WalkBack"
+            let animation = Animation.once "WalkBack" injury.InjuryTime None
             (true, animation)
         | WoundState wound ->
             let localTime = world.ScaledTime - wound.WoundTime
             let visible = localTime.Updates / 5L % 2L <> 0L
-            let animation = Animation.loop wound.WoundTime None "WalkBack"
+            let animation = Animation.loop "WalkBack" wound.WoundTime None
             (visible, animation)
 
     static let processEnemyInput (playerPosition : Vector3) (entity : Entity) world =

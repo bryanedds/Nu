@@ -166,11 +166,6 @@ type AnimatedSpriteFacet () =
          define Entity.Flip Unflipped
          define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings]
 
-    override this.Update (entity, world) =
-        if not (entity.GetEnabled world) then
-            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-            entity.StartTime.Map ((+) gameDelta) world
-
     override this.Render (_, entity, world) =
         let mutable transform = entity.GetTransform world
         let animationSheet = entity.GetAnimationSheet world
@@ -3711,11 +3706,6 @@ type AnimatedBillboardFacet () =
          define Entity.OrientUp true
          define Entity.Planar true]
 
-    override this.Update (entity, world) =
-        if not (entity.GetEnabled world) then
-            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-            entity.StartTime.Map ((+) gameDelta) world
-
     override this.Render (renderPass, entity, world) =
         let mutable transform = entity.GetTransform world
         let castShadow = transform.CastShadow
@@ -4236,9 +4226,6 @@ module AnimatedModelFacetExtensions =
         member this.GetDualRenderedSurfaces world : Map<int, MaterialProperties option> = this.Get (nameof this.DualRenderedSurfaces) world
         member this.SetDualRenderedSurfaces (value : Map<int, MaterialProperties option>) world = this.Set (nameof this.DualRenderedSurfaces) value world
         member this.DualRenderedSurfaces = lens (nameof this.DualRenderedSurfaces) this this.GetDualRenderedSurfaces this.SetDualRenderedSurfaces
-        member this.GetAutoPose world : bool = this.Get (nameof this.AutoPose) world
-        member this.SetAutoPose (value : bool) world = this.Set (nameof this.AutoPose) value world
-        member this.AutoPose = lens (nameof this.AutoPose) this this.GetAutoPose this.SetAutoPose
         member this.GetMorphTargetWeightOverrides world : Map<string, single> = this.Get (nameof this.MorphTargetWeightOverrides) world
         member this.SetMorphTargetWeightOverrides (value : Map<string, single>) world = this.Set (nameof this.MorphTargetWeightOverrides) value world
         member this.MorphTargetWeightOverrides = lens (nameof this.MorphTargetWeightOverrides) this this.GetMorphTargetWeightOverrides this.SetMorphTargetWeightOverrides
@@ -4325,58 +4312,7 @@ module AnimatedModelFacetExtensions =
                 else Some transform
             | (_, _, _) -> None
 
-        /// Attempt to set the model space transform of a bone, carrying its descendant bones along with it.
-        member private this.TrySetBoneModelTransformByIndex boneIndex (transform : Matrix4x4) world =
-            match (this.GetBoneParentIdsOpt world, this.GetBoneOffsetsOpt world, this.GetBoneTransformsOpt world) with
-            | (Some parentIds, Some offsets, Some transforms) when boneIndex >= 0 && boneIndex < transforms.Length ->
-                let change = (offsets[boneIndex].Inverted * transforms[boneIndex]).Inverted * transform
-                let transforms' = Array.copy transforms // NOTE: copied since the renderer may hold the current array.
-                for i in 0 .. dec transforms.Length do
-                    let mutable ancestorId = i
-                    while ancestorId <> boneIndex && ancestorId <> -1 do ancestorId <- parentIds[ancestorId]
-                    if ancestorId = boneIndex then
-                        transforms'[i] <- offsets[i] * (offsets[i].Inverted * transforms[i] * change)
-                let entityState = World.getEntityState this world
-                let entityState = EntityState.setProperty (nameof Entity.BoneTransformsOpt) { PropertyType = typeof<Matrix4x4 array option>; PropertyValue = Some transforms' } entityState
-                World.setEntityState entityState this world
-                true
-            | (_, _, _) -> false
-
-        /// Attempt to set the transform of a bone relative to its parent bone, or to the model when it has none,
-        /// carrying its descendant bones along with it.
-        member this.TrySetBoneLocalTransformByName boneName (transform : Matrix4x4) world =
-            match this.GetBoneIdsOpt world with
-            | Some ids ->
-                match ids.TryGetValue boneName with
-                | (true, boneIndex) -> this.TrySetBoneLocalTransformByIndex boneIndex transform world
-                | (false, _) -> false
-            | None -> false
-
-        /// Attempt to set the transform of a bone relative to its parent bone, or to the model when it has none,
-        /// carrying its descendant bones along with it.
-        member this.TrySetBoneLocalTransformByIndex boneIndex (transform : Matrix4x4) world =
-            match (this.GetBoneParentIdsOpt world, this.GetBoneOffsetsOpt world, this.GetBoneTransformsOpt world) with
-            | (Some parentIds, Some offsets, Some transforms) when boneIndex >= 0 && boneIndex < transforms.Length ->
-                let parentId = parentIds[boneIndex]
-                let transform = if parentId >= 0 then transform * (offsets[parentId].Inverted * transforms[parentId]) else transform
-                this.TrySetBoneModelTransformByIndex boneIndex transform world
-            | (_, _, _) -> false
-
-        /// Attempt to set the world space transform of a bone, carrying its descendant bones along with it.
-        member this.TrySetBoneTransformByName boneName (transform : Matrix4x4) world =
-            match this.GetBoneIdsOpt world with
-            | Some ids ->
-                match ids.TryGetValue boneName with
-                | (true, boneIndex) -> this.TrySetBoneTransformByIndex boneIndex transform world
-                | (false, _) -> false
-            | None -> false
-
-        /// Attempt to set the world space transform of a bone, carrying its descendant bones along with it.
-        member this.TrySetBoneTransformByIndex boneIndex (transform : Matrix4x4) world =
-            this.TrySetBoneModelTransformByIndex boneIndex (transform * (this.GetAffineMatrix world).Inverted) world
-
-        /// Attempt to get the scene of the entity's animated model and the animation skeleton of its first mesh, with
-        /// which to pose the model when AutoPose is false.
+        /// Attempt to get the scene of the entity's animated model and the animation skeleton of its first mesh.
         member this.TryGetAnimationSkeleton world =
             match Metadata.tryGetAnimatedModelMetadata (this.GetAnimatedModel world) with
             | ValueSome model ->
@@ -4385,9 +4321,9 @@ module AnimatedModelFacetExtensions =
                 | Some _ | None -> None
             | ValueNone -> None
 
-        /// Attempt to capture the pose that the entity's bone transforms and morph target weights give now (including
-        /// any that physics or code set) as a Snapshot animation, such as to blend from.
-        member this.TryCaptureSnapshot world =
+        /// Attempt to capture the model's pose that the entity's bone transforms and morph target weights give now as a
+        /// Pose animation, such as to hold or to blend from.
+        member this.TryCapturePose world =
             match this.TryGetAnimationSkeleton world with
             | Some (scene, skeleton) ->
                 let nodeTransforms =
@@ -4398,11 +4334,11 @@ module AnimatedModelFacetExtensions =
                     match this.GetMorphTargetWeightsOpt world with
                     | Some morphTargetWeights -> scene.CaptureMorphTargetWeights morphTargetWeights
                     | None -> Map.empty
-                Some (Snapshot (nodeTransforms, morphTargetWeights))
+                Some (Pose (nodeTransforms, morphTargetWeights))
             | None -> None
 
         /// Attempt to compute the time in seconds that each clip of the entity's animation plays at at its current time
-        /// (scaled or unscaled per TimeScaled), following its sync groups.
+        /// (scaled or unscaled per TimeScaled).
         member this.TryComputeClipTimes world =
             let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
             match Metadata.tryGetAnimatedModelMetadata (this.GetAnimatedModel world) with
@@ -4418,11 +4354,10 @@ module AnimatedModelFacetExtensions =
             | Some scene -> Some (scene.ComputeMorphTargetWeights (time, animation, overrides))
             | None -> None
 
-        /// Attempt to compute the bone transforms (and related data) using the given time and animation, along with
-        /// the root motion since the given delta before that time.
-        member this.TryComputeBoneTransforms time delta animation (sceneOpt : Assimp.Scene option) =
+        /// Attempt to compute the bone transforms (and related data) using the given time and animation.
+        member this.TryComputeBoneTransforms time animation (sceneOpt : Assimp.Scene option) =
             match sceneOpt with
-            | Some scene when scene.Meshes.Count > 0 -> Some (scene.ComputeBoneTransforms (time, delta, animation, scene.Meshes[0]))
+            | Some scene when scene.Meshes.Count > 0 -> Some (scene.ComputeBoneTransforms (time, animation, scene.Meshes[0]))
             | Some _ | None -> None
 
         /// Attempt to compute the clip notifications that the given animation's clips raise from the given delta before
@@ -4431,16 +4366,6 @@ module AnimatedModelFacetExtensions =
             match sceneOpt with
             | Some scene -> Some (scene.ComputeClipNotifications (time, delta, animation, clipNotifications))
             | None -> None
-
-        /// Move the entity by the root motion of its animation, given as a horizontal translation and a yaw in
-        /// radians, both in model space.
-        member this.ApplyRootMotion (rootMotion : struct (Vector3 * single)) world =
-            let struct (translation, yaw) = rootMotion
-            if translation <> v3Zero || yaw <> 0.0f then
-                let rotation = this.GetRotation world
-                let scale = this.GetScale world
-                this.SetPosition (this.GetPosition world + Vector3.Transform (translation * scale, rotation)) world
-                this.SetRotation (rotation * Quaternion.CreateFromAxisAngle (v3Up, yaw)) world
 
         /// Compute the entity's morph target weights from its animation at its current time (scaled or unscaled per
         /// TimeScaled) and its overrides and set them, doing nothing when its animated model isn't loaded.
@@ -4456,14 +4381,14 @@ module AnimatedModelFacetExtensions =
 
         /// Compute the entity's bone transforms from its animation at its current time (scaled or unscaled per
         /// TimeScaled) and set them, then raise BonesAnimatedEvent, doing nothing when its animated model isn't loaded
-        /// or has no meshes. Root motion isn't applied since no time passes.
+        /// or has no meshes.
         member this.AnimateBones (world : World) =
             let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
             let animation = this.GetAnimation world
             let animatedModel = this.GetAnimatedModel world
             let sceneOpt = match Metadata.tryGetAnimatedModelMetadata animatedModel with ValueSome model -> model.SceneOpt | ValueNone -> None
-            match this.TryComputeBoneTransforms gameTime GameTime.zero animation sceneOpt with
-            | Some (boneIds, boneParentIds, boneOffsets, boneTransforms, _) ->
+            match this.TryComputeBoneTransforms gameTime animation sceneOpt with
+            | Some (boneIds, boneParentIds, boneOffsets, boneTransforms) ->
                 this.SetBoneTransformsFast boneIds boneParentIds boneOffsets boneTransforms world
                 let eventTrace = EventTrace.debug "AnimatedModelFacet" "AnimateBones" "" EventTrace.empty
                 World.publishPlus () this.BonesAnimatedEvent eventTrace this false false world
@@ -4473,10 +4398,13 @@ module AnimatedModelFacetExtensions =
 type AnimatedModelFacet () =
     inherit Facet (false)
 
+    static let computeAnimation (entity : Entity) gameTime animation overrides sceneOpt =
+        (entity.TryComputeMorphTargetWeights gameTime animation overrides sceneOpt,
+         entity.TryComputeBoneTransforms gameTime animation sceneOpt)
+
     static let animate (entity : Entity) world =
-        if entity.GetAutoPose world then
-            entity.AnimateMorphTargets world
-            entity.AnimateBones world
+        entity.AnimateMorphTargets world
+        entity.AnimateBones world
 
     static let handleAnimationChange (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
@@ -4504,7 +4432,6 @@ type AnimatedModelFacet () =
          define Entity.SubsortOffsets Map.empty
          define Entity.DualRenderedSurfaces Map.empty
          define Entity.RenderStyle Deferred
-         define Entity.AutoPose true
          define Entity.MorphTargetWeightOverrides Map.empty
          define Entity.ClipNotifications Map.empty
          nonPersistent Entity.MorphTargetWeightsOpt None
@@ -4518,13 +4445,11 @@ type AnimatedModelFacet () =
         animate entity world
         World.sense (nameof handleAnimationChange) (entity.ChangeEvent (nameof entity.Animation)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAnimationChange) (entity.ChangeEvent (nameof entity.MorphTargetWeightOverrides)) entity (nameof AnimatedModelFacet) world
-        World.sense (nameof handleAnimationChange) (entity.ChangeEvent (nameof entity.AutoPose)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAnimatedModelChange) (entity.ChangeEvent (nameof entity.AnimatedModel)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof AnimatedModelFacet) world
 
     override this.Update (entity, world) =
-        if not (entity.GetAutoPose world) then () // posed by the user
-        elif entity.GetEnabled world then
+        if entity.GetEnabled world then
             let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
             let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
             let animation = entity.GetAnimation world
@@ -4532,28 +4457,24 @@ type AnimatedModelFacet () =
             let clipNotifications = entity.GetClipNotifications world
             let animatedModel = entity.GetAnimatedModel world
             let sceneOpt = match Metadata.tryGetAnimatedModelMetadata animatedModel with ValueSome model -> model.SceneOpt | ValueNone -> None
-            let compute () =
-                (entity.TryComputeMorphTargetWeights gameTime animation overrides sceneOpt,
-                 entity.TryComputeBoneTransforms gameTime gameDelta animation sceneOpt)
             let resultOpt =
                 if entity.GetUseJobGraph world then
                     let resultOpt =
                         match World.tryAwaitJob (world.DateTime + TimeSpan.FromSeconds 0.001) (entity, nameof AnimatedModelFacet) world with
-                        | Some (JobCompletion (_, _, (:? (single array option * (Dictionary<string, int> * int array * Matrix4x4 array * Matrix4x4 array * struct (Vector3 * single)) option) as result))) -> Some result
+                        | Some (JobCompletion (_, _, (:? (single array option * (Dictionary<string, int> * int array * Matrix4x4 array * Matrix4x4 array) option) as result))) -> Some result
                         | _ -> None
-                    let job = Job.make (entity, nameof AnimatedModelFacet) (fun () -> box (compute ()))
+                    let job = Job.make (entity, nameof AnimatedModelFacet) (fun () -> box (computeAnimation entity gameTime animation overrides sceneOpt))
                     World.enqueueJob 1.0f job world
                     resultOpt
-                else Some (compute ())
+                else Some (computeAnimation entity gameTime animation overrides sceneOpt)
             match resultOpt with
             | Some (morphTargetWeightsOpt, boneTransformsOpt) ->
                 match morphTargetWeightsOpt with
                 | Some morphTargetWeights -> entity.SetMorphTargetWeightsFast morphTargetWeights world
                 | None -> ()
                 match boneTransformsOpt with
-                | Some (boneIds, boneParentIds, boneOffsets, boneTransforms, rootMotion) ->
+                | Some (boneIds, boneParentIds, boneOffsets, boneTransforms) ->
                     entity.SetBoneTransformsFast boneIds boneParentIds boneOffsets boneTransforms world
-                    entity.ApplyRootMotion rootMotion world
                     let eventTrace = EventTrace.debug "AnimatedModelFacet" "Update" "" EventTrace.empty
                     World.publishPlus () entity.BonesAnimatedEvent eventTrace entity false false world
                 | None -> ()
@@ -4566,14 +4487,6 @@ type AnimatedModelFacet () =
                     let eventTrace = EventTrace.debug "AnimatedModelFacet" "Update" "" EventTrace.empty
                     World.publishPlus clipNotificationData entity.ClipNotifiedEvent eventTrace entity false false world
             | None -> ()
-        else
-            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-            let animation =
-                Animation.mapClips (function
-                    | Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, name, playback) -> Clip (startTime + gameDelta, lifeTimeOpt, rate, syncGroupOpt, name, playback)
-                    | clip -> clip)
-                    (entity.GetAnimation world)
-            entity.SetAnimation animation world
 
     override this.Render (renderPass, entity, world) =
         let mutable transform = entity.GetTransform world

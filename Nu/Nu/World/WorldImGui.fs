@@ -776,6 +776,60 @@ module WorldImGui =
             // otherwise combo box editing
             else (promoted, edited, value)
 
+        /// Edit the reference of an additive animation layer via ImGui.
+        static member private imGuiEditAdditiveReference (reference : AdditiveReference) (context : EditContext) world =
+            ImGui.Indent ()
+            let (_, referenceCaseNameEdited, referenceCaseName) = World.imGuiSelectCase "Reference" (typeof<AdditiveReference>) reference context
+            let reference =
+                if referenceCaseNameEdited then
+                    match referenceCaseName with
+                    | nameof ReferenceTime -> ReferenceTime GameTime.zero
+                    | nameof ReferenceAnimation -> ReferenceAnimation Animation.defaultAnimation
+                    | _ -> failwithumf ()
+                else reference
+            let (referenceEdited, reference) =
+                match reference with
+                | ReferenceTime clipTime ->
+                    let (_, clipTimeEdited, clipTime) = World.imGuiEditProperty "ClipTime" (typeof<GameTime>) clipTime context world
+                    (referenceCaseNameEdited || clipTimeEdited, ReferenceTime (clipTime :?> GameTime))
+                | ReferenceAnimation referenceAnimation ->
+                    let (_, animationEdited, referenceAnimation) = World.imGuiEditProperty "Animation" (typeof<Animation>) referenceAnimation context world
+                    (referenceCaseNameEdited || animationEdited, ReferenceAnimation (referenceAnimation :?> Animation))
+            ImGui.Unindent ()
+            (referenceEdited, reference)
+
+        /// Edit the name of an animation's clip via ImGui, selecting it from the selected entity's animated model when
+        /// there is one.
+        static member private imGuiEditClipName (clipName : string) (context : EditContext) world =
+            let clipNamesOpt =
+                match Seq.tryExactlyOne context.SelectedEntities with
+                | Some selectedEntity ->
+                    match selectedEntity.TryGetProperty "AnimatedModel" world with // HACK: can only get related asset tag from selected entity's top-level.
+                    | Some property when (property.PropertyValue :? AnimatedModel AssetTag) ->
+                        let animatedModel = property.PropertyValue :?> AnimatedModel AssetTag
+                        match Metadata.tryGetAnimatedModelMetadata animatedModel with
+                        | ValueSome metadata when metadata.SceneOpt.IsSome ->
+                            Some (metadata.SceneOpt.Value.Animations |> Seq.rev |> Seq.map _.Name) // NOTE: for some reason, Assimp seems to store animations in reverse order.
+                        | ValueSome _ | ValueNone -> None
+                    | Some _ | None -> None
+                | None -> None
+            match clipNamesOpt with
+            | Some clipNames ->
+                let mutable clipName = clipName
+                let mutable clipNameEdited = false
+                if ImGui.BeginCombo (ImGui.LabelLeft "Name", clipName) then
+                    for clipName' in clipNames do
+                        if String.notEmpty clipName' && ImGui.Selectable (clipName', (clipName' = clipName)) then
+                            if clipName <> clipName' then
+                                clipName <- clipName'
+                                clipNameEdited <- true
+                    ImGui.EndCombo ()
+                if ImGui.IsItemFocused () then context.FocusProperty ()
+                (clipNameEdited, clipName)
+            | None ->
+                let (_, clipNameEdited, clipName) = World.imGuiEditProperty "Name" (typeof<string>) clipName context world
+                (clipNameEdited, clipName :?> string)
+
         /// Edit a value via ImGui, also automatically promoting user-defined types for code-reloading.
         static member imGuiEditProperty (name : string) (ty : Type) (value : obj) (context : EditContext) world : bool * bool * obj =
             match value with
@@ -974,12 +1028,20 @@ module WorldImGui =
                 let animation =
                     if caseNameEdited then
                         match caseName with
-                        | nameof Clip -> match Animation.tryFindClip tautology animation with ValueSome clip -> clip | ValueNone -> Animation.defaultAnimation
-                        | nameof Snapshot -> Snapshot (Map.empty, Map.empty)
+                        | nameof Clip ->
+                            match Animation.tryFindClip tautology animation with
+                            | ValueSome (Frame (clipName, _, playback)) -> Clip (clipName, GameTime.zero, None, 1.0f, playback)
+                            | ValueSome clip -> clip
+                            | ValueNone -> Animation.defaultAnimation
+                        | nameof Frame ->
+                            match Animation.tryFindClip tautology animation with
+                            | ValueSome (Clip (clipName, _, _, _, playback)) -> Frame (clipName, GameTime.zero, playback)
+                            | ValueSome clip -> clip
+                            | ValueNone -> Frame ("", GameTime.zero, Loop)
+                        | nameof Pose -> Pose (Map.empty, Map.empty)
                         | nameof Mix -> Mix [|(1.0f, animation)|]
                         | nameof Layer -> Layer (animation, Animation.defaultAnimation, None, None, OverrideBlend, 1.0f)
                         | nameof Mirror -> Mirror animation
-                        | nameof RootMotion -> RootMotion (true, true, animation)
                         | _ -> failwithumf ()
                     else animation
 
@@ -988,46 +1050,20 @@ module WorldImGui =
                 ImGui.PushID name
                 let (edited, animation) =
                     match animation with
-                    | Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, playback) ->
+                    | Clip (clipName, startTime, lifeTimeOpt, rate, playback) ->
+                        let (nameEdited, clipName) = World.imGuiEditClipName clipName context world
                         let (_, startTimeEdited, startTime) = World.imGuiEditProperty "StartTime" (typeof<GameTime>) startTime context world
                         let (_, lifeTimeEdited, lifeTimeOpt) = World.imGuiEditProperty "LifeTimeOpt" (typeof<GameTime option>) lifeTimeOpt context world
                         let (_, rateEdited, rate) = World.imGuiEditProperty "Rate" (typeof<single>) rate context world
-                        let (_, syncGroupEdited, syncGroupOpt) = World.imGuiEditProperty "SyncGroupOpt" (typeof<string option>) syncGroupOpt context world
-                        let (nameEdited, clipName) =
-
-                            // select the clip name from the selected entity's animated model when there is one
-                            let clipNamesOpt =
-                                match Seq.tryExactlyOne context.SelectedEntities with
-                                | Some selectedEntity ->
-                                    match selectedEntity.TryGetProperty "AnimatedModel" world with // HACK: can only get related asset tag from selected entity's top-level.
-                                    | Some property when (property.PropertyValue :? AnimatedModel AssetTag) ->
-                                        let animatedModel = property.PropertyValue :?> AnimatedModel AssetTag
-                                        match Metadata.tryGetAnimatedModelMetadata animatedModel with
-                                        | ValueSome metadata when metadata.SceneOpt.IsSome ->
-                                            Some (metadata.SceneOpt.Value.Animations |> Seq.rev |> Seq.map _.Name) // NOTE: for some reason, Assimp seems to store animations in reverse order.
-                                        | ValueSome _ | ValueNone -> None
-                                    | Some _ | None -> None
-                                | None -> None
-                            match clipNamesOpt with
-                            | Some clipNames ->
-                                let mutable clipName = clipName
-                                let mutable clipNameEdited = false
-                                if ImGui.BeginCombo (ImGui.LabelLeft "Name", clipName) then
-                                    for clipName' in clipNames do
-                                        if String.notEmpty clipName' && ImGui.Selectable (clipName', (clipName' = clipName)) then
-                                            if clipName <> clipName' then
-                                                clipName <- clipName'
-                                                clipNameEdited <- true
-                                    ImGui.EndCombo ()
-                                if ImGui.IsItemFocused () then context.FocusProperty ()
-                                (clipNameEdited, clipName)
-                            | None ->
-                                let (_, clipNameEdited, clipName) = World.imGuiEditProperty "Name" (typeof<string>) clipName context world
-                                (clipNameEdited, clipName :?> string)
-
                         let (_, playbackEdited, playback) = World.imGuiEditProperty "Playback" (typeof<Playback>) playback context world
-                        let edited = caseNameEdited || startTimeEdited || lifeTimeEdited || rateEdited || syncGroupEdited || nameEdited || playbackEdited
-                        (edited, Clip (startTime :?> GameTime, lifeTimeOpt :?> GameTime option, rate :?> single, syncGroupOpt :?> string option, clipName, playback :?> Playback))
+                        let edited = caseNameEdited || nameEdited || startTimeEdited || lifeTimeEdited || rateEdited || playbackEdited
+                        (edited, Clip (clipName, startTime :?> GameTime, lifeTimeOpt :?> GameTime option, rate :?> single, playback :?> Playback))
+                    | Frame (clipName, frameTime, playback) ->
+                        let (nameEdited, clipName) = World.imGuiEditClipName clipName context world
+                        let (_, frameTimeEdited, frameTime) = World.imGuiEditProperty "FrameTime" (typeof<GameTime>) frameTime context world
+                        let (_, playbackEdited, playback) = World.imGuiEditProperty "Playback" (typeof<Playback>) playback context world
+                        let edited = caseNameEdited || nameEdited || frameTimeEdited || playbackEdited
+                        (edited, Frame (clipName, frameTime :?> GameTime, playback :?> Playback))
                     | Mix animations ->
                         ImGui.Text "Animations"
                         ImGui.SameLine ()
@@ -1055,51 +1091,26 @@ module WorldImGui =
                                 | nameof MeshAdditiveBlend -> MeshAdditiveBlend (ReferenceTime GameTime.zero)
                                 | _ -> failwithumf ()
                             else blend
-                        let editReference reference =
-                            ImGui.Indent ()
-                            let (_, referenceCaseNameEdited, referenceCaseName) = World.imGuiSelectCase "Reference" (typeof<AdditiveReference>) reference context
-                            let reference =
-                                if referenceCaseNameEdited then
-                                    match referenceCaseName with
-                                    | nameof ReferenceTime -> ReferenceTime GameTime.zero
-                                    | nameof ReferenceAnimation -> ReferenceAnimation Animation.defaultAnimation
-                                    | _ -> failwithumf ()
-                                else reference
-                            let (referenceEdited, reference) =
-                                match reference with
-                                | ReferenceTime clipTime ->
-                                    let (_, clipTimeEdited, clipTime) = World.imGuiEditProperty "ClipTime" (typeof<GameTime>) clipTime context world
-                                    (referenceCaseNameEdited || clipTimeEdited, ReferenceTime (clipTime :?> GameTime))
-                                | ReferenceAnimation referenceAnimation ->
-                                    let (_, animationEdited, referenceAnimation) = World.imGuiEditProperty "Animation" (typeof<Animation>) referenceAnimation context world
-                                    (referenceCaseNameEdited || animationEdited, ReferenceAnimation (referenceAnimation :?> Animation))
-                            ImGui.Unindent ()
-                            (referenceEdited, reference)
                         let (blendEdited, blend) =
                             match blend with
                             | OverrideBlend -> (blendCaseNameEdited, blend)
                             | AdditiveBlend reference ->
-                                let (referenceEdited, reference) = editReference reference
+                                let (referenceEdited, reference) = World.imGuiEditAdditiveReference reference context world
                                 (blendCaseNameEdited || referenceEdited, AdditiveBlend reference)
                             | MeshAdditiveBlend reference ->
-                                let (referenceEdited, reference) = editReference reference
+                                let (referenceEdited, reference) = World.imGuiEditAdditiveReference reference context world
                                 (blendCaseNameEdited || referenceEdited, MeshAdditiveBlend reference)
                         let (_, weightEdited, weight) = World.imGuiEditProperty "Weight" (typeof<single>) weight context world
                         let edited = caseNameEdited || baseEdited || layerEdited || morphTargetFilterEdited || boneFilterEdited || blendEdited || weightEdited
                         (edited, Layer (baseAnimation :?> Animation, layerAnimation :?> Animation, morphTargetFilterOpt :?> MorphTargetFilter option, boneFilterOpt :?> BoneFilter option, blend, weight :?> single))
-                    | Snapshot (nodeTransforms, morphTargetWeights) ->
+                    | Pose (nodeTransforms, morphTargetWeights) ->
                         let (_, nodeTransformsEdited, nodeTransforms) = World.imGuiEditProperty "NodeTransforms" (typeof<Map<string, Affine>>) nodeTransforms context world
                         let (_, morphTargetWeightsEdited, morphTargetWeights) = World.imGuiEditProperty "MorphTargetWeights" (typeof<Map<string, single>>) morphTargetWeights context world
                         let edited = caseNameEdited || nodeTransformsEdited || morphTargetWeightsEdited
-                        (edited, Snapshot (nodeTransforms :?> Map<string, Affine>, morphTargetWeights :?> Map<string, single>))
+                        (edited, Pose (nodeTransforms :?> Map<string, Affine>, morphTargetWeights :?> Map<string, single>))
                     | Mirror animation ->
                         let (_, edited, animation) = World.imGuiEditProperty "Animation" (typeof<Animation>) animation context world
                         (caseNameEdited || edited, Mirror (animation :?> Animation))
-                    | RootMotion (translational, rotational, animation) ->
-                        let (_, translationalEdited, translational) = World.imGuiEditProperty "Translational" (typeof<bool>) translational context world
-                        let (_, rotationalEdited, rotational) = World.imGuiEditProperty "Rotational" (typeof<bool>) rotational context world
-                        let (_, animationEdited, animation) = World.imGuiEditProperty "Animation" (typeof<Animation>) animation context world
-                        (caseNameEdited || translationalEdited || rotationalEdited || animationEdited, RootMotion (translational :?> bool, rotational :?> bool, animation :?> Animation))
                 ImGui.PopID ()
                 ImGui.Unindent ()
                 (false, edited, animation :> obj)

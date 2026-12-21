@@ -1529,13 +1529,13 @@ type Character3dDispatcher () =
         let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
         let animation =
             Animation.makeMix
-                [|(1.0f, Animation.loop GameTime.zero None "Idle")
-                  if forwardness >= 0.01f then (max 0.025f forwardness, Animation.loop GameTime.zero None "WalkForward")
-                  elif backness >= 0.01f then (max 0.025f backness, Animation.loop GameTime.zero None "WalkBack")
-                  if rightness >= 0.01f then (max 0.025f rightness, Animation.loop GameTime.zero None "WalkRight")
-                  elif leftness >= 0.01f then (max 0.025f leftness, Animation.loop GameTime.zero None "WalkLeft")
-                  if turnRightness >= 0.01f then (max 0.025f turnRightness, Animation.loop GameTime.zero None "TurnRight")
-                  elif turnLeftness >= 0.01f then (max 0.025f turnLeftness, Animation.loop GameTime.zero None "TurnLeft")|]
+                [|(1.0f, Animation.loop "Idle" GameTime.zero None)
+                  if forwardness >= 0.01f then (max 0.025f forwardness, Animation.loop "WalkForward" GameTime.zero None)
+                  elif backness >= 0.01f then (max 0.025f backness, Animation.loop "WalkBack" GameTime.zero None)
+                  if rightness >= 0.01f then (max 0.025f rightness, Animation.loop "WalkRight" GameTime.zero None)
+                  elif leftness >= 0.01f then (max 0.025f leftness, Animation.loop "WalkLeft" GameTime.zero None)
+                  if turnRightness >= 0.01f then (max 0.025f turnRightness, Animation.loop "TurnRight" GameTime.zero None)
+                  elif turnLeftness >= 0.01f then (max 0.025f turnLeftness, Animation.loop "TurnLeft" GameTime.zero None)|]
         entity.SetAnimation animation world
 
 /// Gives an entity the base behavior of a physics-driven 3d joint.
