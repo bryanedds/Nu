@@ -4974,6 +4974,12 @@ type FoliageFacet () =
         let right = (Vector3.Cross (reference, direction)).Normalized
         struct (right, Vector3.Cross (direction, right))
 
+    // sample an image's pixels at texture coordinates, nearest and wrapped
+    static let sampleImpostorSource (resolution : Vector2i, pixels : Vector4 array) (texCoords : Vector2) =
+        let x = Math.WrapI (int (floor (texCoords.X * single resolution.X)), resolution.X)
+        let y = Math.WrapI (int (floor (texCoords.Y * single resolution.Y)), resolution.Y)
+        pixels[y * resolution.X + x]
+
     // bake the atlases of an octahedral impostor of the given surfaces, each its vertex data, its index data, and its
     // albedo, normal, roughness, and scatter images' pixels, by looking at them orthographically from the direction of
     // each frame at the given bounding sphere. Each frame is drawn with supersampling, the albedo clipped by its alpha
@@ -4996,13 +5002,6 @@ type FoliageFacet () =
         let normals = Array.zeroCreate<byte> (atlasResolution * atlasResolution * 4)
         let roughnesses = Array.zeroCreate<byte> (atlasResolution * atlasResolution * 4)
         let scatters = Array.zeroCreate<byte> (atlasResolution * atlasResolution * 4)
-
-        // sample an image at texture coordinates, nearest and wrapped
-        let sample (resolution : Vector2i, pixels : Vector4 array) (texCoords : Vector2) =
-            let wrap (coord : single) count =
-                let texel = int (floor (coord * single count)) % count
-                if texel < 0 then texel + count else texel
-            pixels[wrap texCoords.Y resolution.Y * resolution.X + wrap texCoords.X resolution.X]
 
         // bake each frame
         Array.Parallel.iter (fun frameIndex ->
@@ -5062,7 +5061,7 @@ type FoliageFacet () =
                                     let depth = a.Z * weightA + b.Z * weightB + c.Z * weightC
                                     if depth > depths[s] then
                                         let texCoords = texCoordsA * weightA + texCoordsB * weightB + texCoordsC * weightC
-                                        let albedo = sample albedoImage texCoords
+                                        let albedo = sampleImpostorSource albedoImage texCoords
                                         if albedo.W >= Constants.Foliage.AlbedoAlphaMin then
 
                                             // compute albedo tinted by vertex colors, whose alpha is zero only when
@@ -5082,7 +5081,7 @@ type FoliageFacet () =
                                             let normal =
                                                 match normalImageOpt with
                                                 | Some normalImage ->
-                                                    let encoded = sample normalImage texCoords
+                                                    let encoded = sampleImpostorSource normalImage texCoords
                                                     let xy = v2 (encoded.X * 2.0f - 1.0f) (encoded.Y * 2.0f - 1.0f)
                                                     let z = sqrt (max 0.0f (1.0f - Vector2.Dot (xy, xy)))
                                                     ((tangent * xy.X + binormal * xy.Y + normal * z) * sign).Normalized
@@ -5092,8 +5091,8 @@ type FoliageFacet () =
                                             depths[s] <- depth
                                             sampleAlbedos[s] <- albedo
                                             sampleNormals[s] <- normal
-                                            sampleRoughnesses[s] <- match roughnessImageOpt with Some image -> (sample image texCoords).X | None -> 1.0f
-                                            sampleScatters[s] <- match scatterImageOpt with Some image -> sample image texCoords | None -> v4Zero
+                                            sampleRoughnesses[s] <- match roughnessImageOpt with Some image -> (sampleImpostorSource image texCoords).X | None -> 1.0f
+                                            sampleScatters[s] <- match scatterImageOpt with Some image -> sampleImpostorSource image texCoords | None -> v4Zero
 
             // resolve the samples of each texel
             let texelCount = frameResolution * frameResolution
@@ -5240,25 +5239,30 @@ type FoliageFacet () =
             let channel c = Math.Clamp (noise c x y * 0.75f + 0.5f, 0.0f, 1.0f)
             v4 (channel 0) (channel 1) (channel 2) (channel 3))
 
+    // sample the variation texture bilinearly at texture coordinates, wrapping it
+    static let sampleVariationTexture (variation : Vector4 array) (u : single) (v : single) =
+        let resolution = Constants.Foliage.VariationResolution
+        let u = u * single resolution - 0.5f
+        let v = v * single resolution - 0.5f
+        let u0 = int (floor u)
+        let v0 = int (floor v)
+        let fu = u - single u0
+        let fv = v - single v0
+        let iu0 = Math.WrapI (u0, resolution)
+        let iu1 = Math.WrapI (inc u0, resolution)
+        let iv0 = Math.WrapI (v0, resolution) * resolution
+        let iv1 = Math.WrapI (inc v0, resolution) * resolution
+        let near = Vector4.Lerp (variation[iv0 + iu0], variation[iv0 + iu1], fu)
+        let far = Vector4.Lerp (variation[iv1 + iu0], variation[iv1 + iu1], fu)
+        Vector4.Lerp (near, far, fv)
+
     // sample the variation texture at a world position, wrapping it, with a second octave at a non-integer ratio
     // to hide repetition
     static let sampleVariation (variation : Vector4 array) (tileSize : single) (x : single) (z : single) =
-        let resolution = Constants.Foliage.VariationResolution
-        let sample (u : single) (v : single) =
-            let u = u * single resolution - 0.5f
-            let v = v * single resolution - 0.5f
-            let u0 = int (floor u)
-            let v0 = int (floor v)
-            let fu = u - single u0
-            let fv = v - single v0
-            let texel (iu : int) (iv : int) =
-                let iu = ((iu % resolution) + resolution) % resolution
-                let iv = ((iv % resolution) + resolution) % resolution
-                variation[iv * resolution + iu]
-            Vector4.Lerp (Vector4.Lerp (texel u0 v0, texel (inc u0) v0, fu), Vector4.Lerp (texel u0 (inc v0), texel (inc u0) (inc v0), fu), fv)
         let tileSize = max tileSize 0.01f
-        let octave0 = sample (x / tileSize) (z / tileSize)
-        let octave1 = sample (x * Constants.Foliage.VariationOctaveRatio / tileSize) (z * Constants.Foliage.VariationOctaveRatio / tileSize)
+        let octave0 = sampleVariationTexture variation (x / tileSize) (z / tileSize)
+        let octaveRatio = Constants.Foliage.VariationOctaveRatio
+        let octave1 = sampleVariationTexture variation (x * octaveRatio / tileSize) (z * octaveRatio / tileSize)
         let mixed = octave0 * 0.65f + octave1 * 0.35f
         Vector4.Clamp ((mixed - v4Dup 0.5f) * 1.5f + v4Dup 0.5f, v4Zero, v4One)
 
@@ -5909,8 +5913,8 @@ type FoliageFacet () =
                 let windDirection = entity.GetWindDirection world
                 let direction = if windDirection.MagnitudeSquared > 0.0f then windDirection.Normalized else v2 1.0f 0.0f
                 let gustOffset = direction * entity.GetWindSpeed world * GameTime2.secondsSince (entity.GetGustStartTimes world) time
-                let wrap span (value : single) = value - floor (value / span) * span
-                let gustOffset = v2 (wrap Constants.Foliage.GustTileSize gustOffset.X) (wrap Constants.Foliage.GustTileSize gustOffset.Y)
+                let gustTileSize = Constants.Foliage.GustTileSize
+                let gustOffset = v2 (Math.WrapF (gustOffset.X, gustTileSize)) (Math.WrapF (gustOffset.Y, gustTileSize))
 
                 // compute wind settings as an override of the items' shared settings, leaving the fade settings to each
                 // pre-batch
@@ -6040,9 +6044,21 @@ module WaterFacetExtensions =
         member this.GetWaveChoppiness world : single = this.Get (nameof this.WaveChoppiness) world
         member this.SetWaveChoppiness (value : single) world = this.Set (nameof this.WaveChoppiness) value world
         member this.WaveChoppiness = lens (nameof this.WaveChoppiness) this this.GetWaveChoppiness this.SetWaveChoppiness
-        member this.GetWaterShoreMapOpt world : WaterShoreMap option = this.Get (nameof this.WaterShoreMapOpt) world
-        member this.SetWaterShoreMapOpt (value : WaterShoreMap option) world = this.Set (nameof this.WaterShoreMapOpt) value world
-        member this.WaterShoreMapOpt = lens (nameof this.WaterShoreMapOpt) this this.GetWaterShoreMapOpt this.SetWaterShoreMapOpt
+        member this.GetShoreChangeTime world : GameTime = this.Get (nameof this.ShoreChangeTime) world
+        member this.SetShoreChangeTime (value : GameTime) world = this.Set (nameof this.ShoreChangeTime) value world
+        member this.ShoreChangeTime = lens (nameof this.ShoreChangeTime) this this.GetShoreChangeTime this.SetShoreChangeTime
+        member this.GetShorePeriodSource world : GameTime = this.Get (nameof this.ShorePeriodSource) world
+        member this.SetShorePeriodSource (value : GameTime) world = this.Set (nameof this.ShorePeriodSource) value world
+        member this.ShorePeriodSource = lens (nameof this.ShorePeriodSource) this this.GetShorePeriodSource this.SetShorePeriodSource
+        member this.GetShorePeriod world : GameTime = this.Get (nameof this.ShorePeriod) world
+        member this.SetShorePeriod (value : GameTime) world = this.Set (nameof this.ShorePeriod) value world
+        member this.ShorePeriod = lens (nameof this.ShorePeriod) this this.GetShorePeriod this.SetShorePeriod
+        member this.GetShoreStartTime world : GameTime = this.Get (nameof this.ShoreStartTime) world
+        member this.SetShoreStartTime (value : GameTime) world = this.Set (nameof this.ShoreStartTime) value world
+        member this.ShoreStartTime = lens (nameof this.ShoreStartTime) this this.GetShoreStartTime this.SetShoreStartTime
+        member this.GetShoreMapOpt world : WaterShoreMap option = this.Get (nameof this.ShoreMapOpt) world
+        member this.SetShoreMapOpt (value : WaterShoreMap option) world = this.Set (nameof this.ShoreMapOpt) value world
+        member this.ShoreMapOpt = lens (nameof this.ShoreMapOpt) this this.GetShoreMapOpt this.SetShoreMapOpt
 
 /// Augments an entity with a body of water whose surface follows the eye out to the horizon. Its height is the water
 /// level, its waves travel and steepen with the wind, and its shallows, shoreline, and foam are measured from the depth
@@ -6056,55 +6072,168 @@ type WaterFacet () =
         | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world -> Some terrain
         | Some _ | None -> None
 
-    // compute when waves arrive at each cell of a grid. Waves set out together from water deep enough that the shore
-    // doesn't slow them and from the grid's edges, beyond which deep water is assumed, and take the quickest way over
-    // the water at its shallow-water speed, carrying on over land as over the shallowest water so that times change
-    // smoothly across the waterline. Water that waves can't reach, and land beside it, never sees them arrive, marked
-    // by a negative time.
-    static let computeArrivals (depths : single array) (resolution : Vector2i) (cellSize : Vector2) =
-
-        // prepare the steps to each cell's neighbors
-        let diagonal = sqrt (cellSize.X * cellSize.X + cellSize.Y * cellSize.Y)
-        let offsetsX = [|1; -1; 0; 0; 1; 1; -1; -1|]
-        let offsetsY = [|0; 0; 1; -1; 1; -1; 1; -1|]
-        let steps = [|cellSize.X; cellSize.X; cellSize.Y; cellSize.Y; diagonal; diagonal; diagonal; diagonal|]
-
-        // time waves outward from deep water, the waves of deep water arriving at once, never letting them cross land
-        // back into water
-        let times = Array.create depths.Length Single.MaxValue
+    // carry times from a grid's cells that already have them onward to its others, each taking the soonest that waves
+    // reach it at the shallow-water speed of the depths between, land being crossed as the shallowest water is. Waves
+    // pass between cells of the depths that the given function allows, and cells are settled in order of time.
+    static let propagateTimes
+        (passing : single -> single -> bool)
+        (settle : int -> unit)
+        (times : single array)
+        (depths : single array)
+        (resolution : Vector2i)
+        (cellSize : Vector2) =
         let timing = PriorityQueue<int, single> ()
-        for i in 0 .. dec depths.Length do
-            let x = i % resolution.X
-            let y = i / resolution.X
-            if  depths[i] >= Constants.Water.ShoreDeepDepth ||
-                depths[i] > 0.0f && (x = 0 || y = 0 || x = dec resolution.X || y = dec resolution.Y) then
-                times[i] <- 0.0f
-                timing.Enqueue (i, 0.0f)
+        for i in 0 .. dec times.Length do
+            if times[i] < Single.MaxValue then timing.Enqueue (i, times[i])
         let mutable i = 0
         let mutable time = 0.0f
         while timing.TryDequeue (&i, &time) do
             if time = times[i] then
+                settle i
                 let x = i % resolution.X
                 let y = i / resolution.X
-                for k in 0 .. dec offsetsX.Length do
-                    let neighborX = x + offsetsX[k]
-                    let neighborY = y + offsetsY[k]
-                    if  neighborX >= 0 &&
-                        neighborX < resolution.X &&
-                        neighborY >= 0 &&
-                        neighborY < resolution.Y then
+                for neighborY in max 0 (dec y) .. min (dec resolution.Y) (inc y) do
+                    for neighborX in max 0 (dec x) .. min (dec resolution.X) (inc x) do
                         let neighbor = neighborY * resolution.X + neighborX
-                        if depths[i] > 0.0f || depths[neighbor] <= 0.0f then
+                        if neighbor <> i && passing depths[i] depths[neighbor] then
+                            let step = (v2 (single (neighborX - x)) (single (neighborY - y)) * cellSize).Magnitude
                             let depth = max ((depths[i] + depths[neighbor]) * 0.5f) Constants.Water.ShoreShallowDepthMin
-                            let neighborTime = time + steps[k] / sqrt (Constants.Water.Gravity * depth)
+                            let neighborTime = time + step / sqrt (Constants.Water.Gravity * depth)
                             if neighborTime < times[neighbor] then
                                 times[neighbor] <- neighborTime
                                 timing.Enqueue (neighbor, neighborTime)
 
-        // mark where waves never arrive
-        for i in 0 .. dec times.Length do
-            if times[i] = Single.MaxValue then times[i] <- -1.0f
-        times
+    // box blur lines of a grid's cells in place, each line of the given length starting a line stride after the last
+    // and stepping by a stride, summing the cells within a radius of each
+    static let blurCells (cells : double array) lines lineStride length stride radius =
+        let line = Array.zeroCreate<double> length
+        for l in 0 .. dec lines do
+            let start = l * lineStride
+            for k in 0 .. dec length do line[k] <- cells[start + k * stride]
+            let mutable sum = 0.0
+            for k in 0 .. dec (min radius length) do sum <- sum + line[k]
+            for k in 0 .. dec length do
+                if k + radius < length then sum <- sum + line[k + radius]
+                if k - radius - 1 >= 0 then sum <- sum - line[k - radius - 1]
+                cells[start + k * stride] <- sum
+
+    // average a grid's values over a distance about each cell by repeated box blurs, counting only the included cells
+    static let averageCells
+        (distance : single)
+        (passes : int)
+        (included : bool array)
+        (values : single array)
+        (resolution : Vector2i)
+        (cellSize : Vector2) =
+        let sums = Array.map2 (fun incl value -> if incl then double value else 0.0) included values
+        let counts = Array.map (fun incl -> if incl then 1.0 else 0.0) included
+        let radiusX = max 1 (int (round (distance / cellSize.X)))
+        let radiusY = max 1 (int (round (distance / cellSize.Y)))
+        for _ in 0 .. dec passes do
+            for cells in [|sums; counts|] do
+                blurCells cells resolution.Y resolution.X resolution.X 1 radiusX
+                blurCells cells resolution.X 1 resolution.Y resolution.X radiusY
+        Array.mapi (fun i sum -> if included[i] then single (sum / counts[i]) else 0.0f) sums
+
+    // settle when waves arrive at a grid's cell once its time is settled, water taking that time and land the average
+    // of the arrivals at the neighbors timed before it, weighted by their nearness
+    static let settleArrival (arrivals : single array) (times : single array) (depths : single array) (resolution : Vector2i) (cellSize : Vector2) i =
+        if depths[i] <= 0.0f then
+            let x = i % resolution.X
+            let y = i / resolution.X
+            let mutable arrivalSum = 0.0f
+            let mutable weightSum = 0.0f
+            for neighborY in max 0 (dec y) .. min (dec resolution.Y) (inc y) do
+                for neighborX in max 0 (dec x) .. min (dec resolution.X) (inc x) do
+                    let arrival = arrivals[neighborY * resolution.X + neighborX]
+                    if arrival >= 0.0f then
+                        let step = (v2 (single (neighborX - x)) (single (neighborY - y)) * cellSize).Magnitude
+                        arrivalSum <- arrivalSum + arrival / step
+                        weightSum <- weightSum + 1.0f / step
+            arrivals[i] <- arrivalSum / weightSum
+        else arrivals[i] <- times[i]
+
+    // whether waves arriving pass from a cell of a depth to a neighbor of another, never crossing land back into water
+    static let passingArrival depth depthNeighbor =
+        depth > 0.0f || depthNeighbor <= 0.0f
+
+    // whether waves timed to the waterline pass to a neighbor of a depth, which they do only through water
+    static let passingShore (_ : single) depthNeighbor =
+        depthNeighbor > 0.0f
+
+    // sample a grid's depth at a cell, clamping the cell to the grid
+    static let sampleDepth (depths : single array) (resolution : Vector2i) x y =
+        depths[Math.Clamp (y, 0, dec resolution.Y) * resolution.X + Math.Clamp (x, 0, dec resolution.X)]
+
+    // compute when waves arrive at each cell of a grid. Waves set out together from water deep enough that the shore
+    // doesn't slow them and from the grid's edges, beyond which deep water is assumed, and take the quickest way over
+    // the water at its shallow-water speed, turning to face the shore as they near it so that they reach neighboring
+    // stretches of the waterline together. Land takes about the time that waves arrive at the waterline nearest it, so
+    // that the water's edge runs up and down it as one. Water that waves can't reach, and land beside it, never sees
+    // them arrive, marked by a negative time.
+    static let computeArrivals (depths : single array) (resolution : Vector2i) (cellSize : Vector2) =
+
+        // time waves outward from deep water, the waves of deep water arriving at once, never letting them cross land
+        // back into water. Waves arrive at land as they do on average at the neighbors timed before it.
+        let arrivals = Array.create depths.Length -1.0f
+        let times =
+            Array.init depths.Length (fun i ->
+                let x = i % resolution.X
+                let y = i / resolution.X
+                if  depths[i] >= Constants.Water.ShoreDeepDepth ||
+                    depths[i] > 0.0f && (x = 0 || y = 0 || x = dec resolution.X || y = dec resolution.Y)
+                then 0.0f
+                else Single.MaxValue)
+        propagateTimes passingArrival (settleArrival arrivals times depths resolution cellSize) times depths resolution cellSize
+
+        // time waves from the water to the waterline nearest it, starting from the water beside land, whose distance
+        // from the waterline is found from its depth and slope since the waterline runs between cells
+        let shoreTimes =
+            Array.init depths.Length (fun i ->
+                let x = i % resolution.X
+                let y = i / resolution.X
+                let mutable beside = false
+                if depths[i] > 0.0f then
+                    for neighborY in dec y .. inc y do
+                        for neighborX in dec x .. inc x do
+                            if sampleDepth depths resolution neighborX neighborY <= 0.0f then beside <- true
+                if beside then
+                    let slopeX = (sampleDepth depths resolution (inc x) y - sampleDepth depths resolution (dec x) y) / (2.0f * cellSize.X)
+                    let slopeY = (sampleDepth depths resolution x (inc y) - sampleDepth depths resolution x (dec y)) / (2.0f * cellSize.Y)
+                    let slope = max (v2 slopeX slopeY).Magnitude 0.0001f
+                    let depth = max (depths[i] * 0.5f) Constants.Water.ShoreShallowDepthMin
+                    min (depths[i] / slope) cellSize.Magnitude / sqrt (Constants.Water.Gravity * depth)
+                else Single.MaxValue)
+        propagateTimes passingShore ignore shoreTimes depths resolution cellSize
+
+        // find how much later waves should arrive near shore to reach neighboring stretches of the waterline together,
+        // from when they'd reach the waterline averaged along it, letting them as they come further from shore
+        let nearing =
+            Array.init depths.Length (fun i ->
+                arrivals[i] >= 0.0f &&
+                if depths[i] > 0.0f
+                then shoreTimes[i] < Constants.Water.ShoreFacingSecondsMax
+                else depths[i] > -Constants.Water.ShoreFacingLandHeight)
+        let landings = Array.init depths.Length (fun i -> if nearing[i] && depths[i] > 0.0f then arrivals[i] + shoreTimes[i] else arrivals[i])
+        let landingsAveraged = averageCells Constants.Water.ShoreFacingDistance 3 nearing landings resolution cellSize
+        let delays =
+            Array.init depths.Length (fun i ->
+                if nearing[i] then
+                    let facing =
+                        if depths[i] > 0.0f
+                        then 1.0f - Math.SmoothStepF (Constants.Water.ShoreFacingSecondsMin, Constants.Water.ShoreFacingSecondsMax, shoreTimes[i])
+                        else 1.0f
+                    (landingsAveraged[i] - landings[i]) * facing
+                else 0.0f)
+
+        // delay waves so, evenly further from shore so that their crests stay unbroken there
+        let reached = Array.map (fun arrival -> arrival >= 0.0f) arrivals
+        let delaysAveraged = averageCells (Constants.Water.ShoreFacingDistance * 0.5f) 2 reached delays resolution cellSize
+        Array.init depths.Length (fun i ->
+            if reached[i] then
+                let evening = if depths[i] > 0.0f then Math.SmoothStepF (1.0f, 4.0f, shoreTimes[i]) else 0.0f
+                max (arrivals[i] + delays[i] + (delaysAveraged[i] - delays[i]) * evening) 0.0f
+            else -1.0f)
 
     // attempt to measure the depth of the water and when waves arrive across the terrain, sampling the terrain's
     // height at each texel's center
@@ -6151,12 +6280,12 @@ type WaterFacet () =
 
     // discard the measured shore map so that the next render measures it again from its changed inputs
     static let handleShoreChange (evt : Event<ChangeData, Entity>) (world : World) =
-        evt.Subscriber.SetWaterShoreMapOpt None world
+        evt.Subscriber.SetShoreMapOpt None world
         Cascade
 
     // discard the measured shore map so that the next render measures it again from the reloaded height map
     static let handleAssetsReload (evt : Event<unit, Entity>) (world : World) =
-        evt.Subscriber.SetWaterShoreMapOpt None world
+        evt.Subscriber.SetShoreMapOpt None world
         Cascade
 
     // watch the terrain's inputs to the shore map
@@ -6183,8 +6312,35 @@ type WaterFacet () =
         let entity = evt.Subscriber
         unsubscribeTerrain (evt.Data.Previous :?> Entity Address) entity world
         subscribeTerrain entity world
-        entity.SetWaterShoreMapOpt None world
+        entity.SetShoreMapOpt None world
         Cascade
+
+    // count the waves that have left deep water by a time since one left at a start time before their period changed
+    // at a change time from its source
+    static let computeShoreWaves (changeTime : GameTime) (periodSource : GameTime) (period : GameTime) (startTime : GameTime) (time : GameTime) =
+        let before = GameTime.toSeconds (GameTime.min time changeTime - startTime) / GameTime.toSeconds periodSource
+        let after = max (GameTime.toSeconds (time - changeTime)) 0.0 / GameTime.toSeconds period
+        before + after
+
+    /// Drive the period of the waves that come ashore to change at a time where they leave deep water from a source
+    /// period to another, re-basing when one left so that they carry on unbroken. Waves already on their way keep the
+    /// period they left with.
+    static member driveShorePeriod (changeTime : GameTime) (periodSource : GameTime) (period : GameTime) (entity : Entity) world =
+        let periodSource = max periodSource Constants.Water.ShorePeriodMin
+        let period = max period Constants.Water.ShorePeriodMin
+        let changeTimePrevious = entity.GetShoreChangeTime world
+        let periodSourcePrevious = entity.GetShorePeriodSource world
+        let periodPrevious = max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin
+        if changeTime <> changeTimePrevious || periodSource <> periodSourcePrevious || period <> periodPrevious then
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let waves = computeShoreWaves changeTimePrevious periodSourcePrevious periodPrevious (entity.GetShoreStartTime world) time
+            let leaving = GameTime.min time changeTime
+            let wavesChanged = computeShoreWaves changeTime periodSource period leaving time
+            let wavesLeft = waves - wavesChanged
+            entity.SetShoreStartTime (leaving - GameTime.scale (wavesLeft - floor wavesLeft) periodSource) world
+            entity.SetShoreChangeTime changeTime world
+            entity.SetShorePeriodSource periodSource world
+            entity.SetShorePeriod period world
 
     static member Properties =
         [define Entity.Presence Omnipresent
@@ -6199,13 +6355,21 @@ type WaterFacet () =
          define Entity.WaveDirection (v2 1.0f 0.5f) // horizontal direction (x, z) that waves travel toward
          define Entity.WaveHeight 0.4f // from trough to crest of the largest waves
          define Entity.WaveChoppiness 0.35f // from 0 to 1, how steep and sharp-crested waves become
+         nonPersistent Entity.ShoreChangeTime GameTime.zero // when the period of the waves coming ashore last changes
+         nonPersistent Entity.ShorePeriodSource (GameTime.ofSeconds 8.0) // time between the waves before that change
+         define Entity.ShorePeriod (GameTime.ofSeconds 8.0) // time between the waves that come ashore after that change
+         nonPersistent Entity.ShoreStartTime GameTime.zero // when a wave left deep water before that change
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
-         nonPersistent Entity.WaterShoreMapOpt None]
+         nonPersistent Entity.ShoreMapOpt None]
 
     override this.Register (entity, world) =
         World.sense (nameof handleShoreChange) (entity.ChangeEvent (nameof entity.Transform)) entity (nameof WaterFacet) world
         World.sense (nameof handleTerrainChange) entity.Terrain.ChangeEvent entity (nameof WaterFacet) world
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof WaterFacet) world
+        let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+        entity.SetShoreChangeTime time world
+        entity.SetShorePeriodSource (max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin) world
+        entity.SetShoreStartTime time world
         subscribeTerrain entity world
 
     override this.Unregister (entity, world) =
@@ -6217,14 +6381,18 @@ type WaterFacet () =
 
             // measure the shore map if it was discarded, doing so when rendering rather than updating so that water can
             // be static
-            if (entity.GetWaterShoreMapOpt world).IsNone then
+            if (entity.GetShoreMapOpt world).IsNone then
                 match tryGetTerrain entity world with
-                | Some terrain -> entity.SetWaterShoreMapOpt (tryCreateShoreMap entity terrain world) world
+                | Some terrain -> entity.SetShoreMapOpt (tryCreateShoreMap entity terrain world) world
                 | None -> ()
 
             // render water, its waves through their cycle by time
             let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
             let wavePhase = single ((time.Seconds / float Constants.Water.WaveCycle) % 1.0)
+            let shoreChangeTime = entity.GetShoreChangeTime world
+            let shorePeriodSource = entity.GetShorePeriodSource world
+            let shorePeriod = max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin
+            let shoreWaves = computeShoreWaves shoreChangeTime shorePeriodSource shorePeriod (entity.GetShoreStartTime world) time
             let waveDirection = entity.GetWaveDirection world
             World.enqueueRenderMessage3d
                 (RenderWater
@@ -6234,7 +6402,11 @@ type WaterFacet () =
                       WaveHeight = max (entity.GetWaveHeight world) 0.0f
                       WaveChoppiness = Math.Clamp (entity.GetWaveChoppiness world, 0.0f, 1.0f)
                       WavePhase = wavePhase
-                      ShoreMapOpt = entity.GetWaterShoreMapOpt world
+                      ShoreChangeTime = shoreChangeTime - time
+                      ShorePeriodSource = shorePeriodSource
+                      ShorePeriod = shorePeriod
+                      ShorePhase = single (shoreWaves - floor shoreWaves)
+                      ShoreMapOpt = entity.GetShoreMapOpt world
                       Material = entity.GetMaterial world
                       MaterialProperties = entity.GetMaterialProperties world
                       RenderPass = renderPass })
@@ -6532,16 +6704,15 @@ type WeatherFacet () =
             if rain > 0.0f || snow > 0.0f then
                 let skyLight = WeatherFacet.computeLight entity world
                 let wind = entity.GetWindVelocity world
-                let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let wrap span (value : single) = value - floor (value / span) * span
                 let windOffset = wind * GameTime2.secondsSince (entity.GetWindStartTimes world) time
                 let windWrap = Constants.Environment.PrecipitationWindWrap
-                let rainFall = wrap Constants.Environment.PrecipitationRainFallWrap (Constants.Environment.PrecipitationRainFallSpeed * single time.Seconds)
-                let snowFall = wrap Constants.Environment.PrecipitationSnowFallWrap (Constants.Environment.PrecipitationSnowFallSpeed * single time.Seconds)
+                let rainFall = Math.WrapF (Constants.Environment.PrecipitationRainFallSpeed * single time.Seconds, Constants.Environment.PrecipitationRainFallWrap)
+                let snowFall = Math.WrapF (Constants.Environment.PrecipitationSnowFallSpeed * single time.Seconds, Constants.Environment.PrecipitationSnowFallWrap)
+                let sway = Math.WrapF (single time.Seconds, Constants.Environment.PrecipitationSwayWrap)
                 World.enqueueRenderMessage3d
                     (RenderPrecipitation
                         { Wind = v3 wind.X 0.0f wind.Y
-                          WindOffset = v2 (wrap windWrap windOffset.X) (wrap windWrap windOffset.Y)
+                          WindOffset = v2 (Math.WrapF (windOffset.X, windWrap)) (Math.WrapF (windOffset.Y, windWrap))
                           Rain = rain
                           RainColor = entity.GetRainColor world
                           RainWidth = entity.GetRainWidth world
@@ -6549,7 +6720,7 @@ type WeatherFacet () =
                           SnowColor = entity.GetSnowColor world
                           SnowSize = entity.GetSnowSize world
                           FallOffsets = v2 rainFall snowFall
-                          SwayTime = gameTime % GameTime.ofSeconds Constants.Environment.PrecipitationSwayPeriodSeconds
+                          SwayOffset = sway
                           SkyLight = Color (skyLight.X, skyLight.Y, skyLight.Z, 1.0f)
                           CeilingOpt = entity.GetPrecipitationCeilingOpt world
                           RenderPass = renderPass })

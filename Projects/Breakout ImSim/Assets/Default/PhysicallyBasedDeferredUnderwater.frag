@@ -5,13 +5,13 @@
 // light from above is absorbed on its way down. Only pixels whose view begins beneath the water's surface, where the
 // near plane lies below the waves, are shaded so, letting the eye be partly submerged.
 
-#include "Water.glsl"
-
+const float PI = 3.141592654;
 const float SCENE_DISTANCE_MAX = 10000.0; // distance through water to the scene assumed where there's nothing behind it
 // absorption, which PhysicallyBasedForwardWater.frag shares, so it must match it
 const vec3 ABSORPTION = vec3(0.45, 0.06, 0.03); // fraction of red, green, and blue light absorbed per meter of water
-const float GRID_CELL_SIZE = 0.5; // edge length of the water grid's finest cells (Constants.Water.GridCellSize)
-
+const int SURFACE_CELLS = 3; // cells across the patch of the water's finest grid that's found about the eye
+const int SURFACE_POINTS = (SURFACE_CELLS + 1) * (SURFACE_CELLS + 1);
+const int SURFACE_STEPS = 4; // steps taken across the patch to find the triangle over a position
 
 struct Eye3dStruct
 {
@@ -30,8 +30,8 @@ struct UnderwaterStruct
     vec3 ambientColor;
     float ambientBrightness;
     vec3 lightDownward; // light from global lights, weighted by how directly it heads down
-    float reach; // how far above water level waves may displace the water
     vec4 waveSettings; // wave angle, height, choppiness, and phase
+    vec4 shoreWave; // the shore wave's change of period, its periods, and its phase (see computeShoreWaveProgress)
     vec4 shoreBounds;
 };
 
@@ -40,12 +40,11 @@ layout(set = 0, binding = 1) uniform UnderwaterUniform { UnderwaterStruct underw
 layout(set = 0, binding = 2) uniform texture2D depthTexture;
 layout(set = 0, binding = 3) uniform texture2D compositionTexture;
 layout(set = 0, binding = 4) uniform texture2D irradianceMap;
-layout(set = 0, binding = 5) uniform texture2D shoreTexture; // shore map (see sampleShore)
 
 layout(set = 1, binding = 0) uniform sampler unfilteredSampler;
-layout(set = 1, binding = 1) uniform sampler filteredSampler;
 
 layout(location = 0) in vec2 texCoords;
+layout(location = 1) flat in vec3 surface[SURFACE_POINTS]; // points of the water's surface, relative to the eye
 
 layout(location = 0) out vec4 frag;
 
@@ -81,48 +80,40 @@ vec3 computeIrradiance(texture2D irradianceMap, vec3 direction)
     return max(irradiance, vec3(0.0));
 }
 
-// compute how the water's vertex shader displaces the point of its finest grid at a horizontal position (must match
-// PhysicallyBasedForwardWater.vert)
-vec3 computeDisplacement(vec2 positionHorizontal)
+// compute the height of the water's surface relative to the eye at a horizontal offset from it as its finest grid
+// draws it, interpolating across the grid's triangle displaced over the offset as the rasterizer does, since the waves
+// between its vertices differ from the drawn surface by enough to show along the near plane
+float computeSurfaceHeight(vec2 offset)
 {
-    WaterPoint water =
-        computeWater(
-            shoreTexture, filteredSampler, underwater.shoreBounds,
-            positionHorizontal, GRID_CELL_SIZE, underwater.waveSettings);
-    return water.displacement;
-}
+    // step to the triangle over the offset from the middle of the patch, each step finding where the offset falls in
+    // the plane of the triangle at hand. Each cell is split from its (1, 0) corner to its (0, 1) corner as the water
+    // mesh winds it.
+    float height = 0.0;
+    vec2 coords = vec2(SURFACE_CELLS) * 0.5;
+    for (int i = 0; i < SURFACE_STEPS; ++i)
+    {
+        // find the triangle's corners
+        ivec2 cell = clamp(ivec2(floor(coords)), ivec2(0), ivec2(SURFACE_CELLS - 1));
+        vec2 local = coords - vec2(cell);
+        bool lower = local.x + local.y <= 1.0;
+        int index = cell.y * (SURFACE_CELLS + 1) + cell.x;
+        vec3 a = surface[index + 1];
+        vec3 b = surface[index + SURFACE_CELLS + 1];
+        vec3 c = surface[lower ? index : index + SURFACE_CELLS + 2];
 
-// compute the height of the water's surface at a horizontal position as its finest grid draws it, interpolating
-// across the grid's triangle displaced over the position as the rasterizer does, since the waves between its vertices
-// differ from the drawn surface by enough to show along the near plane
-float computeSurfaceHeight(vec2 positionHorizontal)
-{
-    // find the grid point displaced to the position, stepping back along the waves' horizontal displacement
-    vec2 grid = positionHorizontal;
-    for (int i = 0; i < 2; ++i) grid = positionHorizontal - computeDisplacement(grid).xz;
-
-    // find the corners of the grid's triangle about it, each cell being split from its (1, 0) corner to its (0, 1)
-    // corner as the water mesh winds it
-    vec2 cell = floor(grid / GRID_CELL_SIZE);
-    vec2 local = grid / GRID_CELL_SIZE - cell;
-    vec2 cornerA = (cell + vec2(1.0, 0.0)) * GRID_CELL_SIZE;
-    vec2 cornerB = (cell + vec2(0.0, 1.0)) * GRID_CELL_SIZE;
-    vec2 cornerC = (cell + (local.x + local.y <= 1.0 ? vec2(0.0) : vec2(1.0))) * GRID_CELL_SIZE;
-
-    // displace the corners as the water's vertex shader does
-    vec3 a = vec3(cornerA.x, 0.0, cornerA.y) + computeDisplacement(cornerA);
-    vec3 b = vec3(cornerB.x, 0.0, cornerB.y) + computeDisplacement(cornerB);
-    vec3 c = vec3(cornerC.x, 0.0, cornerC.y) + computeDisplacement(cornerC);
-
-    // interpolate the corners' heights by the position's barycentric coordinates within the displaced triangle
-    vec2 ab = b.xz - a.xz;
-    vec2 ac = c.xz - a.xz;
-    vec2 ap = positionHorizontal - a.xz;
-    float determinant = ab.x * ac.y - ac.x * ab.y;
-    if (abs(determinant) < 1e-8) return underwater.waterLevel + a.y;
-    float weightB = (ap.x * ac.y - ac.x * ap.y) / determinant;
-    float weightC = (ab.x * ap.y - ap.x * ab.y) / determinant;
-    return underwater.waterLevel + a.y + (b.y - a.y) * weightB + (c.y - a.y) * weightC;
+        // find the offset's barycentric coordinates in the triangle, and by them its height and place in the patch
+        vec2 ab = b.xz - a.xz;
+        vec2 ac = c.xz - a.xz;
+        vec2 ap = offset - a.xz;
+        float determinant = ab.x * ac.y - ac.x * ab.y;
+        if (abs(determinant) < 1e-8) return a.y;
+        float weightB = (ap.x * ac.y - ac.x * ap.y) / determinant;
+        float weightC = (ab.x * ap.y - ap.x * ab.y) / determinant;
+        height = a.y + (b.y - a.y) * weightB + (c.y - a.y) * weightC;
+        vec2 toC = lower ? vec2(-1.0, 0.0) : vec2(0.0, 1.0);
+        coords = vec2(cell) + vec2(1.0, 0.0) + vec2(-1.0, 1.0) * weightB + toC * weightC;
+    }
+    return height;
 }
 
 void main()
@@ -131,10 +122,8 @@ void main()
     // its grid draws it, and otherwise leave the scene as it is
     vec4 composition = texture(sampler2D(compositionTexture, unfilteredSampler), texCoords);
     vec3 positionNear = nearToPosition(texCoords);
-    bool beneath = positionNear.y < underwater.waterLevel - underwater.reach;
-    if (!beneath && positionNear.y < underwater.waterLevel + underwater.reach)
-        beneath = positionNear.y < computeSurfaceHeight(positionNear.xz);
-    if (!beneath)
+    vec3 offsetNear = positionNear - eye.center;
+    if (offsetNear.y >= computeSurfaceHeight(offsetNear.xz))
     {
         frag = composition;
         return;

@@ -1678,6 +1678,7 @@ module WorldImGui =
                 let mutable fogVarianceScale = weatherState.FogVarianceScale
                 let mutable lightningFrequency = weatherState.LightningFrequency
                 let mutable rain = weatherState.Rain
+                let mutable shorePeriodSeconds = weatherState.ShorePeriod.SecondsF
                 let mutable skyBoxAmbientBrightness = weatherState.SkyBoxAmbientBrightness
                 let mutable skyBoxAmbientColor = let color = weatherState.SkyBoxAmbientColor in color.V4
                 let mutable skyBoxBrightness = weatherState.SkyBoxBrightness
@@ -1707,6 +1708,7 @@ module WorldImGui =
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Variance Scale", &fogVarianceScale, 1.0f, 512.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Lightning Frequency", &lightningFrequency, 0.0f, 20.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Rain", &rain, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Shore Period", &shorePeriodSeconds, Constants.Water.ShorePeriodMin.SecondsF, 16.0f, "%.1f") || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Ambient Brightness", &skyBoxAmbientBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Sky Box Ambient Color", &skyBoxAmbientColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Brightness", &skyBoxBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1735,6 +1737,10 @@ module WorldImGui =
                           FogVarianceScale = fogVarianceScale
                           LightningFrequency = lightningFrequency
                           Rain = rain
+                          ShorePeriod =
+                            if shorePeriodSeconds <> weatherState.ShorePeriod.SecondsF
+                            then max (GameTime.ofSeconds (double shorePeriodSeconds)) Constants.Water.ShorePeriodMin
+                            else weatherState.ShorePeriod
                           SkyBoxAmbientBrightness = skyBoxAmbientBrightness
                           SkyBoxAmbientColor = Color skyBoxAmbientColor
                           SkyBoxBrightness = skyBoxBrightness

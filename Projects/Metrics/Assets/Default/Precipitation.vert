@@ -57,7 +57,7 @@ struct PrecipitationStruct
     float snowSize;
     float snowFallSpeed;
     float snowFallOffset;
-    float swayTime;
+    float swayOffset;
     vec3 skyLight; // light from the sun, moon, and lightning, scattered evenly
     int lightsCount;
     float lightCutoffMargin;
@@ -198,7 +198,7 @@ void main()
     // in the world leaves every particle where it is as the volume moves, swapping copies only where they've faded out
     float fallOffset = rain ? precipitation.rainFallOffset : precipitation.snowFallOffset;
     vec3 travel = vec3(precipitation.windOffset.x, -fallOffset * fallScalar, precipitation.windOffset.y);
-    float sway = precipitation.swayTime; // the sway's frequencies repeat together over its wrap
+    float sway = precipitation.swayOffset; // the sway's frequencies repeat together over its wrap
     if (!rain) travel.xz += vec2(sin(sway * 1.3 + seed2.y * 6.2832), cos(sway * 1.1 + seed2.z * 6.2832)) * SNOW_SWAY;
     vec3 forward = -(eye.viewInverse * vec4(0.0, 0.0, 1.0, 0.0)).xyz;
     vec3 focus = eye.center + forward * (volume * VOLUME_LEAD);

@@ -350,16 +350,16 @@ type AtmosphereStruct =
     [<FieldOffset(336)>] val mutable fogParams : Vector4
     [<FieldOffset(352)>] val mutable fogHeight : Vector4
 
-[<Struct; StructLayout (LayoutKind.Explicit, Size = 80)>]
+[<Struct; StructLayout (LayoutKind.Explicit, Size = 96)>]
 type UnderwaterStruct =
     [<FieldOffset(0)>] val mutable scattering : Vector3 // the color that light scattered within the water takes on
     [<FieldOffset(12)>] val mutable waterLevel : single
     [<FieldOffset(16)>] val mutable ambientColor : Vector3
     [<FieldOffset(28)>] val mutable ambientBrightness : single
     [<FieldOffset(32)>] val mutable lightDownward : Vector3 // light from global lights, weighted by how directly it heads down
-    [<FieldOffset(44)>] val mutable reach : single // how far above water level waves may displace the water
     [<FieldOffset(48)>] val mutable waveSettings : Vector4 // wave angle, height, choppiness, and phase
-    [<FieldOffset(64)>] val mutable shoreBounds : Vector4
+    [<FieldOffset(64)>] val mutable shoreWave : Vector4 // the shore wave's change of period, its periods, and its phase
+    [<FieldOffset(80)>] val mutable shoreBounds : Vector4
 
 /// A set of physically-based attachments for 3d rendering.
 type PhysicallyBasedAttachments3d =
@@ -7730,15 +7730,15 @@ module PhysicallyBased =
                 Constants.Paths.PhysicallyBasedDeferredUnderwaterShaderFilePath
                 [|VulkanUnblended|] [|CullNone|] StaticVertices
                 [|Pipeline.descriptorSet<int>
-                    [|Pipeline.descriptor 0 UniformBuffer FragmentStage 1 // eye
-                      Pipeline.descriptor 1 UniformBuffer FragmentStage 1 // underwater
+                    [|Pipeline.descriptor 0 UniformBuffer VertexAndFragmentStage 1 // eye
+                      Pipeline.descriptor 1 UniformBuffer VertexAndFragmentStage 1 // underwater
                       Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
                       Pipeline.descriptor 3 SampledImage FragmentStage 1 // compositionTexture
                       Pipeline.descriptor 4 SampledImage FragmentStage 1 // irradianceMap
-                      Pipeline.descriptor 5 SampledImage FragmentStage 1|] // shoreTexture
+                      Pipeline.descriptor 5 SampledImage VertexStage 1|] // shoreTexture
                   Pipeline.descriptorSet<Unit>
                     [|Pipeline.descriptor 0 Sampler FragmentStage 1 // unfilteredSampler
-                      Pipeline.descriptor 1 Sampler FragmentStage 1|]|] // filteredSampler
+                      Pipeline.descriptor 1 Sampler VertexStage 1|]|] // filteredSampler
                 [||] [|colorAttachmentFormat|] None
                 [|eyeUniform; underwaterUniform|]
 
@@ -7766,11 +7766,14 @@ module PhysicallyBased =
         (ambientColor : Color)
         (ambientBrightness : single)
         (lightDownward : Vector3)
-        (reach : single)
         (waveAngle : single)
         (waveHeight : single)
         (waveChoppiness : single)
         (wavePhase : single)
+        (shoreChangeTime : GameTime)
+        (shorePeriodSource : GameTime)
+        (shorePeriod : GameTime)
+        (shorePhase : single)
         (shoreBounds : Box2)
         (depthTexture : Texture)
         (compositionTexture : Texture)
@@ -7810,9 +7813,9 @@ module PhysicallyBased =
                          ambientColor = ambientColor.V3,
                          ambientBrightness = ambientBrightness,
                          lightDownward = lightDownward,
-                         reach = reach,
                          waveSettings = v4 waveAngle waveHeight waveChoppiness wavePhase,
-                         shoreBounds = v4 shoreBounds.Min.X shoreBounds.Min.Y shoreBounds.Size.X shoreBounds.Size.Y)
+                         shoreBounds = v4 shoreBounds.Min.X shoreBounds.Min.Y shoreBounds.Size.X shoreBounds.Size.Y,
+                         shoreWave = v4 shoreChangeTime.SecondsF shorePeriodSource.SecondsF shorePeriod.SecondsF shorePhase)
                 VulkanBuffer.uploadValue underwater pipeline.UnderwaterUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.UnderwaterUniform vkSet
 

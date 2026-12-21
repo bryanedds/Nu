@@ -29,7 +29,7 @@ type PrecipitationStruct =
     [<FieldOffset(80)>] val mutable snowSize : single
     [<FieldOffset(84)>] val mutable snowFallSpeed : single
     [<FieldOffset(88)>] val mutable snowFallOffset : single
-    [<FieldOffset(92)>] val mutable swayTime : single
+    [<FieldOffset(92)>] val mutable swayOffset : single
     [<FieldOffset(96)>] val mutable skyLight : Vector3
     [<FieldOffset(108)>] val mutable lightsCount : int
     [<FieldOffset(112)>] val mutable lightCutoffMargin : single
@@ -156,7 +156,7 @@ module Weather =
         (snowColor : Color)
         (snowSize : single)
         (fallOffsets : Vector2)
-        (swayTime : single)
+        (swayOffset : single)
         (skyLight : Color)
         (ceilingOpt : Vector2 option)
         (waterLevel : single)
@@ -250,7 +250,7 @@ module Weather =
                                  snowSize = snowSize,
                                  snowFallSpeed = Constants.Environment.PrecipitationSnowFallSpeed,
                                  snowFallOffset = fallOffsets.Y,
-                                 swayTime = swayTime,
+                                 swayOffset = swayOffset,
                                  skyLight = skyLight.V3,
                                  lightsCount = lightsCount,
                                  lightCutoffMargin = lightCutoffMargin,

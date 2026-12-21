@@ -1792,6 +1792,29 @@ module Math =
     let SnapDegree3d (offset, v3 : Vector3) =
         Vector3 (SnapDegreeF (offset, v3.X), SnapDegreeF (offset, v3.Y), SnapDegreeF (offset, v3.Z))
 
+    /// Smoothly step a value from 0 to 1 as it goes from one edge to another, as GLSL's smoothstep does.
+    let SmoothStepF (edge0 : single, edge1 : single, value : single) =
+        let ratio = Math.Clamp ((value - edge0) / (edge1 - edge0), 0.0f, 1.0f)
+        ratio * ratio * (3.0f - 2.0f * ratio)
+
+    /// Smoothly step a value from 0 to 1 as it goes from one edge to another, as GLSL's smoothstep does.
+    let SmoothStep (edge0 : double, edge1 : double, value : double) =
+        let ratio = Math.Clamp ((value - edge0) / (edge1 - edge0), 0.0, 1.0)
+        ratio * ratio * (3.0 - 2.0 * ratio)
+
+    /// Wrap an int into the range from zero up to but excluding a count.
+    let WrapI (value : int, count : int) =
+        let remainder = value % count
+        if remainder < 0 then remainder + count else remainder
+
+    /// Wrap a value into the span from zero up to but excluding a given span, such as for one that repeats over it.
+    let WrapF (value : single, span : single) =
+        value - floor (value / span) * span
+
+    /// Wrap a value into the span from zero up to but excluding a given span, such as for one that repeats over it.
+    let Wrap (value : double, span : double) =
+        value - floor (value / span) * span
+
     /// Find the union of a line segment and a frustum if one exists.
     let TryUnionSegmentAndFrustum (segment : Segment3, frustum : Frustum) : Segment3 option =
         let start = segment.A
@@ -2229,8 +2252,7 @@ module Celestial =
     /// wrapped over the span that the computations above repeat over.
     let advance (timeOfDay : single) (dayOfYear : single) (moonPhase : single) (delta : single) (dayLength : single) =
         let days = delta / dayLength
-        let wrap span (value : single) = value - floor (value / span) * span
-        (wrap 24.0f (timeOfDay + days * 24.0f), wrap 365.0f (dayOfYear + days), wrap 1.0f (moonPhase + days / 29.53f))
+        (Math.WrapF (timeOfDay + days * 24.0f, 24.0f), Math.WrapF (dayOfYear + days, 365.0f), Math.WrapF (moonPhase + days / 29.53f, 1.0f))
 
     /// Lift a direction toward a light to at least the given elevation above the horizon, keeping its azimuth.
     let clampLightElevation (elevationMin : single) (direction : Vector3) =

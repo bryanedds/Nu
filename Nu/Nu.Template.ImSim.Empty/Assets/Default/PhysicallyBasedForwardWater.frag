@@ -51,6 +51,7 @@ const float FOAM_ROUGHNESS = 0.7;
 const float FOAM_OPACITY = 0.9; // how much the thickest foam covers the water beneath it
 const float FOAM_SHARPNESS = 3.0; // how sharply foam's noise divides foam from water
 const float FOAM_DEPTH = 0.05; // depth of water beneath which foam gathers along the water's edge
+const float FOAM_EDGE_DISTANCE = 4.0; // distance through the water beyond which no foam gathers along its edge
 const float FOAM_BORE_TRAIL = 0.3; // fraction of a wave's period behind a breaking crest over which its foam thins
 const float FOAM_CREST_START = 0.5; // how near crests come to folding over before foam gathers on them
 const float FOAM_NOISE_SIZE = 0.8; // size in meters of the cells of foam's noise
@@ -212,6 +213,7 @@ layout(location = 8) flat in vec4 userDefinedSettings[2];
 layout(location = 10) flat in vec4 waterSettings[2]; // wave angle, height, choppiness, and phase, then shore map bounds
 layout(location = 12) in float crest;
 layout(location = 13) in float breaking;
+layout(location = 14) flat in vec4 shoreWave; // the shore wave's change of period, its periods, and its phase
 
 layout(location = 0) out float depthOut;
 layout(location = 1) out vec4 compositionOut;
@@ -1016,10 +1018,12 @@ void main()
 
     // compute how much foam covers the water - a thin edge wherever the water is shallowest as rendered, which follows
     // the water's edge exactly, foam on waves breaking as the depth cuts them down that trails behind their crests, and
-    // crests that come near to folding over
+    // crests that come near to folding over. What's behind the water must be close for it to be the edge since what's
+    // seen up through a crest is above the water however deep it is.
     vec2 shore = sampleShore(sharedImage0Texture, materialClampToEdge, position.xz, waterSettings[1]);
     float foamEdge = 1.0 - smoothstep(0.0, FOAM_DEPTH, sceneBeneath);
-    float foamBore = smoothstep(0.0, 0.5, breaking) * computeBoreFoam(shore.y, waterSettings[0], FOAM_BORE_TRAIL);
+    foamEdge *= 1.0 - smoothstep(FOAM_EDGE_DISTANCE * 0.5, FOAM_EDGE_DISTANCE, sceneDistance);
+    float foamBore = smoothstep(0.0, 0.5, breaking) * computeBoreFoam(shore.y, shoreWave, FOAM_BORE_TRAIL);
     float foamCrest = smoothstep(FOAM_CREST_START, 1.0, crest);
     float foamCoverage = max(max(foamEdge, foamBore), foamCrest);
 

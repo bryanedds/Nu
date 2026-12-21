@@ -1,5 +1,5 @@
 // The water's surface, shared by PhysicallyBasedForwardWater.vert, PhysicallyBasedForwardWater.frag, and
-// PhysicallyBasedDeferredUnderwater.frag so that they agree on it.
+// PhysicallyBasedDeferredUnderwater.vert so that they agree on it.
 //
 // The surface is one fixed set of Gerstner waves whose heights follow an ocean spectrum whose significant height is
 // the wave height and whose peak frequency follows from it as a fully developed sea's does, rising with choppiness.
@@ -8,8 +8,10 @@
 // to the depth beneath it. Out at sea it travels toward the wave direction as deep water's waves do. Toward shore it
 // takes its phase from when waves arrive from deep water, so that its crests bend to face the shore and bunch up as
 // the water shallows, it grows by Green's law, and it is cut down to what the depth can hold, breaking into foam
-// where it is, so that none are left at the waterline. The waves' frequencies are whole multiples of the wave cycle so
-// that their motion repeats seamlessly, and waves fade where the grid is too coarse to carry them.
+// where it is, so that none are left at the waterline. What the depth cuts from them instead raises the water behind
+// each breaking crest, running its edge up the shore as the crest's foam gets there and then back down before the next.
+// The waves' frequencies are whole multiples of the wave cycle so that their motion repeats seamlessly, but for the
+// wave that comes ashore, which has a period and phase of its own. Waves fade where the grid is too coarse for them.
 
 const float PI = 3.141592654;
 const float TAU = 6.28318530718;
@@ -21,11 +23,12 @@ const float WAVE_FREQUENCY_CHOPPY = 1.8; // how much choppiness raises the peak 
 const float WAVE_LENGTH_MIN = 1.0; // shortest peak wavelength, keeping calm water from rippling too finely
 const float WAVE_FREQUENCY_MAX = sqrt(GRAVITY * TAU / WAVE_LENGTH_MIN); // the peak frequency of the shortest waves
 const float WAVE_SPREAD = 0.7; // how far in radians waves may turn from the wave direction
-const float WAVE_SHORE_SPREAD = 0.1; // spread in log frequency about the peak of the waves that come ashore
-const float WAVE_SHORE_PERIOD_MIN = 8.0; // shortest period in seconds of the swell that comes ashore
+const float WAVE_SHORE_WEIGHT = 0.35355339; // share of the wave height ashore, its square an eighth as at sea
 const float WAVE_SHARPNESS_MAX = 1.0; // most that a wave's crest sharpens, keeping its sway within its height
 const float WAVE_GREEN_MAX = 1.6; // most that a wave grows as it shoals
 const float WAVE_BREAKING = 0.78; // ratio of height to depth at which waves break
+const float WAVE_RUN_UP = 0.32; // how high waves a meter high raise the water's edge, by the root of their height
+const float WAVE_RUN_UP_SKEW = 0.576; // power of a wave's progress that peaks its run-up 0.3 of the way through it
 const float GRID_WAVE_CELLS_MIN = 4.0; // cells across a wavelength beneath which the grid can't carry a wave
 const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
 const float SHORE_DEEP_DEPTH = 20.0; // depth beyond which the shore doesn't slow waves (Constants.Water.ShoreDeepDepth)
@@ -87,45 +90,51 @@ void computeWaveWeights(float frequencyPeak, out float weights[WAVES_COUNT])
     for (int i = 0; i < WAVES_COUNT; ++i) weights[i] *= normalizing;
 }
 
-// compute each wave's share of the wave height where waves come ashore, gathered about the peak frequency so that,
-// as the shorter waves have broken further out, the swell comes ashore one wave at a time at a regular interval, no
-// more often than swell from afar does however low the waves, the shares' squares summing to an eighth as at sea
-void computeShoreWaveWeights(float frequencyPeak, out float weights[WAVES_COUNT])
+// compute how much a wave grows as it shoals over a depth by Green's law
+float computeGreen(float wavelength, float depth)
 {
-    float frequencyShore = min(frequencyPeak, TAU / WAVE_SHORE_PERIOD_MIN);
-    float weightsSquared = 0.0;
-    for (int i = 0; i < WAVES_COUNT; ++i)
-    {
-        float spread = log(WAVE_FREQUENCIES[i] / frequencyShore) / WAVE_SHORE_SPREAD;
-        weights[i] = exp(-spread * spread);
-        weightsSquared += weights[i] * weights[i];
-    }
-    float normalizing = weightsSquared > 0.0 ? sqrt(0.125 / weightsSquared) : 0.0;
-    for (int i = 0; i < WAVES_COUNT; ++i) weights[i] *= normalizing;
+    return clamp(pow(wavelength * 0.5 / max(depth, 1.0e-3), 0.25), 1.0, WAVE_GREEN_MAX);
+}
+
+// compute how much of a wave a grid can carry with cells of a given size
+float computeCarrying(float wavelength, float cellSize)
+{
+    return smoothstep(GRID_WAVE_CELLS_MIN, GRID_WAVE_CELLS_MIN * 2.0, wavelength / cellSize);
+}
+
+// compute the period of the wave that comes ashore where waves arrive at a time, as it was when that wave left deep
+// water, since a change of period begins there and comes ashore with the waves, where the wave's period changes at its
+// first in seconds from now from its second to its third
+float computeShorePeriod(float arrivalTime, vec4 shoreWave)
+{
+    return -arrivalTime < shoreWave.x ? shoreWave.y : shoreWave.z;
+}
+
+// compute how far through its period the wave that comes ashore is since its crest passed, from 0 to 1, where waves
+// arrive at a time, from how far through its period the wave leaving deep water now is, its fourth, and how many
+// periods have passed since the wave arriving there left, before its period's change and after it. As the shorter
+// waves have broken further out, it comes ashore alone, one crest at a time at a regular interval, since the foam and
+// run-up of others would arrive over its own.
+float computeShoreWaveProgress(float arrivalTime, vec4 shoreWave)
+{
+    float leaving = -arrivalTime;
+    float before = max(min(0.0, shoreWave.x) - leaving, 0.0) / shoreWave.y;
+    float after = max(-max(leaving, shoreWave.x), 0.0) / shoreWave.z;
+    return fract(shoreWave.w - before - after);
 }
 
 // compute how much foam trails behind the crests of breaking waves where they arrive at a time, fading over a fraction
-// of each wave's period after its crest passes, each wave adding to it by its share of the energy of the waves that
-// come ashore
-float computeBoreFoam(float arrivalTime, vec4 waveSettings, float trail)
+// of the wave's period after its crest passes
+float computeBoreFoam(float arrivalTime, vec4 shoreWave, float trail)
 {
-    float waveTime = waveSettings.w * WAVE_CYCLE;
-    float weights[WAVES_COUNT];
-    computeShoreWaveWeights(computeWaveFrequencyPeak(waveSettings.y, waveSettings.z), weights);
-    float foam = 0.0;
-    for (int i = 0; i < WAVES_COUNT; ++i)
-    {
-        float theta = WAVE_FREQUENCIES[i] * (arrivalTime - waveTime) + WAVE_PHASES[i];
-        float progress = fract((PI * 0.5 - theta) / TAU);
-        foam += weights[i] * weights[i] * 8.0 * exp(-progress / trail);
-    }
-    return foam;
+    return exp(-computeShoreWaveProgress(arrivalTime, shoreWave) / trail);
 }
 
-// compute the water's surface at a horizontal position of the grid, whose cells there are of the given size
+// compute the water's surface at a horizontal position of the grid, whose cells there are of the given size, where the
+// wave that comes ashore is given by its change of period, its periods, and its phase (see computeShoreWaveProgress)
 WaterPoint computeWater(
     texture2D shoreTexture, sampler shoreSampler, vec4 shoreBounds,
-    vec2 positionHorizontal, float cellSize, vec4 waveSettings)
+    vec2 positionHorizontal, float cellSize, vec4 waveSettings, vec4 shoreWave)
 {
     // extract wave settings
     float waveAngle = waveSettings.x;
@@ -159,37 +168,38 @@ WaterPoint computeWater(
     float shoring = 1.0 - smoothstep(SHORE_DEEP_DEPTH * 0.25, SHORE_DEEP_DEPTH, depth);
     float reaching = smoothstep(-1.0, 0.0, arrivalTime);
 
-    // find each wave's frequency and amplitude as the water carries it at sea and as it comes ashore, growing as it
-    // shoals, and the waves' significant height there, which doesn't depend on how much of them the grid carries
-    float frequencyPeak = computeWaveFrequencyPeak(waveHeight, waveChoppiness);
+    // find each wave's amplitude as the water carries it at sea, growing as it shoals, and the waves' significant
+    // height there, which doesn't depend on how much of them the grid carries
     float weights[WAVES_COUNT];
-    computeWaveWeights(frequencyPeak, weights);
-    float weightsShore[WAVES_COUNT];
-    computeShoreWaveWeights(frequencyPeak, weightsShore);
+    computeWaveWeights(computeWaveFrequencyPeak(waveHeight, waveChoppiness), weights);
     float amplitudes[WAVES_COUNT];
-    float amplitudesShore[WAVES_COUNT];
     float amplitudesSquared = 0.0;
     for (int i = 0; i < WAVES_COUNT; ++i)
     {
         float frequency = WAVE_FREQUENCIES[i];
         float wavelength = TAU * GRAVITY / (frequency * frequency);
-        float shoaling = wavelength * 0.5 / max(depth, 1.0e-3);
-        float green = clamp(pow(shoaling, 0.25), 1.0, WAVE_GREEN_MAX);
-        float wavelengthShore = TAU / max(frequency * arrivalSlopeLength, frequency * frequency / GRAVITY);
-        float wavelengthCarried = mix(wavelength, wavelengthShore, shoring);
-        float carrying = smoothstep(GRID_WAVE_CELLS_MIN, GRID_WAVE_CELLS_MIN * 2.0, wavelengthCarried / cellSize);
+        float green = computeGreen(wavelength, depth);
+        float wavelengthArriving = TAU / max(frequency * arrivalSlopeLength, frequency * frequency / GRAVITY);
         float amplitude = waveHeight * weights[i] * green;
-        float amplitudeShore = waveHeight * weightsShore[i] * green;
-        amplitudes[i] = amplitude * carrying;
-        amplitudesShore[i] = amplitudeShore * carrying;
-        amplitudesSquared += mix(amplitude * amplitude, amplitudeShore * amplitudeShore, shoring);
+        amplitudes[i] = amplitude * computeCarrying(mix(wavelength, wavelengthArriving, shoring), cellSize);
+        amplitudesSquared += amplitude * amplitude * (1.0 - shoring);
     }
 
+    // find the same of the wave that comes ashore, along with how high it raises the water's edge
+    float periodShore = computeShorePeriod(arrivalTime, shoreWave);
+    float frequencyShore = TAU / periodShore;
+    float wavenumberSea = frequencyShore * frequencyShore / GRAVITY;
+    float wavenumberShore = max(frequencyShore * arrivalSlopeLength, wavenumberSea);
+    float carryingShore = computeCarrying(mix(TAU / wavenumberSea, TAU / wavenumberShore, shoring), cellSize);
+    float amplitudeShore = waveHeight * WAVE_SHORE_WEIGHT * computeGreen(TAU / wavenumberSea, depth);
+    float runUpHeight = WAVE_RUN_UP * sqrt(waveHeight) * carryingShore;
+    amplitudesSquared += amplitudeShore * amplitudeShore * shoring;
+
     // cut the waves down to what the depth can hold, which leaves none past the waterline, sharpening them as they
-    // break, and remove them where they never arrive
+    // break, and remove them where they never arrive. They're wholly broken on land, where only their run-up gets.
     float heightSignificant = 4.0 * sqrt(amplitudesSquared * 0.5);
     float holding = depth > 0.0 ? min(WAVE_BREAKING * depth / max(heightSignificant, 1.0e-4), 1.0) : 0.0;
-    float breaking = depth > 0.0 ? (1.0 - holding) * reaching : 0.0;
+    float breaking = (1.0 - holding) * reaching;
     float choppiness = mix(waveChoppiness, 1.0, breaking);
     holding *= reaching;
 
@@ -201,42 +211,49 @@ WaterPoint computeWater(
     point.fold = 0.0;
     for (int i = 0; i < WAVES_COUNT; ++i)
     {
-        // compute the wave's amplitude at sea and ashore and its sharpness, the latter from its amplitude at sea
+        // compute the wave's amplitude and sharpness, the latter from its amplitude at sea
         float frequency = WAVE_FREQUENCIES[i];
         float wavenumber = frequency * frequency / GRAVITY;
-        float amplitude = amplitudes[i] * holding;
-        float amplitudeShore = amplitudesShore[i] * holding;
         float waFull = wavenumber * waveHeight * weights[i];
         float sharpness = waFull > 0.0 ? min(choppiness / (waFull * float(WAVES_COUNT)), WAVE_SHARPNESS_MAX) : 0.0;
 
-        // compute the wave's phase at sea, traveling toward the wave direction turned by the wave's spread
+        // add the wave, traveling toward the wave direction turned by the wave's spread
         float spread = WAVE_SPREAD * mix(0.6, 1.4, float(i) / float(WAVES_COUNT - 1));
         float angle = waveAngle + WAVE_TURNS[i] * spread;
         vec2 direction = vec2(cos(angle), sin(angle));
         float theta = wavenumber * dot(direction, positionHorizontal) - frequency * waveTime + WAVE_PHASES[i];
-
-        // compute the wave's phase toward shore, from when it arrives there, traveling shoreward
-        float thetaShore = frequency * (arrivalTime - waveTime) + WAVE_PHASES[i];
-        float wavenumberShore = max(frequency * arrivalSlopeLength, wavenumber);
-
-        // add the wave at sea and toward shore, blended by how much it takes its phase from the shore
-        float weightSea = amplitude * (1.0 - shoring);
-        float weightShore = amplitudeShore * shoring;
+        float weightSea = amplitudes[i] * holding * (1.0 - shoring);
         float sinTheta = sin(theta);
         float cosTheta = cos(theta);
-        float sinThetaShore = sin(thetaShore);
-        float cosThetaShore = cos(thetaShore);
-        float sharpnessShore = sharpness * wavenumber / wavenumberShore;
         point.displacement.xz += direction * sharpness * weightSea * cosTheta;
-        point.displacement.xz += shoreward * sharpnessShore * weightShore * cosThetaShore;
-        point.displacement.y += weightSea * sinTheta + weightShore * sinThetaShore;
+        point.displacement.y += weightSea * sinTheta;
         point.normal.xz -= direction * wavenumber * weightSea * cosTheta;
-        point.normal.xz -= shoreward * wavenumberShore * weightShore * cosThetaShore;
         point.normal.y -= sharpness * wavenumber * weightSea * sinTheta;
-        point.normal.y -= sharpnessShore * wavenumberShore * weightShore * sinThetaShore;
         point.fold += sharpness * wavenumber * weightSea * sinTheta;
-        point.fold += sharpnessShore * wavenumberShore * weightShore * sinThetaShore;
     }
+
+    // add the wave that comes ashore, its phase from when it arrives there, traveling shoreward
+    float progress = max(computeShoreWaveProgress(arrivalTime, shoreWave), 1.0e-4);
+    float thetaShore = PI * 0.5 - TAU * progress;
+    float weightShore = amplitudeShore * carryingShore * holding * shoring;
+    float sinThetaShore = sin(thetaShore);
+    float cosThetaShore = cos(thetaShore);
+    float waShore = wavenumberSea * waveHeight * WAVE_SHORE_WEIGHT;
+    float sharpnessSea = waShore > 0.0 ? min(choppiness / waShore, WAVE_SHARPNESS_MAX) : 0.0;
+    float sharpnessShore = sharpnessSea * wavenumberSea / wavenumberShore;
+    point.displacement.xz += shoreward * sharpnessShore * weightShore * cosThetaShore;
+    point.displacement.y += weightShore * sinThetaShore;
+    point.normal.xz -= shoreward * wavenumberShore * weightShore * cosThetaShore;
+    point.normal.y -= sharpnessShore * wavenumberShore * weightShore * sinThetaShore;
+    point.fold += sharpnessShore * wavenumberShore * weightShore * sinThetaShore;
+
+    // raise the water behind the crest of the wave that comes ashore where it's broken, quickly as its foam arrives and
+    // then slowly falling back to rest as the next crest nears
+    float runUpAngle = TAU * pow(progress, WAVE_RUN_UP_SKEW);
+    float runUp = runUpHeight * breaking;
+    float runUpRate = runUp * 0.5 * sin(runUpAngle) * runUpAngle * WAVE_RUN_UP_SKEW / progress;
+    point.displacement.y += runUp * (0.5 - 0.5 * cos(runUpAngle));
+    point.normal.xz += arrivalSlope * runUpRate / periodShore;
     point.breaking = breaking;
     return point;
 }

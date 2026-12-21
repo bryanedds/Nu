@@ -843,7 +843,7 @@ type RenderPrecipitation =
       SnowColor : Color // the albedo of snow, with alpha as its opacity
       SnowSize : single // the size of a snowflake
       FallOffsets : Vector2 // how far rain and snow have fallen, wrapped seamlessly
-      SwayTime : GameTime // the time that snow has swayed for, wrapped seamlessly
+      SwayOffset : single // how far snow has swayed, wrapped seamlessly
       SkyLight : Color // light from the sun, moon, and lightning, scattered evenly
       CeilingOpt : Vector2 option // the heights between which precipitation fades out toward its clouds
       RenderPass : RenderPass }
@@ -879,6 +879,10 @@ type RenderWater =
       WaveHeight : single // from trough to crest of the largest waves
       WaveChoppiness : single // from 0 to 1, how steep and sharp-crested waves become
       WavePhase : single // from 0 to 1, how far waves are through their cycle
+      ShoreChangeTime : GameTime // when the period of the waves that come ashore last changes, from now
+      ShorePeriodSource : GameTime // time between the waves that come ashore before that change
+      ShorePeriod : GameTime // time between the waves that come ashore after that change
+      ShorePhase : single // from 0 to 1, how far the wave leaving deep water now is through its period
       ShoreMapOpt : WaterShoreMap option
       Material : Material
       MaterialProperties : MaterialProperties
@@ -5370,13 +5374,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         if renderer.InstanceFields.Length < length then
             renderer.InstanceFields <- Array.zeroCreate<single> length
 
-        // blit the water to the first patch's instance fields, with its waves and shore map bounds in place of the
-        // shared settings, which water doesn't take
+        // blit the water to the first patch's instance fields, with the wave that comes ashore in place of the texture
+        // coordinates offset and its waves and shore map bounds in place of the shared settings, which water never uses
         let fields = renderer.InstanceFields
-        fields[16] <- 0.0f
-        fields[16 + 1] <- 0.0f
-        fields[16 + 2] <- 1.0f
-        fields[16 + 3] <- 1.0f
+        fields[16] <- water.ShoreChangeTime.SecondsF
+        fields[16 + 1] <- water.ShorePeriodSource.SecondsF
+        fields[16 + 2] <- water.ShorePeriod.SecondsF
+        fields[16 + 3] <- water.ShorePhase
         fields[20] <- properties.Albedo.R
         fields[20 + 1] <- properties.Albedo.G
         fields[20 + 2] <- properties.Albedo.B
@@ -7693,7 +7697,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Weather.drawPrecipitation
                     eyeCenter view geometryProjection
                     precipitation.Wind precipitation.WindOffset precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
-                    precipitation.FallOffsets precipitation.SwayTime.SecondsF precipitation.SkyLight precipitation.CeilingOpt
+                    precipitation.FallOffsets precipitation.SwayOffset precipitation.SkyLight precipitation.CeilingOpt
                     (match underwaterOpt with Some water -> water.WaterLevel | None -> Single.NegativeInfinity) renderer.LightingConfig.LightCutoffMargin
                     lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
                     renderer.ShadowMatricesFlipped renderer.ObstructionOpt renderer.ObstructionColorTexture shadowTextureArray shadowMapArray renderer.UnfilteredSampler
@@ -7783,7 +7787,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawPhysicallyBasedDeferredUnderwaterSurface
                 eyeCenter view geometryProjection water.MaterialProperties.Albedo water.WaterLevel lightAmbientColor lightAmbientBrightness lightDownward
-                (VulkanRenderer3d.getWaterReach water) (atan2 water.WaveDirection.Y water.WaveDirection.X) water.WaveHeight water.WaveChoppiness water.WavePhase shoreBounds
+                (atan2 water.WaveDirection.Y water.WaveDirection.X) water.WaveHeight water.WaveChoppiness water.WavePhase
+                water.ShoreChangeTime water.ShorePeriodSource water.ShorePeriod water.ShorePhase shoreBounds
                 depthTexture compositionTexture lightMapFallback.IrradianceMap shoreTexture renderer.UnfilteredSampler renderer.FilteredSampler colorFull0Texture geometryResolution
                 renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredUnderwaterPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer

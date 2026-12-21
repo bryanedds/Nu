@@ -714,8 +714,10 @@ type EnvironmentDispatcher () =
         let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
         let fogOffset = computeFogVarianceVelocity state * GameTime3.secondsSince (entity.GetFogVarianceStartTimes world) time
         let fogScale = state.FogVarianceScale
-        let wrap (value : single) = value - floor (value / fogScale) * fogScale
-        let fogOffset = if fogScale > 0.0f then v3 (wrap fogOffset.X) (wrap fogOffset.Y) (wrap fogOffset.Z) else fogOffset
+        let fogOffset =
+            if fogScale > 0.0f
+            then v3 (Math.WrapF (fogOffset.X, fogScale)) (Math.WrapF (fogOffset.Y, fogScale)) (Math.WrapF (fogOffset.Z, fogScale))
+            else fogOffset
         { config with
             FogEnabled = state.FogColor.A > 0.0f
             FogType = state.FogType
@@ -860,6 +862,9 @@ type EnvironmentDispatcher () =
             if windSpeed > 0.0f then water.SetWaveDirection (wind / windSpeed) world
             water.SetWaveHeight state.WaveHeight world
             water.SetWaveChoppiness state.WaveChoppiness world
+            let changeTime = entity.GetWeatherTransitionStartTime world + GameTime.scale 0.5 (entity.GetWeatherTransitionTime world)
+            let periodSource = (entity.GetWeatherTransitionSource world).ShorePeriod
+            WaterFacet.driveShorePeriod changeTime periodSource (entity.GetWeatherTarget world).ShorePeriod water world
         | None -> ()
 
     // drive the weather state, re-basing when fog's variance started drifting along each axis so that it drifts on

@@ -68,7 +68,8 @@ module ImGui =
     let [<Uniform>] mutable ImGuiFontSize = match ConfigurationManager.AppSettings["ImGuiFontSize"] with null -> 13.0f | value -> scvalue value
     let [<Literal>] LabelWidthEms = 17.0f // how many font heights property labels take, left of their values.
     let [<Literal>] LabelWidthMinEms = 7.0f // how many font heights a nested label keeps, pushing its value right.
-    let [<Literal>] ValueWidthMinEms = 11.0f // how many font heights values keep, narrowing labels in narrow windows.
+    let [<Literal>] ValueWidthMinEms = 11.0f // how many font heights values keep, narrowing labels in narrow windows.
+
 [<RequireQualifiedAccess>]
 module Engine =
 
@@ -508,7 +509,7 @@ module Environment =
     let [<Literal>] PrecipitationWindWrap = 80.0f // NOTE: a whole number of each volume in the shader.
     let [<Literal>] PrecipitationRainFallWrap = 400.0f // NOTE: FALL_SPEED_STEPS times RAIN_VOLUME.
     let [<Literal>] PrecipitationSnowFallWrap = 320.0f // NOTE: FALL_SPEED_STEPS times SNOW_VOLUME.
-    let [<Literal>] PrecipitationSwayPeriodSeconds = 62.83185307179586 // NOTE: 20 pi, after which snow sway repeats.
+    let [<Literal>] PrecipitationSwayWrap = 62.831853f // NOTE: 20 pi, after which snow sway repeats.
     let [<Literal>] WeatherLightScalar = 0.3f // portion of the sun, moon, lightning, and lights that precipitation and fog scatter
     let [<Literal>] WeatherLightMin = 0.01f // light that precipitation and fog scatter with neither sun nor moon
     let [<Literal>] SkyBoxTwilightBegin = -0.1f // height of the sun's direction at which a sky box begins to brighten
@@ -680,6 +681,11 @@ module Water =
     let [<Literal>] ShoreMapResolution = 1024 // texels across each side of a shore map
     let [<Literal>] ShoreDeepDepth = 20.0f // depth beyond which the shore doesn't slow waves (see SHORE_DEEP_DEPTH)
     let [<Literal>] ShoreShallowDepthMin = 0.25f // least depth that shore maps time waves over, keeping them moving
+    let [<Literal>] ShoreFacingSecondsMin = 2.0f // seconds from shore within which waves fully turn to face it
+    let [<Literal>] ShoreFacingSecondsMax = 10.0f // seconds from shore beyond which waves don't yet turn to face it
+    let [<Literal>] ShoreFacingLandHeight = 3.0f // greatest height of land that takes part in evening waves out
+    let [<Literal>] ShoreFacingDistance = 16.0f // distance along shore over which waves are evened to land together
+    let [<Uniform>] ShorePeriodMin = GameTime.ofSeconds 4.0 // least time between the waves that come ashore
     let [<Literal>] Gravity = 9.81f // acceleration of gravity that waves travel by (see GRAVITY)
 
 [<RequireQualifiedAccess>]

@@ -20,7 +20,7 @@ struct PrecipitationStruct
     float snowSize;
     float snowFallSpeed;
     float snowFallOffset;
-    float swayTime;
+    float swayOffset;
     vec3 skyLight; // light from the sun, moon, and lightning, scattered evenly
     int lightsCount;
     float lightCutoffMargin;

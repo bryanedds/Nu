@@ -41,7 +41,7 @@ layout(location = 4) in vec3 normal;
 layout(location = 5) in vec3 tangent;
 layout(location = 6) in vec4 color;
 layout(location = 7) in mat4 model;
-layout(location = 11) in vec4 texCoordsOffset;
+layout(location = 11) in vec4 shoreWave; // the shore wave's change of period, its periods, and its phase
 layout(location = 12) in vec4 albedo;
 layout(location = 13) in vec4 material;
 layout(location = 14) in vec4 material2;
@@ -61,6 +61,7 @@ layout(location = 8) flat out vec4 userDefinedSettingsOut[2];
 layout(location = 10) flat out vec4 waterSettingsOut[2];
 layout(location = 12) out float crestOut;
 layout(location = 13) out float breakingOut;
+layout(location = 14) flat out vec4 shoreWaveOut;
 
 void main()
 {
@@ -75,11 +76,11 @@ void main()
     vec4 positionWorld = model * vec4(cellCoords.x, 0.0, cellCoords.y, 1.0);
     float cellSize = levelCellSize * (1.0 + morph);
 
-    // find the water's surface there (must match PhysicallyBasedDeferredUnderwater.frag's computeDisplacement)
+    // find the water's surface there (must match PhysicallyBasedDeferredUnderwater.vert's computeDisplacement)
     WaterPoint water =
         computeWater(
             sharedImage0Texture, materialClampToEdge, waterSettings[1],
-            positionWorld.xz, cellSize, waterSettings[0]);
+            positionWorld.xz, cellSize, waterSettings[0], shoreWave);
 
     // write out displaced position and outputs, the tangent running along the wave direction to match the ripples
     float waveAngle = waterSettings[0].x;
@@ -96,5 +97,6 @@ void main()
     waterSettingsOut = waterSettings;
     crestOut = water.fold;
     breakingOut = water.breaking;
+    shoreWaveOut = shoreWave;
     gl_Position = eye.viewProjection * positionOut;
 }
