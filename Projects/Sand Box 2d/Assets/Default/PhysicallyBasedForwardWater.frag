@@ -290,8 +290,7 @@ const float SSVF_DIRECTIONAL_SCALAR = 0.01;
 // absorption, which PhysicallyBasedDeferredUnderwater.frag shares, so it must match it
 const vec3 ABSORPTION = vec3(0.45, 0.06, 0.03); // fraction of red, green, and blue light absorbed per meter of water
 const float SCENE_DISTANCE_MAX = 10000.0; // distance through water to the scene assumed where there's nothing behind it
-const float REFRACTION_DISTORTION = 4.0; // how far ripples offset where the scene behind the water is sampled
-const float REFRACTION_DISTORTION_DEPTH = 1.0; // depth of water through which distortion grows to its full amount
+const float REFRACTION_DISTANCE_MAX = 2.0; // distance through water beyond which ripples shift the scene no further
 const float RIPPLE_SIZE_0 = 7.0; // edge length in meters of the larger ripples' tile
 const float RIPPLE_SIZE_1 = 2.9; // edge length in meters of the smaller ripples' tile
 const float RIPPLE_SCROLLS_0 = 24.0; // times the larger ripples scroll over their tile per wave cycle
@@ -1568,10 +1567,13 @@ void main()
     vec3 ambientDiffuse = ambientColor * ambientBrightness * ambientBoost * ambientOcclusion;
     vec3 ambientSpecular = ambientDiffuse * ambientOcclusion;
 
-    // offset where the scene behind the water is sampled by the ripples' slope for a refracted look, except where that
-    // would show something in front of the water or where the water's too shallow to bend much
-    vec2 distortion = (mat3(eye.view) * (n - normal)).xy * (1.0 - refractiveIndex) * REFRACTION_DISTORTION;
-    distortion *= saturate(sceneDistance / REFRACTION_DISTORTION_DEPTH) / max(depthView, 1.0);
+    // offset where the scene behind the water is sampled by how far the ripples' slope shifts it by refraction, which
+    // grows with the distance through the water, as the eye projects it, except where that would show something in front
+    // of the water
+    float refractionDistance = min(sceneDistance, REFRACTION_DISTANCE_MAX);
+    vec2 refractionShift = (mat3(eye.view) * (normal - n)).xy * (1.0 - refractiveIndex) * refractionDistance;
+    vec2 refractionScale = vec2(eye.projection[0][0], eye.projection[1][1]) * 0.5; // from clip space to texture's
+    vec2 distortion = refractionShift * refractionScale / (depthView + refractionDistance);
     vec2 sceneTexCoordsDistorted = clamp(sceneTexCoords + distortion, vec2(0.0), vec2(1.0));
     float sceneDepthDistorted = texture(sampler2D(depthTexture, unfilteredSampler), sceneTexCoordsDistorted).r;
     if (sceneDepthDistorted == 0.0 || sceneDepthDistorted > depthView)
