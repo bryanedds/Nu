@@ -1875,6 +1875,18 @@ module TileMapFacetExtensions =
         member this.GetTileMap world : TileMap AssetTag = this.Get (nameof this.TileMap) world
         member this.SetTileMap (value : TileMap AssetTag) world = this.Set (nameof this.TileMap) value world
         member this.TileMap = lens (nameof this.TileMap) this this.GetTileMap this.SetTileMap
+        member this.GetTileMapTime world : GameTime = this.Get (nameof this.TileMapTime) world
+        member this.SetTileMapTime (value : GameTime) world = this.Set (nameof this.TileMapTime) value world
+        member this.TileMapTime = lens (nameof this.TileMapTime) this this.GetTileMapTime this.SetTileMapTime
+
+        /// Get the time that passes on the entity's tile map time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetTileMapDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
 
 /// Augments an entity with a asset-defined tile map.
 type TileMapFacet () =
@@ -1913,6 +1925,7 @@ type TileMapFacet () =
          define Entity.TileIndexOffset 0
          define Entity.TileIndexOffsetRange (0, 0)
          define Entity.TileMap Assets.Default.TileMap
+         define Entity.TileMapTime GameTime.zero
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
          computed Entity.BodyId (fun (entity : Entity) _ -> { BodySource = entity; BodyIndex = 0 }) None]
@@ -1958,6 +1971,9 @@ type TileMapFacet () =
         then World.destroyBody2d (entity.GetBodyId world) world
         else World.destroyBody3d (entity.GetBodyId world) world
 
+    override this.Update (entity, world) =
+        entity.SetTileMapTime (entity.GetTileMapTime world + entity.GetTileMapDelta world) world
+
     override this.Render (_, entity, world) =
         let userDefinedSettings = entity.GetUserDefinedSettings world
         let tileMapAsset = entity.GetTileMap world
@@ -1968,7 +1984,7 @@ type TileMapFacet () =
             let viewBounds = World.getViewBounds2dRelative world
             let tileMapMessages =
                 TmxMap.getLayeredMessages2d
-                    (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)
+                    (entity.GetTileMapTime world)
                     transform.Absolute
                     viewBounds
                     perimeterUnscaled.Min.V2
@@ -1998,6 +2014,18 @@ module TmxMapFacetExtensions =
         member this.GetTmxMap world : TmxMap = this.Get (nameof this.TmxMap) world
         member this.SetTmxMap (value : TmxMap) world = this.Set (nameof this.TmxMap) value world
         member this.TmxMap = lens (nameof this.TmxMap) this this.GetTmxMap this.SetTmxMap
+        member this.GetTmxMapTime world : GameTime = this.Get (nameof this.TmxMapTime) world
+        member this.SetTmxMapTime (value : GameTime) world = this.Set (nameof this.TmxMapTime) value world
+        member this.TmxMapTime = lens (nameof this.TmxMapTime) this this.GetTmxMapTime this.SetTmxMapTime
+
+        /// Get the time that passes on the entity's tmx map time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetTmxMapDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
 
 /// Augments an entity with a user-defined tile map.
 type TmxMapFacet () =
@@ -2036,6 +2064,7 @@ type TmxMapFacet () =
          define Entity.TileIndexOffset 0
          define Entity.TileIndexOffsetRange (0, 0)
          nonPersistent Entity.TmxMap (TmxMap.makeDefault ())
+         define Entity.TmxMapTime GameTime.zero
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
          computed Entity.BodyId (fun (entity : Entity) _ -> { BodySource = entity; BodyIndex = 0 }) None]
@@ -2079,6 +2108,9 @@ type TmxMapFacet () =
         then World.destroyBody2d (entity.GetBodyId world) world
         else World.destroyBody3d (entity.GetBodyId world) world
 
+    override this.Update (entity, world) =
+        entity.SetTmxMapTime (entity.GetTmxMapTime world + entity.GetTmxMapDelta world) world
+
     override this.Render (_, entity, world) =
         let mutable transform = entity.GetTransform world
         let perimeterUnscaled = transform.PerimeterUnscaled // tile map currently ignores rotation and scale
@@ -2088,7 +2120,7 @@ type TmxMapFacet () =
         let tmxPackage = if tmxMap.TmxDirectory = "" then Assets.Default.PackageName else PathF.GetFileName tmxMap.TmxDirectory // really folder name, but whatever...
         let tmxMapMessages =
             TmxMap.getLayeredMessages2d
-                (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)
+                (entity.GetTmxMapTime world)
                 transform.Absolute
                 viewBounds
                 perimeterUnscaled.Min.V2
