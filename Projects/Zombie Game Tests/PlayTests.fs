@@ -37,7 +37,7 @@ module PlayTests =
             Bot.fight bot
             playOn bot
             TestContext.WriteLine
-                (scenario.ScenarioName + ": " + string (Simulants.Gameplay.GetPlayTime bot.World) + " s of play, " + string bot.HurtTaken + " hurt taken, " +
+                (scenario.ScenarioName + ": " + string (Simulants.Gameplay.GetGameplayTime bot.World).SecondsF + " s of play, " + string bot.HurtTaken + " hurt taken, " +
                  string bot.Healed + " healed, shots " + scstring bot.Shots + "."))
 
     /// Check play's left what the next scenario assumes - everything it's had done, and every weapon and key item it
@@ -330,7 +330,7 @@ module PlayTests =
             Assert.AreEqual (saved.SaveInventory, Simulants.GameplayPlayer.GetInventory world)
             Assert.AreEqual (saved.SaveFlags, Simulants.Gameplay.GetAdvents world)
             Assert.IsFalse ((Simulants.GameplayArea (Hospital NurseStation).Name / "StationRibbons").GetExists world, "Ribbons taken before the save came back.")
-            Assert.AreEqual (float saved.SavePlayTime, float (Simulants.Gameplay.GetPlayTime world), 0.5))
+            Assert.AreEqual (float saved.SaveGameplayTime.SecondsF, float (Simulants.Gameplay.GetGameplayTime world).SecondsF, 0.5))
         File.Delete Constants.Gameplay.SaveFilePath
 
     let [<Test>] ``The dead stay dead, and what's taken stays taken, from area to area.`` () =

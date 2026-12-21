@@ -45,8 +45,15 @@ module PlayerDispatcherExtensions =
         member this.GetIntent world : Intent = this.Get (nameof this.Intent) world
         member this.SetIntent (value : Intent) world = this.Set (nameof this.Intent) value world
         member this.Intent = lens (nameof this.Intent) this this.GetIntent this.SetIntent
+        member this.GetPlayerTime world : GameTime = this.Get (nameof this.PlayerTime) world
+        member this.SetPlayerTime (value : GameTime) world = this.Set (nameof this.PlayerTime) value world
+        member this.PlayerTime = lens (nameof this.PlayerTime) this this.GetPlayerTime this.SetPlayerTime
         member this.HitEvent = Events.HitEvent --> this
         member this.ShotEvent = Events.ShotEvent --> this
+
+        /// How far a player's clock moves this frame.
+        member this.GetPlayerDelta (world : World) =
+            if this.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
 
         /// Whether a player carries an item.
         member this.Carries item world =
@@ -149,9 +156,9 @@ type PlayerDispatcher () =
     static let attack (entity : Entity) world =
         match (entity.GetAction world, tryGetWeapon entity world) with
         | (Aiming aimStart, Some weapon) when
-            (world.LocalTime aimStart).SecondsF >= Constants.Gameplay.AimRaiseDuration &&
-            (entity.GetShotTimeOpt world |> Option.forall (fun shot -> (world.LocalTime shot).SecondsF >= weapon.Cooldown)) ->
-            let now = world.ScaledTime
+            (entity.GetPlayerTime world - aimStart).SecondsF >= Constants.Gameplay.AimRaiseDuration &&
+            (entity.GetShotTimeOpt world |> Option.forall (fun shot -> (entity.GetPlayerTime world - shot).SecondsF >= weapon.Cooldown)) ->
+            let now = entity.GetPlayerTime world
             match weapon.AmmunitionOpt with
             | Some ammunition when Inventory.has ammunition (entity.GetInventory world) ->
                 entity.SetShotTimeOpt (Some now) world
@@ -187,7 +194,7 @@ type PlayerDispatcher () =
 
     /// Begin turning toward a creature, aiming level at it and keeping it as the mark auto-aim cycles on from.
     static let aimAt (creature : Entity) (entity : Entity) (world : World) =
-        entity.SetAimTurnOpt (Some (world.ScaledTime, entity.GetYaw world)) world
+        entity.SetAimTurnOpt (Some (entity.GetPlayerTime world, entity.GetYaw world)) world
         entity.SetAimPitch 0.0f world
         entity.SetAimMarkOpt (Some creature) world
 
@@ -196,7 +203,7 @@ type PlayerDispatcher () =
     static let turnToMark (start : GameTime) fromYaw (entity : Entity) world =
         match entity.GetAimMarkOpt world with
         | Some mark when mark.GetExists world ->
-            let progress = min 1.0f ((world.LocalTime start).SecondsF / Constants.Gameplay.AimTurnDuration)
+            let progress = min 1.0f ((entity.GetPlayerTime world - start).SecondsF / Constants.Gameplay.AimTurnDuration)
             let markYaw = Math.YawOf (Collider.toFloor (mark.GetPosition world) - Collider.toFloor (entity.GetPosition world))
             let turn = MathF.IEEERemainder (markYaw - fromYaw, MathF.Tau)
             entity.SetYaw (fromYaw + turn * Math.Smoothstep progress) world
@@ -212,7 +219,7 @@ type PlayerDispatcher () =
             entity.SetAimTurnOpt None world
             entity.SetAimPitch 0.0f world
             getMarks weapon entity world |> Array.tryHead |> Option.iter (fun creature -> aimAt creature entity world)
-            entity.SetAction (Aiming (world.ScaledTime)) world
+            entity.SetAction (Aiming (entity.GetPlayerTime world)) world
             entity.SetWalkStartOpt None world
         | None -> ()
 
@@ -243,13 +250,13 @@ type PlayerDispatcher () =
         | Grabbed (holder, _) ->
             let holding = holder.GetExists world && (holder.GetCreatureState world).IsGrabbing
             if not holding then
-                entity.SetAction (Reeling (world.ScaledTime)) world
-                entity.SetFreedTimeOpt (Some world.ScaledTime) world
+                entity.SetAction (Reeling (entity.GetPlayerTime world)) world
+                entity.SetFreedTimeOpt (Some (entity.GetPlayerTime world)) world
         | _ -> ()
 
     /// Move by the player's intent - tank controls, the player walking the way it faces.
     static let move delta (intent : Intent) (entity : Entity) (world : World) =
-        let now = world.ScaledTime
+        let now = entity.GetPlayerTime world
         match entity.GetAction world with
         | Free when intent.Aim && (entity.GetInventory world).EquippedOpt.IsSome -> raiseWeapon entity world
         | Free when intent.QuickTurn -> entity.SetAction (QuickTurning (now, entity.GetYaw world)) world
@@ -287,7 +294,7 @@ type PlayerDispatcher () =
             // the swung weapon's sweep hits what it reaches - once, as its sweep passes
             let sweep = Puppet.getMarkTime Data.Puppets[Player] AnimationType.Swing Mark.Sweep
             match tryGetWeapon entity world with
-            | Some weapon when (world.LocalTime start).SecondsF - delta < sweep && (world.LocalTime start).SecondsF >= sweep ->
+            | Some weapon when (now - start).SecondsF - delta < sweep && (now - start).SecondsF >= sweep ->
                 let player = Collider.toFloor (entity.GetPosition world)
                 let ahead = Math.YawFacing (entity.GetYaw world)
                 let targetOpt =
@@ -302,11 +309,11 @@ type PlayerDispatcher () =
                 | Some creature -> hit weapon creature entity world
                 | None -> ()
             | Some _ | None -> ()
-            if (world.LocalTime start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Swing Mark.End then
+            if (now - start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Swing Mark.End then
                 entity.SetAction (if intent.Aim then Aiming (now - GameTime.ofSeconds (double Constants.Gameplay.AimRaiseDuration)) else Free) world
-        | Reeling start -> if (world.LocalTime start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Hurt Mark.End then entity.SetAction Free world
+        | Reeling start -> if (now - start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Hurt Mark.End then entity.SetAction Free world
         | QuickTurning (start, fromYaw) ->
-            let progress = min 1.0f ((world.LocalTime start).SecondsF / Constants.Gameplay.QuickTurnDuration)
+            let progress = min 1.0f ((now - start).SecondsF / Constants.Gameplay.QuickTurnDuration)
             entity.SetYaw (fromYaw + MathF.PI * Math.Smoothstep progress) world
             if progress >= 1.0f then entity.SetAction Free world
         | Grabbed _ | Dying _ -> ()
@@ -314,25 +321,26 @@ type PlayerDispatcher () =
     /// How the player's puppet poses now - its animation, how far into it, and what's in hand.
     static let getPose (entity : Entity) world =
         let armed = (entity.GetInventory world).EquippedOpt
+        let now = entity.GetPlayerTime world
         match entity.GetAction world with
-        | Dying start -> (WoundAnimation, (world.LocalTime start).SecondsF, None)
-        | Reeling start -> (HurtAnimation, (world.LocalTime start).SecondsF, None)
-        | Grabbed (_, start) -> (HurtAnimation, min 0.12f ((world.LocalTime start).SecondsF), None)
-        | Slashing start -> (SwingAnimation, (world.LocalTime start).SecondsF, armed)
+        | Dying start -> (WoundAnimation, (now - start).SecondsF, None)
+        | Reeling start -> (HurtAnimation, (now - start).SecondsF, None)
+        | Grabbed (_, start) -> (HurtAnimation, min 0.12f ((now - start).SecondsF), None)
+        | Slashing start -> (SwingAnimation, (now - start).SecondsF, armed)
         | Aiming start ->
-            let sinceShot = match entity.GetShotTimeOpt world with Some shot -> (world.LocalTime shot).SecondsF | None -> Single.MaxValue
+            let sinceShot = match entity.GetShotTimeOpt world with Some shot -> (now - shot).SecondsF | None -> Single.MaxValue
             let gun = (tryGetWeapon entity world |> Option.bind _.AmmunitionOpt).IsSome
             let fired = gun && sinceShot < Constants.Gameplay.ShootDuration
             let pitch = entity.GetAimPitch world
             let upShown = if pitch > 0.0f then pitch * Constants.Gameplay.AimUpShown else pitch // aimed up, drawn only partway up
             let shownPitch = if pitch < 0.0f then pitch * Constants.Gameplay.AimDownShown else upShown // a gun aimed down drawn only partway down too
             if fired then (ShootAnimation shownPitch, sinceShot, armed)
-            elif gun then (AimAnimation shownPitch, (world.LocalTime start).SecondsF, armed)
-            else (ReadyAnimation upShown, (world.LocalTime start).SecondsF, armed) // a knife held out as it always was, in one hand
-        | QuickTurning _ -> (WalkAnimation, world.ScaledTime.SecondsF * 2.0f, None)
+            elif gun then (AimAnimation shownPitch, (now - start).SecondsF, armed)
+            else (ReadyAnimation upShown, (now - start).SecondsF, armed) // a knife held out as it always was, in one hand
+        | QuickTurning _ -> (WalkAnimation, now.SecondsF * 2.0f, None)
         | Free ->
             match entity.GetWalkStartOpt world with
-            | Some start -> ((if entity.GetBacking world then WalkBackAnimation else WalkAnimation), (world.LocalTime start).SecondsF * entity.GetStepRate world, None)
+            | Some start -> ((if entity.GetBacking world then WalkBackAnimation else WalkAnimation), (now - start).SecondsF * entity.GetStepRate world, None)
             | None -> (RelaxAnimation, 0.0f, None)
 
     static member Properties =
@@ -351,10 +359,14 @@ type PlayerDispatcher () =
          define Entity.ReeledTimeOpt None
          define Entity.Steps 0
          define Entity.Intent Intent.empty
+         define Entity.PlayerTime GameTime.zero
          define Entity.Size (v3 0.8f 1.8f 0.8f)
          define Entity.Offset (v3 0.0f 0.5f 0.0f)]
 
     override this.Process (entity, world) =
+
+        // advance the player's clock
+        entity.SetPlayerTime (entity.GetPlayerTime world + entity.GetPlayerDelta world) world
 
         // get free of whatever's let go of it
         release entity world
@@ -362,7 +374,7 @@ type PlayerDispatcher () =
         // act on the player's intent, while play goes on
         if entity.Screen.GetExploring world then
             let intent = entity.GetIntent world
-            let delta = single world.ScaledDelta.SecondsF
+            let delta = single (entity.GetPlayerDelta world).SecondsF
             match entity.GetAction world with
             | Aiming _ when intent.Act ->
                 // the aim turning and tipping on the frame the trigger's pulled too
@@ -380,7 +392,7 @@ type PlayerDispatcher () =
             // footsteps, a foot falling at the end of each swing
             match (entity.GetAction world, entity.GetWalkStartOpt world) with
             | (Free, Some start) ->
-                let steps = int ((world.LocalTime start).SecondsF * entity.GetStepRate world * Constants.Puppet.StepRate + 0.5f)
+                let steps = int ((entity.GetPlayerTime world - start).SecondsF * entity.GetStepRate world * Constants.Puppet.StepRate + 0.5f)
                 if steps > entity.GetSteps world then World.playSound 0.0f 0.0f 0.5f Assets.Gameplay.FootstepSound world
                 entity.SetSteps steps world
             | (_, _) -> entity.SetSteps 0 world
@@ -393,7 +405,7 @@ type PlayerDispatcher () =
              Entity.Yaw @= entity.GetYaw world
              Entity.CharacterAnimation @= animation
              Entity.PuppetTime @= localTime
-             Entity.IdleTime @= world.ScaledTime.SecondsF
+             Entity.IdleTime @= (entity.GetPlayerTime world).SecondsF
              Entity.HeldOpt @= heldOpt
              Entity.MountOpt .= None
              Entity.Pickable .= false] world
@@ -402,7 +414,7 @@ type PlayerDispatcher () =
 
         // a muzzle flash, lighting the area for an instant
         match (entity / "Puppet").GetMuzzleOpt world with
-        | Some muzzle when entity.GetShotTimeOpt world |> Option.exists (fun shot -> (world.LocalTime shot).SecondsF < Constants.Gameplay.ShotFlashDuration) ->
+        | Some muzzle when entity.GetShotTimeOpt world |> Option.exists (fun shot -> (entity.GetPlayerTime world - shot).SecondsF < Constants.Gameplay.ShotFlashDuration) ->
             Draw.flash renderPass muzzle world
             Draw.shape renderPass Light PartBall muzzle quatIdentity (v3Dup 0.12f) (Color (1.0f, 0.85f, 0.55f, 1.0f)) 8.0f false world
         | Some _ | None -> ()

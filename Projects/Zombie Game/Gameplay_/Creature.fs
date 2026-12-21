@@ -22,9 +22,8 @@ module PlayerDispatcherEarlyExtensions =
         member this.SetStepRate (value : single) world = this.Set (nameof this.StepRate) value world
         member this.StepRate = lens (nameof this.StepRate) this this.GetStepRate this.SetStepRate
 
-/// What the gameplay screen's children read of it - the area and its colliders, the play clock and how far it moved this
-/// frame, the game seed, whether play's going on, sounds placed in the area and lines of sight across it - before the
-/// creature, the first dispatcher to read them.
+/// What the gameplay screen's children read of it - the area and its colliders, the game seed, whether play's going on,
+/// sounds placed in the area and lines of sight across it - before the creature, the first dispatcher to read them.
 [<AutoOpen>]
 module GameplayDispatcherEarlyExtensions =
     type Screen with
@@ -34,9 +33,6 @@ module GameplayDispatcherEarlyExtensions =
         member this.GetMode world : Mode = this.Get (nameof this.Mode) world
         member this.SetMode (value : Mode) world = this.Set (nameof this.Mode) value world
         member this.Mode = lens (nameof this.Mode) this this.GetMode this.SetMode
-        member this.GetPlayTime world : single = this.Get (nameof this.PlayTime) world
-        member this.SetPlayTime (value : single) world = this.Set (nameof this.PlayTime) value world
-        member this.PlayTime = lens (nameof this.PlayTime) this this.GetPlayTime this.SetPlayTime
         member this.GetGameSeed world : uint64 = this.Get (nameof this.GameSeed) world
         member this.SetGameSeed (value : uint64) world = this.Set (nameof this.GameSeed) value world
         member this.GameSeed = lens (nameof this.GameSeed) this this.GetGameSeed this.SetGameSeed
@@ -72,14 +68,6 @@ module GameplayDispatcherEarlyExtensions =
                 let panning = if toward.MagnitudeSquared > 0.0001f then Vector3.Dot (Vector3.Normalize toward, world.Eye3dRotation.Right) * 0.8f else 0.0f
                 let distance = (position - Simulants.GameplayPlayer.GetPosition world).Magnitude
                 World.playSound 1.0f panning (volume / (1.0f + 0.12f * distance)) sound world
-
-        /// Play one of several sounds from somewhere in the area, picked by chance keyed to the game seed, the spot and
-        /// the moment, so a run plays the same sounds every time.
-        member this.PlaySoundAtOneOf volume (position : Vector3) (sounds : Sound AssetTag array) world =
-            let seed = this.GetGameSeed world
-            let spot = int (position.X * 10.0f) + 1000 * int (position.Z * 10.0f)
-            let index = Gen.randomk3 sounds.Length ("sound", int world.ScaledTime.Updates, spot) seed
-            this.PlaySoundAt volume position sounds[index] world
 
         (* Collision *)
 
@@ -118,10 +106,26 @@ module CreatureDispatcherExtensions =
         member this.GetEnraged world : bool = this.Get (nameof this.Enraged) world
         member this.SetEnraged (value : bool) world = this.Set (nameof this.Enraged) value world
         member this.Enraged = lens (nameof this.Enraged) this this.GetEnraged this.SetEnraged
-        member this.GetHeadBurstOpt world : (GameTime * Vector3) option = this.Get (nameof this.HeadBurstOpt) world
-        member this.SetHeadBurstOpt (value : (GameTime * Vector3) option) world = this.Set (nameof this.HeadBurstOpt) value world
+        member this.GetHeadBurstOpt world : Vector3 option = this.Get (nameof this.HeadBurstOpt) world
+        member this.SetHeadBurstOpt (value : Vector3 option) world = this.Set (nameof this.HeadBurstOpt) value world
         member this.HeadBurstOpt = lens (nameof this.HeadBurstOpt) this this.GetHeadBurstOpt this.SetHeadBurstOpt
+        member this.GetCreatureTime world : GameTime = this.Get (nameof this.CreatureTime) world
+        member this.SetCreatureTime (value : GameTime) world = this.Set (nameof this.CreatureTime) value world
+        member this.CreatureTime = lens (nameof this.CreatureTime) this this.GetCreatureTime this.SetCreatureTime
         member this.AttackEvent = Events.AttackEvent --> this
+
+        /// How far a creature's clock moves this frame.
+        member this.GetCreatureDelta (world : World) =
+            if this.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
+
+        /// Play one of several sounds from where a creature stands, picked by chance keyed to the game seed, the spot
+        /// and the creature's moment, so a run plays the same sounds every time.
+        member this.PlaySoundOneOf volume (sounds : Sound AssetTag array) world =
+            let position = this.GetPosition world
+            let seed = this.Screen.GetGameSeed world
+            let spot = int (position.X * 10.0f) + 1000 * int (position.Z * 10.0f)
+            let index = Gen.randomk3 sounds.Length ("sound", int (this.GetCreatureTime world).Updates, spot) seed
+            this.Screen.PlaySoundAt volume position sounds[index] world
 
         /// Whether a creature's up on its feet and in the fight.
         member this.GetUp world =
@@ -169,12 +173,12 @@ type CreatureDispatcher () =
     /// The cry a creature gives noticing the player, coming on, or gathering itself to spring or charge.
     static let cry (entity : Entity) world =
         let sound = (getData entity world).CrySound
-        entity.Screen.PlaySoundAtOneOf sound.Volume (entity.GetPosition world) sound.Sounds world
+        entity.PlaySoundOneOf sound.Volume sound.Sounds world
 
     /// The sound of a creature's attack landing or sweeping through.
     static let strike (entity : Entity) world =
         let sound = (getData entity world).AttackSound
-        entity.Screen.PlaySoundAtOneOf sound.Volume (entity.GetPosition world) sound.Sounds world
+        entity.PlaySoundOneOf sound.Volume sound.Sounds world
 
     /// Walk a step toward a point, sliding along whatever's in the way, among the others of the area.
     static let walk delta speed (entity : Entity) world =
@@ -194,22 +198,23 @@ type CreatureDispatcher () =
     static let getPose (entity : Entity) world =
         let character = Creature (entity.GetCreatureType world)
         let data = getData entity world
+        let now = entity.GetCreatureTime world
         match entity.GetCreatureState world with
         | Dormant -> (SprawlAnimation, 0.5f, 0.0f) // lying still, face down
-        | Rising start -> (SprawlAnimation, Puppet.getMarkTime Data.Puppets[character] AnimationType.Sprawl Mark.Release + (world.LocalTime start).SecondsF, 0.0f)
+        | Rising start -> (SprawlAnimation, Puppet.getMarkTime Data.Puppets[character] AnimationType.Sprawl Mark.Release + (now - start).SecondsF, 0.0f)
         | Waiting -> (IdleAnimation, 0.0f, 0.0f)
-        | Chasing -> (WalkAnimation, world.ScaledTime.SecondsF * data.ChaseSpeed * getPace entity world / Constants.Gameplay.WalkSpeed, 0.0f)
-        | Grabbing start -> (GrabAnimation, (world.LocalTime start).SecondsF, 0.0f)
-        | Swiping start -> (SwingAnimation, (world.LocalTime start).SecondsF, 0.0f)
-        | Crouching start -> (CrouchAnimation, (world.LocalTime start).SecondsF, 0.0f)
+        | Chasing -> (WalkAnimation, now.SecondsF * data.ChaseSpeed * getPace entity world / Constants.Gameplay.WalkSpeed, 0.0f)
+        | Grabbing start -> (GrabAnimation, (now - start).SecondsF, 0.0f)
+        | Swiping start -> (SwingAnimation, (now - start).SecondsF, 0.0f)
+        | Crouching start -> (CrouchAnimation, (now - start).SecondsF, 0.0f)
         | Leaping (start, from, toward) ->
             let speed = data.Behavior.LungeSpeed
-            let progress = min 1.0f ((world.LocalTime start).SecondsF * speed / max 0.0001f ((toward - from).Length ()))
+            let progress = min 1.0f ((now - start).SecondsF * speed / max 0.0001f ((toward - from).Length ()))
             let height = if data.Behavior = Hound then 0.5f else 0.0f
-            (TackleAnimation, (world.LocalTime start).SecondsF, 4.0f * height * progress * (1.0f - progress))
-        | Staggered start -> (HurtAnimation, (world.LocalTime start).SecondsF, 0.0f)
-        | Downed start -> (SprawlAnimation, (world.LocalTime start).SecondsF, 0.0f)
-        | Dead start -> (WoundAnimation, (world.LocalTime start).SecondsF, 0.0f)
+            (TackleAnimation, (now - start).SecondsF, 4.0f * height * progress * (1.0f - progress))
+        | Staggered start -> (HurtAnimation, (now - start).SecondsF, 0.0f)
+        | Downed start -> (SprawlAnimation, (now - start).SecondsF, 0.0f)
+        | Dead start -> (WoundAnimation, (now - start).SecondsF, 0.0f)
 
     static member Properties =
         [define Entity.CreatureType Patient
@@ -223,19 +228,23 @@ type CreatureDispatcher () =
          define Entity.LastCry GameTime.zero
          define Entity.Enraged false
          define Entity.HeadBurstOpt None
+         define Entity.CreatureTime GameTime.zero
          define Entity.Size (v3 1.0f 2.0f 1.0f)
          define Entity.Offset (v3 0.0f 0.9f 0.0f)]
 
     override this.Process (entity, world) =
 
+        // advance the creature's clock
+        entity.SetCreatureTime (entity.GetCreatureTime world + entity.GetCreatureDelta world) world
+
         // act, while play goes on
         if entity.Screen.GetExploring world then
 
             // answer the creature's intent
-            let delta = single world.ScaledDelta.SecondsF
+            let delta = single (entity.GetCreatureDelta world).SecondsF
             let data = getData entity world
             let character = Creature (entity.GetCreatureType world)
-            let now = world.ScaledTime
+            let now = entity.GetCreatureTime world
             let player = Simulants.GameplayPlayer
             let playerAt = Collider.toFloor (player.GetPosition world)
             let position = Collider.toFloor (entity.GetPosition world)
@@ -256,12 +265,12 @@ type CreatureDispatcher () =
                 // heaving up off the floor - the tail of its sprawl, from where it starts to rise
                 let riseStart = Puppet.getMarkTime Data.Puppets[character] AnimationType.Sprawl Mark.Release
                 let riseEnd = Puppet.getMarkTime Data.Puppets[character] AnimationType.Sprawl Mark.End
-                if (world.LocalTime start).SecondsF >= riseEnd - riseStart then entity.SetCreatureState Chasing world
+                if (now - start).SecondsF >= riseEnd - riseStart then entity.SetCreatureState Chasing world
             | Downed start ->
-                if (world.LocalTime start).SecondsF >= Puppet.getMarkTime Data.Puppets[character] AnimationType.Sprawl Mark.End then
+                if (now - start).SecondsF >= Puppet.getMarkTime Data.Puppets[character] AnimationType.Sprawl Mark.End then
                     entity.SetCreatureState Chasing world
             | Staggered start ->
-                if (world.LocalTime start).SecondsF >= Constants.Gameplay.StaggerDuration then
+                if (now - start).SecondsF >= Constants.Gameplay.StaggerDuration then
                     entity.SetCreatureState Chasing world
             | Waiting ->
                 // noticing the player when it comes into view, or near enough to be heard
@@ -277,26 +286,26 @@ type CreatureDispatcher () =
             | Grabbing start ->
                 // lunging - seizing the player if it's still in reach as the grab begins, biting as the bite lands, then
                 // letting go
-                let seizing = (world.LocalTime start).SecondsF < Constants.Gameplay.GrabSeizeWindow
+                let seizing = (now - start).SecondsF < Constants.Gameplay.GrabSeizeWindow
                 let holding = match player.GetAction world with Grabbed (holder, _) -> holder = entity | _ -> false
                 if seizing && not holding && distance < data.AttackReach + data.Radius + Constants.Gameplay.PlayerRadius + Constants.Gameplay.AttackSlack then
                     World.publish { AttackDamage = 0; Seizes = true; Attacker = entity } entity.AttackEvent entity world
                 let impact = Puppet.getMarkTime Data.Puppets[character] AnimationType.Grab Mark.Impact
-                if holding && (world.LocalTime start).SecondsF - delta < impact && (world.LocalTime start).SecondsF >= impact then
+                if holding && (now - start).SecondsF - delta < impact && (now - start).SecondsF >= impact then
                     World.publish { AttackDamage = data.AttackDamage; Seizes = false; Attacker = entity } entity.AttackEvent entity world
                     strike entity world
-                if (world.LocalTime start).SecondsF >= Puppet.getMarkTime Data.Puppets[character] AnimationType.Grab Mark.End then
+                if (now - start).SecondsF >= Puppet.getMarkTime Data.Puppets[character] AnimationType.Grab Mark.End then
                     entity.SetNextAttack (now + GameTime.ofSeconds (double cooldown)) world
                     entity.SetCreatureState Chasing world
                 else face delta toPlayer 1.0f entity world
             | Swiping start ->
                 let sweep = Puppet.getMarkTime Data.Puppets[character] AnimationType.Swing Mark.Sweep
-                if (world.LocalTime start).SecondsF - delta < sweep && (world.LocalTime start).SecondsF >= sweep then
+                if (now - start).SecondsF - delta < sweep && (now - start).SecondsF >= sweep then
                     strike entity world
                     if distance < data.AttackReach + data.Radius + Constants.Gameplay.PlayerRadius + Constants.Gameplay.AttackSlack &&
                        (distance < 0.5f || Vector2.Dot (toPlayer / distance, Math.YawFacing (entity.GetYaw world)) > 0.3f) then
                         World.publish { AttackDamage = data.AttackDamage; Seizes = false; Attacker = entity } entity.AttackEvent entity world
-                if (world.LocalTime start).SecondsF >= Puppet.getMarkTime Data.Puppets[character] AnimationType.Swing Mark.End then
+                if (now - start).SecondsF >= Puppet.getMarkTime Data.Puppets[character] AnimationType.Swing Mark.End then
                     entity.SetNextAttack (now + GameTime.ofSeconds (double cooldown)) world
                     entity.SetCreatureState Chasing world
             | Crouching start ->
@@ -306,7 +315,7 @@ type CreatureDispatcher () =
                     match data.Behavior with
                     | Brute -> (Constants.Gameplay.ChargeWindup, Constants.Gameplay.ChargeReach)
                     | Shambler | Hound -> (Constants.Gameplay.LeapWindup, Constants.Gameplay.LeapReach)
-                if (world.LocalTime start).SecondsF >= windup then
+                if (now - start).SecondsF >= windup then
                     let direction = if distance > 0.0001f then toPlayer / distance else Math.YawFacing (entity.GetYaw world)
                     let length = min (distance + 1.0f) (reach + 1.0f)
                     entity.SetCreatureState (Leaping (now, position, position + direction * length)) world
@@ -316,7 +325,7 @@ type CreatureDispatcher () =
             | Leaping (start, from, toward) ->
                 let speed = data.Behavior.LungeSpeed
                 let length = (toward - from).Length ()
-                let progress = min 1.0f ((world.LocalTime start).SecondsF * speed / max length 0.0001f)
+                let progress = min 1.0f ((now - start).SecondsF * speed / max length 0.0001f)
                 let intended = Vector2.Lerp (from, toward, progress)
                 let point = Collider.slide data.Radius position intended (entity.Screen.GetColliders world) []
                 let blocked = (point - intended).Length () > 0.05f
@@ -346,7 +355,7 @@ type CreatureDispatcher () =
                         // coming on, stopping just short of the player, crying out now and again
                         if distance > reach * 0.85f then walk delta (data.ChaseSpeed * pace) entity world
                         let period = match data.Behavior with Shambler -> 5.0f | Hound -> 4.0f | Brute -> 9.0f
-                        if (world.LocalTime (entity.GetLastCry world)).SecondsF > period then
+                        if (now - entity.GetLastCry world).SecondsF > period then
                             let jitter = Gen.randomkf ("cry", entity.Name, int now.SecondsF) (entity.Screen.GetGameSeed world)
                             entity.SetLastCry (now + GameTime.ofSeconds (double (jitter * 2.0f))) world
                             cry entity world
@@ -361,7 +370,7 @@ type CreatureDispatcher () =
              Entity.Yaw @= entity.GetYaw world
              Entity.CharacterAnimation @= animation
              Entity.PuppetTime @= localTime
-             Entity.IdleTime @= world.ScaledTime.SecondsF + Gen.randomkf ("idle", entity.Name) 0UL * 7.0f
+             Entity.IdleTime @= (entity.GetCreatureTime world).SecondsF + Gen.randomkf ("idle", entity.Name) 0UL * 7.0f
              Entity.Enemy .= true
              Entity.Headless @= (entity.GetHeadBurstOpt world).IsSome
              Entity.MountOpt .= None
@@ -369,10 +378,9 @@ type CreatureDispatcher () =
 
         // its head bursting, if it was shot off
         match entity.GetHeadBurstOpt world with
-        | Some (start, origin) ->
+        | Some origin ->
             World.doEntity<HeadBurstDispatcher> "HeadBurst"
-                [Entity.BurstStart .= start
-                 Entity.Position .= origin
+                [Entity.Position .= origin
                  Entity.FloorHeight .= (entity.GetPosition world).Y
                  Entity.MountOpt .= None
                  Entity.Pickable .= false] world

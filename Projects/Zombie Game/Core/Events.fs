@@ -60,7 +60,7 @@ module Events =
     let FallenEvent = stoa<unit> "Fallen/Event"
 
     /// Raised by the gameplay screen when the player has escaped, carrying the play time the escape took.
-    let EscapedEvent = stoa<single> "Escaped/Event"
+    let EscapedEvent = stoa<GameTime> "Escaped/Event"
 
     (* Menus *)
 

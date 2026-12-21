@@ -7,16 +7,20 @@ open System.Numerics
 open Prime
 open Nu
 
-/// When a head burst, and the height of the floor its bits fall to.
+/// How long a head's been bursting, and the height of the floor its bits fall to.
 [<AutoOpen>]
 module HeadBurstDispatcherExtensions =
     type Entity with
-        member this.GetBurstStart world : GameTime = this.Get (nameof this.BurstStart) world
-        member this.SetBurstStart (value : GameTime) world = this.Set (nameof this.BurstStart) value world
-        member this.BurstStart = lens (nameof this.BurstStart) this this.GetBurstStart this.SetBurstStart
+        member this.GetBurstTime world : GameTime = this.Get (nameof this.BurstTime) world
+        member this.SetBurstTime (value : GameTime) world = this.Set (nameof this.BurstTime) value world
+        member this.BurstTime = lens (nameof this.BurstTime) this this.GetBurstTime this.SetBurstTime
         member this.GetFloorHeight world : single = this.Get (nameof this.FloorHeight) world
         member this.SetFloorHeight (value : single) world = this.Set (nameof this.FloorHeight) value world
         member this.FloorHeight = lens (nameof this.FloorHeight) this this.GetFloorHeight this.SetFloorHeight
+
+        /// How far a head burst's clock moves this frame.
+        member this.GetBurstDelta (world : World) =
+            if this.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
 
 /// A head bursting where it was shot - a spray of blood swelling and gone in an instant, and bits of blood, flesh and
 /// bone flung out of it, tumbling as they fall and lying where they land. Each bit's flight is worked out afresh from
@@ -35,13 +39,16 @@ type HeadBurstDispatcher () =
         a + (b - a) * share
 
     static member Properties =
-        [define Entity.BurstStart GameTime.zero
+        [define Entity.BurstTime GameTime.zero
          define Entity.FloorHeight 0.0f
          define Entity.Size (v3 3.0f 4.0f 3.0f)]
 
+    override this.Update (entity, world) =
+        entity.SetBurstTime (entity.GetBurstTime world + entity.GetBurstDelta world) world
+
     override this.Render (renderPass, entity, world) =
         if Draw.passes renderPass false world then
-            let age = max 0.0f (world.ScaledTime - entity.GetBurstStart world).SecondsF
+            let age = (entity.GetBurstTime world).SecondsF
             let origin = entity.GetPosition world
             let floor = entity.GetFloorHeight world
             let gravity = Constants.Gameplay.HeadBurstGravity

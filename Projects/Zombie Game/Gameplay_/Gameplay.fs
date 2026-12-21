@@ -14,6 +14,9 @@ module GameplayDispatcherExtensions =
         member this.GetAdvents world : Advent Set = this.Get (nameof this.Advents) world
         member this.SetAdvents (value : Advent Set) world = this.Set (nameof this.Advents) value world
         member this.Advents = lens (nameof this.Advents) this this.GetAdvents this.SetAdvents
+        member this.GetGameplayTime world : GameTime = this.Get (nameof this.GameplayTime) world
+        member this.SetGameplayTime (value : GameTime) world = this.Set (nameof this.GameplayTime) value world
+        member this.GameplayTime = lens (nameof this.GameplayTime) this this.GetGameplayTime this.SetGameplayTime
         member this.GetSaveCount world : int = this.Get (nameof this.SaveCount) world
         member this.SetSaveCount (value : int) world = this.Set (nameof this.SaveCount) value world
         member this.SaveCount = lens (nameof this.SaveCount) this this.GetSaveCount this.SetSaveCount
@@ -28,6 +31,12 @@ module GameplayDispatcherExtensions =
         member this.PendingStartOpt = lens (nameof this.PendingStartOpt) this this.GetPendingStartOpt this.SetPendingStartOpt
         member this.FallenEvent = Events.FallenEvent --> this
         member this.EscapedEvent = Events.EscapedEvent --> this
+
+        (* Time *)
+
+        /// How far the gameplay clock moves this frame.
+        member this.GetGameplayDelta (world : World) =
+            world.ScaledDelta
 
         (* Advents *)
 
@@ -78,7 +87,7 @@ type GameplayDispatcher () =
         screen.SetAreaType start.SaveArea world
         screen.SetAdvents start.SaveFlags world
         screen.SetSaveCount start.SaveCount world
-        screen.SetPlayTime start.SavePlayTime world
+        screen.SetGameplayTime start.SaveGameplayTime world
         screen.SetGameSeed start.SaveGameSeed world
         screen.SetMode Exploring world
         player.SetHealth start.SaveHealth world
@@ -98,7 +107,7 @@ type GameplayDispatcher () =
           SaveInventory = player.GetInventory world
           SaveFlags = screen.GetAdvents world
           SaveCount = screen.GetSaveCount world
-          SavePlayTime = screen.GetPlayTime world
+          SaveGameplayTime = screen.GetGameplayTime world
           SaveGameSeed = screen.GetGameSeed world }
 
     /// How much the power lets something running on it shine at a spot - fully once it's restored, and until then
@@ -106,7 +115,7 @@ type GameplayDispatcher () =
     static let getPowerScale (position : Vector3) (screen : Screen) world =
         if screen.HasTranspired PowerRestored world then 1.0f
         else
-            let phase = world.ScaledTime.SecondsF * Constants.Gameplay.FlickerRate + position.X * 3.1f + position.Z * 1.7f
+            let phase = (screen.GetGameplayTime world).SecondsF * Constants.Gameplay.FlickerRate + position.X * 3.1f + position.Z * 1.7f
             let stutter = if sin phase * sin (phase * 2.3f) > Constants.Gameplay.StutterThreshold then Constants.Gameplay.StutterScale else 1.0f
             Constants.Gameplay.UnpoweredScale * stutter
 
@@ -119,10 +128,10 @@ type GameplayDispatcher () =
 
     /// Whether play's lingered on something since a time for a duration, as of this frame - judged in whole game time,
     /// so no frame's rounding lets the moment pass unseen.
-    static let hasLingered start (duration : single) (world : World) =
-        let age = world.ScaledTime - start
+    static let hasLingered start (duration : single) (screen : Screen) world =
+        let age = screen.GetGameplayTime world - start
         let duration = GameTime.ofSeconds (double duration)
-        age >= duration && age - world.ScaledDelta < duration
+        age >= duration && age - screen.GetGameplayDelta world < duration
 
     /// The music for where play is - the end's, or the first of the area's songs whose condition holds.
     static let getSong (screen : Screen) world =
@@ -145,7 +154,7 @@ type GameplayDispatcher () =
     static let rouseCreatures (screen : Screen) world =
         for creature in getCreatures screen world do
             if creature.GetCreatureState world = Dormant then
-                creature.SetCreatureState (Rising world.ScaledTime) world
+                creature.SetCreatureState (Rising (creature.GetCreatureTime world)) world
 
     /// Wake the creatures of the area within hearing of the player's shot.
     static let alertCreatures (screen : Screen) world =
@@ -160,15 +169,15 @@ type GameplayDispatcher () =
     /// creature holding it bites it all the same.
     static let takeAttack (attack : Attack) (world : World) =
         let player = Simulants.GameplayPlayer
-        let now = world.ScaledTime
+        let now = player.GetPlayerTime world
         match player.GetAction world with
         | Reeling _ | Dying _ -> ()
-        | action when not action.IsGrabbed && player.GetReeledTimeOpt world |> Option.exists (fun reeled -> (world.LocalTime reeled).SecondsF < Puppet.getMarkTime Data.Puppets[Player] AnimationType.Hurt Mark.End + Constants.Gameplay.HurtGrace) -> () // just reeled, untouchable a while
+        | action when not action.IsGrabbed && player.GetReeledTimeOpt world |> Option.exists (fun reeled -> (now - reeled).SecondsF < Puppet.getMarkTime Data.Puppets[Player] AnimationType.Hurt Mark.End + Constants.Gameplay.HurtGrace) -> () // just reeled, untouchable a while
         | action ->
             if attack.Seizes then
                 match action with
                 | Grabbed _ -> ()
-                | _ when player.GetFreedTimeOpt world |> Option.exists (fun freed -> (world.LocalTime freed).SecondsF < Constants.Gameplay.FreedGrace) -> () // just broken free, not seized again at once
+                | _ when player.GetFreedTimeOpt world |> Option.exists (fun freed -> (now - freed).SecondsF < Constants.Gameplay.FreedGrace) -> () // just broken free, not seized again at once
                 | _ ->
                     player.SetAction (Grabbed (attack.Attacker, now)) world
                     player.SetWalkStartOpt None world
@@ -200,7 +209,7 @@ type GameplayDispatcher () =
         | Dead _ -> ()
         | Rising _ when not (hit.LowShot && data.Behavior = Hound) -> ()
         | state ->
-            let now = world.ScaledTime
+            let now = creature.GetCreatureTime world
             let hitPoints = creature.GetHitPoints world - hit.HitDamage
             creature.SetHitPoints hitPoints world
             creature.SetLeapLanded true world
@@ -208,7 +217,7 @@ type GameplayDispatcher () =
             if hitPoints <= 0 then
                 if hit.HeadShot && data.Behavior = Shambler then
                     let headCenter = (creature / "Puppet").GetHeadCenterOpt world |> Option.defaultValue (creature.GetPosition world + v3Up * 1.6f)
-                    creature.SetHeadBurstOpt (Some (now, headCenter)) world
+                    creature.SetHeadBurstOpt (Some headCenter) world
                     creature.SetCreatureState (Dead now) world
                     screen.MarkTranspired (Killed creature.Name) world
                     screen.PlaySoundAt 1.0f headCenter Assets.Gameplay.HeadBurstSound world
@@ -219,7 +228,7 @@ type GameplayDispatcher () =
                 else
                     creature.SetCreatureState (Dead now) world
                     screen.MarkTranspired (Killed creature.Name) world
-                    screen.PlaySoundAtOneOf data.DeathSound.Volume (creature.GetPosition world) data.DeathSound.Sounds world
+                    creature.PlaySoundOneOf data.DeathSound.Volume data.DeathSound.Sounds world
             elif hit.KnocksDown && data.Behavior <> Brute then creature.SetCreatureState (Downed now) world
             elif hit.KnocksDown || data.Behavior <> Brute then
                 match state with
@@ -231,7 +240,7 @@ type GameplayDispatcher () =
                 not (screen.HasTranspired (Enraged creature.Name) world) then
                 screen.MarkTranspired (Enraged creature.Name) world
                 creature.SetCreatureState (Crouching now) world
-                screen.PlaySoundAtOneOf data.CrySound.Volume (creature.GetPosition world) data.CrySound.Sounds world
+                creature.PlaySoundOneOf data.CrySound.Volume data.CrySound.Sounds world
                 rouseCreatures screen world
 
     (* Reading and Giving *)
@@ -264,7 +273,7 @@ type GameplayDispatcher () =
         let doorProp = Data.Areas[screen.GetAreaType world].Props |> List.find (fun prop -> prop.PropName = door)
         let partner = Data.Areas[enter.To].Props |> List.find (fun prop -> prop.PropName = door)
         let (arrival, arrivalYaw) = Prop.getArrival partner
-        screen.SetMode (Opening { OpeningStart = world.ScaledTime; Door = doorProp; Destination = enter.To; Arrival = arrival; ArrivalYaw = arrivalYaw; Style = enter.Style; Entered = false }) world
+        screen.SetMode (Opening { OpeningStart = screen.GetGameplayTime world; Door = doorProp; Destination = enter.To; Arrival = arrival; ArrivalYaw = arrivalYaw; Style = enter.Style; Entered = false }) world
         player.SetWalkStartOpt None world
         World.playSound 0.0f 0.0f enter.Style.Volume enter.Style.Sound world
 
@@ -314,7 +323,7 @@ type GameplayDispatcher () =
     static let travelOn (travel : TravelData) (screen : Screen) (world : World) =
         let player = Simulants.GameplayPlayer
         let (arrival, arrivalYaw) = Area.getArrival travel.Arrival Data.Areas[travel.To]
-        screen.SetMode (Travelling { TravelStart = world.ScaledTime; TravelDestination = travel.To; TravelArrival = arrival; TravelArrivalYaw = arrivalYaw; Caption = travel.Caption; Arrived = false }) world
+        screen.SetMode (Travelling { TravelStart = screen.GetGameplayTime world; TravelDestination = travel.To; TravelArrival = arrival; TravelArrivalYaw = arrivalYaw; Caption = travel.Caption; Arrived = false }) world
         player.SetWalkStartOpt None world
 
     (* Cues *)
@@ -364,7 +373,7 @@ type GameplayDispatcher () =
             rouseCreatures screen world
             runCueThen actedOnOpt Fin after screen world
         | Cue.Travel travel -> travelOn travel screen world
-        | Escape -> screen.SetMode (Escaped world.ScaledTime) world
+        | Escape -> screen.SetMode (Escaped (screen.GetGameplayTime world)) world
 
     /// Go on to the cue after one, once what's being read is read, if anything is.
     and goOnAfterReading actedOnOpt after (screen : Screen) world =
@@ -375,7 +384,7 @@ type GameplayDispatcher () =
     /// Go through a door opening - into the next area halfway through, and on exploring once it's done.
     static let advanceOpening (opening : Opening) (screen : Screen) (world : World) =
         let player = Simulants.GameplayPlayer
-        let age = (world.LocalTime opening.OpeningStart).SecondsF
+        let age = (screen.GetGameplayTime world - opening.OpeningStart).SecondsF
         if not opening.Entered && age >= Constants.Gameplay.DoorDuration * 0.5f then
             screen.SetAreaType opening.Destination world
             player.Enter opening.Arrival opening.ArrivalYaw world
@@ -386,7 +395,7 @@ type GameplayDispatcher () =
     /// Travel on in the dark - into the other stage's area halfway through, and on exploring once it's done.
     static let advanceTravelling (travelling : Travelling) (screen : Screen) (world : World) =
         let player = Simulants.GameplayPlayer
-        let age = (world.LocalTime travelling.TravelStart).SecondsF
+        let age = (screen.GetGameplayTime world - travelling.TravelStart).SecondsF
         if not travelling.Arrived && age >= Constants.Gameplay.TravelDuration * 0.5f then
             screen.SetAreaType travelling.TravelDestination world
             player.Enter travelling.TravelArrival travelling.TravelArrivalYaw world
@@ -465,7 +474,7 @@ type GameplayDispatcher () =
         [define Screen.AreaType Data.StartArea
          define Screen.Mode Exploring
          define Screen.Advents Set.empty
-         define Screen.PlayTime 0.0f
+         define Screen.GameplayTime GameTime.zero
          define Screen.SaveCount 0
          define Screen.Intent Intent.empty
          define Screen.IntentOverrideOpt None
@@ -486,8 +495,8 @@ type GameplayDispatcher () =
                 | None -> Intent.ofKeyboard world
             screen.SetIntent intent world
 
-            // advance play time - how long's been played, for the controls hint and the ending, never a clock for play
-            screen.PlayTime.Map ((+) (single world.ScaledDelta.SecondsF)) world
+            // advance the gameplay clock - how long's been played, kept in the save
+            screen.SetGameplayTime (screen.GetGameplayTime world + screen.GetGameplayDelta world) world
 
             // begin scene declaration
             // NOTE: unlike MMCC, ImSim works more smoothly by placing gui entities in the default Scene group instead
@@ -554,11 +563,11 @@ type GameplayDispatcher () =
             | Travelling travelling -> advanceTravelling travelling screen world
             | Exploring ->
                 match player.GetAction world with
-                | Dying start when (world.LocalTime start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Wound Mark.End + Constants.Gameplay.WoundPause ->
-                    screen.SetMode (Fallen world.ScaledTime) world
+                | Dying start when (player.GetPlayerTime world - start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Wound Mark.End + Constants.Gameplay.WoundPause ->
+                    screen.SetMode (Fallen (screen.GetGameplayTime world)) world
                 | _ -> ()
-            | Fallen start when hasLingered start Constants.Gameplay.FallenDuration world -> World.publish () screen.FallenEvent screen world
-            | Escaped start when hasLingered start Constants.Gameplay.EscapedDuration world -> World.publish (screen.GetPlayTime world) screen.EscapedEvent screen world
+            | Fallen start when hasLingered start Constants.Gameplay.FallenDuration screen world -> World.publish () screen.FallenEvent screen world
+            | Escaped start when hasLingered start Constants.Gameplay.EscapedDuration screen world -> World.publish (screen.GetGameplayTime world) screen.EscapedEvent screen world
             | _ -> ()
 
             // update colliders and sight blockers, read only once a door's done changing the area
@@ -676,7 +685,7 @@ type GameplayDispatcher () =
                          Entity.CreatureState |= (if enemy.EnemyLying then Dormant else Waiting)
                          Entity.HitPoints |= data.HitPoints
                          Entity.WillRise |= (fate < data.RiseChance)
-                         Entity.LastCry |= world.ScaledTime + GameTime.ofSeconds (double (name.Length % 5))
+                         Entity.LastCry |= GameTime.ofSeconds (double (name.Length % 5))
                          Entity.Enraged @= screen.HasTranspired (Enraged name) world] world
                     for attack in World.doSubscription "Attack" world.DeclaredEntity.AttackEvent world do takeAttack attack world
 
@@ -718,7 +727,7 @@ type GameplayDispatcher () =
                         [Entity.InteractionType @= interactable.GetInteractionType world
                          Entity.Elevation .= Constants.Gui.Elevation] world
                 | None -> ()
-                if screen.GetAreaType world = Data.StartArea && screen.GetPlayTime world < Constants.Gameplay.ControlsHintDuration then
+                if screen.GetAreaType world = Data.StartArea && (screen.GetGameplayTime world).SecondsF < Constants.Gameplay.ControlsHintDuration then
                     World.doEntity<ControlsDispatcher> "Controls"
                         [Entity.Elevation .= Constants.Gui.Elevation] world
                 if player.GetCondition world = Danger then
@@ -740,7 +749,7 @@ type GameplayDispatcher () =
             match screen.GetMode world with
             | Opening opening ->
                 World.beginGroup Simulants.GameplayDoorScene.Name [] world
-                let progress = min 1.0f ((world.LocalTime opening.OpeningStart).SecondsF / Constants.Gameplay.DoorDuration)
+                let progress = min 1.0f ((screen.GetGameplayTime world - opening.OpeningStart).SecondsF / Constants.Gameplay.DoorDuration)
                 for (name, position, rotation, scale, surface, color) in getOpeningBlocks opening do
                     World.doEntity<BlockDispatcher> name
                         [Entity.Position .= position
@@ -777,7 +786,7 @@ type GameplayDispatcher () =
                     World.setEye3dCenter (center + v3 0.0f 1.5f 3.0f) world
                     World.setEye3dRotation (lookAt (center + v3 0.0f 1.5f 3.0f) center) world
                 | Opening opening ->
-                    let progress = min 1.0f ((world.LocalTime opening.OpeningStart).SecondsF / Constants.Gameplay.DoorDuration)
+                    let progress = min 1.0f ((screen.GetGameplayTime world - opening.OpeningStart).SecondsF / Constants.Gameplay.DoorDuration)
                     let center = Constants.Gameplay.DoorScenePosition
                     let eye = center + v3 0.0f 1.5f (3.2f - 3.6f * Math.Smoothstep progress)
                     World.setEye3dCenter eye world

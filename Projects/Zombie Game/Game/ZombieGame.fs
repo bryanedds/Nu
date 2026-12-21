@@ -13,8 +13,8 @@ type GameState =
     | Title
     | Playing
     | GameOver
-    | Credits of single
-    | Ending of single
+    | Credits of GameTime
+    | Ending of GameTime
 
 /// The game's state.
 [<AutoOpen>]
@@ -93,8 +93,8 @@ type ZombieGameDispatcher () =
                  Entity.Closing .= "Thank you for playing."] world
             if World.doSubscriptionAny "Finished" world.DeclaredEntity.FinishedEvent world then game.SetGameState (Ending time) world
         | Ending time ->
-            let minutes = int time / 60
-            let seconds = int time % 60
+            let minutes = int time.SecondsF / 60
+            let seconds = int time.SecondsF % 60
             let subtitle = "The handcar rattles off down the line toward the dawn.    Time " + string minutes + ":" + (string seconds).PadLeft (2, '0')
             World.doEntity<MenuDispatcher> "Menu"
                 [Entity.Elevation .= Constants.Gui.Elevation

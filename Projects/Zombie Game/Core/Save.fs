@@ -17,7 +17,7 @@ type Save =
       SaveInventory : Inventory
       SaveFlags : Advent Set
       SaveCount : int
-      SavePlayTime : single
+      SaveGameplayTime : GameTime
       SaveGameSeed : uint64 }
 
     /// Whether there's a save.
@@ -41,7 +41,7 @@ type Save =
           SaveInventory = Inventory.Initial
           SaveFlags = Set.empty
           SaveCount = 0
-          SavePlayTime = 0.0f
+          SaveGameplayTime = GameTime.zero
           SaveGameSeed = gameSeed }
 
     /// A start in an area with the fixed game seed - where play starts, if it's play's first area, else as though come
