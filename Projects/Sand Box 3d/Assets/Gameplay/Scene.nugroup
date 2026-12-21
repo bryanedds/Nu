@@ -298,6 +298,7 @@
       [MountOpt [Some ^]]
       [Name Water]
       [Presence Omnipresent]
+      [ShorePeriod 660]
       [Static True]
       [WaveChoppiness 0.85]
       [WaveDirection [0.8944272 0.4472136]]
