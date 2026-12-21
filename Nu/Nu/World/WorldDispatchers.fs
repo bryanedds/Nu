@@ -352,6 +352,13 @@ module Character2dDispatcherExtensions =
         member this.GetCharacter2dFacingLeft world : bool = this.Get (nameof this.Character2dFacingLeft) world
         member this.SetCharacter2dFacingLeft (value : bool) world = this.Set (nameof this.Character2dFacingLeft) value world
         member this.Character2dFacingLeft = lens (nameof this.Character2dFacingLeft) this this.GetCharacter2dFacingLeft this.SetCharacter2dFacingLeft
+        member this.GetCharacter2dTime world : GameTime = this.Get (nameof this.Character2dTime) world
+        member this.SetCharacter2dTime (value : GameTime) world = this.Set (nameof this.Character2dTime) value world
+        member this.Character2dTime = lens (nameof this.Character2dTime) this this.GetCharacter2dTime this.SetCharacter2dTime
+
+        /// Get the time that passes on the character each frame (scaled or unscaled per TimeScaled).
+        member this.GetCharacter2dDelta (world : World) =
+            if this.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
 
 /// Gives an entity the base behavior of 2d physics-driven character in a platformer.
 type Character2dDispatcher () =
@@ -386,19 +393,22 @@ type Character2dDispatcher () =
          define Entity.Character2dIdleImage Assets.Default.Character2dIdle
          define Entity.Character2dJumpImage Assets.Default.Character2dJump
          define Entity.Character2dWalkSheet Assets.Default.Character2dWalk
-         define Entity.Character2dFacingLeft false]
+         define Entity.Character2dFacingLeft false
+         define Entity.Character2dTime GameTime.zero]
 
     override this.Update (entity, world) =
-        if entity.GetEnabled world then
-            // we have to use a bit of hackery to remember whether the character is facing left or
-            // right when there is no velocity
-            let facingLeft = entity.GetCharacter2dFacingLeft world
-            let velocity = World.getBodyLinearVelocity (entity.GetBodyId world) world
-            if facingLeft && velocity.X > 1.0f then entity.SetCharacter2dFacingLeft false world
-            elif not facingLeft && velocity.X < -1.0f then entity.SetCharacter2dFacingLeft true world
+        
+        // update time
+        entity.SetCharacter2dTime (entity.GetCharacter2dTime world + entity.GetCharacter2dDelta world) world
+
+        // we have to use a bit of hackery to remember whether the character is facing left or
+        // right when there is no velocity
+        let facingLeft = entity.GetCharacter2dFacingLeft world
+        let velocity = World.getBodyLinearVelocity (entity.GetBodyId world) world
+        if facingLeft && velocity.X > 1.0f then entity.SetCharacter2dFacingLeft false world
+        elif not facingLeft && velocity.X < -1.0f then entity.SetCharacter2dFacingLeft true world
 
     override this.Render (_, entity, world) =
-        let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
         let bodyId = entity.GetBodyId world
         let facingLeft = entity.GetCharacter2dFacingLeft world
         let velocity = entity.GetLinearVelocity world
@@ -415,7 +425,7 @@ type Character2dDispatcher () =
                 struct (ValueNone, image)
             else
                 let image = entity.GetCharacter2dWalkSheet world
-                struct (ValueSome (computeWalkCelInset gameTime animationDelay celSize celRun), image)
+                struct (ValueSome (computeWalkCelInset (entity.GetCharacter2dTime world) animationDelay celSize celRun), image)
         let userDefinedSettings = entity.GetUserDefinedSettings world
         World.enqueueLayeredOperation2d
             { Elevation = transform.Elevation
