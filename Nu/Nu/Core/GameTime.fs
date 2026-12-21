@@ -183,6 +183,7 @@ and [<Struct; CustomEquality; CustomComparison; TypeConverter (typeof<GameTimeCo
     static member notZero time = GameTime.unary notZero notZero time
     static member zero = GameTime.ofSeconds 0.0
     static member epsilon = match Constants.GameTime.DesiredFrameRate with StaticFrameRate _ -> UpdateTime 1L | DynamicFrameRate _ -> TickTime 1L
+    static member scale (scalar : double) time = GameTime.unary (fun updates -> UpdateTime (int64 (round (double updates * scalar)))) (fun ticks -> TickTime (int64 (round (double ticks * scalar)))) time
     static member min (left : GameTime) right = if left <= right then left else right
     static member max (left : GameTime) right = if left >= right then left else right
     static member MinValue = GameTime.make Int64.MinValue Double.MinValue

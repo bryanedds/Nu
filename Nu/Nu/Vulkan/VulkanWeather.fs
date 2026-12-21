@@ -29,17 +29,21 @@ type PrecipitationStruct =
     [<FieldOffset(80)>] val mutable snowSize : single
     [<FieldOffset(84)>] val mutable snowFallSpeed : single
     [<FieldOffset(88)>] val mutable snowFallOffset : single
-    [<FieldOffset(92)>] val mutable swayTime : single
+    [<FieldOffset(92)>] val mutable swayOffset : single
     [<FieldOffset(96)>] val mutable skyLight : Vector3
     [<FieldOffset(108)>] val mutable lightsCount : int
     [<FieldOffset(112)>] val mutable lightCutoffMargin : single
     [<FieldOffset(116)>] val mutable lightScalar : single
     [<FieldOffset(120)>] val mutable ceilingBegin : single
     [<FieldOffset(124)>] val mutable ceilingEnd : single
-    [<FieldOffset(128)>] val mutable obstructionMatrix : Matrix4x4
-    [<FieldOffset(192)>] val mutable obstructionDepth : single
-    [<FieldOffset(196)>] val mutable obstructionEnabled : int
-    [<FieldOffset(200)>] val mutable precipitationType : int // 0 for rain, 1 for snow
+    [<FieldOffset(128)>] val mutable waterLevel : single // beneath which the water the eye is near hides precipitation
+    [<FieldOffset(132)>] val mutable padding4 : single
+    [<FieldOffset(136)>] val mutable padding5 : single
+    [<FieldOffset(140)>] val mutable padding6 : single
+    [<FieldOffset(144)>] val mutable obstructionMatrix : Matrix4x4
+    [<FieldOffset(208)>] val mutable obstructionDepth : single
+    [<FieldOffset(212)>] val mutable obstructionEnabled : int
+    [<FieldOffset(216)>] val mutable precipitationType : int // 0 for rain, 1 for snow
 
 /// Describes the pipeline that renders rain and snow around the eye.
 type PrecipitationPipeline =
@@ -152,9 +156,10 @@ module Weather =
         (snowColor : Color)
         (snowSize : single)
         (fallOffsets : Vector2)
-        (swayTime : single)
+        (swayOffset : single)
         (skyLight : Color)
         (ceilingOpt : Vector2 option)
+        (waterLevel : single)
         (lightCutoffMargin : single)
         (lightOrigins : Vector3 array)
         (lightDirections : Vector3 array)
@@ -245,13 +250,14 @@ module Weather =
                                  snowSize = snowSize,
                                  snowFallSpeed = Constants.Environment.PrecipitationSnowFallSpeed,
                                  snowFallOffset = fallOffsets.Y,
-                                 swayTime = swayTime,
+                                 swayOffset = swayOffset,
                                  skyLight = skyLight.V3,
                                  lightsCount = lightsCount,
                                  lightCutoffMargin = lightCutoffMargin,
                                  lightScalar = Constants.Environment.WeatherLightScalar,
                                  ceilingBegin = ceiling.X,
                                  ceilingEnd = ceiling.Y,
+                                 waterLevel = waterLevel,
                                  obstructionMatrix = obstructionMatrix,
                                  obstructionDepth = obstructionDepth,
                                  obstructionEnabled = obstructionEnabled,

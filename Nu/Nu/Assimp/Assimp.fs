@@ -63,19 +63,22 @@ type ClipNotificationData =
       ClipName : string
       ClipWeight : single }
 
-/// Describes the animation of an animated model as an expression that composes clips into a pose, starting from the
-/// bind pose wherever nothing in the expression drives a bone or morph target.
-type [<DefaultValue "[Clip 0 None 1 None \"\" Loop]">] Animation =
+/// Describes the animation of an animated model as an expression that composes clips, frames and poses into the
+/// model's pose, starting from the bind pose wherever nothing in the expression drives a bone or morph target.
+type [<DefaultValue "[Clip \"\" 0 None 1 Loop]">] Animation =
 
-    /// A clip of the model, played by name from its start time at its rate. In a sync group, the group's leader (its
-    /// first clip with a known duration, reading mixes in order and layers base first, then top, then reference) plays
-    /// on its own time and sets the phase that every other clip of the group plays at, in proportion to its own
-    /// duration. Contributes nothing once its lifetime ends.
-    | Clip of StartTime : GameTime * LifeTimeOpt : GameTime option * Rate : single * SyncGroupOpt : string option * Name : string * Playback : Playback
+    /// A clip of the model, played by name from its start time at its rate. Contributes nothing once its lifetime
+    /// ends.
+    | Clip of Name : string * StartTime : GameTime * LifeTimeOpt : GameTime option * Rate : single * Playback : Playback
 
-    /// A pose captured at one moment, as the local transforms of its nodes and the weights of its morph targets, by
-    /// name, such as one to blend from when leaving a pose that physics or code set.
-    | Snapshot of NodeTransforms : Map<string, Affine> * MorphTargetWeights : Map<string, single>
+    /// A frame of a clip, held by name at its frame time, which its playback wraps, clamps or bounces into the clip,
+    /// such as for a clip driven by game state rather than by time, or clips kept in step by a phase the game keeps.
+    /// Raises no clip notifications since no time passes for it.
+    | Frame of Name : string * FrameTime : GameTime * Playback : Playback
+
+    /// A pose given directly, as the local transforms of nodes and the weights of morph targets, by name, driving only
+    /// those it names, such as one captured (see TryCapturePose) to hold or to blend from.
+    | Pose of NodeTransforms : Map<string, Affine> * MorphTargetWeights : Map<string, single>
 
     /// A mix of animations, each with its weight, the weights normalized to sum to 1 over those contributing, where a
     /// bone or morph target that one doesn't drive counts as its bind transform or default weight.
@@ -86,12 +89,8 @@ type [<DefaultValue "[Clip 0 None 1 None \"\" Loop]">] Animation =
     | Layer of Base : Animation * Layer : Animation * MorphTargetFilterOpt : MorphTargetFilter option * BoneFilterOpt : BoneFilter option * Blend : AnimationBlend * Weight : single
 
     /// An animation mirrored across the model's left and right, each bone taking its counterpart's motion from the
-    /// bind pose (see AnimationSkeleton.NodeMirrorIndices), along with its root motion.
-    | Mirror of Animation
-
-    /// An animation whose skeleton root's horizontal translation (when translational) and yaw (when rotational) move
-    /// the entity rather than the pose.
-    | RootMotion of Translational : bool * Rotational : bool * Animation : Animation
+    /// bind pose (see AnimationSkeleton.NodeMirrorIndices).
+    | Mirror of Animation : Animation
 
     /// Compute how far into its clip a clip of the given start time and rate has played at the given time, in seconds,
     /// whether or not it's still playing.
@@ -108,12 +107,12 @@ type [<DefaultValue "[Clip 0 None 1 None \"\" Loop]">] Animation =
         let playing = match lifeTimeOpt with Some lifeTime -> localTime < lifeTime.Seconds | None -> true
         if playing then ValueSome (Animation.computeClipTime time startTime rate) else ValueNone
 
-    /// Attempt to find the first clip in an animation that satisfies the given predicate, reading mixes in order and
-    /// layers base first, then top, then reference.
+    /// Attempt to find the first clip or frame in an animation that satisfies the given predicate, reading mixes in
+    /// order and layers base first, then top, then reference.
     static member tryFindClip (predicate : Animation -> bool) (animation : Animation) =
         match animation with
-        | Clip _ -> if predicate animation then ValueSome animation else ValueNone
-        | Snapshot _ -> ValueNone
+        | Clip _ | Frame _ -> if predicate animation then ValueSome animation else ValueNone
+        | Pose _ -> ValueNone
         | Mix animations ->
             let mutable found = ValueNone
             let mutable i = 0
@@ -133,35 +132,39 @@ type [<DefaultValue "[Clip 0 None 1 None \"\" Loop]">] Animation =
                     | MeshAdditiveBlend (ReferenceAnimation referenceAnimation) -> Animation.tryFindClip predicate referenceAnimation
                     | OverrideBlend | AdditiveBlend (ReferenceTime _) | MeshAdditiveBlend (ReferenceTime _) -> ValueNone
         | Mirror animation -> Animation.tryFindClip predicate animation
-        | RootMotion (_, _, animation) -> Animation.tryFindClip predicate animation
 
-    /// Map each clip in an animation.
+    /// Map each clip and frame in an animation.
     static member mapClips (mapper : Animation -> Animation) (animation : Animation) =
-        let mapReference reference =
-            match reference with
-            | ReferenceTime _ -> reference
-            | ReferenceAnimation referenceAnimation -> ReferenceAnimation (Animation.mapClips mapper referenceAnimation)
         match animation with
-        | Clip _ -> mapper animation
-        | Snapshot _ -> animation
+        | Clip _ | Frame _ -> mapper animation
+        | Pose _ -> animation
         | Mix animations -> Mix (Array.map (fun (weight, animation) -> (weight, Animation.mapClips mapper animation)) animations)
         | Layer (baseAnimation, layerAnimation, morphTargetFilterOpt, boneFilterOpt, blend, weight) ->
             let blend =
                 match blend with
                 | OverrideBlend -> OverrideBlend
-                | AdditiveBlend reference -> AdditiveBlend (mapReference reference)
-                | MeshAdditiveBlend reference -> MeshAdditiveBlend (mapReference reference)
+                | AdditiveBlend reference -> AdditiveBlend (Animation.mapReferenceClips mapper reference)
+                | MeshAdditiveBlend reference -> MeshAdditiveBlend (Animation.mapReferenceClips mapper reference)
             Layer (Animation.mapClips mapper baseAnimation, Animation.mapClips mapper layerAnimation, morphTargetFilterOpt, boneFilterOpt, blend, weight)
         | Mirror animation -> Mirror (Animation.mapClips mapper animation)
-        | RootMotion (translational, rotational, animation) -> RootMotion (translational, rotational, Animation.mapClips mapper animation)
+
+    /// Map each clip and frame in an additive layer's reference.
+    static member private mapReferenceClips (mapper : Animation -> Animation) (reference : AdditiveReference) =
+        match reference with
+        | ReferenceTime _ -> reference
+        | ReferenceAnimation referenceAnimation -> ReferenceAnimation (Animation.mapClips mapper referenceAnimation)
 
     /// Make a clip animation value.
-    static member makeClip startTime lifeTimeOpt rate syncGroupOpt name playback =
-        Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, name, playback)
+    static member makeClip name startTime lifeTimeOpt rate playback =
+        Clip (name, startTime, lifeTimeOpt, rate, playback)
 
-    /// Make a snapshot animation value.
-    static member makeSnapshot nodeTransforms morphTargetWeights =
-        Snapshot (nodeTransforms, morphTargetWeights)
+    /// Make a frame animation value.
+    static member makeFrame name frameTime playback =
+        Frame (name, frameTime, playback)
+
+    /// Make a pose animation value.
+    static member makePose nodeTransforms morphTargetWeights =
+        Pose (nodeTransforms, morphTargetWeights)
 
     /// Make a mix animation value.
     static member makeMix animations =
@@ -175,25 +178,21 @@ type [<DefaultValue "[Clip 0 None 1 None \"\" Loop]">] Animation =
     static member makeMirror animation =
         Mirror animation
 
-    /// Make a root motion animation value.
-    static member makeRootMotion translational rotational animation =
-        RootMotion (translational, rotational, animation)
-
     /// The default animation value, a loop of the unnamed clip at rate 1.
     static member defaultAnimation =
-        Animation.makeClip GameTime.zero None 1.0f None "" Loop
+        Animation.makeClip "" GameTime.zero None 1.0f Loop
 
-    /// Make a play-once clip animation value outside any sync group.
-    static member once startTime lifeTimeOpt name =
-        Animation.makeClip startTime lifeTimeOpt 1.0f None name Once
+    /// Make a play-once clip animation value at rate 1.
+    static member once name startTime lifeTimeOpt =
+        Animation.makeClip name startTime lifeTimeOpt 1.0f Once
 
-    /// Make a looping clip animation value outside any sync group.
-    static member loop startTime lifeTimeOpt name =
-        Animation.makeClip startTime lifeTimeOpt 1.0f None name Loop
+    /// Make a looping clip animation value at rate 1.
+    static member loop name startTime lifeTimeOpt =
+        Animation.makeClip name startTime lifeTimeOpt 1.0f Loop
 
-    /// Make a bouncing clip animation value outside any sync group.
-    static member bounce startTime lifeTimeOpt name =
-        Animation.makeClip startTime lifeTimeOpt 1.0f None name Bounce
+    /// Make a bouncing clip animation value at rate 1.
+    static member bounce name startTime lifeTimeOpt =
+        Animation.makeClip name startTime lifeTimeOpt 1.0f Bounce
 
 /// Determines how a layer combines with its base.
 and AnimationBlend =
@@ -325,6 +324,10 @@ type [<NoEquality; NoComparison>] AnimationPose =
                     target.Scalings[i] <- target.Scalings[i] * Vector3.Lerp (v3One, scalingChange, influence)
                     target.Animated[i] <- true
 
+    /// Get the model space rotation of the parent at the given index (-1 for none) among the given rotations.
+    static member private parentRotation (parentIndex : int) (rotations : Quaternion array) =
+        if parentIndex >= 0 then rotations[parentIndex] else quatIdentity
+
     /// Blend the animated nodes of a source pose onto a target pose, adding each one's change from the reference pose
     /// (such as the layer's pose at its reference time) scaled by the given weight times its node's weight (all 1 when
     /// the node weights are null), with rotations changed in model space through the given node parent indices (each
@@ -337,10 +340,9 @@ type [<NoEquality; NoComparison>] AnimationPose =
         let targetRotationsBlended = Array.zeroCreate<Quaternion> nodeCount
         for i in 0 .. dec nodeCount do
             let parentIndex = nodeParentIndices[i]
-            let parentRotation (rotations : Quaternion array) = if parentIndex >= 0 then rotations[parentIndex] else quatIdentity
-            sourceRotations[i] <- parentRotation sourceRotations * source.Rotations[i]
-            referenceRotations[i] <- parentRotation referenceRotations * reference.Rotations[i]
-            targetRotations[i] <- parentRotation targetRotations * target.Rotations[i]
+            sourceRotations[i] <- AnimationPose.parentRotation parentIndex sourceRotations * source.Rotations[i]
+            referenceRotations[i] <- AnimationPose.parentRotation parentIndex referenceRotations * reference.Rotations[i]
+            targetRotations[i] <- AnimationPose.parentRotation parentIndex targetRotations * target.Rotations[i]
             let influence = if not source.Animated[i] then 0.0f elif isNull nodeWeights then weight else weight * nodeWeights[i]
             if influence <> 0.0f then
                 let rotationChange = Quaternion.Normalize (sourceRotations[i] * Quaternion.Conjugate referenceRotations[i])
@@ -352,10 +354,10 @@ type [<NoEquality; NoComparison>] AnimationPose =
                         (if scalingReference.Y <> 0.0f then source.Scalings[i].Y / scalingReference.Y else 1.0f)
                         (if scalingReference.Z <> 0.0f then source.Scalings[i].Z / scalingReference.Z else 1.0f)
                 target.Translations[i] <- target.Translations[i] + (source.Translations[i] - reference.Translations[i]) * influence
-                target.Rotations[i] <- Quaternion.Normalize (Quaternion.Conjugate (parentRotation targetRotationsBlended) * targetRotationsBlended[i])
+                target.Rotations[i] <- Quaternion.Normalize (Quaternion.Conjugate (AnimationPose.parentRotation parentIndex targetRotationsBlended) * targetRotationsBlended[i])
                 target.Scalings[i] <- target.Scalings[i] * Vector3.Lerp (v3One, scalingChange, influence)
                 target.Animated[i] <- true
-            else targetRotationsBlended[i] <- parentRotation targetRotationsBlended * target.Rotations[i]
+            else targetRotationsBlended[i] <- AnimationPose.parentRotation parentIndex targetRotationsBlended * target.Rotations[i]
 
 /// The node hierarchy of an animated model's mesh and the bones among its nodes, in which each node comes after its
 /// parent.
@@ -450,8 +452,8 @@ type [<NoEquality; NoComparison>] AnimationSkeleton =
         let modelTransforms = this.ComputeModelTransforms pose
         Array.init this.BoneOffsets.Length (fun boneId -> this.BoneOffsets[boneId] * modelTransforms[this.BoneNodeIndices[boneId]])
 
-    /// Compute the pose whose bones give the given skinning transforms (such as those that physics or code set), its
-    /// other nodes keeping their bind transforms.
+    /// Compute the pose whose bones give the given skinning transforms (such as an entity's current ones), its other
+    /// nodes keeping their bind transforms.
     member this.ComputePose (boneTransforms : Matrix4x4 array) =
         let pose = this.MakePose ()
         let modelTransforms = Array.copy this.NodeModelTransforms
@@ -511,30 +513,24 @@ type [<NoEquality; NoComparison>] AnimationSkeleton =
             if sourceAnimated[mirrorIndex] then
 
                 // mirror the mirror node's change from the bind pose in model space onto this node's bind transform
-                let decompose (transform : Matrix4x4) =
-                    let mutable scaling = v3One
-                    let mutable rotation = quatIdentity
-                    let mutable translation = v3Zero
-                    Matrix4x4.Decompose (transform, &scaling, &rotation, &translation) |> ignore<bool>
-                    struct (scaling, rotation, translation)
-                let struct (scaling, rotationMirror, translationMirror) = decompose sourceModelTransforms[mirrorIndex]
-                let struct (_, rotationMirrorBind, translationMirrorBind) = decompose this.NodeModelTransforms[mirrorIndex]
-                let struct (_, rotationBind, translationBind) = decompose this.NodeModelTransforms[i]
-                let rotationChange = rotationMirror * Quaternion.Conjugate rotationMirrorBind
+                let mirror = Affine.makeFromMatrix sourceModelTransforms[mirrorIndex]
+                let mirrorBind = Affine.makeFromMatrix this.NodeModelTransforms[mirrorIndex]
+                let bind = Affine.makeFromMatrix this.NodeModelTransforms[i]
+                let rotationChange = mirror.Rotation * Quaternion.Conjugate mirrorBind.Rotation
                 let rotationChangeMirrored = Quaternion (rotationChange.X, -rotationChange.Y, -rotationChange.Z, rotationChange.W)
-                let rotation = Quaternion.Normalize (rotationChangeMirrored * rotationBind)
-                let translationChange = translationMirror - translationMirrorBind
-                let translation = translationBind + translationChange.WithX -translationChange.X
-                let modelTransform = Matrix4x4.CreateScale scaling * Matrix4x4.CreateFromQuaternion rotation * Matrix4x4.CreateTranslation translation
+                let rotation = Quaternion.Normalize (rotationChangeMirrored * bind.Rotation)
+                let translationChange = mirror.Translation - mirrorBind.Translation
+                let translation = bind.Translation + translationChange.WithX -translationChange.X
+                let modelTransform = Matrix4x4.CreateScale mirror.Scale * Matrix4x4.CreateFromQuaternion rotation * Matrix4x4.CreateTranslation translation
                 mirroredModelTransforms[i] <- modelTransform
 
                 // convert it back to a local transform
                 let mutable parentTransformInverse = m4Identity
                 Matrix4x4.Invert (parentTransform, &parentTransformInverse) |> ignore<bool>
-                let struct (scalingLocal, rotationLocal, translationLocal) = decompose (modelTransform * parentTransformInverse)
-                pose.Translations[i] <- translationLocal
-                pose.Rotations[i] <- rotationLocal
-                pose.Scalings[i] <- scalingLocal
+                let local = Affine.makeFromMatrix (modelTransform * parentTransformInverse)
+                pose.Translations[i] <- local.Translation
+                pose.Rotations[i] <- local.Rotation
+                pose.Scalings[i] <- local.Scale
                 pose.Animated[i] <- true
 
             else
@@ -550,36 +546,34 @@ type [<NoEquality; NoComparison>] AnimationSkeleton =
     /// and Right (in any case), or else the side suffixes _L and _R, .L and .R, and the side prefixes L_ and R_ (in
     /// either case), or else the name itself.
     static member mirrorName (name : string) =
-        let swap (left : string) (right : string) =
-            if name.Contains left then ValueSome (name.Replace (left, right))
-            elif name.Contains right then ValueSome (name.Replace (right, left))
-            else ValueNone
-        let swapEnd (left : string) (right : string) =
-            if name.EndsWith left then ValueSome (name.Substring (0, name.Length - left.Length) + right)
-            elif name.EndsWith right then ValueSome (name.Substring (0, name.Length - right.Length) + left)
-            else ValueNone
-        let swapStart (left : string) (right : string) =
-            if name.StartsWith left then ValueSome (right + name.Substring left.Length)
-            elif name.StartsWith right then ValueSome (left + name.Substring right.Length)
-            else ValueNone
-        let swaps =
-            [|fun () -> swap "Left" "Right"
-              fun () -> swap "left" "right"
-              fun () -> swap "LEFT" "RIGHT"
-              fun () -> swapEnd "_L" "_R"
-              fun () -> swapEnd "_l" "_r"
-              fun () -> swapEnd ".L" ".R"
-              fun () -> swapEnd ".l" ".r"
-              fun () -> swapStart "L_" "R_"
-              fun () -> swapStart "l_" "r_"|]
-        let mutable mirrored = ValueNone
-        let mutable i = 0
-        while mirrored.IsNone && i < swaps.Length do
-            mirrored <- swaps[i] ()
-            i <- inc i
-        match mirrored with
-        | ValueSome mirrored -> mirrored
-        | ValueNone -> name
+        AnimationSkeleton.trySwapSide "Left" "Right" name
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSide "left" "right" name)
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSide "LEFT" "RIGHT" name)
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSideSuffix "_L" "_R" name)
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSideSuffix "_l" "_r" name)
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSideSuffix ".L" ".R" name)
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSideSuffix ".l" ".r" name)
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSidePrefix "L_" "R_" name)
+        |> ValueOption.orElse (AnimationSkeleton.trySwapSidePrefix "l_" "r_" name)
+        |> ValueOption.defaultValue name
+
+    /// Attempt to swap the given left and right side words wherever they appear in a name.
+    static member private trySwapSide (left : string) (right : string) (name : string) =
+        if name.Contains left then ValueSome (name.Replace (left, right))
+        elif name.Contains right then ValueSome (name.Replace (right, left))
+        else ValueNone
+
+    /// Attempt to swap the given left and right side suffixes at the end of a name.
+    static member private trySwapSideSuffix (left : string) (right : string) (name : string) =
+        if name.EndsWith left then ValueSome (name.Substring (0, name.Length - left.Length) + right)
+        elif name.EndsWith right then ValueSome (name.Substring (0, name.Length - right.Length) + left)
+        else ValueNone
+
+    /// Attempt to swap the given left and right side prefixes at the start of a name.
+    static member private trySwapSidePrefix (left : string) (right : string) (name : string) =
+        if name.StartsWith left then ValueSome (right + name.Substring left.Length)
+        elif name.StartsWith right then ValueSome (left + name.Substring right.Length)
+        else ValueNone
 
 /// Specifies the type of desired fragment depth testing.
 type [<Struct>] DepthTest =
@@ -758,26 +752,33 @@ module Assimp =
             start + single factor * delta
         else scalingKeys[0].Value
 
+    /// Count how many times a clip time goes through the given time, repeating with the given period (0 for none), as
+    /// it goes from the previous clip time to the current one, counting a crossing at the previous clip time but not at
+    /// the current one.
+    let private CountTimeCrossings (clipTimePrevious : double, clipTime : double, notificationTime : double, period : double) =
+        if period > 0.0 then
+            if clipTime >= clipTimePrevious
+            then int (ceil ((clipTime - notificationTime) / period) - ceil ((clipTimePrevious - notificationTime) / period))
+            else int (floor ((clipTimePrevious - notificationTime) / period) - floor ((clipTime - notificationTime) / period))
+        elif clipTime >= clipTimePrevious then
+            if clipTimePrevious <= notificationTime && notificationTime < clipTime then 1 else 0
+        elif clipTime < notificationTime && notificationTime <= clipTimePrevious then 1 else 0
+
     /// Count how many times a clip of the given duration and playback plays through the given clip time as its
     /// (unwrapped) clip time goes from the previous one to the current one, counting a crossing at the previous clip
     /// time but not at the current one so that each crossing counts in exactly one of a run of consecutive spans.
     let internal CountClipTimeCrossings (clipTimePrevious : double, clipTime : double, notificationClipTime : double, duration : double, playback : Playback) =
-        let countCrossings (notificationTime : double) (period : double) =
-            if period > 0.0 then
-                if clipTime >= clipTimePrevious
-                then int (ceil ((clipTime - notificationTime) / period) - ceil ((clipTimePrevious - notificationTime) / period))
-                else int (floor ((clipTimePrevious - notificationTime) / period) - floor ((clipTime - notificationTime) / period))
-            elif clipTime >= clipTimePrevious then
-                if clipTimePrevious <= notificationTime && notificationTime < clipTime then 1 else 0
-            elif clipTime < notificationTime && notificationTime <= clipTimePrevious then 1 else 0
         if duration > 0.0 then
             match playback with
-            | Once -> countCrossings notificationClipTime 0.0
-            | Loop -> countCrossings notificationClipTime duration
+            | Once -> CountTimeCrossings (clipTimePrevious, clipTime, notificationClipTime, 0.0)
+            | Loop -> CountTimeCrossings (clipTimePrevious, clipTime, notificationClipTime, duration)
             | Bounce ->
-                let returnCrossings = if notificationClipTime > 0.0 && notificationClipTime < duration then countCrossings (2.0 * duration - notificationClipTime) (2.0 * duration) else 0
-                countCrossings notificationClipTime (2.0 * duration) + returnCrossings
-        else countCrossings notificationClipTime 0.0
+                let returnCrossings =
+                    if notificationClipTime > 0.0 && notificationClipTime < duration
+                    then CountTimeCrossings (clipTimePrevious, clipTime, 2.0 * duration - notificationClipTime, 2.0 * duration)
+                    else 0
+                CountTimeCrossings (clipTimePrevious, clipTime, notificationClipTime, 2.0 * duration) + returnCrossings
+        else CountTimeCrossings (clipTimePrevious, clipTime, notificationClipTime, 0.0)
 
 [<AutoOpen>]
 module AssimpExtensions =
@@ -875,6 +876,13 @@ module AssimpExtensions =
         ConcurrentDictionary<Assimp.Mesh, AnimationSkeleton> HashIdentity.Reference
 
     /// Material extensions.
+    /// Flatten a node hierarchy into the given lists of nodes and their parent indices, each node after its parent.
+    let rec private FlattenNodes (node : Assimp.Node, parentIndex : int, nodes : Assimp.Node List, nodeParentIndices : int List) =
+        let nodeIndex = nodes.Count
+        nodes.Add node
+        nodeParentIndices.Add parentIndex
+        for i in 0 .. dec node.ChildCount do FlattenNodes (node.Children[i], nodeIndex, nodes, nodeParentIndices)
+
     type Assimp.Material with
 
         member this.TryGetMaterialProperty propertyName =
@@ -1495,12 +1503,7 @@ module AssimpExtensions =
                 // flatten the node hierarchy so that each node comes after its parent
                 let nodes = List ()
                 let nodeParentIndices = List ()
-                let rec flatten (node : Assimp.Node) parentIndex =
-                    let nodeIndex = nodes.Count
-                    nodes.Add node
-                    nodeParentIndices.Add parentIndex
-                    for i in 0 .. dec node.ChildCount do flatten node.Children[i] nodeIndex
-                flatten this.RootNode -1
+                FlattenNodes (this.RootNode, -1, nodes, nodeParentIndices)
                 let nodeNames = nodes |> Seq.map (fun node -> node.Name) |> Array.ofSeq
                 let nodeIndices = dictPlus StringComparer.Ordinal []
                 for i in dec nodeNames.Length .. -1 .. 0 do // NOTE: the first node of a name wins.
@@ -1541,7 +1544,12 @@ module AssimpExtensions =
                 for boneId in 0 .. dec mesh.Bones.Count do
                     let bone = mesh.Bones[boneId]
                     boneIds[bone.Name] <- boneId
-                    boneNodeIndices[boneId] <- match nodeIndices.TryGetValue bone.Name with (true, i) -> i | (false, _) -> 0
+                    boneNodeIndices[boneId] <-
+                        match nodeIndices.TryGetValue bone.Name with
+                        | (true, nodeIndex) -> nodeIndex
+                        | (false, _) ->
+                            Log.warn ("Assimp mesh '" + mesh.Name + "' in scene '" + this.Name + "' has bone '" + bone.Name + "' with no node of its name, so the bone will follow the scene's root node.")
+                            0
                     boneOffsets[boneId] <- Assimp.ExportMatrix bone.OffsetMatrix
                 let boneParentIds =
                     boneNodeIndices |> Array.map (fun nodeIndex ->
@@ -1613,132 +1621,39 @@ module AssimpExtensions =
                 | ValueNone -> ()
             sampled
 
-        /// Extract the root motion of a clip from its sampled pose (see TrySampleClip) between the previous and
-        /// current clip times in seconds, holding the horizontal translation (when translational) and yaw (when
-        /// rotational) of the skeleton's root bones in the pose at those of the clip's first key frame, and returning
-        /// the horizontal translation and yaw (in radians) that the root would have made since the previous clip time,
-        /// both in model space, each being zero when not extracted.
-        /// Thread-safe.
-        member this.ExtractRootMotion (clipTime : double, clipTimePrevious : double, skeleton : AnimationSkeleton, clipName : string, playback : Playback, translational : bool, rotational : bool, pose : AnimationPose) =
-            let mutable motion = v3Zero
-            let mutable yawDelta = 0.0f
-            for boneId in 0 .. dec skeleton.BoneParentIds.Length do
-                let nodeIndex = skeleton.BoneNodeIndices[boneId]
-                if skeleton.BoneParentIds[boneId] = -1 && pose.Animated[nodeIndex] then
-
-                    // compute the root's model space position and yaw for local translations and rotations
-                    let parentIndex = skeleton.NodeParentIndices[nodeIndex]
-                    let parentTransform = if parentIndex >= 0 then skeleton.ComputeModelTransform (pose, parentIndex) else m4Identity
-                    let mutable parentScale = v3One
-                    let mutable parentRotation = quatIdentity
-                    let mutable parentTranslation = v3Zero
-                    Matrix4x4.Decompose (parentTransform, &parentScale, &parentRotation, &parentTranslation) |> ignore<bool>
-                    let mutable parentTransformInverse = m4Identity
-                    Matrix4x4.Invert (parentTransform, &parentTransformInverse) |> ignore<bool>
-                    let position (translation : Vector3) = Vector3.Transform (translation, parentTransform)
-                    let yaw (rotation : Quaternion) =
-                        let rotation = parentRotation * rotation
-                        2.0f * atan2 rotation.Y rotation.W
-                    let wrapAngle (angle : single) =
-                        let angle = angle % MathF.Tau
-                        if angle > MathF.PI then angle - MathF.Tau elif angle < -MathF.PI then angle + MathF.Tau else angle
-                    let sampleWith clipTime playback =
-                        match this.TrySampleClipNode (clipTime, skeleton.NodeNames[nodeIndex], clipName, playback) with
-                        | ValueSome struct (translation, rotation, _) -> struct (translation, rotation)
-                        | ValueNone -> struct (pose.Translations[nodeIndex], pose.Rotations[nodeIndex])
-                    let sample clipTime = sampleWith clipTime playback
-
-                    // hold the pose's horizontal translation and yaw at those of the first key frame
-                    let translation = pose.Translations[nodeIndex]
-                    let rotation = pose.Rotations[nodeIndex]
-                    let struct (translationFirst, rotationFirst) = sample 0.0
-                    let positionCurrent = position translation
-                    let positionFirst = position translationFirst
-                    let yawFromFirst = wrapAngle (yaw rotation - yaw rotationFirst)
-                    let yawRemoval = Quaternion.CreateFromAxisAngle (v3Up, -yawFromFirst)
-                    if translational then pose.Translations[nodeIndex] <- Vector3.Transform (v3 positionFirst.X positionCurrent.Y positionFirst.Z, parentTransformInverse)
-                    if rotational then pose.Rotations[nodeIndex] <- Quaternion.Normalize (Quaternion.Conjugate parentRotation * yawRemoval * parentRotation * rotation)
-
-                    // compute the root's horizontal motion and yaw since the previous clip time, crossing the end of a
-                    // loop if it wrapped around
-                    if clipTimePrevious < clipTime then
-                        let struct (translationPrevious, rotationPrevious) = sample clipTimePrevious
-                        match (playback, this.TryGetClipDuration clipName) with
-                        | (Loop, ValueSome duration) when duration > 0.0 && floor (clipTime / duration) > floor (clipTimePrevious / duration) ->
-                            let struct (translationLast, rotationLast) = sampleWith duration Once
-                            motion <- motion + position translationLast - position translationPrevious + positionCurrent - positionFirst
-                            yawDelta <- yawDelta + wrapAngle (yaw rotationLast - yaw rotationPrevious) + yawFromFirst
-                        | (_, _) ->
-                            motion <- motion + positionCurrent - position translationPrevious
-                            yawDelta <- yawDelta + wrapAngle (yaw rotation - yaw rotationPrevious)
-
-            // fin
-            let motion = if translational then motion.WithY 0.0f else v3Zero
-            let yawDelta = if rotational then yawDelta else 0.0f
-            struct (motion, yawDelta)
-
-        /// Compute the phase of each sync group in an animation at the given time and at the given delta before it,
-        /// being how many times the group's leader (its first clip with a known duration) has played through.
-        member private this.ComputeSyncPhases (time : GameTime, delta : GameTime, animation : Animation) =
-            let phases = dictPlus StringComparer.Ordinal []
-            let rec computeSyncPhases animation =
-                match animation with
-                | Clip (startTime, _, rate, Some syncGroup, clipName, _) when not (phases.ContainsKey syncGroup) ->
-                    match this.TryGetClipDuration clipName with
-                    | ValueSome duration when duration > 0.0 ->
-                        let phase = Animation.computeClipTime time startTime rate / duration
-                        let phasePrevious = Animation.computeClipTime (time - delta) startTime rate / duration
-                        phases[syncGroup] <- struct (phase, phasePrevious)
-                    | ValueSome _ | ValueNone -> ()
-                | Clip _ | Snapshot _ -> ()
-                | Mix animations -> for (_, animation) in animations do computeSyncPhases animation
-                | Layer (baseAnimation, layerAnimation, _, _, blend, _) ->
-                    computeSyncPhases baseAnimation
-                    computeSyncPhases layerAnimation
-                    match blend with
-                    | AdditiveBlend (ReferenceAnimation referenceAnimation)
-                    | MeshAdditiveBlend (ReferenceAnimation referenceAnimation) -> computeSyncPhases referenceAnimation
-                    | OverrideBlend | AdditiveBlend (ReferenceTime _) | MeshAdditiveBlend (ReferenceTime _) -> ()
-                | Mirror animation -> computeSyncPhases animation
-                | RootMotion (_, _, animation) -> computeSyncPhases animation
-            computeSyncPhases animation
-            phases
-
-        /// Attempt to compute the clip times of a clip at the given time and at the given delta before it, in seconds,
-        /// being the given reference time when computing a layer's reference, else those at its sync group's phases,
-        /// else those of the clip's own time, if the clip is still playing.
-        member private this.TryComputeClipTimes (time : GameTime, delta : GameTime, startTime : GameTime, lifeTimeOpt : GameTime option, rate : single, syncGroupOpt : string option, clipName : string, phases : Dictionary<string, struct (double * double)>, referenceTimeOpt : double voption) =
-            match Animation.tryComputeClipTime time startTime lifeTimeOpt rate with
-            | ValueSome clipTime ->
-                match referenceTimeOpt with
-                | ValueSome referenceTime -> ValueSome struct (referenceTime, referenceTime)
-                | ValueNone ->
-                    let mutable groupPhases = Unchecked.defaultof<_>
-                    match syncGroupOpt with
-                    | Some syncGroup when phases.TryGetValue (syncGroup, &groupPhases) ->
-                        let struct (phase, phasePrevious) = groupPhases
-                        let duration = match this.TryGetClipDuration clipName with ValueSome duration -> duration | ValueNone -> 0.0
-                        if duration > 0.0 then ValueSome struct (phase * duration, phasePrevious * duration)
-                        else ValueSome struct (clipTime, clipTime)
-                    | Some _ | None ->
+        /// Attempt to compute the clip times of a clip or frame at the given time and at the given delta before it, in
+        /// seconds, being the given reference time when computing a layer's reference, else those of the clip's own
+        /// time or the frame's frame time, if the clip is still playing.
+        member private this.TryComputeClipTimes (time : GameTime, delta : GameTime, clip : Animation, referenceTimeOpt : double voption) =
+            let clipTimesOpt =
+                match clip with
+                | Clip (_, startTime, lifeTimeOpt, rate, _) ->
+                    match Animation.tryComputeClipTime time startTime lifeTimeOpt rate with
+                    | ValueSome clipTime ->
                         match Animation.tryComputeClipTime (time - delta) startTime lifeTimeOpt rate with
                         | ValueSome clipTimePrevious -> ValueSome struct (clipTime, clipTimePrevious)
                         | ValueNone -> ValueSome struct (clipTime, clipTime)
-            | ValueNone -> ValueNone
+                    | ValueNone -> ValueNone
+                | Frame (_, frameTime, _) -> ValueSome struct (frameTime.Seconds, frameTime.Seconds)
+                | Pose _ | Mix _ | Layer _ | Mirror _ -> ValueNone
+            match (clipTimesOpt, referenceTimeOpt) with
+            | (ValueSome _, ValueSome referenceTime) -> ValueSome struct (referenceTime, referenceTime)
+            | (_, _) -> clipTimesOpt
 
         /// Attempt to compute the morph target pose that an animation gives at the given time, if any of it
         /// contributes.
-        member private this.TryComputeMorphTargetPose (time : GameTime, animation : Animation, phases : Dictionary<string, struct (double * double)>, referenceTimeOpt : double voption) =
+        member private this.TryComputeMorphTargetPose (time : GameTime, animation : Animation, referenceTimeOpt : double voption) =
             match animation with
-            | Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, playback) ->
-                match this.TryComputeClipTimes (time, GameTime.zero, startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, phases, referenceTimeOpt) with
+            | Clip (clipName, _, _, _, playback)
+            | Frame (clipName, _, playback) ->
+                match this.TryComputeClipTimes (time, GameTime.zero, animation, referenceTimeOpt) with
                 | ValueSome struct (clipTime, _) ->
                     let pose = this.MakeMorphTargetPose ()
                     if this.TrySampleMorphTargetClip (clipTime, clipName, playback, pose)
                     then ValueSome pose
                     else ValueNone
                 | ValueNone -> ValueNone
-            | Snapshot (_, morphTargetWeights) ->
+            | Pose (_, morphTargetWeights) ->
                 let morphTargets = this.MorphTargets
                 let pose = this.MakeMorphTargetPose ()
                 let mutable posed = false
@@ -1755,15 +1670,15 @@ module AssimpExtensions =
                 let mutable weightTotal = 0.0f
                 for (weight, animation) in animations do
                     if weight > 0.0f then
-                        match this.TryComputeMorphTargetPose (time, animation, phases, referenceTimeOpt) with
+                        match this.TryComputeMorphTargetPose (time, animation, referenceTimeOpt) with
                         | ValueSome animationPose ->
                             weightTotal <- weightTotal + weight
                             MorphTargetPose.blendMix (weight / weightTotal) animationPose pose
                         | ValueNone -> ()
                 if weightTotal > 0.0f then ValueSome pose else ValueNone
             | Layer (baseAnimation, layerAnimation, morphTargetFilterOpt, _, blend, weight) ->
-                let baseOpt = this.TryComputeMorphTargetPose (time, baseAnimation, phases, referenceTimeOpt)
-                match this.TryComputeMorphTargetPose (time, layerAnimation, phases, referenceTimeOpt) with
+                let baseOpt = this.TryComputeMorphTargetPose (time, baseAnimation, referenceTimeOpt)
+                match this.TryComputeMorphTargetPose (time, layerAnimation, referenceTimeOpt) with
                 | ValueSome layerPose ->
                     let pose = match baseOpt with ValueSome pose -> pose | ValueNone -> this.MakeMorphTargetPose ()
                     let morphTargetWeights =
@@ -1775,220 +1690,208 @@ module AssimpExtensions =
                     | AdditiveBlend reference | MeshAdditiveBlend reference -> // NOTE: morph target weights have no space to add in but their own.
                         let referencePoseOpt =
                             match reference with
-                            | ReferenceTime referenceTime -> this.TryComputeMorphTargetPose (time, layerAnimation, phases, ValueSome referenceTime.Seconds)
-                            | ReferenceAnimation referenceAnimation -> this.TryComputeMorphTargetPose (time, referenceAnimation, phases, referenceTimeOpt)
+                            | ReferenceTime referenceTime -> this.TryComputeMorphTargetPose (time, layerAnimation, ValueSome referenceTime.Seconds)
+                            | ReferenceAnimation referenceAnimation -> this.TryComputeMorphTargetPose (time, referenceAnimation, referenceTimeOpt)
                         match referencePoseOpt with
                         | ValueSome referencePose -> MorphTargetPose.blendAdditive weight morphTargetWeights layerPose referencePose pose
                         | ValueNone -> ()
                     ValueSome pose
                 | ValueNone -> baseOpt
             | Mirror animation ->
-                match this.TryComputeMorphTargetPose (time, animation, phases, referenceTimeOpt) with
+                match this.TryComputeMorphTargetPose (time, animation, referenceTimeOpt) with
                 | ValueSome pose ->
                     this.MirrorMorphTargetPose pose
                     ValueSome pose
                 | ValueNone -> ValueNone
-            | RootMotion (_, _, animation) -> this.TryComputeMorphTargetPose (time, animation, phases, referenceTimeOpt)
 
         /// Attempt to compute the pose that an animation gives the skeleton at the given time, rented from the
-        /// skeleton's pool of poses, if any of the animation contributes, along with the root motion that its root
-        /// motion clips give since the given delta before that time, if any of them contributes, where the given root
-        /// motion parts are the translational and rotational parts that the animation's clips extract.
-        member private this.TryComputeAnimationPose (time : GameTime, delta : GameTime, skeleton : AnimationSkeleton, animation : Animation, phases : Dictionary<string, struct (double * double)>, referenceTimeOpt : double voption, rootMotionPartsOpt : struct (bool * bool) voption) =
+        /// skeleton's pool of poses, if any of the animation contributes.
+        member private this.TryComputeAnimationPose (time : GameTime, skeleton : AnimationSkeleton, animation : Animation, referenceTimeOpt : double voption) =
             match animation with
-            | Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, playback) ->
-                match this.TryComputeClipTimes (time, delta, startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, phases, referenceTimeOpt) with
-                | ValueSome struct (clipTime, clipTimePrevious) ->
+            | Clip (clipName, _, _, _, playback)
+            | Frame (clipName, _, playback) ->
+                match this.TryComputeClipTimes (time, GameTime.zero, animation, referenceTimeOpt) with
+                | ValueSome struct (clipTime, _) ->
                     let pose = skeleton.RentPose ()
-                    if this.TrySampleClip (clipTime, skeleton, clipName, playback, pose) then
-                        match rootMotionPartsOpt with
-                        | ValueSome struct (translational, rotational) ->
-                            let motion = this.ExtractRootMotion (clipTime, clipTimePrevious, skeleton, clipName, playback, translational, rotational, pose)
-                            let motionOpt = if referenceTimeOpt.IsNone then ValueSome motion else ValueNone // NOTE: a reference holds its root, but moves nothing.
-                            ValueSome struct (pose, motionOpt)
-                        | ValueNone -> ValueSome struct (pose, ValueNone)
+                    if this.TrySampleClip (clipTime, skeleton, clipName, playback, pose)
+                    then ValueSome pose
                     else
                         skeleton.ReturnPose pose
                         ValueNone
                 | ValueNone -> ValueNone
-            | Snapshot (nodeTransforms, _) ->
+            | Pose (nodeTransforms, _) ->
                 let pose = skeleton.RentPose ()
                 if skeleton.TryApplyNodeTransforms (nodeTransforms, pose)
-                then ValueSome struct (pose, ValueNone)
+                then ValueSome pose
                 else
                     skeleton.ReturnPose pose
                     ValueNone
             | Mix animations ->
                 let mutable poseOpt = ValueNone
                 let mutable weightTotal = 0.0f
-                let mutable motion = v3Zero
-                let mutable yaw = 0.0f
-                let mutable moved = false
                 for (weight, animation) in animations do
                     if weight > 0.0f then
-                        match this.TryComputeAnimationPose (time, delta, skeleton, animation, phases, referenceTimeOpt, rootMotionPartsOpt) with
-                        | ValueSome struct (animationPose, animationMotionOpt) ->
+                        match this.TryComputeAnimationPose (time, skeleton, animation, referenceTimeOpt) with
+                        | ValueSome animationPose ->
                             weightTotal <- weightTotal + weight
-                            let share = weight / weightTotal
                             match poseOpt with
                             | ValueSome pose ->
-                                AnimationPose.blendMix share animationPose pose
+                                AnimationPose.blendMix (weight / weightTotal) animationPose pose
                                 skeleton.ReturnPose animationPose
                             | ValueNone -> poseOpt <- ValueSome animationPose // NOTE: the first part is the whole mix so far.
-                            let struct (animationMotion, animationYaw) =
-                                match animationMotionOpt with
-                                | ValueSome animationMotion -> moved <- true; animationMotion
-                                | ValueNone -> struct (v3Zero, 0.0f) // NOTE: an animation without root motion contributes standing still.
-                            motion <- Vector3.Lerp (motion, animationMotion, share)
-                            yaw <- yaw + (animationYaw - yaw) * share
                         | ValueNone -> ()
-                match poseOpt with
-                | ValueSome pose ->
-                    let motionOpt = if moved then ValueSome struct (motion, yaw) else ValueNone
-                    ValueSome struct (pose, motionOpt)
-                | ValueNone -> ValueNone
+                poseOpt
             | Layer (baseAnimation, layerAnimation, _, boneFilterOpt, blend, weight) ->
-                let baseOpt = this.TryComputeAnimationPose (time, delta, skeleton, baseAnimation, phases, referenceTimeOpt, rootMotionPartsOpt)
-                match this.TryComputeAnimationPose (time, delta, skeleton, layerAnimation, phases, referenceTimeOpt, rootMotionPartsOpt) with
-                | ValueSome struct (layerPose, layerMotionOpt) ->
-
-                    // blend the layer's pose onto the base's
-                    let struct (pose, motionOpt) = match baseOpt with ValueSome result -> result | ValueNone -> struct (skeleton.RentPose (), ValueNone)
+                let baseOpt = this.TryComputeAnimationPose (time, skeleton, baseAnimation, referenceTimeOpt)
+                match this.TryComputeAnimationPose (time, skeleton, layerAnimation, referenceTimeOpt) with
+                | ValueSome layerPose ->
+                    let pose = match baseOpt with ValueSome pose -> pose | ValueNone -> skeleton.RentPose ()
                     let nodeWeights =
                         match boneFilterOpt with
                         | Some boneFilter -> skeleton.ComputeNodeWeights boneFilter
                         | None -> null
-                    let tryComputeReferencePose reference =
-                        match reference with
-                        | ReferenceTime referenceTime -> this.TryComputeAnimationPose (time, delta, skeleton, layerAnimation, phases, ValueSome referenceTime.Seconds, rootMotionPartsOpt)
-                        | ReferenceAnimation referenceAnimation -> this.TryComputeAnimationPose (time, delta, skeleton, referenceAnimation, phases, referenceTimeOpt, rootMotionPartsOpt)
                     match blend with
                     | OverrideBlend -> AnimationPose.blendOverride weight nodeWeights layerPose pose
                     | AdditiveBlend reference ->
-                        match tryComputeReferencePose reference with
-                        | ValueSome struct (referencePose, _) ->
+                        match this.TryComputeReferencePose (time, skeleton, layerAnimation, reference, referenceTimeOpt) with
+                        | ValueSome referencePose ->
                             AnimationPose.blendAdditive weight nodeWeights layerPose referencePose pose
                             skeleton.ReturnPose referencePose
                         | ValueNone -> ()
                     | MeshAdditiveBlend reference ->
-                        match tryComputeReferencePose reference with
-                        | ValueSome struct (referencePose, _) ->
+                        match this.TryComputeReferencePose (time, skeleton, layerAnimation, reference, referenceTimeOpt) with
+                        | ValueSome referencePose ->
                             AnimationPose.blendAdditiveMesh weight nodeWeights skeleton.NodeParentIndices layerPose referencePose pose
                             skeleton.ReturnPose referencePose
                         | ValueNone -> ()
                     skeleton.ReturnPose layerPose
-
-                    // blend the layer's root motion onto the base's
-                    let motionOpt =
-                        match layerMotionOpt with
-                        | ValueSome struct (layerMotion, layerYaw) ->
-                            let struct (motion, yaw) = match motionOpt with ValueSome motion -> motion | ValueNone -> struct (v3Zero, 0.0f)
-                            match blend with
-                            | OverrideBlend ->
-                                let influence = Math.Clamp (weight, 0.0f, 1.0f)
-                                ValueSome struct (Vector3.Lerp (motion, layerMotion, influence), yaw + (layerYaw - yaw) * influence)
-                            | AdditiveBlend _ | MeshAdditiveBlend _ -> ValueSome struct (motion + layerMotion * weight, yaw + layerYaw * weight)
-                        | ValueNone -> motionOpt
-                    ValueSome struct (pose, motionOpt)
-
+                    ValueSome pose
                 | ValueNone -> baseOpt
             | Mirror animation ->
-                match this.TryComputeAnimationPose (time, delta, skeleton, animation, phases, referenceTimeOpt, rootMotionPartsOpt) with
-                | ValueSome struct (pose, motionOpt) ->
+                match this.TryComputeAnimationPose (time, skeleton, animation, referenceTimeOpt) with
+                | ValueSome pose ->
                     skeleton.MirrorPose pose
-                    let motionOpt = ValueOption.map (fun struct (motion : Vector3, yaw) -> struct (motion.WithX -motion.X, -yaw)) motionOpt
-                    ValueSome struct (pose, motionOpt)
+                    ValueSome pose
                 | ValueNone -> ValueNone
-            | RootMotion (translational, rotational, animation) ->
-                this.TryComputeAnimationPose (time, delta, skeleton, animation, phases, referenceTimeOpt, ValueSome struct (translational, rotational))
 
-        /// Compute the time in seconds that each clip of the given animation plays at at the given time, following its
-        /// sync groups, for each clip still playing.
+        /// Attempt to compute the pose that an additive layer's change is measured from (see AdditiveReference), rented
+        /// from the skeleton's pool of poses, if any of it contributes.
+        member private this.TryComputeReferencePose (time : GameTime, skeleton : AnimationSkeleton, layerAnimation : Animation, reference : AdditiveReference, referenceTimeOpt : double voption) =
+            match reference with
+            | ReferenceTime referenceTime -> this.TryComputeAnimationPose (time, skeleton, layerAnimation, ValueSome referenceTime.Seconds)
+            | ReferenceAnimation referenceAnimation -> this.TryComputeAnimationPose (time, skeleton, referenceAnimation, referenceTimeOpt)
+
+        /// Collect into the given list the time in seconds that each clip or frame of an animation plays at the given
+        /// time, for each clip still playing.
+        member private this.CollectClipTimes (time : GameTime, animation : Animation, clipTimes : (string * double) List) =
+            match animation with
+            | Clip (clipName, _, _, _, _)
+            | Frame (clipName, _, _) ->
+                match this.TryComputeClipTimes (time, GameTime.zero, animation, ValueNone) with
+                | ValueSome struct (clipTime, _) -> clipTimes.Add (clipName, clipTime)
+                | ValueNone -> ()
+            | Pose _ -> ()
+            | Mix animations -> for (_, animation) in animations do this.CollectClipTimes (time, animation, clipTimes)
+            | Layer (baseAnimation, layerAnimation, _, _, blend, _) ->
+                this.CollectClipTimes (time, baseAnimation, clipTimes)
+                this.CollectClipTimes (time, layerAnimation, clipTimes)
+                match blend with
+                | AdditiveBlend (ReferenceAnimation referenceAnimation)
+                | MeshAdditiveBlend (ReferenceAnimation referenceAnimation) -> this.CollectClipTimes (time, referenceAnimation, clipTimes)
+                | OverrideBlend | AdditiveBlend (ReferenceTime _) | MeshAdditiveBlend (ReferenceTime _) -> ()
+            | Mirror animation -> this.CollectClipTimes (time, animation, clipTimes)
+
+        /// Compute the time in seconds that each clip or frame of the given animation plays at the given time, for
+        /// each clip still playing.
         /// Thread-safe.
         member this.ComputeClipTimes (time : GameTime, animation : Animation) =
-            let phases = this.ComputeSyncPhases (time, GameTime.zero, animation)
             let clipTimes = List ()
-            let rec computeClipTimes animation =
-                match animation with
-                | Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, _) ->
-                    match this.TryComputeClipTimes (time, GameTime.zero, startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, phases, ValueNone) with
-                    | ValueSome struct (clipTime, _) -> clipTimes.Add (clipName, clipTime)
-                    | ValueNone -> ()
-                | Snapshot _ -> ()
-                | Mix animations -> for (_, animation) in animations do computeClipTimes animation
-                | Layer (baseAnimation, layerAnimation, _, _, blend, _) ->
-                    computeClipTimes baseAnimation
-                    computeClipTimes layerAnimation
-                    match blend with
-                    | AdditiveBlend (ReferenceAnimation referenceAnimation)
-                    | MeshAdditiveBlend (ReferenceAnimation referenceAnimation) -> computeClipTimes referenceAnimation
-                    | OverrideBlend | AdditiveBlend (ReferenceTime _) | MeshAdditiveBlend (ReferenceTime _) -> ()
-                | Mirror animation -> computeClipTimes animation
-                | RootMotion (_, _, animation) -> computeClipTimes animation
-            computeClipTimes animation
+            this.CollectClipTimes (time, animation, clipTimes)
             clipTimes.ToArray ()
+
+        /// Check that the named clip drives any of the morph targets or any of the given skeleton's nodes, as it must
+        /// to contribute to the model's pose.
+        member private this.ClipDrivesModel (clipName : string, skeletonOpt : AnimationSkeleton voption) =
+            let mutable morphTargetChannels = Unchecked.defaultof<_>
+            if (this.GetMorphTargetChannels ()).TryGetValue (clipName, &morphTargetChannels) && morphTargetChannels.Length > 0 then true
+            else
+                match skeletonOpt with
+                | ValueSome skeleton ->
+                    let animationChannels = this.GetAnimationChannels ()
+                    Array.exists (fun nodeName -> animationChannels.ContainsKey (AnimationChannelKey.make clipName nodeName)) skeleton.NodeNames
+                | ValueNone -> false
+
+        /// Check that a pose names any of the morph targets or any of the given skeleton's nodes, as it must to
+        /// contribute to the model's pose.
+        member private this.PoseDrivesModel (nodeTransforms : Map<string, Affine>, morphTargetWeights : Map<string, single>, skeletonOpt : AnimationSkeleton voption) =
+            if Seq.exists (fun (morphTarget : Assimp.MeshAnimationAttachment) -> morphTargetWeights.ContainsKey morphTarget.Name) this.MorphTargets then true
+            else
+                match skeletonOpt with
+                | ValueSome skeleton -> Map.exists (fun nodeName _ -> skeleton.NodeIndices.ContainsKey nodeName) nodeTransforms
+                | ValueNone -> false
+
+        /// Determine whether an animation contributes to the model's pose at the given time, driving any of its morph
+        /// targets or any of the given skeleton's nodes, as its evaluation finds.
+        member private this.Contributes (time : GameTime, skeletonOpt : AnimationSkeleton voption, animation : Animation) =
+            match animation with
+            | Clip (clipName, startTime, lifeTimeOpt, rate, _) ->
+                ValueOption.isSome (Animation.tryComputeClipTime time startTime lifeTimeOpt rate) &&
+                this.ClipDrivesModel (clipName, skeletonOpt)
+            | Frame (clipName, _, _) -> this.ClipDrivesModel (clipName, skeletonOpt)
+            | Pose (nodeTransforms, morphTargetWeights) -> this.PoseDrivesModel (nodeTransforms, morphTargetWeights, skeletonOpt)
+            | Mix animations -> Array.exists (fun (weight, animation) -> weight > 0.0f && this.Contributes (time, skeletonOpt, animation)) animations
+            | Layer (baseAnimation, layerAnimation, _, _, _, _) -> this.Contributes (time, skeletonOpt, baseAnimation) || this.Contributes (time, skeletonOpt, layerAnimation)
+            | Mirror animation -> this.Contributes (time, skeletonOpt, animation)
+
+        /// Collect into the given list the notifications that the clips of an animation raise from the given delta
+        /// before the given time up to it, weighing each clip by the given weight as the pose does (see Contributes),
+        /// and mirroring their names when mirrored.
+        member private this.CollectClipNotifications (time : GameTime, delta : GameTime, skeletonOpt : AnimationSkeleton voption, animation : Animation, clipNotifications : Map<string, ClipNotification array>, weight : single, mirrored : bool, clipNotificationDatas : ClipNotificationData List) =
+            match animation with
+            | Clip (clipName, _, _, _, playback)
+            | Frame (clipName, _, playback) ->
+                match clipNotifications.TryGetValue clipName with
+                | (true, notifications) when weight > 0.0f && this.Contributes (time, skeletonOpt, animation) ->
+                    match this.TryComputeClipTimes (time, delta, animation, ValueNone) with
+                    | ValueSome struct (clipTime, clipTimePrevious) ->
+                        let duration = match this.TryGetClipDuration clipName with ValueSome duration -> duration | ValueNone -> 0.0
+                        for notification in notifications do
+                            let firings = Assimp.CountClipTimeCrossings (clipTimePrevious, clipTime, notification.ClipTime.Seconds, duration, playback)
+                            for _ in 1 .. firings do
+                                clipNotificationDatas.Add
+                                    { ClipNotificationName = if mirrored then AnimationSkeleton.mirrorName notification.ClipNotificationName else notification.ClipNotificationName
+                                      ClipName = clipName
+                                      ClipWeight = weight }
+                    | ValueNone -> ()
+                | (_, _) -> ()
+            | Pose _ -> ()
+            | Mix animations ->
+                let mutable weightTotal = 0.0f
+                for (weight', animation) in animations do
+                    if weight' > 0.0f && this.Contributes (time, skeletonOpt, animation) then weightTotal <- weightTotal + weight'
+                for (weight', animation) in animations do
+                    if weight' > 0.0f && this.Contributes (time, skeletonOpt, animation) then
+                        this.CollectClipNotifications (time, delta, skeletonOpt, animation, clipNotifications, weight * weight' / weightTotal, mirrored, clipNotificationDatas)
+            | Layer (baseAnimation, layerAnimation, morphTargetFilterOpt, boneFilterOpt, blend, weight') ->
+                if this.Contributes (time, skeletonOpt, layerAnimation) then
+                    let weight' = Math.Clamp (weight', 0.0f, 1.0f)
+                    let replacesBase = blend.IsOverrideBlend && morphTargetFilterOpt.IsNone && boneFilterOpt.IsNone
+                    let baseWeight = if replacesBase then weight * (1.0f - weight') else weight
+                    this.CollectClipNotifications (time, delta, skeletonOpt, baseAnimation, clipNotifications, baseWeight, mirrored, clipNotificationDatas)
+                    this.CollectClipNotifications (time, delta, skeletonOpt, layerAnimation, clipNotifications, weight * weight', mirrored, clipNotificationDatas)
+                else this.CollectClipNotifications (time, delta, skeletonOpt, baseAnimation, clipNotifications, weight, mirrored, clipNotificationDatas)
+            | Mirror animation -> this.CollectClipNotifications (time, delta, skeletonOpt, animation, clipNotifications, weight, not mirrored, clipNotificationDatas)
 
         /// Compute the notifications that the clips of an animation raise from the given delta before the given time up
         /// to it, by clip name, each clip raising those it plays through. Clips that only serve as additive references
         /// don't raise any.
         /// Thread-safe.
         member this.ComputeClipNotifications (time : GameTime, delta : GameTime, animation : Animation, clipNotifications : Map<string, ClipNotification array>) =
-
-            // early-out when no clip has notifications
-            if Map.isEmpty clipNotifications then [||]
+            if Map.isEmpty clipNotifications then [||] // early-out when no clip has notifications
             else
-
-                // determine whether an animation contributes to the pose, as its evaluation does
-                let rec contributes animation =
-                    match animation with
-                    | Clip (startTime, lifeTimeOpt, rate, _, clipName, _) ->
-                        ValueOption.isSome (Animation.tryComputeClipTime time startTime lifeTimeOpt rate) &&
-                        ValueOption.isSome (this.TryGetClipDuration clipName)
-                    | Snapshot _ -> true
-                    | Mix animations -> Array.exists (fun (weight, animation) -> weight > 0.0f && contributes animation) animations
-                    | Layer (baseAnimation, layerAnimation, _, _, _, _) -> contributes baseAnimation || contributes layerAnimation
-                    | Mirror animation -> contributes animation
-                    | RootMotion (_, _, animation) -> contributes animation
-
-                // raise the notifications of each contributing clip, weighing each clip as the pose does
-                let phases = this.ComputeSyncPhases (time, delta, animation)
+                let skeletonOpt = if this.Meshes.Count > 0 then ValueSome (this.GetAnimationSkeleton this.Meshes[0]) else ValueNone
                 let clipNotificationDatas = List ()
-                let rec computeClipNotifications animation (weight : single) mirrored =
-                    match animation with
-                    | Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, playback) ->
-                        match clipNotifications.TryGetValue clipName with
-                        | (true, notifications) when weight > 0.0f && contributes animation ->
-                            match this.TryComputeClipTimes (time, delta, startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, phases, ValueNone) with
-                            | ValueSome struct (clipTime, clipTimePrevious) ->
-                                let duration = match this.TryGetClipDuration clipName with ValueSome duration -> duration | ValueNone -> 0.0
-                                for notification in notifications do
-                                    let firings =
-                                        Assimp.CountClipTimeCrossings (clipTimePrevious, clipTime, notification.ClipTime.Seconds, duration, playback)
-                                    for _ in 1 .. firings do
-                                        clipNotificationDatas.Add
-                                            { ClipNotificationName = if mirrored then AnimationSkeleton.mirrorName notification.ClipNotificationName else notification.ClipNotificationName
-                                              ClipName = clipName
-                                              ClipWeight = weight }
-                            | ValueNone -> ()
-                        | (_, _) -> ()
-                    | Snapshot _ -> ()
-                    | Mix animations ->
-                        let mutable weightTotal = 0.0f
-                        for (weight', animation) in animations do
-                            if weight' > 0.0f && contributes animation then weightTotal <- weightTotal + weight'
-                        for (weight', animation) in animations do
-                            if weight' > 0.0f && contributes animation then
-                                computeClipNotifications animation (weight * weight' / weightTotal) mirrored
-                    | Layer (baseAnimation, layerAnimation, morphTargetFilterOpt, boneFilterOpt, blend, weight') ->
-                        if contributes layerAnimation then
-                            let weight' = Math.Clamp (weight', 0.0f, 1.0f)
-                            let replacesBase = blend.IsOverrideBlend && morphTargetFilterOpt.IsNone && boneFilterOpt.IsNone
-                            computeClipNotifications baseAnimation (if replacesBase then weight * (1.0f - weight') else weight) mirrored
-                            computeClipNotifications layerAnimation (weight * weight') mirrored
-                        else computeClipNotifications baseAnimation weight mirrored
-                    | Mirror animation -> computeClipNotifications animation weight (not mirrored)
-                    | RootMotion (_, _, animation) -> computeClipNotifications animation weight mirrored
-                computeClipNotifications animation 1.0f false
+                this.CollectClipNotifications (time, delta, skeletonOpt, animation, clipNotifications, 1.0f, false, clipNotificationDatas)
                 clipNotificationDatas.ToArray ()
 
         /// Compute the weights of the morph targets of the scene's first mesh that the given animation gives at the
@@ -2004,8 +1907,7 @@ module AssimpExtensions =
 
                 // compute the animation's weights
                 let pose =
-                    let phases = this.ComputeSyncPhases (time, GameTime.zero, animation)
-                    match this.TryComputeMorphTargetPose (time, animation, phases, ValueNone) with
+                    match this.TryComputeMorphTargetPose (time, animation, ValueNone) with
                     | ValueSome pose -> pose
                     | ValueNone -> this.MakeMorphTargetPose ()
 
@@ -2018,27 +1920,22 @@ module AssimpExtensions =
                 pose.Weights
 
         /// Compute the pose of the given mesh's skeleton that the given animation gives at the given time, starting
-        /// from the bind pose, along with the root motion of its root motion clips since the given delta before that
-        /// time, as a horizontal translation and a yaw in radians, both in model space.
+        /// from the bind pose.
         /// Thread-safe.
-        member this.ComputePose (time : GameTime, delta : GameTime, animation : Animation, mesh : Assimp.Mesh) =
+        member this.ComputePose (time : GameTime, animation : Animation, mesh : Assimp.Mesh) =
             let skeleton = this.GetAnimationSkeleton mesh
-            let phases = this.ComputeSyncPhases (time, delta, animation)
-            match this.TryComputeAnimationPose (time, delta, skeleton, animation, phases, ValueNone, ValueNone) with
-            | ValueSome struct (pose, motionOpt) ->
-                let struct (rootMotion, rootYaw) = match motionOpt with ValueSome motion -> motion | ValueNone -> struct (v3Zero, 0.0f)
-                struct (skeleton, pose, rootMotion, rootYaw)
-            | ValueNone -> struct (skeleton, skeleton.MakePose (), v3Zero, 0.0f)
+            match this.TryComputeAnimationPose (time, skeleton, animation, ValueNone) with
+            | ValueSome pose -> struct (skeleton, pose)
+            | ValueNone -> struct (skeleton, skeleton.MakePose ())
 
         /// Compute the bone ids, parent bone ids (-1 for a skeleton's root bone), offsets, and skinning transforms of
-        /// the given mesh's bones that the given animation gives at the given time (see ComputePose), along with their
-        /// root motion as a horizontal translation and a yaw in radians, both in model space.
+        /// the given mesh's bones that the given animation gives at the given time (see ComputePose).
         /// Thread-safe.
-        member this.ComputeBoneTransforms (time : GameTime, delta : GameTime, animation : Animation, mesh : Assimp.Mesh) =
-            let struct (skeleton, pose, rootMotion, rootYaw) = this.ComputePose (time, delta, animation, mesh)
+        member this.ComputeBoneTransforms (time : GameTime, animation : Animation, mesh : Assimp.Mesh) =
+            let struct (skeleton, pose) = this.ComputePose (time, animation, mesh)
             let boneTransforms = skeleton.ComputeBoneTransforms pose
             skeleton.ReturnPose pose
-            (skeleton.BoneIds, skeleton.BoneParentIds, skeleton.BoneOffsets, boneTransforms, struct (rootMotion, rootYaw))
+            (skeleton.BoneIds, skeleton.BoneParentIds, skeleton.BoneOffsets, boneTransforms)
 
 /// Assimp context operations.
 [<RequireQualifiedAccess>]

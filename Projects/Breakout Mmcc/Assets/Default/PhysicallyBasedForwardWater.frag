@@ -2,16 +2,278 @@
 
 // Shades water as a surface that reflects its surroundings and lets through the scene behind it, which fades by
 // absorption with the distance light travels through the water into the light that scatters within it. Ripples from
-// the normal texture roughen the waves, and foam gathers near shore, over shallows, and on crests about to fold over.
+// the normal texture roughen the waves, and foam forms where waves lose their energy - where the depth cuts them down
+// as they break, trailing behind their crests, along the water's edge, and on crests about to fold over (see
+// the water's surface below).
+
+// The water's surface, copied into PhysicallyBasedForwardWater.vert, PhysicallyBasedForwardWater.frag, and
+// PhysicallyBasedDeferredUnderwater.vert so that they agree on it (must match in each).
+//
+// The surface is one fixed set of Gerstner waves whose heights follow an ocean spectrum whose significant height is
+// the wave height and whose peak frequency follows from it as a fully developed sea's does, rising with choppiness.
+// Since only the waves' heights change with the wave height and choppiness, the water changes smoothly as they do,
+// waves rising and settling in place rather than changing their lengths. Each wave answers
+// to the depth beneath it. Out at sea it travels toward the wave direction as deep water's waves do. Toward shore it
+// takes its phase from when waves arrive from deep water, so that its crests bend to face the shore and bunch up as
+// the water shallows, it grows by Green's law, and it is cut down to what the depth can hold, breaking into foam
+// where it is, so that none are left at the waterline. What the depth cuts from them instead raises the water behind
+// each breaking crest, running its edge up the shore as the crest's foam gets there and then back down before the next.
+// The waves' frequencies are whole multiples of the wave cycle so that their motion repeats seamlessly, but for the
+// wave that comes ashore, which has a period and phase of its own. Waves fade where the grid is too coarse for them.
 
 const float PI = 3.141592654;
+const float TAU = 6.28318530718;
+const float GRAVITY_ACCELERATION = 9.80665; // acceleration that waves travel by (Constants.Physics.GravityDefault)
+const float WAVE_CYCLE = 256.0; // seconds over which waves repeat (Constants.Water.WaveCycle)
+const int WAVES_COUNT = 16;
+const float WAVE_FREQUENCY_PER_ROOT_HEIGHT = 1.26; // peak frequency in radians per second of a sea a meter high
+const float WAVE_FREQUENCY_CHOPPY = 1.8; // how much choppiness raises the peak frequency, steepening the waves
+const float WAVE_LENGTH_MIN = 1.0; // shortest peak wavelength, keeping calm water from rippling too finely
+const float WAVE_FREQUENCY_MAX = sqrt(GRAVITY_ACCELERATION * TAU / WAVE_LENGTH_MIN); // shortest waves' peak frequency
+const float WAVE_SPREAD = 0.7; // how far in radians waves may turn from the wave direction
+const float WAVE_SHORE_WEIGHT = 0.35355339; // share of the wave height ashore, its square an eighth as at sea
+const float WAVE_SHARPNESS_MAX = 1.0; // most that a wave's crest sharpens, keeping its sway within its height
+const float WAVE_GREEN_MAX = 1.6; // most that a wave grows as it shoals
+const float WAVE_BREAKING = 0.78; // ratio of height to depth at which waves break
+const float WAVE_RUN_UP = 0.32; // how high waves a meter high raise the water's edge, by the root of their height
+const float WAVE_RUN_UP_SKEW = 0.576; // power of a wave's progress that peaks its run-up 0.3 of the way through it
+const float GRID_WAVE_CELLS_MIN = 4.0; // cells across a wavelength beneath which the grid can't carry a wave
+const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
+const float SHORE_DEEP_DEPTH = 20.0; // depth beyond which the shore doesn't slow waves (Constants.Water.ShoreDeepDepth)
+const float SHORE_GRADIENT_SPAN = 2.0; // distance either side of a point over which the shore map's slopes are found
+
+// the waves' frequencies in radians per second, each a whole multiple of the wave cycle, spaced evenly in ratio from
+// wavelengths of about 710 meters to 2, along with how far each turns from the wave direction and its phase
+const float WAVE_FREQUENCIES[WAVES_COUNT] =
+    float[WAVES_COUNT](
+        0.294524, 0.343612, 0.441786, 0.515418, 0.638136, 0.785398, 0.957204, 1.153554,
+        1.398990, 1.718058, 2.086214, 2.528000, 3.067962, 3.755185, 4.565127, 5.546875);
+const float WAVE_TURNS[WAVES_COUNT] =
+    float[WAVES_COUNT](0.0, 0.55, -0.45, 0.8, -0.7, 0.3, -0.9, 0.6, -0.25, 0.95, -0.6, 0.15, -0.8, 0.4, -0.35, 0.7);
+const float WAVE_PHASES[WAVES_COUNT] =
+    float[WAVES_COUNT](2.84, 3.52, 5.81, 2.93, 3.19, 3.69, 1.16, 3.22, 3.96, 4.98, 0.59, 1.91, 0.57, 5.09, 4.36, 0.26);
+
+// the water's surface at a point - how the grid's point there is displaced, its normal, how near its crests come to
+// folding over, and how much the depth is cutting its waves down
+struct WaterPoint
+{
+    vec3 displacement;
+    vec3 normal;
+    float fold;
+    float breaking;
+};
+
+// sample the shore map at a horizontal position - its depth and when waves arrive, which is negative where they never
+// do - finding deep water far from shore where there's none
+vec2 sampleShore(texture2D shoreTexture, sampler shoreSampler, vec2 positionHorizontal, vec4 shoreBounds)
+{
+    vec2 shoreDeep = vec2(SHORE_DEPTH_DEEP, 0.0);
+    if (shoreBounds.z <= 0.0 || shoreBounds.w <= 0.0) return shoreDeep;
+    vec2 shoreTexCoords = (positionHorizontal - shoreBounds.xy) / shoreBounds.zw;
+    if (any(lessThan(shoreTexCoords, vec2(0.0)))) return shoreDeep;
+    if (any(greaterThan(shoreTexCoords, vec2(1.0)))) return shoreDeep;
+    return textureLod(sampler2D(shoreTexture, shoreSampler), shoreTexCoords, 0.0).rg;
+}
+
+// compute the peak frequency of the waves, a fully developed sea's for their height, raised by choppiness
+float computeWaveFrequencyPeak(float waveHeight, float waveChoppiness)
+{
+    float frequency = WAVE_FREQUENCY_PER_ROOT_HEIGHT / sqrt(max(waveHeight, 1.0e-4));
+    return min(frequency * mix(1.0, WAVE_FREQUENCY_CHOPPY, waveChoppiness), WAVE_FREQUENCY_MAX);
+}
+
+// compute each wave's share of the wave height from a Pierson-Moskowitz spectrum about the peak frequency, the
+// shares' squares summing to an eighth so that the waves' significant height is the wave height
+void computeWaveWeights(float frequencyPeak, out float weights[WAVES_COUNT])
+{
+    float weightsSquared = 0.0;
+    for (int i = 0; i < WAVES_COUNT; ++i)
+    {
+        float ratio = WAVE_FREQUENCIES[i] / frequencyPeak;
+        float density = pow(ratio, -5.0) * exp(-1.25 * pow(ratio, -4.0));
+        weights[i] = sqrt(density * ratio);
+        weightsSquared += weights[i] * weights[i];
+    }
+    float normalizing = weightsSquared > 0.0 ? sqrt(0.125 / weightsSquared) : 0.0;
+    for (int i = 0; i < WAVES_COUNT; ++i) weights[i] *= normalizing;
+}
+
+// compute how much a wave grows as it shoals over a depth by Green's law
+float computeGreen(float wavelength, float depth)
+{
+    return clamp(pow(wavelength * 0.5 / max(depth, 1.0e-3), 0.25), 1.0, WAVE_GREEN_MAX);
+}
+
+// compute how much of a wave a grid can carry with cells of a given size
+float computeCarrying(float wavelength, float cellSize)
+{
+    return smoothstep(GRID_WAVE_CELLS_MIN, GRID_WAVE_CELLS_MIN * 2.0, wavelength / cellSize);
+}
+
+// compute the period of the wave that comes ashore where waves arrive at a time, as it was when that wave left deep
+// water, since a change of period begins there and comes ashore with the waves, where the wave's period changes at its
+// first in seconds from now from its second to its third
+float computeShorePeriod(float arrivalTime, vec4 shoreWave)
+{
+    return -arrivalTime < shoreWave.x ? shoreWave.y : shoreWave.z;
+}
+
+// compute how far through its period the wave that comes ashore is since its crest passed, from 0 to 1, where waves
+// arrive at a time, from how far through its period the wave leaving deep water now is, its fourth, and how many
+// periods have passed since the wave arriving there left, before its period's change and after it. As the shorter
+// waves have broken further out, it comes ashore alone, one crest at a time at a regular interval, since the foam and
+// run-up of others would arrive over its own.
+float computeShoreWaveProgress(float arrivalTime, vec4 shoreWave)
+{
+    float leaving = -arrivalTime;
+    float before = max(min(0.0, shoreWave.x) - leaving, 0.0) / shoreWave.y;
+    float after = max(-max(leaving, shoreWave.x), 0.0) / shoreWave.z;
+    return fract(shoreWave.w - before - after);
+}
+
+// compute how much foam trails behind the crests of breaking waves where they arrive at a time, fading over a fraction
+// of the wave's period after its crest passes
+float computeBoreFoam(float arrivalTime, vec4 shoreWave, float trail)
+{
+    return exp(-computeShoreWaveProgress(arrivalTime, shoreWave) / trail);
+}
+
+// compute the water's surface at a horizontal position of the grid, whose cells there are of the given size, where the
+// wave that comes ashore is given by its change of period, its periods, and its phase (see computeShoreWaveProgress)
+WaterPoint computeWater(
+    texture2D shoreTexture, sampler shoreSampler, vec4 shoreBounds,
+    vec2 positionHorizontal, float cellSize, vec4 waveSettings, vec4 shoreWave)
+{
+    // extract wave settings
+    float waveAngle = waveSettings.x;
+    float waveHeight = waveSettings.y;
+    float waveChoppiness = waveSettings.z;
+    float waveTime = waveSettings.w * WAVE_CYCLE;
+
+    // sample the shore map at the point and about it, finding the slope of when waves arrive, the shoreward direction
+    // being the way that waves arrive later
+    vec2 shore = sampleShore(shoreTexture, shoreSampler, positionHorizontal, shoreBounds);
+    vec2 spanX = vec2(SHORE_GRADIENT_SPAN, 0.0);
+    vec2 spanZ = vec2(0.0, SHORE_GRADIENT_SPAN);
+    float arrivalSlopeX =
+        (sampleShore(shoreTexture, shoreSampler, positionHorizontal + spanX, shoreBounds).y -
+         sampleShore(shoreTexture, shoreSampler, positionHorizontal - spanX, shoreBounds).y) /
+        (2.0 * SHORE_GRADIENT_SPAN);
+    float arrivalSlopeZ =
+        (sampleShore(shoreTexture, shoreSampler, positionHorizontal + spanZ, shoreBounds).y -
+         sampleShore(shoreTexture, shoreSampler, positionHorizontal - spanZ, shoreBounds).y) /
+        (2.0 * SHORE_GRADIENT_SPAN);
+    float depth = shore.x;
+    float arrivalTime = shore.y;
+    vec2 arrivalSlope = vec2(arrivalSlopeX, arrivalSlopeZ);
+    float arrivalSlopeLength = length(arrivalSlope);
+    vec2 waveDirection = vec2(cos(waveAngle), sin(waveAngle));
+    vec2 shoreward = arrivalSlopeLength > 1.0e-6 ? arrivalSlope / arrivalSlopeLength : waveDirection;
+
+    // find how much each wave takes its phase from when waves arrive rather than from the wave direction, which grows
+    // from where the shore begins to slow waves to a quarter of that depth, and whether waves reach here at all, the
+    // shore map marking where they never arrive by a negative time
+    float shoring = 1.0 - smoothstep(SHORE_DEEP_DEPTH * 0.25, SHORE_DEEP_DEPTH, depth);
+    float reaching = smoothstep(-1.0, 0.0, arrivalTime);
+
+    // find each wave's amplitude as the water carries it at sea, growing as it shoals, and the waves' significant
+    // height there, which doesn't depend on how much of them the grid carries
+    float weights[WAVES_COUNT];
+    computeWaveWeights(computeWaveFrequencyPeak(waveHeight, waveChoppiness), weights);
+    float amplitudes[WAVES_COUNT];
+    float amplitudesSquared = 0.0;
+    for (int i = 0; i < WAVES_COUNT; ++i)
+    {
+        float frequency = WAVE_FREQUENCIES[i];
+        float wavelength = TAU * GRAVITY_ACCELERATION / (frequency * frequency);
+        float green = computeGreen(wavelength, depth);
+        float wavelengthArriving = TAU / max(frequency * arrivalSlopeLength, frequency * frequency / GRAVITY_ACCELERATION);
+        float amplitude = waveHeight * weights[i] * green;
+        amplitudes[i] = amplitude * computeCarrying(mix(wavelength, wavelengthArriving, shoring), cellSize);
+        amplitudesSquared += amplitude * amplitude * (1.0 - shoring);
+    }
+
+    // find the same of the wave that comes ashore, along with how high it raises the water's edge
+    float periodShore = computeShorePeriod(arrivalTime, shoreWave);
+    float frequencyShore = TAU / periodShore;
+    float wavenumberSea = frequencyShore * frequencyShore / GRAVITY_ACCELERATION;
+    float wavenumberShore = max(frequencyShore * arrivalSlopeLength, wavenumberSea);
+    float carryingShore = computeCarrying(mix(TAU / wavenumberSea, TAU / wavenumberShore, shoring), cellSize);
+    float amplitudeShore = waveHeight * WAVE_SHORE_WEIGHT * computeGreen(TAU / wavenumberSea, depth);
+    float runUpHeight = WAVE_RUN_UP * sqrt(waveHeight) * carryingShore;
+    amplitudesSquared += amplitudeShore * amplitudeShore * shoring;
+
+    // cut the waves down to what the depth can hold, which leaves none past the waterline, sharpening them as they
+    // break, and remove them where they never arrive. They're wholly broken on land, where only their run-up gets.
+    float heightSignificant = 4.0 * sqrt(amplitudesSquared * 0.5);
+    float holding = depth > 0.0 ? min(WAVE_BREAKING * depth / max(heightSignificant, 1.0e-4), 1.0) : 0.0;
+    float breaking = (1.0 - holding) * reaching;
+    float choppiness = mix(waveChoppiness, 1.0, breaking);
+    holding *= reaching;
+
+    // sum the waves' displacements and normals, along with how near their crests come to folding over, sharing
+    // choppiness across waves so that their crests never fold over, nor sway further than they rise
+    WaterPoint point;
+    point.displacement = vec3(0.0);
+    point.normal = vec3(0.0, 1.0, 0.0);
+    point.fold = 0.0;
+    for (int i = 0; i < WAVES_COUNT; ++i)
+    {
+        // compute the wave's amplitude and sharpness, the latter from its amplitude at sea
+        float frequency = WAVE_FREQUENCIES[i];
+        float wavenumber = frequency * frequency / GRAVITY_ACCELERATION;
+        float waFull = wavenumber * waveHeight * weights[i];
+        float sharpness = waFull > 0.0 ? min(choppiness / (waFull * float(WAVES_COUNT)), WAVE_SHARPNESS_MAX) : 0.0;
+
+        // add the wave, traveling toward the wave direction turned by the wave's spread
+        float spread = WAVE_SPREAD * mix(0.6, 1.4, float(i) / float(WAVES_COUNT - 1));
+        float angle = waveAngle + WAVE_TURNS[i] * spread;
+        vec2 direction = vec2(cos(angle), sin(angle));
+        float theta = wavenumber * dot(direction, positionHorizontal) - frequency * waveTime + WAVE_PHASES[i];
+        float weightSea = amplitudes[i] * holding * (1.0 - shoring);
+        float sinTheta = sin(theta);
+        float cosTheta = cos(theta);
+        point.displacement.xz += direction * sharpness * weightSea * cosTheta;
+        point.displacement.y += weightSea * sinTheta;
+        point.normal.xz -= direction * wavenumber * weightSea * cosTheta;
+        point.normal.y -= sharpness * wavenumber * weightSea * sinTheta;
+        point.fold += sharpness * wavenumber * weightSea * sinTheta;
+    }
+
+    // add the wave that comes ashore, its phase from when it arrives there, traveling shoreward
+    float progress = max(computeShoreWaveProgress(arrivalTime, shoreWave), 1.0e-4);
+    float thetaShore = PI * 0.5 - TAU * progress;
+    float weightShore = amplitudeShore * carryingShore * holding * shoring;
+    float sinThetaShore = sin(thetaShore);
+    float cosThetaShore = cos(thetaShore);
+    float waShore = wavenumberSea * waveHeight * WAVE_SHORE_WEIGHT;
+    float sharpnessSea = waShore > 0.0 ? min(choppiness / waShore, WAVE_SHARPNESS_MAX) : 0.0;
+    float sharpnessShore = sharpnessSea * wavenumberSea / wavenumberShore;
+    point.displacement.xz += shoreward * sharpnessShore * weightShore * cosThetaShore;
+    point.displacement.y += weightShore * sinThetaShore;
+    point.normal.xz -= shoreward * wavenumberShore * weightShore * cosThetaShore;
+    point.normal.y -= sharpnessShore * wavenumberShore * weightShore * sinThetaShore;
+    point.fold += sharpnessShore * wavenumberShore * weightShore * sinThetaShore;
+
+    // raise the water behind the crest of the wave that comes ashore where it's broken, quickly as its foam arrives and
+    // then slowly falling back to rest as the next crest nears
+    float runUpAngle = TAU * pow(progress, WAVE_RUN_UP_SKEW);
+    float runUp = runUpHeight * breaking;
+    float runUpRate = runUp * 0.5 * sin(runUpAngle) * runUpAngle * WAVE_RUN_UP_SKEW / progress;
+    point.displacement.y += runUp * (0.5 - 0.5 * cos(runUpAngle));
+    point.normal.xz += arrivalSlope * runUpRate / periodShore;
+    point.breaking = breaking;
+    return point;
+}
+
 const float TWO_PI = PI * 2.0;
+const float FLOAT_MAX = 3.402823466e+38;
 const float REFLECTION_LOD_MAX = 6.0;
 const float GAMMA = 2.2;
 const float ATTENUATION_CONSTANT = 1.0f;
 const float FOG_HEIGHT_EXPONENT_MAX = 40.0; // keeps the exponentials of fog's height falloff finite
-const int LIGHT_MAPS_MAX = 2;
-const int LIGHTS_MAX = 9;
+const int LIGHT_MAPS_MAX = 26;
+const int LIGHTS_MAX = 96;
 const int SHADOW_TEXTURES_MAX = 24;
 const float SHADOW_DIRECTIONAL_SEAM_INSET = 0.05; // TODO: see if this should be proportionate to shadow texel size.
 const float SHADOW_DIRECTIONAL_CUTOFF = 0.75;
@@ -24,38 +286,11 @@ const float SHADOW_FOV_MAX = 2.1;
 const float SAA_VARIANCE = 0.1; // TODO: consider exposing as lighting config property.
 const float SAA_THRESHOLD = 0.1; // TODO: consider exposing as lighting config property.
 const float SSVF_DIRECTIONAL_SCALAR = 0.01;
-const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
 
-// washes, which the vertex shader shares, so these must match it
-const float SWASH_COUNT = 32.0; // times the water washes up the beach per wave cycle
-const float SWASH_RISE = 0.55; // fraction of each wash over which its bore rises from offshore to its peak up the beach
-const float SWASH_LEAD = 0.125; // fraction of a wash before each bore rises over which its foam forms offshore
-const float SWASH_FORMING = 0.3; // fraction of a wash over which each bore's foam widens to its full trail
-const float SWASH_BRAKING = 0.31; // fraction of its rise over which each bore brakes evenly to a stop at its peak
-const float SWASH_DEPTH = 2.08; // depth where each bore begins, as a fraction of the height it washes up to
-const float SWASH_DRAWDOWN = 0.6; // depth the water slides back down to, as a fraction of the height it washes up to
-const float SWASH_HEIGHT = 0.1; // how high the water washes up the beach, growing with wave height
-const float SWASH_HEIGHT_PER_HEIGHT = 1.25; // how much the height of the water's washing grows per meter of wave height
-const float SWASH_TRAIL = 2.0; // distance out from shore over which washes fade, growing with wave height
-const float SWASH_TRAIL_PER_HEIGHT = 3.0; // growth of the distance over which washes fade per meter of wave height
-const float SWASH_SHELF_SLOPE = 0.05; // slope added to the seabed when placing bores, steadying them over shelves
-const float SWASH_STEP = 0.4; // height of the water raised behind each bore's front, as a fraction of its height
-const float SWASH_STEP_FRONT = 1.0; // distance behind each bore's front over which its raised water rises
-const float SWASH_FOAM_FRONT = 1.5; // distance over which each bore's foam rises at its front
-const float SWASH_FOAM_SPREAD = 2.0; // distance each bore's foam trails behind it, growing with wave height
-const float SWASH_FOAM_SPREAD_PER_HEIGHT = 3.0; // growth of how far each bore's foam trails per meter of wave height
-const float SWASH_FOAM_THIN = 0.15; // fraction of its full distance that each bore's foam trails as it first forms
-const float SWASH_STAGGER_LENGTH = 23.0; // how quickly washes fall out of step
-const float SWASH_TONGUE_STAGGER = 0.08; // fraction of a wash by which its tongues lead or lag one another
-const float SWASH_TONGUE_SIZE = 6.0; // size in meters of the tongues that washes arrive in
-const float SWASH_TONGUE_PERIOD = 4096.0; // tongues after which the pattern of tongues repeats
-
-const float SHORE_SLOPE_SPAN = 2.0; // distance either side of a point over which the seabed's slope is found
-const float SHORE_DISTANCE_MAX = 256.0; // distance from shore assumed far out (Constants.Water.ShoreDistanceMax)
+// absorption, which PhysicallyBasedDeferredUnderwater.frag shares, so it must match it
 const vec3 ABSORPTION = vec3(0.45, 0.06, 0.03); // fraction of red, green, and blue light absorbed per meter of water
 const float SCENE_DISTANCE_MAX = 10000.0; // distance through water to the scene assumed where there's nothing behind it
-const float REFRACTION_DISTORTION = 4.0; // how far ripples offset where the scene behind the water is sampled
-const float REFRACTION_DISTORTION_DEPTH = 1.0; // depth of water through which distortion grows to its full amount
+const float REFRACTION_DISTANCE_MAX = 2.0; // distance through water beyond which ripples shift the scene no further
 const float RIPPLE_SIZE_0 = 7.0; // edge length in meters of the larger ripples' tile
 const float RIPPLE_SIZE_1 = 2.9; // edge length in meters of the smaller ripples' tile
 const float RIPPLE_SCROLLS_0 = 24.0; // times the larger ripples scroll over their tile per wave cycle
@@ -64,13 +299,17 @@ const float RIPPLE_TURN_COS = 0.825336; // cosine of the angle the smaller rippl
 const float RIPPLE_TURN_SIN = 0.564642; // sine of the angle the smaller ripples turn from the wave direction
 const float RIPPLE_STRENGTH_CALM = 0.35; // slope of ripples on unchoppy water
 const float RIPPLE_STRENGTH_CHOPPY = 1.0; // slope of ripples on the choppiest water
+const float RIPPLE_SLOPE_VARIANCE = 0.056; // variance of the slopes in the ripples' normal map (as WaterNormal's)
+const float RIPPLE_FADE_LOD_START = 4.0; // mip level of the ripples' normal map at which they begin fading flat
+const float RIPPLE_FADE_LOD_END = 6.0; // mip level of the ripples' normal map at which they are faded flat
+const float RIPPLE_ANISOTROPY_MAX = 16.0; // anisotropy the ripples' fade assumes the sampler resolves
 const float FOAM_ALBEDO = 0.85;
 const float FOAM_ROUGHNESS = 0.7;
 const float FOAM_OPACITY = 0.9; // how much the thickest foam covers the water beneath it
 const float FOAM_SHARPNESS = 3.0; // how sharply foam's noise divides foam from water
-const float FOAM_DEPTH = 0.05; // depth of water beneath which foam gathers, deepening with wave height
-const float FOAM_DEPTH_PER_HEIGHT = 0.1; // how much foam's depth grows per meter of wave height
-const float FOAM_WASH_STRENGTH = 1.0; // how thick the foam that each wash brings to shore is at most
+const float FOAM_DEPTH = 0.05; // depth of water beneath which foam gathers along the water's edge
+const float FOAM_EDGE_DISTANCE = 4.0; // distance through the water beyond which no foam gathers along its edge
+const float FOAM_BORE_TRAIL = 0.3; // fraction of a wave's period behind a breaking crest over which its foam thins
 const float FOAM_CREST_START = 0.5; // how near crests come to folding over before foam gathers on them
 const float FOAM_NOISE_SIZE = 0.8; // size in meters of the cells of foam's noise
 const float FOAM_NOISE_PERIOD = 128.0; // cells foam's noise drifts across per wave cycle, after which it repeats
@@ -135,8 +374,6 @@ struct Lighting3dStruct
     int ssrlRefinementsMax;
     float ssrlRayThickness;
     float ssrlTowardEyeCutoff;
-    float ssrlDepthCutoff;
-    float ssrlDepthCutoffMargin;
     float ssrlDistanceCutoff;
     float ssrlDistanceCutoffMargin;
     float ssrlRoughnessCutoff;
@@ -198,7 +435,7 @@ layout(set = 1, binding = 2) uniform texture2D metallicTexture;
 layout(set = 1, binding = 3) uniform texture2D ambientOcclusionTexture;
 layout(set = 1, binding = 4) uniform texture2D emissionTexture;
 layout(set = 1, binding = 5) uniform texture2D normalTexture;
-layout(set = 1, binding = 9) uniform texture2D sharedImage0Texture; // shore map - R = depth, G = distance from shore
+layout(set = 1, binding = 9) uniform texture2D sharedImage0Texture; // shore map (see sampleShore)
 layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
 layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
 layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
@@ -232,6 +469,8 @@ layout(location = 7) flat in vec4 subsurfacePlus;
 layout(location = 8) flat in vec4 userDefinedSettings[2];
 layout(location = 10) flat in vec4 waterSettings[2]; // wave angle, height, choppiness, and phase, then shore map bounds
 layout(location = 12) in float crest;
+layout(location = 13) in float breaking;
+layout(location = 14) flat in vec4 shoreWave; // the shore wave's change of period, its periods, and its phase
 
 layout(location = 0) out float depthOut;
 layout(location = 1) out vec4 compositionOut;
@@ -264,6 +503,15 @@ bool inBounds(vec3 point, vec3 min, vec3 size)
     return
         all(greaterThanEqual(point, min)) &&
         all(lessThanEqual(point, min + size));
+}
+
+bool contains(vec3 min1, vec3 size1, vec3 min2, vec3 size2)
+{
+    vec3 max1 = min1 + size1;
+    vec3 max2 = min2 + size2;
+    return
+        all(greaterThanEqual(min1, min2)) &&
+        all(lessThanEqual(max1, max2));
 }
 
 vec4 depthToPosition(float depth, vec2 texCoords)
@@ -932,7 +1180,7 @@ vec3 computeFogAccumCascaded(vec4 position, Light3dStruct light)
     return result * light.color * light.brightness;
 }
 
-// hash a point to a pseudo-random value in [0, 1) (must match the vertex shader, whose washes share it)
+// hash a point to a pseudo-random value in [0, 1)
 float hash(vec2 p)
 {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -940,8 +1188,7 @@ float hash(vec2 p)
     return fract((p3.x + p3.y) * p3.z);
 }
 
-// smooth value noise in [0, 1) that repeats along x after a period of whole cells (must match the vertex
-// shader, whose washes share it)
+// smooth value noise in [0, 1) that repeats along x after a period of whole cells
 float noise(vec2 p, float period)
 {
     vec2 i = floor(p);
@@ -956,92 +1203,15 @@ float noise(vec2 p, float period)
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-// sample the shore map at a horizontal position, finding deep water far from shore where there's none
-vec2 sampleShore(vec2 positionHorizontal, vec4 shoreBounds)
+float computeRippleVisibility(vec2 rippleTexCoords, vec2 rippleTexSize)
 {
-    vec2 shoreDeep = vec2(SHORE_DEPTH_DEEP, SHORE_DISTANCE_MAX);
-    if (shoreBounds.z <= 0.0 || shoreBounds.w <= 0.0) return shoreDeep;
-    vec2 shoreTexCoords = (positionHorizontal - shoreBounds.xy) / shoreBounds.zw;
-    if (any(lessThan(shoreTexCoords, vec2(0.0)))) return shoreDeep;
-    if (any(greaterThan(shoreTexCoords, vec2(1.0)))) return shoreDeep;
-    return texture(sampler2D(sharedImage0Texture, materialClampToEdge), shoreTexCoords).rg;
-}
-
-// find how far through its wash the water is at a horizontal position, washes arriving out of step along shore and
-// their fronts arriving in tongues that run furthest up the beach where they arrive first
-// (must match PhysicallyBasedForwardWater.vert)
-float computeSwashProgress(vec2 positionHorizontal, float wavePhase)
-{
-    vec2 tongueCoords = positionHorizontal / SWASH_TONGUE_SIZE;
-    float tongue =
-        noise(tongueCoords, SWASH_TONGUE_PERIOD) * 0.65 +
-        noise(tongueCoords * 2.7, SWASH_TONGUE_PERIOD) * 0.35;
-    float swashStagger =
-        sin(positionHorizontal.x / SWASH_STAGGER_LENGTH) * 0.5 +
-        sin(positionHorizontal.y / (SWASH_STAGGER_LENGTH * 1.37)) * 0.5 +
-        (tongue - 0.5) * 2.0 * SWASH_TONGUE_STAGGER;
-    return fract(SWASH_COUNT * wavePhase + swashStagger);
-}
-
-// find the level of the water near shore as a fraction of the height it washes up to, and how much foam a wash
-// brings there. Each wash's bore is a level that rises steadily from offshore, past where the water rests and on up
-// the beach, braking evenly to its peak, while the water from the last wash slides back down, until the bore
-// overtakes it and carries the water's edge up the beach. As levels rather than distances from shore, they move
-// through the water and up the beach alike. Each bore raises a step of water behind its front as it rolls in from
-// offshore, fading as it nears its peak. Its foam rides its front, trailing behind it, then rides the water's edge
-// as it slides back, thinning as it goes, the two foams sharing one shape so that one hands over to the other
-// unseen. Returns the level, the foam left by the water sliding back, the bore's foam, and the distance behind the
-// bore's front (must match the vertex shader)
-vec4 computeSwash(float shoreDistance, float shoreDepth, float shoreSlope, float swashProgress, float waveHeight)
-{
-    // find the depth that fronts are placed by - the seabed's depth plus a slight slope out from shore so that fronts
-    // cross flat shelves steadily rather than sweeping across them at once while lining up with the water's edge on
-    // shore - and how steeply it falls away, so that distances behind fronts can be measured from depths beneath them,
-    // making the water and foam behind them as wide over steep seabeds as over flat ones
-    float height = SWASH_HEIGHT + waveHeight * SWASH_HEIGHT_PER_HEIGHT;
-    float trail = SWASH_TRAIL + waveHeight * SWASH_TRAIL_PER_HEIGHT;
-    float spread = SWASH_FOAM_SPREAD + waveHeight * SWASH_FOAM_SPREAD_PER_HEIGHT;
-    float shallows = exp(-shoreDistance / trail);
-    float placingDepth = shoreDepth + shoreDistance * SWASH_SHELF_SLOPE;
-    float placingSlope = max(shoreSlope + SWASH_SHELF_SLOPE, 0.01);
-
-    // compute the level of the water sliding back down from the last wash's peak, and the foam riding its edge
-    float slide = fract(swashProgress - SWASH_RISE);
-    float level = mix(-SWASH_DRAWDOWN, 1.0, 0.5 + 0.5 * cos(slide * PI));
-    float slideBehind = (placingDepth + level * height) / placingSlope; // distance behind the water's edge
-    float slideFoam =
-        (1.0 - slide) *
-        smoothstep(-SWASH_FOAM_FRONT, 0.0, slideBehind) *
-        exp(-max(slideBehind, 0.0) / spread);
-
-    // compute the level of this wash's bore as it rises, overtaking the water sliding back, the step of water it raises
-    // behind its front, and its foam, the bore rolling in from a little before it rises so that its foam forms out to
-    // sea as a thin line at full strength, then widens as it rolls in
-    float step = 0.0;
-    float boreFoam = 0.0;
-    float behindDistance = SHORE_DISTANCE_MAX;
-    float rise = (swashProgress < 1.0 - SWASH_LEAD ? swashProgress : swashProgress - 1.0) / SWASH_RISE;
-    if (rise < 1.0)
-    {
-        // rise steadily, then brake evenly to a stop at the peak like water running out of momentum up a slope
-        float braking = max(rise - 1.0 + SWASH_BRAKING, 0.0);
-        float rising = (rise - 0.5 * braking * braking / SWASH_BRAKING) / (1.0 - 0.5 * SWASH_BRAKING);
-        float bore = mix(-SWASH_DEPTH, 1.0, rising);
-        float leadStart = -SWASH_LEAD / SWASH_RISE;
-        float appearing = smoothstep(leadStart, leadStart + 0.03 / SWASH_RISE, rise);
-        float forming = smoothstep(leadStart, leadStart + SWASH_FORMING / SWASH_RISE, rise);
-        behindDistance = (placingDepth + bore * height) / placingSlope;
-        step =
-            SWASH_STEP * forming * (1.0 - smoothstep(0.7, 1.0, rise)) *
-            smoothstep(0.0, SWASH_STEP_FRONT, behindDistance) *
-            exp(-max(behindDistance, 0.0) / spread);
-        boreFoam =
-            appearing *
-            smoothstep(-SWASH_FOAM_FRONT, 0.0, behindDistance) *
-            exp(-max(behindDistance, 0.0) / (spread * mix(SWASH_FOAM_THIN, 1.0, forming)));
-        level = max(level, bore);
-    }
-    return vec4(level * shallows + step, slideFoam, boreFoam, behindDistance);
+    // find the mip level that the sampler resolves the ripples at, up to its anisotropy, then fade by it
+    float footprintX = length(dFdx(rippleTexCoords) * rippleTexSize);
+    float footprintY = length(dFdy(rippleTexCoords) * rippleTexSize);
+    float footprintMin = min(footprintX, footprintY);
+    float footprintMax = max(footprintX, footprintY);
+    float lod = log2(max(max(footprintMin, footprintMax / RIPPLE_ANISOTROPY_MAX), 1.0e-6));
+    return 1.0 - smoothstep(RIPPLE_FADE_LOD_START, RIPPLE_FADE_LOD_END, lod);
 }
 
 void main()
@@ -1074,11 +1244,22 @@ void main()
     vec2 rippleTexCoords1 = mat2(RIPPLE_TURN_COS, RIPPLE_TURN_SIN, -RIPPLE_TURN_SIN, RIPPLE_TURN_COS) * waveCoords;
     rippleTexCoords1 = rippleTexCoords1 / RIPPLE_SIZE_1 + vec2(RIPPLE_SCROLLS_1 * wavePhase, 0.0);
 
+    // compute how visible each layer of ripples is, fading it flat as its tile shrinks to a few pixels on screen so
+    // that it neither shows its tiling nor shimmers in moire, its lost slopes instead becoming roughness
+    vec2 rippleTexSize = vec2(textureSize(sampler2D(normalTexture, materialRepeatSampler), 0));
+    float rippleVisibility0 = computeRippleVisibility(rippleTexCoords0, rippleTexSize);
+    float rippleVisibility1 = computeRippleVisibility(rippleTexCoords1, rippleTexSize);
+
     // compute n, t, b in world space, blending the ripples, which grow stronger with choppiness
     vec3 ripple0 = decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), rippleTexCoords0).xy);
     vec3 ripple1 = decodeNormal(texture(sampler2D(normalTexture, materialRepeatSampler), rippleTexCoords1).xy);
     float rippleStrength = mix(RIPPLE_STRENGTH_CALM, RIPPLE_STRENGTH_CHOPPY, waveChoppiness);
-    vec3 ripple = normalize(vec3((ripple0.xy + ripple1.xy) * rippleStrength, ripple0.z * ripple1.z));
+    vec3 ripple =
+        normalize(vec3(
+            (ripple0.xy * rippleVisibility0 + ripple1.xy * rippleVisibility1) * rippleStrength,
+            mix(1.0, ripple0.z, rippleVisibility0) * mix(1.0, ripple1.z, rippleVisibility1)));
+    float rippleVariance =
+        RIPPLE_SLOPE_VARIANCE * rippleStrength * rippleStrength * (2.0 - rippleVisibility0 - rippleVisibility1);
     vec3 n = normalize(toWorld * ripple);
     vec3 t = normalize(tangent - n * dot(tangent, n));
     vec3 b = normalize(cross(n, t));
@@ -1093,30 +1274,15 @@ void main()
     float sceneBeneath = sceneDepth == 0.0 ? SCENE_DISTANCE_MAX : position.y - scenePosition.y;
 
     // compute how much foam covers the water - a thin edge wherever the water is shallowest as rendered, which follows
-    // the water's edge exactly as it washes up the beach and slides back, the foam that each wash brings to shore, and
-    // crests that come near to folding over
-    vec2 shore = sampleShore(position.xz, shoreBounds);
-    float shoreDepth = shore.r;
-    float shoreDistance = shore.g;
-    float foamDepth = FOAM_DEPTH + waveHeight * FOAM_DEPTH_PER_HEIGHT;
-    float foamEdge = 1.0 - smoothstep(0.0, foamDepth, sceneBeneath);
-
-    // compute the foam that each wash brings to shore, finding the seabed's slope from the shore map's depths
-    // about this point to measure how far behind each bore's front it is
-    float shoreSlope =
-        length(vec2(
-            sampleShore(position.xz + vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds).r -
-            sampleShore(position.xz - vec2(SHORE_SLOPE_SPAN, 0.0), shoreBounds).r,
-            sampleShore(position.xz + vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds).r -
-            sampleShore(position.xz - vec2(0.0, SHORE_SLOPE_SPAN), shoreBounds).r)) /
-        (2.0 * SHORE_SLOPE_SPAN);
-    float swashProgress = computeSwashProgress(position.xz, wavePhase);
-    vec4 swash = computeSwash(shoreDistance, shoreDepth, shoreSlope, swashProgress, waveHeight);
-    float foamWash = clamp(max(swash.y, swash.z), 0.0, 1.0) * FOAM_WASH_STRENGTH;
-
-    // combine foam from shore with foam on crests
+    // the water's edge exactly, foam on waves breaking as the depth cuts them down that trails behind their crests, and
+    // crests that come near to folding over. What's behind the water must be close for it to be the edge since what's
+    // seen up through a crest is above the water however deep it is.
+    vec2 shore = sampleShore(sharedImage0Texture, materialClampToEdge, position.xz, waterSettings[1]);
+    float foamEdge = 1.0 - smoothstep(0.0, FOAM_DEPTH, sceneBeneath);
+    foamEdge *= 1.0 - smoothstep(FOAM_EDGE_DISTANCE * 0.5, FOAM_EDGE_DISTANCE, sceneDistance);
+    float foamBore = smoothstep(0.0, 0.5, breaking) * computeBoreFoam(shore.y, shoreWave, FOAM_BORE_TRAIL);
     float foamCrest = smoothstep(FOAM_CREST_START, 1.0, crest);
-    float foamCoverage = max(max(foamEdge, foamWash), foamCrest);
+    float foamCoverage = max(max(foamEdge, foamBore), foamCrest);
 
     // break foam up into lace with noise that drifts with the waves, thinning it out with distance
     vec2 foamCoords = waveCoords / FOAM_NOISE_SIZE + vec2(FOAM_NOISE_PERIOD * wavePhase, 0.0);
@@ -1133,7 +1299,9 @@ void main()
     float variance = SAA_VARIANCE * (dot(du, du) + dot(dv, dv));
     float roughnessKernal = min(2.0 * variance, SAA_THRESHOLD);
     float roughnessPerceptual = roughness * roughness;
-    float roughnessPerceptualSquared = clamp(roughnessPerceptual * roughnessPerceptual + roughnessKernal, 0.0, 1.0);
+    float roughnessRipples = 2.0 * rippleVariance;
+    float roughnessPerceptualSquared =
+        clamp(roughnessPerceptual * roughnessPerceptual + roughnessKernal + roughnessRipples, 0.0, 1.0);
     roughness = sqrt(sqrt(roughnessPerceptualSquared));
 
     // compute remaining material properties
@@ -1147,6 +1315,7 @@ void main()
 
     // accumulate light and fog
     vec3 v = normalize(eye.center - position.xyz);
+    vec3 nUp = gl_FrontFacing ? n : -n; // the surface's normal facing the sky, by which it gathers light from above
     float nDotV = saturate(dot(n, v));
     float f0Root = (1.0 - refractiveIndex) / (1.0 + refractiveIndex);
     vec3 f0 = vec3(f0Root * f0Root); // reflectance when facing the surface, following from its refractive index
@@ -1274,11 +1443,53 @@ void main()
         }
     }
 
-    // determine light map indices, including their validity
-    int lm1 = lighting3.lightMapsCount > 0 && !ignoreLightMaps ? 0 : -1;
-    int lm2 = lighting3.lightMapsCount > 1 && !ignoreLightMaps ? 1 : -1;
-    if (lm2 != -1 && !inBounds(position.xyz, lightMaps[lm2].min, lightMaps[lm2].size)) lm2 = -1;
-    if (lm1 != -1 && !inBounds(position.xyz, lightMaps[lm1].min, lightMaps[lm1].size)) lm1 = lm2;
+    // compute nearest light map indices among those containing the fragment, as deferred light mapping does
+    int lm1 = -1;
+    int lm2 = -1;
+    float lm1DistanceSquared = FLOAT_MAX;
+    float lm2DistanceSquared = FLOAT_MAX;
+    if (!ignoreLightMaps)
+    {
+        for (int i = 0; i < lighting3.lightMapsCount; ++i)
+        {
+            LightMapStruct lightMap = lightMaps[i];
+            if (inBounds(position.xyz, lightMap.min, lightMap.size))
+            {
+                vec3 delta = lightMap.origin - position.xyz;
+                float distanceSquared = dot(delta, delta);
+                if (distanceSquared < lm1DistanceSquared)
+                {
+                    lm2 = lm1;
+                    lm1 = i;
+                    lm2DistanceSquared = lm1DistanceSquared;
+                    lm1DistanceSquared = distanceSquared;
+                }
+                else if (distanceSquared < lm2DistanceSquared)
+                {
+                    lm2 = i;
+                    lm2DistanceSquared = distanceSquared;
+                }
+            }
+        }
+    }
+
+    // use only the inner light map when one contains the other
+    if (lm1 != -1 && lm2 != -1)
+    {
+        vec3 min1 = lightMaps[lm1].min;
+        vec3 size1 = lightMaps[lm1].size;
+        vec3 min2 = lightMaps[lm2].min;
+        vec3 size2 = lightMaps[lm2].size;
+        if (contains(min1, size1, min2, size2))
+        {
+            lm2 = -1;
+        }
+        else if (contains(min2, size2, min1, size1))
+        {
+            lm1 = lm2;
+            lm2 = -1;
+        }
+    }
 
     // compute light mapping terms
     vec3 ambientColor = vec3(0.0);
@@ -1289,7 +1500,7 @@ void main()
     {
         ambientColor = lighting.lightAmbientColor;
         ambientBrightness = lighting.lightAmbientBrightness;
-        irradiance = computeIrradiance(irradianceMap, n);
+        irradiance = computeIrradiance(irradianceMap, nUp);
         vec3 r = reflect(-v, n);
         environmentFilter = textureLod(samplerCube(environmentFilterMap, filteredSampler), r, roughness * REFLECTION_LOD_MAX).rgb;
     }
@@ -1311,8 +1522,8 @@ void main()
         ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), ratio));
 
         // compute blended irradiance
-        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], n);
-        vec3 irradiance2 = computeIrradiance(irradianceMap, n);
+        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], nUp);
+        vec3 irradiance2 = computeIrradiance(irradianceMap, nUp);
         irradiance = mix(irradiance1, irradiance2, ratio);
 
         // compute blended environment filter
@@ -1338,8 +1549,8 @@ void main()
         ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), ratio));
 
         // compute blended irradiance
-        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], n);
-        vec3 irradiance2 = computeIrradiance(irradianceMaps[lm2], n);
+        vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], nUp);
+        vec3 irradiance2 = computeIrradiance(irradianceMaps[lm2], nUp);
         irradiance = mix(irradiance1, irradiance2, ratio);
 
         // compute blended environment filter
@@ -1356,10 +1567,13 @@ void main()
     vec3 ambientDiffuse = ambientColor * ambientBrightness * ambientBoost * ambientOcclusion;
     vec3 ambientSpecular = ambientDiffuse * ambientOcclusion;
 
-    // offset where the scene behind the water is sampled by the ripples' slope for a refracted look, except where that
-    // would show something in front of the water or where the water's too shallow to bend much
-    vec2 distortion = (mat3(eye.view) * (n - normal)).xy * (1.0 - refractiveIndex) * REFRACTION_DISTORTION;
-    distortion *= saturate(sceneDistance / REFRACTION_DISTORTION_DEPTH) / max(depthView, 1.0);
+    // offset where the scene behind the water is sampled by how far the ripples' slope shifts it by refraction, which
+    // grows with the distance through the water, as the eye projects it, except where that would show something in front
+    // of the water
+    float refractionDistance = min(sceneDistance, REFRACTION_DISTANCE_MAX);
+    vec2 refractionShift = (mat3(eye.view) * (normal - n)).xy * (1.0 - refractiveIndex) * refractionDistance;
+    vec2 refractionScale = vec2(eye.projection[0][0], eye.projection[1][1]) * 0.5; // from clip space to texture's
+    vec2 distortion = refractionShift * refractionScale / (depthView + refractionDistance);
     vec2 sceneTexCoordsDistorted = clamp(sceneTexCoords + distortion, vec2(0.0), vec2(1.0));
     float sceneDepthDistorted = texture(sampler2D(depthTexture, unfilteredSampler), sceneTexCoordsDistorted).r;
     if (sceneDepthDistorted == 0.0 || sceneDepthDistorted > depthView)
@@ -1371,24 +1585,58 @@ void main()
     }
     vec3 scene = texture(sampler2D(colorTexture, filteredSampler), sceneTexCoords).rgb;
 
-    // compute light that passes through the water, the scene behind it fading by absorption along the way into what
-    // scatters within it
-    vec3 transmittance = exp(-ABSORPTION * sceneDistance);
+    // compute the light scattered within the water
     vec3 scattered = lightAccumScattered + scattering * irradiance * ambientDiffuse;
-    vec3 transmitted = scene * transmittance + scattered * (1.0 - transmittance);
-
-    // compute diffuse term, foam covering the light that passes through the water
-    vec3 f = fresnelSchlickRoughness(nDotV, f0, roughness);
-    vec3 kD = 1.0 - f;
-    vec3 diffuseFoam = lightAccumDiffuse + kD * irradiance * foamAlbedo * ambientDiffuse;
-    vec3 diffuse = mix(kD * transmitted, diffuseFoam, foam);
-
-    // compute specular term
-    vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
-    vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
 
     // compute color composition
-    vec3 color = diffuse + lightAccumSpecular * specularScalar + specular + fogAccum;
+    vec3 color;
+    if (gl_FrontFacing)
+    {
+        // compute light that passes through the water, the scene behind it fading by absorption along the way into
+        // what scatters within it
+        vec3 transmittance = exp(-ABSORPTION * sceneDistance);
+        vec3 transmitted = scene * transmittance + scattered * (1.0 - transmittance);
+
+        // compute diffuse term, foam covering the light that passes through the water
+        vec3 f = fresnelSchlickRoughness(nDotV, f0, roughness);
+        vec3 kD = 1.0 - f;
+        vec3 diffuseFoam = lightAccumDiffuse + kD * irradiance * foamAlbedo * ambientDiffuse;
+        vec3 diffuse = mix(kD * transmitted, diffuseFoam, foam);
+
+        // compute specular term
+        vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
+        vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
+
+        // compose
+        color = diffuse + lightAccumSpecular * specularScalar + specular + fogAccum;
+    }
+    else
+    {
+        // seen from beneath, light from above passes through the surface within snell's window, beyond which the
+        // surface reflects all of the water back, the light scattered within the water standing in for that reflection
+        // since what lies beneath isn't known here
+        vec3 f = vec3(1.0);
+        vec3 above = vec3(0.0);
+        float sinTransmittedSquared = (1.0 - nDotV * nDotV) / (refractiveIndex * refractiveIndex);
+        if (sinTransmittedSquared < 1.0)
+        {
+            // compute reflectance from the angle at which light passes out of the water, and what lies above along
+            // it, the sky where nothing was rendered, as the environment map holds it rather than scaled by ambient
+            // light as reflections of it are
+            float cosTransmitted = sqrt(1.0 - sinTransmittedSquared);
+            f = fresnelSchlickRoughness(cosTransmitted, f0, roughness);
+            if (sceneDepth == 0.0)
+            {
+                vec3 refracted = refract(-v, n, 1.0 / refractiveIndex);
+                above = textureLod(samplerCube(environmentFilterMap, filteredSampler), refracted, roughness * REFLECTION_LOD_MAX).rgb;
+            }
+            else above = scene;
+        }
+
+        // compose, foam covering the surface
+        vec3 diffuseFoam = lightAccumDiffuse + irradiance * foamAlbedo * ambientDiffuse;
+        color = mix(above * (1.0 - f) + scattered * f, diffuseFoam, foam) + fogAccum;
+    }
 
     // compute and apply distance fog when enabled
     if (lighting.fogEnabled == 1)

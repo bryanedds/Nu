@@ -145,4 +145,4 @@ module Geometrics =
         spawnCenter + pos - posIncrement / 2f
 
     let carMotorSpeed acceleration =
-        single (sign acceleration) * Math.SmoothStep (0f, CarMotorSpeedMax, abs acceleration)
+        single (sign acceleration) * Math.SmoothStepF (0.0f, CarMotorSpeedMax, abs acceleration)

@@ -80,15 +80,15 @@ struct AtmosphereStruct
     float ozoneWidth;
     float aerialPerspectiveDistanceScalar;
     int cloudsEnabled;
+    float cloudAmbientBrightness;
+    float cloudGroundBounceBrightness;
     float cloudCoverage;
-    float cloudBottom;
-    float cloudTop;
+    float cloudDiffusion;
     float cloudDensity;
     float cloudScale;
+    float cloudBottom;
+    float cloudTop;
     vec3 cloudOffset;
-    float cloudAmbientBrightness;
-    float cloudDiffusionStrength;
-    float cloudGroundBounceBrightness;
     vec3 lightningPosition;
     vec3 lightningColor;
     float lightningBrightness;
@@ -358,7 +358,7 @@ void computeClouds(
         // add the light diffusing through thick cloud by many scatterings, which Beer's law alone would extinguish,
         // after the diffusion approximation's transmission through a slab of forward scattering particles
         float diffused = (1.0 - exp(-0.5 * opticalDepth)) / (4.0 * PI * (1.0 + 0.1125 * opticalDepth));
-        scattered += diffused * atmosphere.cloudDiffusionStrength;
+        scattered += diffused * atmosphere.cloudDiffusion;
         float powder = 1.0 - exp(-extinction * 0.1);
         scattered *= mix(1.0, powder, 0.5 * (1.0 - max(lightCos, 0.0)));
 

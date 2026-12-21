@@ -776,6 +776,60 @@ module WorldImGui =
             // otherwise combo box editing
             else (promoted, edited, value)
 
+        /// Edit the reference of an additive animation layer via ImGui.
+        static member private imGuiEditAdditiveReference (reference : AdditiveReference) (context : EditContext) world =
+            ImGui.Indent ()
+            let (_, referenceCaseNameEdited, referenceCaseName) = World.imGuiSelectCase "Reference" (typeof<AdditiveReference>) reference context
+            let reference =
+                if referenceCaseNameEdited then
+                    match referenceCaseName with
+                    | nameof ReferenceTime -> ReferenceTime GameTime.zero
+                    | nameof ReferenceAnimation -> ReferenceAnimation Animation.defaultAnimation
+                    | _ -> failwithumf ()
+                else reference
+            let (referenceEdited, reference) =
+                match reference with
+                | ReferenceTime clipTime ->
+                    let (_, clipTimeEdited, clipTime) = World.imGuiEditProperty "ClipTime" (typeof<GameTime>) clipTime context world
+                    (referenceCaseNameEdited || clipTimeEdited, ReferenceTime (clipTime :?> GameTime))
+                | ReferenceAnimation referenceAnimation ->
+                    let (_, animationEdited, referenceAnimation) = World.imGuiEditProperty "Animation" (typeof<Animation>) referenceAnimation context world
+                    (referenceCaseNameEdited || animationEdited, ReferenceAnimation (referenceAnimation :?> Animation))
+            ImGui.Unindent ()
+            (referenceEdited, reference)
+
+        /// Edit the name of an animation's clip via ImGui, selecting it from the selected entity's animated model when
+        /// there is one.
+        static member private imGuiEditClipName (clipName : string) (context : EditContext) world =
+            let clipNamesOpt =
+                match Seq.tryExactlyOne context.SelectedEntities with
+                | Some selectedEntity ->
+                    match selectedEntity.TryGetProperty "AnimatedModel" world with // HACK: can only get related asset tag from selected entity's top-level.
+                    | Some property when (property.PropertyValue :? AnimatedModel AssetTag) ->
+                        let animatedModel = property.PropertyValue :?> AnimatedModel AssetTag
+                        match Metadata.tryGetAnimatedModelMetadata animatedModel with
+                        | ValueSome metadata when metadata.SceneOpt.IsSome ->
+                            Some (metadata.SceneOpt.Value.Animations |> Seq.rev |> Seq.map _.Name) // NOTE: for some reason, Assimp seems to store animations in reverse order.
+                        | ValueSome _ | ValueNone -> None
+                    | Some _ | None -> None
+                | None -> None
+            match clipNamesOpt with
+            | Some clipNames ->
+                let mutable clipName = clipName
+                let mutable clipNameEdited = false
+                if ImGui.BeginCombo (ImGui.LabelLeft "Name", clipName) then
+                    for clipName' in clipNames do
+                        if String.notEmpty clipName' && ImGui.Selectable (clipName', (clipName' = clipName)) then
+                            if clipName <> clipName' then
+                                clipName <- clipName'
+                                clipNameEdited <- true
+                    ImGui.EndCombo ()
+                if ImGui.IsItemFocused () then context.FocusProperty ()
+                (clipNameEdited, clipName)
+            | None ->
+                let (_, clipNameEdited, clipName) = World.imGuiEditProperty "Name" (typeof<string>) clipName context world
+                (clipNameEdited, clipName :?> string)
+
         /// Edit a value via ImGui, also automatically promoting user-defined types for code-reloading.
         static member imGuiEditProperty (name : string) (ty : Type) (value : obj) (context : EditContext) world : bool * bool * obj =
             match value with
@@ -974,12 +1028,20 @@ module WorldImGui =
                 let animation =
                     if caseNameEdited then
                         match caseName with
-                        | nameof Clip -> match Animation.tryFindClip tautology animation with ValueSome clip -> clip | ValueNone -> Animation.defaultAnimation
-                        | nameof Snapshot -> Snapshot (Map.empty, Map.empty)
+                        | nameof Clip ->
+                            match Animation.tryFindClip tautology animation with
+                            | ValueSome (Frame (clipName, _, playback)) -> Clip (clipName, GameTime.zero, None, 1.0f, playback)
+                            | ValueSome clip -> clip
+                            | ValueNone -> Animation.defaultAnimation
+                        | nameof Frame ->
+                            match Animation.tryFindClip tautology animation with
+                            | ValueSome (Clip (clipName, _, _, _, playback)) -> Frame (clipName, GameTime.zero, playback)
+                            | ValueSome clip -> clip
+                            | ValueNone -> Frame ("", GameTime.zero, Loop)
+                        | nameof Pose -> Pose (Map.empty, Map.empty)
                         | nameof Mix -> Mix [|(1.0f, animation)|]
                         | nameof Layer -> Layer (animation, Animation.defaultAnimation, None, None, OverrideBlend, 1.0f)
                         | nameof Mirror -> Mirror animation
-                        | nameof RootMotion -> RootMotion (true, true, animation)
                         | _ -> failwithumf ()
                     else animation
 
@@ -988,46 +1050,20 @@ module WorldImGui =
                 ImGui.PushID name
                 let (edited, animation) =
                     match animation with
-                    | Clip (startTime, lifeTimeOpt, rate, syncGroupOpt, clipName, playback) ->
+                    | Clip (clipName, startTime, lifeTimeOpt, rate, playback) ->
+                        let (nameEdited, clipName) = World.imGuiEditClipName clipName context world
                         let (_, startTimeEdited, startTime) = World.imGuiEditProperty "StartTime" (typeof<GameTime>) startTime context world
                         let (_, lifeTimeEdited, lifeTimeOpt) = World.imGuiEditProperty "LifeTimeOpt" (typeof<GameTime option>) lifeTimeOpt context world
                         let (_, rateEdited, rate) = World.imGuiEditProperty "Rate" (typeof<single>) rate context world
-                        let (_, syncGroupEdited, syncGroupOpt) = World.imGuiEditProperty "SyncGroupOpt" (typeof<string option>) syncGroupOpt context world
-                        let (nameEdited, clipName) =
-
-                            // select the clip name from the selected entity's animated model when there is one
-                            let clipNamesOpt =
-                                match Seq.tryExactlyOne context.SelectedEntities with
-                                | Some selectedEntity ->
-                                    match selectedEntity.TryGetProperty "AnimatedModel" world with // HACK: can only get related asset tag from selected entity's top-level.
-                                    | Some property when (property.PropertyValue :? AnimatedModel AssetTag) ->
-                                        let animatedModel = property.PropertyValue :?> AnimatedModel AssetTag
-                                        match Metadata.tryGetAnimatedModelMetadata animatedModel with
-                                        | ValueSome metadata when metadata.SceneOpt.IsSome ->
-                                            Some (metadata.SceneOpt.Value.Animations |> Seq.rev |> Seq.map _.Name) // NOTE: for some reason, Assimp seems to store animations in reverse order.
-                                        | ValueSome _ | ValueNone -> None
-                                    | Some _ | None -> None
-                                | None -> None
-                            match clipNamesOpt with
-                            | Some clipNames ->
-                                let mutable clipName = clipName
-                                let mutable clipNameEdited = false
-                                if ImGui.BeginCombo (ImGui.LabelLeft "Name", clipName) then
-                                    for clipName' in clipNames do
-                                        if String.notEmpty clipName' && ImGui.Selectable (clipName', (clipName' = clipName)) then
-                                            if clipName <> clipName' then
-                                                clipName <- clipName'
-                                                clipNameEdited <- true
-                                    ImGui.EndCombo ()
-                                if ImGui.IsItemFocused () then context.FocusProperty ()
-                                (clipNameEdited, clipName)
-                            | None ->
-                                let (_, clipNameEdited, clipName) = World.imGuiEditProperty "Name" (typeof<string>) clipName context world
-                                (clipNameEdited, clipName :?> string)
-
                         let (_, playbackEdited, playback) = World.imGuiEditProperty "Playback" (typeof<Playback>) playback context world
-                        let edited = caseNameEdited || startTimeEdited || lifeTimeEdited || rateEdited || syncGroupEdited || nameEdited || playbackEdited
-                        (edited, Clip (startTime :?> GameTime, lifeTimeOpt :?> GameTime option, rate :?> single, syncGroupOpt :?> string option, clipName, playback :?> Playback))
+                        let edited = caseNameEdited || nameEdited || startTimeEdited || lifeTimeEdited || rateEdited || playbackEdited
+                        (edited, Clip (clipName, startTime :?> GameTime, lifeTimeOpt :?> GameTime option, rate :?> single, playback :?> Playback))
+                    | Frame (clipName, frameTime, playback) ->
+                        let (nameEdited, clipName) = World.imGuiEditClipName clipName context world
+                        let (_, frameTimeEdited, frameTime) = World.imGuiEditProperty "FrameTime" (typeof<GameTime>) frameTime context world
+                        let (_, playbackEdited, playback) = World.imGuiEditProperty "Playback" (typeof<Playback>) playback context world
+                        let edited = caseNameEdited || nameEdited || frameTimeEdited || playbackEdited
+                        (edited, Frame (clipName, frameTime :?> GameTime, playback :?> Playback))
                     | Mix animations ->
                         ImGui.Text "Animations"
                         ImGui.SameLine ()
@@ -1055,51 +1091,26 @@ module WorldImGui =
                                 | nameof MeshAdditiveBlend -> MeshAdditiveBlend (ReferenceTime GameTime.zero)
                                 | _ -> failwithumf ()
                             else blend
-                        let editReference reference =
-                            ImGui.Indent ()
-                            let (_, referenceCaseNameEdited, referenceCaseName) = World.imGuiSelectCase "Reference" (typeof<AdditiveReference>) reference context
-                            let reference =
-                                if referenceCaseNameEdited then
-                                    match referenceCaseName with
-                                    | nameof ReferenceTime -> ReferenceTime GameTime.zero
-                                    | nameof ReferenceAnimation -> ReferenceAnimation Animation.defaultAnimation
-                                    | _ -> failwithumf ()
-                                else reference
-                            let (referenceEdited, reference) =
-                                match reference with
-                                | ReferenceTime clipTime ->
-                                    let (_, clipTimeEdited, clipTime) = World.imGuiEditProperty "ClipTime" (typeof<GameTime>) clipTime context world
-                                    (referenceCaseNameEdited || clipTimeEdited, ReferenceTime (clipTime :?> GameTime))
-                                | ReferenceAnimation referenceAnimation ->
-                                    let (_, animationEdited, referenceAnimation) = World.imGuiEditProperty "Animation" (typeof<Animation>) referenceAnimation context world
-                                    (referenceCaseNameEdited || animationEdited, ReferenceAnimation (referenceAnimation :?> Animation))
-                            ImGui.Unindent ()
-                            (referenceEdited, reference)
                         let (blendEdited, blend) =
                             match blend with
                             | OverrideBlend -> (blendCaseNameEdited, blend)
                             | AdditiveBlend reference ->
-                                let (referenceEdited, reference) = editReference reference
+                                let (referenceEdited, reference) = World.imGuiEditAdditiveReference reference context world
                                 (blendCaseNameEdited || referenceEdited, AdditiveBlend reference)
                             | MeshAdditiveBlend reference ->
-                                let (referenceEdited, reference) = editReference reference
+                                let (referenceEdited, reference) = World.imGuiEditAdditiveReference reference context world
                                 (blendCaseNameEdited || referenceEdited, MeshAdditiveBlend reference)
                         let (_, weightEdited, weight) = World.imGuiEditProperty "Weight" (typeof<single>) weight context world
                         let edited = caseNameEdited || baseEdited || layerEdited || morphTargetFilterEdited || boneFilterEdited || blendEdited || weightEdited
                         (edited, Layer (baseAnimation :?> Animation, layerAnimation :?> Animation, morphTargetFilterOpt :?> MorphTargetFilter option, boneFilterOpt :?> BoneFilter option, blend, weight :?> single))
-                    | Snapshot (nodeTransforms, morphTargetWeights) ->
+                    | Pose (nodeTransforms, morphTargetWeights) ->
                         let (_, nodeTransformsEdited, nodeTransforms) = World.imGuiEditProperty "NodeTransforms" (typeof<Map<string, Affine>>) nodeTransforms context world
                         let (_, morphTargetWeightsEdited, morphTargetWeights) = World.imGuiEditProperty "MorphTargetWeights" (typeof<Map<string, single>>) morphTargetWeights context world
                         let edited = caseNameEdited || nodeTransformsEdited || morphTargetWeightsEdited
-                        (edited, Snapshot (nodeTransforms :?> Map<string, Affine>, morphTargetWeights :?> Map<string, single>))
+                        (edited, Pose (nodeTransforms :?> Map<string, Affine>, morphTargetWeights :?> Map<string, single>))
                     | Mirror animation ->
                         let (_, edited, animation) = World.imGuiEditProperty "Animation" (typeof<Animation>) animation context world
                         (caseNameEdited || edited, Mirror (animation :?> Animation))
-                    | RootMotion (translational, rotational, animation) ->
-                        let (_, translationalEdited, translational) = World.imGuiEditProperty "Translational" (typeof<bool>) translational context world
-                        let (_, rotationalEdited, rotational) = World.imGuiEditProperty "Rotational" (typeof<bool>) rotational context world
-                        let (_, animationEdited, animation) = World.imGuiEditProperty "Animation" (typeof<Animation>) animation context world
-                        (caseNameEdited || translationalEdited || rotationalEdited || animationEdited, RootMotion (translational :?> bool, rotational :?> bool, animation :?> Animation))
                 ImGui.PopID ()
                 ImGui.Unindent ()
                 (false, edited, animation :> obj)
@@ -1590,7 +1601,7 @@ module WorldImGui =
                 let mutable cloudAltitudeTop = atmosphereProperties.CloudAltitudeTop
                 let mutable cloudAmbientBrightness = atmosphereProperties.CloudAmbientBrightness
                 let mutable cloudDensity = atmosphereProperties.CloudDensity
-                let mutable cloudDiffusionStrength = atmosphereProperties.CloudDiffusionStrength
+                let mutable cloudDiffusion = atmosphereProperties.CloudDiffusion
                 let mutable cloudGroundBounceBrightness = atmosphereProperties.CloudGroundBounceBrightness
                 let mutable cloudScale = atmosphereProperties.CloudScale
                 let mutable cloudsEnabled = atmosphereProperties.CloudsEnabled
@@ -1615,7 +1626,7 @@ module WorldImGui =
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Altitude Top", &cloudAltitudeTop, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ambient Brightness", &cloudAmbientBrightness, 0.0f, 4.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Density", &cloudDensity, 0.0f, 0.128f, "%.4f") || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Strength", &cloudDiffusionStrength, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion", &cloudDiffusion, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Ground Bounce Brightness", &cloudGroundBounceBrightness, 0.0f, 1.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Scale", &cloudScale, 100.0f, 100000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 atmosphereEdited <- ImGui.Checkbox (ImGui.LabelLeft "Clouds Enabled", &cloudsEnabled) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1642,7 +1653,7 @@ module WorldImGui =
                           CloudAltitudeTop = cloudAltitudeTop
                           CloudAmbientBrightness = cloudAmbientBrightness
                           CloudDensity = cloudDensity
-                          CloudDiffusionStrength = cloudDiffusionStrength
+                          CloudDiffusion = cloudDiffusion
                           CloudGroundBounceBrightness = cloudGroundBounceBrightness
                           CloudScale = cloudScale
                           CloudsEnabled = cloudsEnabled
@@ -1666,7 +1677,7 @@ module WorldImGui =
             | :? WeatherState as weatherState ->
                 let mutable weatherEdited = false
                 let mutable cloudCoverage = weatherState.CloudCoverage
-                let mutable cloudDiffusionStrength = weatherState.CloudDiffusionStrength
+                let mutable cloudDiffusion = weatherState.CloudDiffusion
                 let mutable cloudEvolution = weatherState.CloudEvolution
                 let mutable fogColor = let color = weatherState.FogColor in color.V4
                 let mutable fogDensity = weatherState.FogDensity
@@ -1678,6 +1689,7 @@ module WorldImGui =
                 let mutable fogVarianceScale = weatherState.FogVarianceScale
                 let mutable lightningFrequency = weatherState.LightningFrequency
                 let mutable rain = weatherState.Rain
+                let mutable shorePeriodSeconds = weatherState.ShorePeriod.SecondsF
                 let mutable skyBoxAmbientBrightness = weatherState.SkyBoxAmbientBrightness
                 let mutable skyBoxAmbientColor = let color = weatherState.SkyBoxAmbientColor in color.V4
                 let mutable skyBoxBrightness = weatherState.SkyBoxBrightness
@@ -1692,7 +1704,7 @@ module WorldImGui =
                 let mutable windVelocity = weatherState.WindVelocity
                 if ImGui.TreeNode name then
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Coverage", &cloudCoverage, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion Strength", &cloudDiffusionStrength, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Diffusion", &cloudDiffusion, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Cloud Evolution", &cloudEvolution, 0.0f, 4.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Fog Color", &fogColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if fogType <> LinearFog.Enumerate then
@@ -1707,6 +1719,7 @@ module WorldImGui =
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Variance Scale", &fogVarianceScale, 1.0f, 512.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Lightning Frequency", &lightningFrequency, 0.0f, 20.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Rain", &rain, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Shore Period", &shorePeriodSeconds, Constants.Water.ShorePeriodMin.SecondsF, 16.0f, "%.1f") || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Ambient Brightness", &skyBoxAmbientBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Sky Box Ambient Color", &skyBoxAmbientColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Brightness", &skyBoxBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1723,7 +1736,7 @@ module WorldImGui =
                 if weatherEdited then
                     let weatherState =
                         { CloudCoverage = cloudCoverage
-                          CloudDiffusionStrength = cloudDiffusionStrength
+                          CloudDiffusion = cloudDiffusion
                           CloudEvolution = cloudEvolution
                           FogColor = Color fogColor
                           FogDensity = fogDensity
@@ -1735,6 +1748,10 @@ module WorldImGui =
                           FogVarianceScale = fogVarianceScale
                           LightningFrequency = lightningFrequency
                           Rain = rain
+                          ShorePeriod =
+                            if shorePeriodSeconds <> weatherState.ShorePeriod.SecondsF
+                            then max (GameTime.ofSeconds (double shorePeriodSeconds)) Constants.Water.ShorePeriodMin
+                            else weatherState.ShorePeriod
                           SkyBoxAmbientBrightness = skyBoxAmbientBrightness
                           SkyBoxAmbientColor = Color skyBoxAmbientColor
                           SkyBoxBrightness = skyBoxBrightness
@@ -1922,8 +1939,6 @@ module WorldImGui =
                 let mutable ssrlRefinementsMax = lighting3dConfig.SsrlRefinementsMax
                 let mutable ssrlRayThickness = lighting3dConfig.SsrlRayThickness
                 let mutable ssrlTowardEyeCutoff = lighting3dConfig.SsrlTowardEyeCutoff
-                let mutable ssrlDepthCutoff = lighting3dConfig.SsrlDepthCutoff
-                let mutable ssrlDepthCutoffMargin = lighting3dConfig.SsrlDepthCutoffMargin
                 let mutable ssrlDistanceCutoff = lighting3dConfig.SsrlDistanceCutoff
                 let mutable ssrlDistanceCutoffMargin = lighting3dConfig.SsrlDistanceCutoffMargin
                 let mutable ssrlRoughnessCutoff = lighting3dConfig.SsrlRoughnessCutoff
@@ -2058,8 +2073,6 @@ module WorldImGui =
                     lighting3dEdited <- ImGui.SliderInt (ImGui.LabelLeft "Ssrl Refinements Max", &ssrlRefinementsMax, 0, 32) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Ray Thickness", &ssrlRayThickness, 0.0f, 0.1f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Toward Eye Cutoff", &ssrlTowardEyeCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Depth Cutoff", &ssrlDepthCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Depth Cutoff Margin", &ssrlDepthCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Distance Cutoff", &ssrlDistanceCutoff, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Distance Cutoff Margin", &ssrlDistanceCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Roughness Cutoff", &ssrlRoughnessCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2170,8 +2183,6 @@ module WorldImGui =
                           SsrlRefinementsMax = ssrlRefinementsMax
                           SsrlRayThickness = ssrlRayThickness
                           SsrlTowardEyeCutoff = ssrlTowardEyeCutoff
-                          SsrlDepthCutoff = ssrlDepthCutoff
-                          SsrlDepthCutoffMargin = ssrlDepthCutoffMargin
                           SsrlDistanceCutoff = ssrlDistanceCutoff
                           SsrlDistanceCutoffMargin = ssrlDistanceCutoffMargin
                           SsrlRoughnessCutoff = ssrlRoughnessCutoff

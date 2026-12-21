@@ -323,10 +323,10 @@ type BackgroundingResponseState =
     /// Presentation resources have been destroyed and restoration will commence when app is back in foreground.
     | PresentationTeardownComplete
 
-/// The GPU time a labeled region of a frame took, as measured by timestamp queries under RenderDebug.
-type [<Struct>] GpuTiming =
+/// The GPU time a render timing of a frame took, as measured by timestamp queries under RenderTiming.
+type [<Struct>] RenderTiming =
     { Name : string
-      Depth : int // how many regions the region is nested in
+      Depth : int // how many timings the timing is nested in
       Milliseconds : single }
 
 /// Vulkan operations.
@@ -403,14 +403,14 @@ module Hl =
     let mutable private ImageMemoryCountLock = obj ()
     let mutable private ImageMemoryCount = 0L
 
-    // whether VK_EXT_debug_utils is enabled, as it is under RenderDebug, so that objects and command regions are named
-    // for debugging and profiling tools
+    // whether VK_EXT_debug_utils is enabled, as it is under RenderDebug, so that objects are named and commands are
+    // debug labeled for debugging and profiling tools
     let mutable internal DebugUtilsEnabled_ = false
     let inline internal DebugUtilsEnabled<'a> = DebugUtilsEnabled_
 
-    // the gpu timings of the latest frame measured
-    let mutable private GpuTimingsLock = obj ()
-    let mutable private GpuTimings : GpuTiming array = [||]
+    // the render timings of the latest frame measured
+    let mutable private RenderTimingsLock = obj ()
+    let mutable private RenderTimings : RenderTiming array = [||]
 
     // draw counters, running for the frame being rendered and latched for the last frame rendered so that they can be
     // read from another thread without catching a frame partway through
@@ -524,13 +524,13 @@ module Hl =
             DrawCallCount <- inc DrawCallCount
             if drawScope then DrawScopeCount <- inc DrawScopeCount )
 
-    /// Set the gpu timings of the latest frame measured.
-    let internal setGpuTimings gpuTimings =
-        lock GpuTimingsLock (fun () -> GpuTimings <- gpuTimings)
+    /// Set the render timings of the latest frame measured.
+    let internal setRenderTimings renderTimings =
+        lock RenderTimingsLock (fun () -> RenderTimings <- renderTimings)
 
-    /// Get the gpu timings of the latest frame measured, which are measured only under RenderDebug.
-    let getGpuTimings () =
-        lock GpuTimingsLock (fun () -> GpuTimings)
+    /// Get the render timings of the latest frame measured, which are measured only under RenderTiming.
+    let getRenderTimings () =
+        lock RenderTimingsLock (fun () -> RenderTimings)
 
     /// Reset the running counts of draw events, latching them as the counts of the last frame rendered.
     let resetDrawCounters () =
@@ -948,38 +948,38 @@ module Hl =
         if DebugUtilsEnabled_ then
             InstanceApi.vkSetDebugUtilsObjectNameEXT (DeviceApi.Device, objectType, handle, name) |> check
 
-    /// Make a debug utils label for a command buffer or queue region.
-    let private makeLabel (name : StringWrap) =
+    /// Make a debug label for a command buffer or queue.
+    let private makeDebugLabel (name : StringWrap) =
         let mutable label = VkDebugUtilsLabelEXT ()
         label.sType <- VkStructureType.DebugUtilsLabelEXT
         label.pLabelName <- name.Pointer
         label
 
-    /// Begin a labeled region of a command buffer when debug utils are enabled. Every begun region must be ended in the
-    /// same command buffer.
-    let beginLabel (name : string) commandBuffer =
+    /// Begin a debug label of a command buffer when debug utils are enabled. Every debug label begun must be ended in
+    /// the same command buffer.
+    let beginDebugLabel (name : string) commandBuffer =
         if DebugUtilsEnabled_ then
             use nameWrap = new StringWrap (name)
-            let mutable label = makeLabel nameWrap
+            let mutable label = makeDebugLabel nameWrap
             InstanceApi.vkCmdBeginDebugUtilsLabelEXT (commandBuffer, &&label)
 
-    /// End the innermost labeled region of a command buffer when debug utils are enabled.
-    let endLabel commandBuffer =
+    /// End the innermost debug label of a command buffer when debug utils are enabled.
+    let endDebugLabel commandBuffer =
         if DebugUtilsEnabled_ then
             InstanceApi.vkCmdEndDebugUtilsLabelEXT commandBuffer
 
-    /// Mark a single point of a command buffer when debug utils are enabled.
-    let insertLabel (name : string) commandBuffer =
+    /// Debug label a single point of a command buffer when debug utils are enabled.
+    let insertDebugLabel (name : string) commandBuffer =
         if DebugUtilsEnabled_ then
             use nameWrap = new StringWrap (name)
-            let mutable label = makeLabel nameWrap
+            let mutable label = makeDebugLabel nameWrap
             InstanceApi.vkCmdInsertDebugUtilsLabelEXT (commandBuffer, &&label)
 
-    /// Mark a single point of a queue's work, such as a submission, when debug utils are enabled.
-    let insertQueueLabel (name : string) queue =
+    /// Debug label a single point of a queue's work, such as a submission, when debug utils are enabled.
+    let insertQueueDebugLabel (name : string) queue =
         if DebugUtilsEnabled_ then
             use nameWrap = new StringWrap (name)
-            let mutable label = makeLabel nameWrap
+            let mutable label = makeDebugLabel nameWrap
             InstanceApi.vkQueueInsertDebugUtilsLabelEXT (queue, &&label)
 
     /// Try to compile GLSL file to SPIR-V code, with debug info for debugging tools under engine or render debugging.

@@ -187,19 +187,17 @@ type Lighting3dStruct =
     [<FieldOffset(188)>] val mutable ssrlRefinementsMax : int
     [<FieldOffset(192)>] val mutable ssrlRayThickness : single
     [<FieldOffset(196)>] val mutable ssrlTowardEyeCutoff : single
-    [<FieldOffset(200)>] val mutable ssrlDepthCutoff : single
-    [<FieldOffset(204)>] val mutable ssrlDepthCutoffMargin : single
-    [<FieldOffset(208)>] val mutable ssrlDistanceCutoff : single
-    [<FieldOffset(212)>] val mutable ssrlDistanceCutoffMargin : single
-    [<FieldOffset(216)>] val mutable ssrlRoughnessCutoff : single
-    [<FieldOffset(220)>] val mutable ssrlRoughnessCutoffMargin : single
-    [<FieldOffset(224)>] val mutable ssrlSlopeCutoff : single
-    [<FieldOffset(228)>] val mutable ssrlSlopeCutoffMargin : single
-    [<FieldOffset(232)>] val mutable ssrlEdgeHorizontalMargin : single
-    [<FieldOffset(236)>] val mutable ssrlEdgeVerticalMargin : single
-    [<FieldOffset(240)>] val mutable shadowNear : single
-    [<FieldOffset(244)>] val mutable shadowCascadeSplitLambda : single
-    [<FieldOffset(256)>] val mutable lightShadowExponents : Vector4
+    [<FieldOffset(200)>] val mutable ssrlDistanceCutoff : single
+    [<FieldOffset(204)>] val mutable ssrlDistanceCutoffMargin : single
+    [<FieldOffset(208)>] val mutable ssrlRoughnessCutoff : single
+    [<FieldOffset(212)>] val mutable ssrlRoughnessCutoffMargin : single
+    [<FieldOffset(216)>] val mutable ssrlSlopeCutoff : single
+    [<FieldOffset(220)>] val mutable ssrlSlopeCutoffMargin : single
+    [<FieldOffset(224)>] val mutable ssrlEdgeHorizontalMargin : single
+    [<FieldOffset(228)>] val mutable ssrlEdgeVerticalMargin : single
+    [<FieldOffset(232)>] val mutable shadowNear : single
+    [<FieldOffset(236)>] val mutable shadowCascadeSplitLambda : single
+    [<FieldOffset(240)>] val mutable lightShadowExponents : Vector4
 
 /// The fog obstruction's uniform values, laid out as the deferred composition shader's FogObstructionStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
@@ -336,21 +334,32 @@ type AtmosphereStruct =
     [<FieldOffset(224)>] val mutable ozoneWidth : single
     [<FieldOffset(228)>] val mutable aerialPerspectiveDistanceScalar : single
     [<FieldOffset(232)>] val mutable cloudsEnabled : int
-    [<FieldOffset(236)>] val mutable cloudCoverage : single
-    [<FieldOffset(240)>] val mutable cloudBottom : single
-    [<FieldOffset(244)>] val mutable cloudTop : single
-    [<FieldOffset(248)>] val mutable cloudDensity : single
-    [<FieldOffset(252)>] val mutable cloudScale : single
-    [<FieldOffset(256)>] val mutable cloudOffset : Vector3
-    [<FieldOffset(268)>] val mutable cloudAmbientBrightness : single
-    [<FieldOffset(272)>] val mutable cloudDiffusionStrength : single
-    [<FieldOffset(276)>] val mutable cloudGroundBounceBrightness : single
+    [<FieldOffset(236)>] val mutable cloudAmbientBrightness : single
+    [<FieldOffset(240)>] val mutable cloudGroundBounceBrightness : single
+    [<FieldOffset(244)>] val mutable cloudCoverage : single
+    [<FieldOffset(248)>] val mutable cloudDiffusion : single
+    [<FieldOffset(252)>] val mutable cloudDensity : single
+    [<FieldOffset(256)>] val mutable cloudScale : single
+    [<FieldOffset(260)>] val mutable cloudBottom : single
+    [<FieldOffset(264)>] val mutable cloudTop : single
+    [<FieldOffset(272)>] val mutable cloudOffset : Vector3
     [<FieldOffset(288)>] val mutable lightningPosition : Vector3
     [<FieldOffset(304)>] val mutable lightningColor : Vector3
     [<FieldOffset(316)>] val mutable lightningBrightness : single
     [<FieldOffset(320)>] val mutable fogColor : Vector4
     [<FieldOffset(336)>] val mutable fogParams : Vector4
     [<FieldOffset(352)>] val mutable fogHeight : Vector4
+
+[<Struct; StructLayout (LayoutKind.Explicit, Size = 96)>]
+type UnderwaterStruct =
+    [<FieldOffset(0)>] val mutable scattering : Vector3 // the color that light scattered within the water takes on
+    [<FieldOffset(12)>] val mutable waterLevel : single
+    [<FieldOffset(16)>] val mutable ambientColor : Vector3
+    [<FieldOffset(28)>] val mutable ambientBrightness : single
+    [<FieldOffset(32)>] val mutable lightDownward : Vector3 // light from global lights, weighted by how directly it heads down
+    [<FieldOffset(48)>] val mutable waveSettings : Vector4 // wave angle, height, choppiness, and phase
+    [<FieldOffset(64)>] val mutable shoreWave : Vector4 // the shore wave's change of period, its periods, and its phase
+    [<FieldOffset(80)>] val mutable shoreBounds : Vector4
 
 /// A set of physically-based attachments for 3d rendering.
 type PhysicallyBasedAttachments3d =
@@ -994,6 +1003,13 @@ type PhysicallyBasedDeferredAtmospherePipeline =
       AtmosphereUniform : VulkanBuffer
       Pipeline : Pipeline }
 
+/// Describes the underwater pass of a deferred physically-based pipeline that's loaded into GPU, drawing the water the
+/// eye is beneath over the scene.
+type PhysicallyBasedDeferredUnderwaterPipeline =
+    { Eye3dUniform : VulkanBuffer
+      UnderwaterUniform : VulkanBuffer
+      Pipeline : Pipeline }
+
 /// Describes a box filter pipeline that's loaded into GPU.
 type FilterBoxPipeline =
     { Pipeline : Pipeline }
@@ -1142,6 +1158,7 @@ type PhysicallyBasedPipelines =
       DeferredColoringPipeline : PhysicallyBasedDeferredColoringPipeline
       DeferredCompositionPipeline : PhysicallyBasedDeferredCompositionPipeline
       DeferredAtmospherePipeline : PhysicallyBasedDeferredAtmospherePipeline
+      DeferredUnderwaterPipeline : PhysicallyBasedDeferredUnderwaterPipeline
       ForwardStaticPipeline : PhysicallyBasedPipeline
       ForwardAnimatedPipeline : PhysicallyBasedPipeline
       ForwardWaterPipeline : PhysicallyBasedPipeline
@@ -6955,8 +6972,6 @@ module PhysicallyBased =
         (ssrlRefinementsMax : int)
         (ssrlRayThickness : single)
         (ssrlTowardEyeCutoff : single)
-        (ssrlDepthCutoff : single)
-        (ssrlDepthCutoffMargin : single)
         (ssrlDistanceCutoff : single)
         (ssrlDistanceCutoffMargin : single)
         (ssrlRoughnessCutoff : single)
@@ -7008,8 +7023,6 @@ module PhysicallyBased =
                 lighting.ssrlRefinementsMax <- ssrlRefinementsMax
                 lighting.ssrlRayThickness <- ssrlRayThickness
                 lighting.ssrlTowardEyeCutoff <- ssrlTowardEyeCutoff
-                lighting.ssrlDepthCutoff <- ssrlDepthCutoff
-                lighting.ssrlDepthCutoffMargin <- ssrlDepthCutoffMargin
                 lighting.ssrlDistanceCutoff <- ssrlDistanceCutoff
                 lighting.ssrlDistanceCutoffMargin <- ssrlDistanceCutoffMargin
                 lighting.ssrlRoughnessCutoff <- ssrlRoughnessCutoff
@@ -7704,6 +7717,158 @@ module PhysicallyBased =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
+    /// Create a PhysicallyBasedDeferredUnderwaterPipeline.
+    let createPhysicallyBasedDeferredUnderwaterPipeline colorAttachmentFormat context =
+
+        // create uniform buffers
+        let eyeUniform = VulkanBuffer.create "Physically Based Deferred Underwater Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let underwaterUniform = VulkanBuffer.create "Physically Based Deferred Underwater Uniform" Uniform sizeof<UnderwaterStruct> context
+
+        // create pipeline
+        let pipeline =
+            Pipeline.create
+                Constants.Paths.PhysicallyBasedDeferredUnderwaterShaderFilePath
+                [|VulkanUnblended|] [|CullNone|] StaticVertices
+                [|Pipeline.descriptorSet<int>
+                    [|Pipeline.descriptor 0 UniformBuffer VertexAndFragmentStage 1 // eye
+                      Pipeline.descriptor 1 UniformBuffer VertexAndFragmentStage 1 // underwater
+                      Pipeline.descriptor 2 SampledImage FragmentStage 1 // depthTexture
+                      Pipeline.descriptor 3 SampledImage FragmentStage 1 // compositionTexture
+                      Pipeline.descriptor 4 SampledImage FragmentStage 1 // irradianceMap
+                      Pipeline.descriptor 5 SampledImage VertexStage 1|] // shoreTexture
+                  Pipeline.descriptorSet<Unit>
+                    [|Pipeline.descriptor 0 Sampler FragmentStage 1 // unfilteredSampler
+                      Pipeline.descriptor 1 Sampler VertexStage 1|]|] // filteredSampler
+                [||] [|colorAttachmentFormat|] None
+                [|eyeUniform; underwaterUniform|]
+
+        // make PhysicallyBasedDeferredUnderwaterPipeline
+        let physicallyBasedDeferredUnderwaterPipeline =
+            { PhysicallyBasedDeferredUnderwaterPipeline.Eye3dUniform = eyeUniform
+              UnderwaterUniform = underwaterUniform
+              Pipeline = pipeline }
+
+        // fin
+        physicallyBasedDeferredUnderwaterPipeline
+
+    /// Destroy PhysicallyBasedDeferredUnderwaterPipeline.
+    let destroyPhysicallyBasedDeferredUnderwaterPipeline (pipeline : PhysicallyBasedDeferredUnderwaterPipeline) context =
+        Pipeline.destroy pipeline.Pipeline context
+
+    /// Draw the deferred underwater pass of a physically-based surface, drawing the water the eye is beneath over the
+    /// scene into the color attachment.
+    let drawPhysicallyBasedDeferredUnderwaterSurface
+        (eyeCenter : Vector3)
+        (view : Matrix4x4)
+        (projectionUnflipped : Matrix4x4)
+        (scattering : Color)
+        (waterLevel : single)
+        (ambientColor : Color)
+        (ambientBrightness : single)
+        (lightDownward : Vector3)
+        (waveAngle : single)
+        (waveHeight : single)
+        (waveChoppiness : single)
+        (wavePhase : single)
+        (shoreChangeTime : GameTime)
+        (shorePeriodSource : GameTime)
+        (shorePeriod : GameTime)
+        (shorePhase : single)
+        (shoreBounds : Box2)
+        (depthTexture : Texture)
+        (compositionTexture : Texture)
+        (irradianceMap : Texture)
+        (shoreTexture : Texture)
+        (unfilteredSampler : Sampler)
+        (filteredSampler : Sampler)
+        (colorAttachment : Texture)
+        (resolution : Vector2i)
+        (geometry : PhysicallyBasedGeometry)
+        (pipeline : PhysicallyBasedDeferredUnderwaterPipeline)
+        (context : VulkanContext) =
+
+        // compute vulkan-appropriate matrices
+        let viewInverse = view.Inverted
+        let projection = projectionUnflipped.Flipped
+        let projectionInverse = projection.Inverted
+        let viewProjection = view * projection
+
+        // only draw when required vkPipeline exists
+        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        | Some vkPipeline ->
+
+            // specify uniforms
+            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+
+                // specify eye
+                let eye = Eye3dStruct (center = eyeCenter, view = view, viewInverse = viewInverse, projection = projection, projectionInverse = projectionInverse, viewProjection = viewProjection)
+                VulkanBuffer.uploadValue eye pipeline.Eye3dUniform context
+                Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
+
+                // specify underwater
+                let underwater =
+                    UnderwaterStruct
+                        (scattering = scattering.V3,
+                         waterLevel = waterLevel,
+                         ambientColor = ambientColor.V3,
+                         ambientBrightness = ambientBrightness,
+                         lightDownward = lightDownward,
+                         waveSettings = v4 waveAngle waveHeight waveChoppiness wavePhase,
+                         shoreBounds = v4 shoreBounds.Min.X shoreBounds.Min.Y shoreBounds.Size.X shoreBounds.Size.Y,
+                         shoreWave = v4 shoreChangeTime.SecondsF shorePeriodSource.SecondsF shorePeriod.SecondsF shorePhase)
+                VulkanBuffer.uploadValue underwater pipeline.UnderwaterUniform context
+                Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.UnderwaterUniform vkSet
+
+                // specify textures
+                Pipeline.writeDescriptorSampledTexture 2 0 depthTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 3 0 compositionTexture vkSet
+                Pipeline.writeDescriptorSampledTexture 4 0 irradianceMap vkSet
+                Pipeline.writeDescriptorSampledTexture 5 0 shoreTexture vkSet
+
+            // specify samplers
+            let mutable samplersDescriptorSet = Pipeline.specifyDescriptorSet 1 Unit pipeline.Pipeline $ fun vkSet ->
+                Pipeline.writeDescriptorSampler 0 0 unfilteredSampler vkSet
+                Pipeline.writeDescriptorSampler 1 0 filteredSampler vkSet
+
+            // set up render
+            let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
+            let mutable vkViewport = Hl.makeViewport false renderArea
+            Hl.withRenderingInfo [|colorAttachment.ImageView|] None renderArea (ClearAttachments Constants.Render.ViewportClearColor) true $ fun renderingInfo ->
+                let mutable renderingInfo = renderingInfo
+                DeviceApi.vkCmdBeginRendering (context.RenderCommandBuffer, &&renderingInfo)
+            DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
+            DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
+
+            // set up pipeline
+            DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+
+            // bind vertex and index buffers
+            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
+            let vertexOffsets = [|0UL; 0UL|]
+            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
+            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
+            // bind descriptor sets
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&samplersDescriptorSet, 0u, nullPtr)
+
+            // draw
+            DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, 1u, 0u, 0, 0u)
+
+            // tear down render
+            DeviceApi.vkCmdEndRendering context.RenderCommandBuffer
+
+            // report drawing
+            Hl.reportDrawCall 1 true
+
+            // advance pipeline
+            Pipeline.advance pipeline.Pipeline
+
+        // abort
+        | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
+
     /// Begin the process of drawing physically-based forward surfaces.
     let beginPhysicallyBasedForwardSurfaces
         (eyeCenter : Vector3)
@@ -7855,6 +8020,7 @@ module PhysicallyBased =
         (lightMapSizes : Vector3 array)
         (lightMapAmbientColors : Color array)
         (lightMapAmbientBrightnesses : single array)
+        (lightMapsMax : int)
         (lightMapsCount : int)
         (lightMapSingletonBlendMargin : single)
         (lightOrigins : Vector3 array)
@@ -7871,6 +8037,7 @@ module PhysicallyBased =
         (lightConeOuters : single array)
         (lightDesireFogs : int array)
         (lightShadowIndices : int array)
+        (lightsMax : int)
         (lightsCount : int)
         (shadowMatrices : Matrix4x4 array)
         (material : PhysicallyBasedMaterial)
@@ -7929,7 +8096,7 @@ module PhysicallyBased =
                 // specify light maps
                 let mutable lightMap = LightMapStruct ()
                 use lightMapPtr = fixed &lightMap
-                for i in 0 .. dec Constants.Render.LightMapsMaxForward do
+                for i in 0 .. dec lightMapsMax do
                     if i < lightMapOrigins.Length then
                         lightMap.origin <- lightMapOrigins[i]
                         lightMap.min <- lightMapMins[i]
@@ -7938,7 +8105,7 @@ module PhysicallyBased =
                         lightMap.ambientBrightness <- lightMapAmbientBrightnesses[i]
                     else lightMap <- Unchecked.defaultof<_>
                     VulkanBuffer.writeSubdata (i * sizeof<LightMapStruct>) 0 sizeof<LightMapStruct> 1 (NativePtr.toNativeInt lightMapPtr) pipeline.LightMapUniform context
-                VulkanBuffer.flushSubdata 0 0 sizeof<LightMapStruct> Constants.Render.LightMapsMaxForward pipeline.LightMapUniform context
+                VulkanBuffer.flushSubdata 0 0 sizeof<LightMapStruct> lightMapsMax pipeline.LightMapUniform context
                 Pipeline.writeDescriptorUniformBuffer 3 0 pipeline.LightMapUniform vkSet
 
                 // specify lighting 3
@@ -7952,7 +8119,7 @@ module PhysicallyBased =
                 // specify lights
                 let mutable light = Light3dStruct ()
                 use lightPtr = fixed &light
-                for i in 0 .. dec Constants.Render.LightsMaxForward do
+                for i in 0 .. dec lightsMax do
                     if i < lightOrigins.Length then
                         light.origin <- lightOrigins[i]
                         light.direction <- lightDirections[i]
@@ -7970,7 +8137,7 @@ module PhysicallyBased =
                         light.shadowIndex <- lightShadowIndices[i]
                     else light <- Unchecked.defaultof<_>
                     VulkanBuffer.writeSubdata (i * sizeof<Light3dStruct>) 0 sizeof<Light3dStruct> 1 (NativePtr.toNativeInt lightPtr) pipeline.LightUniform context
-                VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> Constants.Render.LightsMaxForward pipeline.LightUniform context
+                VulkanBuffer.flushSubdata 0 0 sizeof<Light3dStruct> lightsMax pipeline.LightUniform context
                 Pipeline.writeDescriptorUniformBuffer 5 0 pipeline.LightUniform vkSet
 
                 // specify shadow matrices
@@ -7980,8 +8147,8 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorUniformBuffer 6 0 pipeline.ShadowMatrixUniform vkSet
 
                 // specify dynamic environment textures
-                Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake Constants.Render.LightMapsMaxForward irradianceMaps) vkSet
-                Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake Constants.Render.LightMapsMaxForward environmentFilterMaps) vkSet
+                Pipeline.writeDescriptorSampledTextures 7 0 (Array.tryTake lightMapsMax irradianceMaps) vkSet
+                Pipeline.writeDescriptorSampledTextures 8 0 (Array.tryTake lightMapsMax environmentFilterMaps) vkSet
                 Pipeline.writeDescriptorSampledTexture 9 0 shadowTextureArray vkSet
                 Pipeline.writeDescriptorSampledTexture 10 0 shadowMapArray vkSet
                 Pipeline.writeDescriptorSampledTextures 11 0 (Array.tryTake Constants.Render.ShadowCascadesMax shadowCascades) vkSet
@@ -8319,6 +8486,7 @@ module PhysicallyBased =
         let deferredColoringPipeline = createPhysicallyBasedDeferredColoringPipeline [|(fst attachments.ColoringAttachments).ImageFormat; (snd attachments.ColoringAttachments).ImageFormat|] context
         let deferredCompositionPipeline = createPhysicallyBasedDeferredCompositionPipeline attachments.CompositionAttachment.ImageFormat context
         let deferredAtmospherePipeline = createPhysicallyBasedDeferredAtmospherePipeline attachments.CompositionAttachment.ImageFormat context
+        let deferredUnderwaterPipeline = createPhysicallyBasedDeferredUnderwaterPipeline attachments.ColorFull0Attachment.ImageFormat context
         
         // create forward static pipeline
         let composition = attachments.CompositionAttachment
@@ -8350,8 +8518,8 @@ module PhysicallyBased =
         // create forward water pipeline
         let forwardWaterPipeline =
             createPhysicallyBasedPipeline
-                Constants.Render.LightMapsMaxForward
-                Constants.Render.LightsMaxForward
+                Constants.Render.LightMapsMaxWater
+                Constants.Render.LightsMaxWater
                 Constants.Paths.PhysicallyBasedForwardWaterShaderFilePath
                 [|VulkanUnblended; VulkanTransparent; VulkanAdditive; VulkanSummation; VulkanOverwrite|]
                 [|CullNone; CullBack; CullFront|]
@@ -8417,6 +8585,7 @@ module PhysicallyBased =
               DeferredColoringPipeline = deferredColoringPipeline
               DeferredCompositionPipeline = deferredCompositionPipeline
               DeferredAtmospherePipeline = deferredAtmospherePipeline
+              DeferredUnderwaterPipeline = deferredUnderwaterPipeline
               ForwardStaticPipeline = forwardStaticPipeline
               ForwardAnimatedPipeline = forwardAnimatedPipeline
               ForwardWaterPipeline = forwardWaterPipeline
@@ -8488,6 +8657,7 @@ module PhysicallyBased =
         Pipeline.beginFrame physicallyBasedPipelines.DeferredColoringPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredCompositionPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline
+        Pipeline.beginFrame physicallyBasedPipelines.DeferredUnderwaterPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardStaticPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline
         Pipeline.beginFrame physicallyBasedPipelines.ForwardWaterPipeline.Pipeline
@@ -8556,6 +8726,7 @@ module PhysicallyBased =
         destroyPhysicallyBasedDeferredColoringPipeline physicallyBasedPipelines.DeferredColoringPipeline context
         destroyPhysicallyBasedDeferredCompositionPipeline physicallyBasedPipelines.DeferredCompositionPipeline context
         destroyPhysicallyBasedDeferredAtmospherePipeline physicallyBasedPipelines.DeferredAtmospherePipeline context
+        destroyPhysicallyBasedDeferredUnderwaterPipeline physicallyBasedPipelines.DeferredUnderwaterPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardStaticPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardAnimatedPipeline context
         destroyPhysicallyBasedPipeline physicallyBasedPipelines.ForwardWaterPipeline context
@@ -8624,6 +8795,7 @@ module PhysicallyBased =
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredColoringPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredCompositionPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.DeferredAtmospherePipeline.Pipeline context
+        Pipeline.reloadShaders physicallyBasedPipelines.DeferredUnderwaterPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardStaticPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardAnimatedPipeline.Pipeline context
         Pipeline.reloadShaders physicallyBasedPipelines.ForwardWaterPipeline.Pipeline context

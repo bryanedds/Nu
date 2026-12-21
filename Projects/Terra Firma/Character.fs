@@ -66,6 +66,9 @@ module CharacterExtensions =
         member this.GetHitPoints world : int = this.Get (nameof this.HitPoints) world
         member this.SetHitPoints (value : int) world = this.Set (nameof this.HitPoints) value world
         member this.HitPoints = lens (nameof this.HitPoints) this this.GetHitPoints this.SetHitPoints
+        member this.GetCharacterTime world : GameTime = this.Get (nameof this.CharacterTime) world
+        member this.SetCharacterTime (value : GameTime) world = this.Set (nameof this.CharacterTime) value world
+        member this.CharacterTime = lens (nameof this.CharacterTime) this this.GetCharacterTime this.SetCharacterTime
         member this.GetLastTimeGrounded world : GameTime = this.Get (nameof this.LastTimeGrounded) world
         member this.SetLastTimeGrounded (value : GameTime) world = this.Set (nameof this.LastTimeGrounded) value world
         member this.LastTimeGrounded = lens (nameof this.LastTimeGrounded) this this.GetLastTimeGrounded this.SetLastTimeGrounded
@@ -78,12 +81,16 @@ module CharacterExtensions =
         member this.GetWeaponModel world : StaticModel AssetTag = this.Get (nameof this.WeaponModel) world
         member this.SetWeaponModel (value : StaticModel AssetTag) world = this.Set (nameof this.WeaponModel) value world
         member this.WeaponModel = lens (nameof this.WeaponModel) this this.GetWeaponModel this.SetWeaponModel
+        member this.GetCharacterDelta (world : World) = if this.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
         member this.AttackEvent = Events.AttackEvent --> this
         member this.DamageEvent = Events.DamageEvent --> this
         member this.DeathEvent = Events.DeathEvent --> this
 
 type CharacterDispatcher () =
     inherit Entity3dDispatcherImSim (true)
+
+    static let passed (mark : GameTime) (localTime : GameTime) (localDelta : GameTime) =
+        localTime >= mark && localTime - localDelta < mark
 
     static let computeTraversalAnimation (entity : Entity) world =
         match entity.GetActionState world with
@@ -98,40 +105,37 @@ type CharacterDispatcher () =
             let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
             let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
             Animation.makeMix
-                [|(1.0f, Animation.loop 0L None "Idle")
-                  if forwardness >= 0.01f then (forwardness, Animation.loop 0L None "WalkForward")
-                  elif backness >= 0.01f then (backness, Animation.loop 0L None "WalkBack")
-                  if rightness >= 0.01f then (rightness, Animation.loop 0L None "WalkRight")
-                  elif leftness >= 0.01f then (leftness, Animation.loop 0L None "WalkLeft")
-                  if turnRightness >= 0.01f then (turnRightness, Animation.loop 0L None "TurnRight")
-                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop 0L None "TurnLeft")|]
+                [|(1.0f, Animation.loop "Idle" 0L None)
+                  if forwardness >= 0.01f then (forwardness, Animation.loop "WalkForward" 0L None)
+                  elif backness >= 0.01f then (backness, Animation.loop "WalkBack" 0L None)
+                  if rightness >= 0.01f then (rightness, Animation.loop "WalkRight" 0L None)
+                  elif leftness >= 0.01f then (leftness, Animation.loop "WalkLeft" 0L None)
+                  if turnRightness >= 0.01f then (turnRightness, Animation.loop "TurnRight" 0L None)
+                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop "TurnLeft" 0L None)|]
         | _ -> Animation.defaultAnimation
-
-    /// Whether a mark in an action's local time was passed this frame - never while scaled time is held.
-    static let passed (mark : GameTime) (localTime : GameTime) (world : World) =
-        localTime >= mark && localTime - world.ScaledDelta < mark
 
     static let tryComputeActionAnimation animation (entity : Entity) world =
         match entity.GetActionState world with
         | NormalState ->
             (true, animation)
         | AttackState attack ->
-            let localTime = world.ScaledTime - attack.AttackTime
-            if passed (UpdateTime 7L) localTime world then World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.SlashSound world
-            if passed (UpdateTime 67L) localTime world then World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.Slash2Sound world
-            let (animationTime, animationName) =
+            let localTime = entity.GetCharacterTime world - attack.AttackTime
+            if passed (UpdateTime 7L) localTime (entity.GetCharacterDelta world) then
+                World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.SlashSound world
+            if passed (UpdateTime 67L) localTime (entity.GetCharacterDelta world) then
+                World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.Slash2Sound world
+            let animation =
                 if localTime <= UpdateTime 55L
-                then (attack.AttackTime, "AttackVertical")
-                else (attack.AttackTime + UpdateTime 55L, "AttackHorizontal")
-            let animation = Animation.once animationTime None animationName
+                then Animation.once "AttackVertical" attack.AttackTime None
+                else Animation.once "AttackHorizontal" (attack.AttackTime + UpdateTime 55L) None
             (true, animation)
         | InjuryState injury ->
-            let animation = Animation.once injury.InjuryTime None "WalkBack"
+            let animation = Animation.once "WalkBack" injury.InjuryTime None
             (true, animation)
         | WoundState wound ->
-            let localTime = world.ScaledTime - wound.WoundTime
+            let localTime = entity.GetCharacterTime world - wound.WoundTime
             let visible = localTime.Updates / 5L % 2L <> 0L
-            let animation = Animation.loop wound.WoundTime None "WalkBack"
+            let animation = Animation.loop "WalkBack" wound.WoundTime None
             (visible, animation)
 
     static let processEnemyInput (playerPosition : Vector3) (entity : Entity) world =
@@ -147,12 +151,12 @@ type CharacterDispatcher () =
             if position.Y - playerPosition.Y >= 0.25f then // above player
                 if  playerPositionFlat.Distance positionFlat < 1.0f &&
                     rotationForwardFlat.AngleBetween (playerPositionFlat - positionFlat) < 0.1f then
-                    entity.SetActionState (AttackState (AttackState.make world.ScaledTime)) world
+                    entity.SetActionState (AttackState (AttackState.make (entity.GetCharacterTime world))) world
                     entity.SetLinearVelocity (entity.GetLinearVelocity world * v3Up) world
             elif playerPosition.Y - position.Y < 1.3f then // at or a bit below player
                 if  playerPositionFlat.Distance positionFlat < 1.75f &&
                     rotationForwardFlat.AngleBetween (playerPositionFlat - positionFlat) < 0.15f then
-                    entity.SetActionState (AttackState (AttackState.make world.ScaledTime)) world
+                    entity.SetActionState (AttackState (AttackState.make (entity.GetCharacterTime world))) world
                     entity.SetLinearVelocity (entity.GetLinearVelocity world * v3Up) world
         | _ -> ()
 
@@ -186,20 +190,20 @@ type CharacterDispatcher () =
         let grounded = World.getBodyGrounded bodyId world
         if World.isKeyboardKeyPressed KeyboardKey.Space world then
             let actionState = entity.GetActionState world
-            let sinceGrounded = world.ScaledTime - entity.GetLastTimeGrounded world
-            let sinceJump = world.ScaledTime - entity.GetLastTimeJump world
+            let sinceGrounded = entity.GetCharacterTime world - entity.GetLastTimeGrounded world
+            let sinceJump = entity.GetCharacterTime world - entity.GetLastTimeJump world
             if sinceJump >= UpdateTime 12L && sinceGrounded < UpdateTime 10L && actionState = NormalState then
                 entity.SetLinearVelocity (entity.GetLinearVelocity world + v3Up * Player.JumpSpeed) world
-                entity.SetLastTimeJump world.ScaledTime world
+                entity.SetLastTimeJump (entity.GetCharacterTime world) world
 
         // process attacking
         elif World.isKeyboardKeyPressed KeyboardKey.RShift world then
             match entity.GetActionState world with
             | NormalState ->
-                entity.SetActionState (AttackState (AttackState.make world.ScaledTime)) world
+                entity.SetActionState (AttackState (AttackState.make (entity.GetCharacterTime world))) world
                 entity.SetLinearVelocity (entity.GetLinearVelocity world * v3Up) world
             | AttackState attack ->
-                let localTime = world.ScaledTime - attack.AttackTime
+                let localTime = entity.GetCharacterTime world - attack.AttackTime
                 if localTime > UpdateTime 10L && not attack.FollowUpBuffered then
                     entity.SetActionState (AttackState { attack with FollowUpBuffered = true }) world
             | InjuryState _ | WoundState _ -> ()
@@ -229,7 +233,7 @@ type CharacterDispatcher () =
             let turnVelocity =
                 (if World.isKeyboardKeyDown KeyboardKey.Right world then -turnSpeed else 0.0f) +
                 (if World.isKeyboardKeyDown KeyboardKey.Left world then turnSpeed else 0.0f)
-            let rotation = if turnVelocity <> 0.0f then rotation * Quaternion.CreateFromAxisAngle (v3Up, turnVelocity * world.ScaledDelta.SecondsF) else rotation
+            let rotation = if turnVelocity <> 0.0f then rotation * Quaternion.CreateFromAxisAngle (v3Up, turnVelocity * (entity.GetCharacterDelta world).SecondsF) else rotation
 
             // apply changes
             entity.SetLinearVelocity (walkVelocity.WithY 0.0f + entity.GetLinearVelocity world * v3Up) world
@@ -253,6 +257,7 @@ type CharacterDispatcher () =
          define Entity.CharacterType characterType
          define Entity.ActionState NormalState
          define Entity.HitPoints characterType.HitPointsMax
+         define Entity.CharacterTime GameTime.zero
          define Entity.LastTimeGrounded GameTime.zero
          define Entity.LastTimeJump GameTime.zero
          define Entity.WeaponCollisions Set.empty
@@ -260,10 +265,13 @@ type CharacterDispatcher () =
 
     override this.Process (entity, world) =
 
+        // advance character time
+        entity.SetCharacterTime (entity.GetCharacterTime world + entity.GetCharacterDelta world) world
+
         // process last time on ground
         let bodyId = entity.GetBodyId world
         if World.getBodyGrounded bodyId world then
-            entity.SetLastTimeGrounded world.ScaledTime world
+            entity.SetLastTimeGrounded (entity.GetCharacterTime world) world
 
         // process input
         let characterType = entity.GetCharacterType world
@@ -276,14 +284,14 @@ type CharacterDispatcher () =
         match entity.GetActionState world with
         | NormalState -> ()
         | AttackState attack ->
-            let localTime = world.ScaledTime - attack.AttackTime
+            let localTime = entity.GetCharacterTime world - attack.AttackTime
             let actionState =
                 if localTime < UpdateTime 55L || localTime < UpdateTime 130L && attack.FollowUpBuffered
                 then AttackState attack
                 else NormalState
             entity.SetActionState actionState world
         | InjuryState injury ->
-            let localTime = world.ScaledTime - injury.InjuryTime
+            let localTime = entity.GetCharacterTime world - injury.InjuryTime
             let injuryTime = characterType.InjuryTime
             let actionState = if localTime < injuryTime then InjuryState injury else NormalState
             entity.SetActionState actionState world
@@ -363,9 +371,9 @@ type CharacterDispatcher () =
         // process attacks
         match entity.GetActionState world with
         | AttackState attack ->
-            let localTime = world.ScaledTime - attack.AttackTime
+            let localTime = entity.GetCharacterTime world - attack.AttackTime
             let attack =
-                if passed (UpdateTime 55L) localTime world
+                if passed (UpdateTime 55L) localTime (entity.GetCharacterDelta world)
                 then { attack with AttackedCharacters = Set.empty } // reset attack tracking at start of buffered attack
                 else attack
             if localTime >= UpdateTime 20L && localTime < UpdateTime 30L || localTime >= UpdateTime 78L && localTime < UpdateTime 88L then
@@ -392,8 +400,10 @@ type CharacterDispatcher () =
 
         // process death
         match entity.GetActionState world with
-        | WoundState wound when passed (UpdateTime 60L) (world.ScaledTime - wound.WoundTime) world ->
-            World.publish () entity.DeathEvent entity world
+        | WoundState wound ->
+            let localTime = entity.GetCharacterTime world - wound.WoundTime
+            if passed (UpdateTime 60L) localTime (entity.GetCharacterDelta world) then
+                World.publish () entity.DeathEvent entity world
         | _ -> ()
 
     // custom definition of ray cast to utilize animated model and weapon

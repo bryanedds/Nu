@@ -3,6 +3,8 @@
 const float SSRL_STEP_COUNT_MAX = 256;
 const float SSRL_JITTER_RADIUS = 1.5;
 const float SSRL_BLUR_SCALAR = 32.0;
+const float SSRL_DEPTH_CUTOFF = 256.0;
+const float SSRL_DEPTH_CUTOFF_MARGIN = 0.2;
 const vec2 SSRL_BLUR_KERNEL[] = vec2[9](
     vec2(0.0, 0.0),     // center
     vec2(-1.0, 1.0),    // adj
@@ -66,8 +68,6 @@ struct Lighting3dStruct
     int ssrlRefinementsMax;
     float ssrlRayThickness;
     float ssrlTowardEyeCutoff;
-    float ssrlDepthCutoff;
-    float ssrlDepthCutoffMargin;
     float ssrlDistanceCutoff;
     float ssrlDistanceCutoffMargin;
     float ssrlRoughnessCutoff;
@@ -301,7 +301,7 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
         // compute weight
         specularScreenWeight =
             (1.0 - smoothstep(1.0 - lighting.ssrlRoughnessCutoffMargin, 1.0, roughness / lighting.ssrlRoughnessCutoff)) * // filter out as fragment reaches max roughness
-            (1.0 - smoothstep(1.0 - lighting.ssrlDepthCutoffMargin, 1.0, positionView.z / -lighting.ssrlDepthCutoff)) * // filter out as fragment reaches max depth
+            (1.0 - smoothstep(1.0 - SSRL_DEPTH_CUTOFF_MARGIN, 1.0, positionView.z / -SSRL_DEPTH_CUTOFF)) * // filter out as fragment reaches max depth
             (1.0 - smoothstep(1.0 - lighting.ssrlDistanceCutoffMargin, 1.0, length(currentPositionView - positionView) / lighting.ssrlDistanceCutoff)) * // filter out as reflection point reaches max distance from fragment
             (1.0 - smoothstep(1.0 - lighting.ssrlSlopeCutoffMargin, 1.0, slope / lighting.ssrlSlopeCutoff)) * // filter out as slope nears cutoff
             smoothstep(0.0, 0.01, eyeDistanceFromPlane) * // filter out as eye nears plane. TODO: expose edge B as uniform?
@@ -348,7 +348,7 @@ void main()
     vec3 specularScreen = vec3(0.0);
     float specularScreenWeight = 0.0;
     float hitDistance = 0.0;
-    if (static_ && towardEye <= lighting.ssrlTowardEyeCutoff && -positionView.z <= lighting.ssrlDepthCutoff && roughness <= lighting.ssrlRoughnessCutoff && slope <= lighting.ssrlSlopeCutoff)
+    if (static_ && towardEye <= lighting.ssrlTowardEyeCutoff && -positionView.z <= SSRL_DEPTH_CUTOFF && roughness <= lighting.ssrlRoughnessCutoff && slope <= lighting.ssrlSlopeCutoff)
     {
         // compute ssrl for the fragment
         computeSsrl(depth, position, albedo, roughness, metallic, normal, slope, specularScreen, specularScreenWeight, hitDistance);
