@@ -452,8 +452,7 @@ type LightningStrike =
     { LightningStrikeTop : Vector3 // where the bolt leaves the sky
       LightningStrikeBottom : Vector3 // where the bolt meets the ground
       LightningStrikeSeed : int // shapes the bolt
-      LightningStrikeStrokes : LightningStroke array // its return strokes
-      LightningStrikeStartTime : GameTime } // when the strike began
+      LightningStrikeStrokes : LightningStroke array } // its return strokes
 
 /// The manner in which a gui entity may be docked by a parent entity.
 type DockType =

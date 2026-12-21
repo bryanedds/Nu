@@ -2353,15 +2353,7 @@ module WorldModule2 =
                                                                     GcStallProfiler.endFrame world.Timers
                                                                     World.setEndFrameProcessingStarted false world
                                                                     World.processTime world
-                                                                    if world.TimeAdvancing then
-                                                                        World.publish () (Events.TimeAdvanceEvent --> Game) Game world
-                                                                        match World.getSelectedScreenOpt world with
-                                                                        | Some selectedScreen ->
-                                                                            World.publish () (Events.TimeAdvanceEvent --> selectedScreen) selectedScreen world
-                                                                            for group in World.getGroups selectedScreen world do
-                                                                                if group.GetExists world then
-                                                                                    World.publish () (Events.TimeAdvanceEvent --> group) group world
-                                                                        | None -> ()
+                                                                    if world.TimeAdvancing then World.publish () (Events.TimeAdvanceEvent --> Game) Game world
                                                                     World.runWithoutCleanUp runWhile preProcess perProcess postProcess imGuiProcess imGuiPostProcess None world
 
         /// Run the game engine using the given world and returning exit code upon termination.

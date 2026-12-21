@@ -1781,8 +1781,8 @@ module AssimpExtensions =
             | ReferenceTime referenceTime -> this.TryComputeAnimationPose (time, skeleton, layerAnimation, ValueSome referenceTime.Seconds)
             | ReferenceAnimation referenceAnimation -> this.TryComputeAnimationPose (time, skeleton, referenceAnimation, referenceTimeOpt)
 
-        /// Collect into the given list the time in seconds that each clip or frame of an animation plays at at the
-        /// given time, for each clip still playing.
+        /// Collect into the given list the time in seconds that each clip or frame of an animation plays at the given
+        /// time, for each clip still playing.
         member private this.CollectClipTimes (time : GameTime, animation : Animation, clipTimes : (string * double) List) =
             match animation with
             | Clip (clipName, _, _, _, _)
@@ -1801,7 +1801,7 @@ module AssimpExtensions =
                 | OverrideBlend | AdditiveBlend (ReferenceTime _) | MeshAdditiveBlend (ReferenceTime _) -> ()
             | Mirror animation -> this.CollectClipTimes (time, animation, clipTimes)
 
-        /// Compute the time in seconds that each clip or frame of the given animation plays at at the given time, for
+        /// Compute the time in seconds that each clip or frame of the given animation plays at the given time, for
         /// each clip still playing.
         /// Thread-safe.
         member this.ComputeClipTimes (time : GameTime, animation : Animation) =

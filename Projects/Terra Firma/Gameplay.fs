@@ -76,11 +76,11 @@ type GameplayDispatcher () =
                 for _ in World.doSubscription "Damage" character.DamageEvent world do
                     if character.GetHitPoints world > 0 then
                         if not (character.GetActionState world).IsInjuryState then
-                            character.SetActionState (InjuryState { InjuryTime = world.ScaledTime }) world
+                            character.SetActionState (InjuryState { InjuryTime = character.GetCharacterTime world }) world
                             character.LinearVelocity.Map ((*) v3Up) world // zero out horizontal velocity on injury
                             World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.InjureSound world
                     elif not (character.GetActionState world).IsWoundState then
-                        character.SetActionState (WoundState { WoundTime = world.ScaledTime }) world
+                        character.SetActionState (WoundState { WoundTime = character.GetCharacterTime world }) world
                         character.LinearVelocity.Map ((*) v3Up) world // zero out horizontal velocity on wound
                         World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.InjureSound world
 

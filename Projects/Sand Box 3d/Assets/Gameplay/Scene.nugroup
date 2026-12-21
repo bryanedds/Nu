@@ -69,7 +69,7 @@
       [SkyBoxAmbientBrightness 0.5]
       [SkyBoxColor [1 1 1 1]]
       [SkyBoxBrightness 1]]]
-    [WeatherTransitionTime 1200]]
+    [WeatherTransitionLifeTimeOpt 1200]]
    [[Light3dDispatcher
      [[AttenuationLinear 0.0016727026]
       [AttenuationQuadratic 1.3067989E-05]

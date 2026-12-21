@@ -33,6 +33,15 @@ module Declarative =
 [<AutoOpen>]
 module StaticSpriteFacetExtensions =
     type Entity with
+        member this.GetUserDefinedSettings world : UserDefinedSettings = this.Get (nameof this.UserDefinedSettings) world
+        member this.SetUserDefinedSettings (value : UserDefinedSettings) world = this.Set (nameof this.UserDefinedSettings) value world
+        member this.UserDefinedSettings = lens (nameof this.UserDefinedSettings) this this.GetUserDefinedSettings this.SetUserDefinedSettings
+        member this.GetUserDefinedImages world : UserDefinedImages = this.Get (nameof this.UserDefinedImages) world
+        member this.SetUserDefinedImages (value : UserDefinedImages) world = this.Set (nameof this.UserDefinedImages) value world
+        member this.UserDefinedImages = lens (nameof this.UserDefinedImages) this this.GetUserDefinedImages this.SetUserDefinedImages
+        member this.GetPipelineName world : string = this.Get (nameof this.PipelineName) world
+        member this.SetPipelineName (value : string) world = this.Set (nameof this.PipelineName) value world
+        member this.PipelineName = lens (nameof this.PipelineName) this this.GetPipelineName this.SetPipelineName
         member this.GetInsetOpt world : Box2 option = this.Get (nameof this.InsetOpt) world
         member this.SetInsetOpt (value : Box2 option) world = this.Set (nameof this.InsetOpt) value world
         member this.InsetOpt = lens (nameof this.InsetOpt) this this.GetInsetOpt this.SetInsetOpt
@@ -42,12 +51,6 @@ module StaticSpriteFacetExtensions =
         member this.GetStaticImage world : Image AssetTag = this.Get (nameof this.StaticImage) world
         member this.SetStaticImage (value : Image AssetTag) world = this.Set (nameof this.StaticImage) value world
         member this.StaticImage = lens (nameof this.StaticImage) this this.GetStaticImage this.SetStaticImage
-        member this.GetUserDefinedImages world : UserDefinedImages = this.Get (nameof this.UserDefinedImages) world
-        member this.SetUserDefinedImages (value : UserDefinedImages) world = this.Set (nameof this.UserDefinedImages) value world
-        member this.UserDefinedImages = lens (nameof this.UserDefinedImages) this this.GetUserDefinedImages this.SetUserDefinedImages
-        member this.GetPipelineName world : string = this.Get (nameof this.PipelineName) world
-        member this.SetPipelineName (value : string) world = this.Set (nameof this.PipelineName) value world
-        member this.PipelineName = lens (nameof this.PipelineName) this this.GetPipelineName this.SetPipelineName
         member this.GetColor world : Color = this.Get (nameof this.Color) world
         member this.SetColor (value : Color) world = this.Set (nameof this.Color) value world
         member this.Color = lens (nameof this.Color) this this.GetColor this.SetColor
@@ -60,25 +63,22 @@ module StaticSpriteFacetExtensions =
         member this.GetFlip world : Flip = this.Get (nameof this.Flip) world
         member this.SetFlip (value : Flip) world = this.Set (nameof this.Flip) value world
         member this.Flip = lens (nameof this.Flip) this this.GetFlip this.SetFlip
-        member this.GetUserDefinedSettings world : UserDefinedSettings = this.Get (nameof this.UserDefinedSettings) world
-        member this.SetUserDefinedSettings (value : UserDefinedSettings) world = this.Set (nameof this.UserDefinedSettings) value world
-        member this.UserDefinedSettings = lens (nameof this.UserDefinedSettings) this this.GetUserDefinedSettings this.SetUserDefinedSettings
 
 /// Augments an entity with a static sprite.
 type StaticSpriteFacet () =
     inherit Facet (false)
 
     static member Properties =
-        [define Entity.InsetOpt None
-         define Entity.ClipOpt None
-         define Entity.StaticImage Assets.Default.StaticSprite
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
          define Entity.UserDefinedImages UserDefinedImages.defaultImages
          define Entity.PipelineName Constants.Render.PipelineNameDefault
+         define Entity.InsetOpt None
+         define Entity.ClipOpt None
+         define Entity.StaticImage Assets.Default.StaticSprite
          define Entity.Color Color.One
          define Entity.Blend Transparent
          define Entity.Emission Color.Zero
-         define Entity.Flip Unflipped
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings]
+         define Entity.Flip Unflipped]
 
     override this.Render (_, entity, world) =
         let mutable transform = entity.GetTransform world
@@ -104,18 +104,9 @@ type StaticSpriteFacet () =
 [<AutoOpen>]
 module AnimatedSpriteFacetExtensions =
     type Entity with
-        member this.GetStartTime world : GameTime = this.Get (nameof this.StartTime) world
-        member this.SetStartTime (value : GameTime) world = this.Set (nameof this.StartTime) value world
-        member this.StartTime = lens (nameof this.StartTime) this this.GetStartTime this.SetStartTime
-        member this.GetCelSize world : Vector2 = this.Get (nameof this.CelSize) world
-        member this.SetCelSize (value : Vector2) world = this.Set (nameof this.CelSize) value world
-        member this.CelSize = lens (nameof this.CelSize) this this.GetCelSize this.SetCelSize
-        member this.GetCelCount world : int = this.Get (nameof this.CelCount) world
-        member this.SetCelCount (value : int) world = this.Set (nameof this.CelCount) value world
-        member this.CelCount = lens (nameof this.CelCount) this this.GetCelCount this.SetCelCount
-        member this.GetCelRun world : int = this.Get (nameof this.CelRun) world
-        member this.SetCelRun (value : int) world = this.Set (nameof this.CelRun) value world
-        member this.CelRun = lens (nameof this.CelRun) this this.GetCelRun this.SetCelRun
+        member this.GetAnimationTime world : GameTime = this.Get (nameof this.AnimationTime) world
+        member this.SetAnimationTime (value : GameTime) world = this.Set (nameof this.AnimationTime) value world
+        member this.AnimationTime = lens (nameof this.AnimationTime) this this.GetAnimationTime this.SetAnimationTime
         member this.GetAnimationStride world : int = this.Get (nameof this.AnimationStride) world
         member this.SetAnimationStride (value : int) world = this.Set (nameof this.AnimationStride) value world
         member this.AnimationStride = lens (nameof this.AnimationStride) this this.GetAnimationStride this.SetAnimationStride
@@ -125,53 +116,74 @@ module AnimatedSpriteFacetExtensions =
         member this.GetAnimationSheet world : Image AssetTag = this.Get (nameof this.AnimationSheet) world
         member this.SetAnimationSheet (value : Image AssetTag) world = this.Set (nameof this.AnimationSheet) value world
         member this.AnimationSheet = lens (nameof this.AnimationSheet) this this.GetAnimationSheet this.SetAnimationSheet
+        member this.GetCelSize world : Vector2 = this.Get (nameof this.CelSize) world
+        member this.SetCelSize (value : Vector2) world = this.Set (nameof this.CelSize) value world
+        member this.CelSize = lens (nameof this.CelSize) this this.GetCelSize this.SetCelSize
+        member this.GetCelCount world : int = this.Get (nameof this.CelCount) world
+        member this.SetCelCount (value : int) world = this.Set (nameof this.CelCount) value world
+        member this.CelCount = lens (nameof this.CelCount) this this.GetCelCount this.SetCelCount
+        member this.GetCelRun world : int = this.Get (nameof this.CelRun) world
+        member this.SetCelRun (value : int) world = this.Set (nameof this.CelRun) value world
+        member this.CelRun = lens (nameof this.CelRun) this this.GetCelRun this.SetCelRun
+
+        /// Get the time that passes on the entity's animation time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetAnimationDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
+
+        /// Attempt to compute the inset of the cel of the entity's animation sheet at its animation time.
+        member this.TryComputeCelInset world =
+            let celCount = this.GetCelCount world
+            let celRun = this.GetCelRun world
+            if celCount <> 0 && celRun <> 0 then
+                let animationTime = this.GetAnimationTime world
+                let animationDelay = this.GetAnimationDelay world
+                let animationStride = this.GetAnimationStride world
+                let cel = int64 (animationTime / animationDelay) % int64 celCount * int64 animationStride
+                let celSize = this.GetCelSize world
+                let celI = cel % int64 celRun
+                let celJ = cel / int64 celRun
+                let celX = single celI * celSize.X
+                let celY = single celJ * celSize.Y
+                let inset = box2 (v2 celX celY) celSize
+                Some inset
+            else None
 
 /// Augments an entity with an animated sprite.
 type AnimatedSpriteFacet () =
     inherit Facet (false)
 
-    static let getSpriteInsetOpt (entity : Entity) world =
-        let startTime = entity.GetStartTime world
-        let celCount = entity.GetCelCount world
-        let celRun = entity.GetCelRun world
-        if celCount <> 0 && celRun <> 0 then
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let localTime = gameTime - startTime
-            let animationDelay = entity.GetAnimationDelay world
-            let animationStride = entity.GetAnimationStride world
-            let cel = int64 (localTime / animationDelay) % int64 celCount * int64 animationStride
-            let celSize = entity.GetCelSize world
-            let celI = cel % int64 celRun
-            let celJ = cel / int64 celRun
-            let celX = single celI * celSize.X
-            let celY = single celJ * celSize.Y
-            let inset = box2 (v2 celX celY) celSize
-            Some inset
-        else None
-
     static member Properties =
-        [define Entity.UserDefinedImages UserDefinedImages.defaultImages
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.UserDefinedImages UserDefinedImages.defaultImages
          define Entity.PipelineName Constants.Render.PipelineNameDefault
-         define Entity.StartTime GameTime.zero
-         define Entity.CelSize (Vector2 (32.0f, 32.0f))
-         define Entity.CelCount 16
-         define Entity.CelRun 4
+         define Entity.AnimationTime GameTime.zero
          define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
          define Entity.AnimationStride 1
          define Entity.AnimationSheet Assets.Default.AnimatedSprite
+         define Entity.CelSize (Vector2 (32.0f, 32.0f))
+         define Entity.CelCount 16
+         define Entity.CelRun 4
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Blend Transparent
          define Entity.Emission Color.Zero
-         define Entity.Flip Unflipped
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings]
+         define Entity.Flip Unflipped]
+
+    override this.Update (entity, world) =
+        if entity.GetEnabled world then
+            entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
 
     override this.Render (_, entity, world) =
         let mutable transform = entity.GetTransform world
         let animationSheet = entity.GetAnimationSheet world
         let userDefinedImages = entity.GetUserDefinedImages world
         let pipelineName= entity.GetPipelineName world
-        let insetOpt = getSpriteInsetOpt entity world |> Option.toValueOption
+        let insetOpt = entity.TryComputeCelInset world |> Option.toValueOption
         let clipOpt = entity.GetClipOpt world |> Option.toValueOption
         let color = entity.GetColor world
         let blend = entity.GetBlend world
@@ -203,6 +215,9 @@ module BasicStaticSpriteEmitterFacetExtensions =
         member this.GetEmitterClipOpt world : Box2 option = this.Get (nameof this.EmitterClipOpt) world
         member this.SetEmitterClipOpt (value : Box2 option) world = this.Set (nameof this.EmitterClipOpt) value world
         member this.EmitterClipOpt = lens (nameof this.EmitterClipOpt) this this.GetEmitterClipOpt this.SetEmitterClipOpt
+        member this.GetEmitterTime world : GameTime = this.Get (nameof this.EmitterTime) world
+        member this.SetEmitterTime (value : GameTime) world = this.Set (nameof this.EmitterTime) value world
+        member this.EmitterTime = lens (nameof this.EmitterTime) this this.GetEmitterTime this.SetEmitterTime
         member this.GetEmitterLifeTimeOpt world : GameTime = this.Get (nameof this.EmitterLifeTimeOpt) world
         member this.SetEmitterLifeTimeOpt (value : GameTime) world = this.Set (nameof this.EmitterLifeTimeOpt) value world
         member this.EmitterLifeTimeOpt = lens (nameof this.EmitterLifeTimeOpt) this this.GetEmitterLifeTimeOpt this.SetEmitterLifeTimeOpt
@@ -228,13 +243,22 @@ module BasicStaticSpriteEmitterFacetExtensions =
         member this.SetParticleSystem (value : Particles.ParticleSystem) world = this.Set (nameof this.ParticleSystem) value world
         member this.ParticleSystem = lens (nameof this.ParticleSystem) this this.GetParticleSystem this.SetParticleSystem
 
+        /// Get the time that passes on the entity's emitter time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetEmitterDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
+
 /// Augments an entity with a basic static sprite emitter.
 type BasicStaticSpriteEmitterFacet () =
     inherit Facet (false)
 
     static let tryMakeEmitter (entity : Entity) (world : World) =
         World.tryMakeEmitter
-            (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)
+            (entity.GetEmitterTime world)
             (entity.GetEmitterLifeTimeOpt world)
             (entity.GetParticleLifeTimeMaxOpt world)
             (entity.GetParticleRate world)
@@ -264,7 +288,7 @@ type BasicStaticSpriteEmitterFacet () =
                 Constraint = entity.GetEmitterConstraint world }
         | None ->
             Particles.BasicStaticSpriteEmitter.makeEmpty
-                (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)
+                (entity.GetEmitterTime world)
                 (entity.GetEmitterLifeTimeOpt world)
                 (entity.GetParticleLifeTimeMaxOpt world)
                 (entity.GetParticleRate world)
@@ -377,6 +401,7 @@ type BasicStaticSpriteEmitterFacet () =
          define Entity.EmitterBlend Transparent
          define Entity.EmitterClipOpt None
          define Entity.EmitterImage Assets.Default.Image
+         define Entity.EmitterTime GameTime.zero
          define Entity.EmitterLifeTimeOpt GameTime.zero
          define Entity.ParticleLifeTimeMaxOpt (GameTime.ofSeconds 1.0)
          define Entity.ParticleRate (match Constants.GameTime.DesiredFrameRate with StaticFrameRate _ -> 1.0f | DynamicFrameRate _ -> 60.0f)
@@ -411,19 +436,20 @@ type BasicStaticSpriteEmitterFacet () =
 
     override this.Update (entity, world) =
         if entity.GetEnabled world then
-            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            entity.SetEmitterTime (entity.GetEmitterTime world + entity.GetEmitterDelta world) world
+            let emitterTime = entity.GetEmitterTime world
+            let emitterDelta = entity.GetEmitterDelta world
             let particleSystem = entity.GetParticleSystem world
-            let (particleSystem, output) = Particles.ParticleSystem.run gameDelta gameTime particleSystem
+            let (particleSystem, output) = Particles.ParticleSystem.run emitterDelta emitterTime particleSystem
             entity.SetParticleSystem particleSystem world
             processOutput output entity world
 
     override this.Render (_, entity, world) =
-        let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+        let emitterTime = entity.GetEmitterTime world
         let particleSystem = entity.GetParticleSystem world
         let particlesMessages =
             particleSystem
-            |> Particles.ParticleSystem.toParticlesDescriptors gameTime
+            |> Particles.ParticleSystem.toParticlesDescriptors emitterTime
             |> List.map (fun descriptor ->
                 match descriptor with
                 | Particles.SpriteParticlesDescriptor descriptor ->
@@ -541,8 +567,8 @@ type BackdroppableFacet () =
     inherit Facet (false)
 
     static member Properties =
-        [define Entity.PipelineName Constants.Render.PipelineNameDefault
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.PipelineName Constants.Render.PipelineNameDefault
          define Entity.SliceMargin Constants.Gui.SliceMarginDefault
          define Entity.Color Color.One
          define Entity.ColorDisabled Constants.Gui.ColorDisabledDefault
@@ -637,8 +663,8 @@ type ButtonFacet () =
         else Cascade
 
     static member Properties =
-        [define Entity.PipelineName Constants.Render.PipelineNameDefault
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.PipelineName Constants.Render.PipelineNameDefault
          define Entity.SliceMargin Constants.Gui.SliceMarginDefault
          define Entity.ColorDisabled Constants.Gui.ColorDisabledDefault
          define Entity.Down false
@@ -741,8 +767,8 @@ type ToggleButtonFacet () =
         else Cascade
 
     static member Properties =
-        [define Entity.PipelineName Constants.Render.PipelineNameDefault
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.PipelineName Constants.Render.PipelineNameDefault
          define Entity.SliceMargin Constants.Gui.SliceMarginDefault
          define Entity.ColorDisabled Constants.Gui.ColorDisabledDefault
          define Entity.Toggled false
@@ -852,8 +878,8 @@ type RadioButtonFacet () =
         else Cascade
 
     static member Properties =
-        [define Entity.PipelineName Constants.Render.PipelineNameDefault
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.PipelineName Constants.Render.PipelineNameDefault
          define Entity.SliceMargin Constants.Gui.SliceMarginDefault
          define Entity.ColorDisabled Constants.Gui.ColorDisabledDefault
          define Entity.Dialed false
@@ -923,8 +949,8 @@ type FillBarFacet () =
     inherit Facet (false)
 
     static member Properties =
-        [define Entity.PipelineName Constants.Render.PipelineNameDefault
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.PipelineName Constants.Render.PipelineNameDefault
          define Entity.SliceMargin Constants.Gui.SliceMarginDefault
          define Entity.ColorDisabled Constants.Gui.ColorDisabledDefault
          define Entity.Fill 0.0f
@@ -1217,9 +1243,9 @@ module EffectFacetExtensions =
         member this.GetEffectSymbolOpt world : Symbol AssetTag option = this.Get (nameof this.EffectSymbolOpt) world
         member this.SetEffectSymbolOpt (value : Symbol AssetTag option) world = this.Set (nameof this.EffectSymbolOpt) value world
         member this.EffectSymbolOpt = lens (nameof this.EffectSymbolOpt) this this.GetEffectSymbolOpt this.SetEffectSymbolOpt
-        member this.GetEffectStartTimeOpt world : GameTime option = this.Get (nameof this.EffectStartTimeOpt) world
-        member this.SetEffectStartTimeOpt (value : GameTime option) world = this.Set (nameof this.EffectStartTimeOpt) value world
-        member this.EffectStartTimeOpt = lens (nameof this.EffectStartTimeOpt) this this.GetEffectStartTimeOpt this.SetEffectStartTimeOpt
+        member this.GetEffectTime world : GameTime = this.Get (nameof this.EffectTime) world
+        member this.SetEffectTime (value : GameTime) world = this.Set (nameof this.EffectTime) value world
+        member this.EffectTime = lens (nameof this.EffectTime) this this.GetEffectTime this.SetEffectTime
         member this.GetEffectDefinitions world : Effects.Definitions = this.Get (nameof this.EffectDefinitions) world
         member this.SetEffectDefinitions (value : Effects.Definitions) world = this.Set (nameof this.EffectDefinitions) value world
         member this.EffectDefinitions = lens (nameof this.EffectDefinitions) this this.GetEffectDefinitions this.SetEffectDefinitions
@@ -1256,6 +1282,15 @@ module EffectFacetExtensions =
         member this.SetEffectDataToken (value : DataToken) world = this.Set (nameof this.EffectDataToken) value world
         member this.EffectDataToken = lens (nameof this.EffectDataToken) this this.GetEffectDataToken this.SetEffectDataToken
 
+        /// Get the time that passes on the entity's effect time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetEffectDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
+
 /// Augments an entity with an effect.
 type EffectFacet () =
     inherit Facet (false)
@@ -1274,8 +1309,6 @@ type EffectFacet () =
         // make effect
         let effect =
             Effect.makePlus
-                (match entity.GetEffectStartTimeOpt world with Some effectStartTime -> effectStartTime | None -> GameTime.zero)
-                (entity.GetTimeScaled world)
                 (entity.GetEffectOffset world)
                 (entity.GetTransform world)
                 (entity.GetEffectClipOpt world)
@@ -1288,7 +1321,7 @@ type EffectFacet () =
                 (entity.GetEffectDescriptor world)
 
         // run effect, optionally destroying upon exhaustion
-        let (alive, effect, dataToken) = Effect.run effect world
+        let (alive, effect, dataToken) = Effect.run (entity.GetEffectDelta world) (entity.GetEffectTime world) effect world
         entity.SetParticleSystem effect.ParticleSystem world
         entity.SetEffectTagTokens effect.TagTokens world
         entity.SetEffectDataToken dataToken world
@@ -1313,28 +1346,12 @@ type EffectFacet () =
         setEffect (entity.GetEffectSymbolOpt world) entity world
         Cascade
 
-    static let handlePreUpdate (evt : Event<unit, Entity>) (world : World) =
-        let entity = evt.Subscriber : Entity
-        if entity.GetEnabled world then
-            match entity.GetRunMode world with
-            | RunEarly -> run entity world
-            | _ -> ()
-        Cascade
-
-    static let handlePostUpdate (evt : Event<unit, Entity>) (world : World) =
-        let entity = evt.Subscriber : Entity
-        if entity.GetEnabled world then
-            match entity.GetRunMode world with
-            | RunLate -> run entity world
-            | _ -> ()
-        Cascade
-
     static member Properties =
         [define Entity.ParticleSystem Particles.ParticleSystem.empty
          define Entity.SelfDestruct false
          define Entity.RunMode RunLate
          define Entity.EffectSymbolOpt None
-         define Entity.EffectStartTimeOpt None
+         define Entity.EffectTime GameTime.zero
          define Entity.EffectDefinitions Map.empty
          define Entity.EffectDescriptor Effects.EffectDescriptor.empty
          define Entity.EffectOffset v3Zero
@@ -1348,14 +1365,25 @@ type EffectFacet () =
          nonPersistent Entity.EffectDataToken DataToken.empty]
 
     override this.Register (entity, world) =
-        let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-        let effectStartTime = Option.defaultValue gameTime (entity.GetEffectStartTimeOpt world)
-        entity.SetEffectStartTimeOpt (Some effectStartTime) world
         World.sense (nameof handleEffectDescriptorChange) entity.EffectDescriptor.ChangeEvent entity (nameof EffectFacet) world
         World.sense (nameof handleEffectsChange) entity.EffectSymbolOpt.ChangeEvent entity (nameof EffectFacet) world
         World.sense (nameof handleAssetsReload) Nu.Game.Handle.AssetsReloadEvent entity (nameof EffectFacet) world
-        World.sense (nameof handlePreUpdate) entity.Group.PreUpdateEvent entity (nameof EffectFacet) world
-        World.sense (nameof handlePostUpdate) entity.Group.PostUpdateEvent entity (nameof EffectFacet) world
+
+    override this.PreUpdate (entity, world) =
+        if entity.GetEnabled world then
+            match entity.GetRunMode world with
+            | RunEarly ->
+                entity.SetEffectTime (entity.GetEffectTime world + entity.GetEffectDelta world) world
+                run entity world
+            | _ -> ()
+
+    override this.PostUpdate (entity, world) =
+        if entity.GetEnabled world then
+            match entity.GetRunMode world with
+            | RunLate ->
+                entity.SetEffectTime (entity.GetEffectTime world + entity.GetEffectDelta world) world
+                run entity world
+            | _ -> ()
 
     override this.Render (renderPass, entity, world) =
 
@@ -1365,14 +1393,14 @@ type EffectFacet () =
         if (not renderPass.IsShadowPass || castShadow) && (not renderPass.IsObstructionPass || shadowObstructs) then
 
             // render effect data token
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let effectTime = entity.GetEffectTime world
             let dataToken = entity.GetEffectDataToken world
             World.renderDataToken renderPass dataToken world
 
             // render particles
             let presence = entity.GetPresence world
             let particleSystem = entity.GetParticleSystem world
-            let descriptors = ParticleSystem.toParticlesDescriptors gameTime particleSystem
+            let descriptors = ParticleSystem.toParticlesDescriptors effectTime particleSystem
             for descriptor in descriptors do
                 match descriptor with
                 | SpriteParticlesDescriptor descriptor ->
@@ -1868,7 +1896,9 @@ type TileMapFacet () =
         Cascade
 
     static member Properties =
-        [define Entity.BodyEnabled true
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.PipelineName Constants.Render.PipelineNameDefault
+         define Entity.BodyEnabled true
          define Entity.Friction 0.0f
          define Entity.Restitution 0.0f
          define Entity.CollisionDetection Discrete
@@ -1876,10 +1906,8 @@ type TileMapFacet () =
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
          define Entity.PhysicsMotion SynchronizedMotion
          define Entity.ClipOpt None
-         define Entity.PipelineName Constants.Render.PipelineNameDefault
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
          define Entity.TileLayerClearance 2.0f
          define Entity.TileSizeDivisor 1
          define Entity.TileIndexOffset 0
@@ -1991,7 +2019,9 @@ type TmxMapFacet () =
         Cascade
 
     static member Properties =
-        [define Entity.BodyEnabled true
+        [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
+         define Entity.PipelineName Constants.Render.PipelineNameDefault
+         define Entity.BodyEnabled true
          define Entity.Friction 0.0f
          define Entity.Restitution 0.0f
          define Entity.CollisionDetection Discrete
@@ -1999,10 +2029,8 @@ type TmxMapFacet () =
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
          define Entity.PhysicsMotion SynchronizedMotion
          define Entity.ClipOpt None
-         define Entity.PipelineName Constants.Render.PipelineNameDefault
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
-         define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
          define Entity.TileLayerClearance 2.0f
          define Entity.TileSizeDivisor 1
          define Entity.TileIndexOffset 0
@@ -2937,9 +2965,9 @@ module AtmosphereFacetExtensions =
         member this.GetCloudVelocity world : Vector3 = this.Get (nameof this.CloudVelocity) world
         member this.SetCloudVelocity (value : Vector3) world = this.Set (nameof this.CloudVelocity) value world
         member this.CloudVelocity = lens (nameof this.CloudVelocity) this this.GetCloudVelocity this.SetCloudVelocity
-        member this.GetCloudStartTimes world : GameTime3 = this.Get (nameof this.CloudStartTimes) world
-        member this.SetCloudStartTimes (value : GameTime3) world = this.Set (nameof this.CloudStartTimes) value world
-        member this.CloudStartTimes = lens (nameof this.CloudStartTimes) this this.GetCloudStartTimes this.SetCloudStartTimes
+        member this.GetCloudOffset world : Vector3 = this.Get (nameof this.CloudOffset) world
+        member this.SetCloudOffset (value : Vector3) world = this.Set (nameof this.CloudOffset) value world
+        member this.CloudOffset = lens (nameof this.CloudOffset) this this.GetCloudOffset this.SetCloudOffset
         member this.GetGroundHeight world : single = this.Get (nameof this.GroundHeight) world
         member this.SetGroundHeight (value : single) world = this.Set (nameof this.GroundHeight) value world
         member this.GroundHeight = lens (nameof this.GroundHeight) this this.GetGroundHeight this.SetGroundHeight
@@ -2960,19 +2988,6 @@ type AtmosphereFacet () =
         driveLights evt.Subscriber world
         Cascade
 
-    /// Drive the clouds' velocity, re-basing when they started drifting along each axis so that they drift on unbroken.
-    static member driveCloudVelocity (velocity : Vector3) (entity : Entity) world =
-        let velocityPrevious = entity.GetCloudVelocity world
-        if velocity <> velocityPrevious then
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let startTimes = entity.GetCloudStartTimes world
-            let startTimes =
-                { GameTime3.X = GameTime.rebaseStartTime (startTimes.X, velocityPrevious.X, velocity.X, time)
-                  Y = GameTime.rebaseStartTime (startTimes.Y, velocityPrevious.Y, velocity.Y, time)
-                  Z = GameTime.rebaseStartTime (startTimes.Z, velocityPrevious.Z, velocity.Z, time) }
-            entity.SetCloudStartTimes startTimes world
-            entity.SetCloudVelocity velocity world
-
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White // tints the atmosphere's light map, lighting where no probe applies
@@ -2990,7 +3005,7 @@ type AtmosphereFacet () =
          define Entity.MoonAngularRadius 0.01f
          define Entity.CloudCoverage 0.3f // from 0 to 1
          define Entity.CloudVelocity (v3 12.0f 9.0f 6.0f) // y evolving their shapes
-         nonPersistent Entity.CloudStartTimes GameTime3.zero // when the clouds started drifting along each axis
+         define Entity.CloudOffset v3Zero // how far the clouds have drifted along each axis
          define Entity.GroundHeight 0.0f // the scene height at which the atmosphere's ground lies
          define Entity.Sun (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Sun"|])
          define Entity.Moon (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Moon"|])]
@@ -3007,19 +3022,22 @@ type AtmosphereFacet () =
         World.sense (nameof handleAtmosphereChange) entity.MoonBrightness.ChangeEvent entity (nameof AtmosphereFacet) world
         World.sense (nameof handleAtmosphereChange) entity.Sun.ChangeEvent entity (nameof AtmosphereFacet) world
         World.sense (nameof handleAtmosphereChange) entity.Moon.ChangeEvent entity (nameof AtmosphereFacet) world
-        entity.SetCloudStartTimes (GameTime3.dup (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)) world
 
         // drive lights once the frame's entities have registered since the lights may register after this entity
         World.defer (fun world -> if entity.GetExists world then driveLights entity world) entity world
 
     override this.Update (entity, world) =
 
+        // drift the clouds by their velocity
+        if entity.GetEnabled world then
+            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
+            entity.SetCloudOffset (entity.GetCloudOffset world + entity.GetCloudVelocity world * gameDelta.SecondsF) world
+
         // drive lights since their relations may resolve to lights created later
         driveLights entity world
 
     override this.Render (renderPass, entity, world) =
         let (sunDirection, moonDirection, starRotation) = entity.ComputeCelestials world
-        let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
         World.enqueueRenderMessage3d
             (RenderAtmosphere
                 { AmbientColor = entity.GetAmbientColor world
@@ -3034,7 +3052,7 @@ type AtmosphereFacet () =
                   MoonAngularRadius = entity.GetMoonAngularRadius world
                   StarRotation = starRotation
                   CloudCoverage = entity.GetCloudCoverage world
-                  CloudOffset = entity.GetCloudVelocity world * GameTime3.secondsSince (entity.GetCloudStartTimes world) time
+                  CloudOffset = entity.GetCloudOffset world
                   GroundHeight = entity.GetGroundHeight world
                   RenderPass = renderPass })
             world
@@ -3672,39 +3690,24 @@ type DecalFacet () =
 type AnimatedBillboardFacet () =
     inherit Facet (false)
 
-    static let getSpriteInsetOpt (entity : Entity) world =
-        let startTime = entity.GetStartTime world
-        let celCount = entity.GetCelCount world
-        let celRun = entity.GetCelRun world
-        if celCount <> 0 && celRun <> 0 then
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let localTime = gameTime - startTime
-            let animationDelay = entity.GetAnimationDelay world
-            let animationStride = entity.GetAnimationStride world
-            let cel = int64 (localTime / animationDelay) % int64 celCount * int64 animationStride
-            let celSize = entity.GetCelSize world
-            let celI = cel % int64 celRun
-            let celJ = cel / int64 celRun
-            let celX = single celI * celSize.X
-            let celY = single celJ * celSize.Y
-            let inset = box2 (v2 celX celY) celSize
-            Some inset
-        else None
-
     static member Properties =
         [define Entity.ShadowObstructs false
-         define Entity.StartTime GameTime.zero
+         define Entity.AnimationTime GameTime.zero
+         define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
+         define Entity.AnimationStride 1
          define Entity.CelSize (Vector2 (32.0f, 32.0f))
          define Entity.CelCount 16
          define Entity.CelRun 4
-         define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
-         define Entity.AnimationStride 1
          define Entity.Material Material.defaultMaterial
          define Entity.MaterialProperties MaterialProperties.defaultProperties
          define Entity.RenderStyle Deferred
          define Entity.ShadowOffset Constants.Engine.BillboardShadowOffsetDefault
          define Entity.OrientUp true
          define Entity.Planar true]
+
+    override this.Update (entity, world) =
+        if entity.GetEnabled world then
+            entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
 
     override this.Render (renderPass, entity, world) =
         let mutable transform = entity.GetTransform world
@@ -3714,7 +3717,7 @@ type AnimatedBillboardFacet () =
             let affineMatrix = transform.AffineMatrix
             let static_ = transform.Static
             let presence = transform.Presence
-            let insetOpt = getSpriteInsetOpt entity world
+            let insetOpt = entity.TryComputeCelInset world
             let material = entity.GetMaterial world
             let properties = entity.GetMaterialProperties world
             let shadowOffset = entity.GetShadowOffset world
@@ -3757,7 +3760,7 @@ type BasicStaticBillboardEmitterFacet () =
 
     static let tryMakeEmitter (entity : Entity) (world : World) =
         World.tryMakeEmitter
-            (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)
+            (entity.GetEmitterTime world)
             (entity.GetEmitterLifeTimeOpt world)
             (entity.GetParticleLifeTimeMaxOpt world)
             (entity.GetParticleRate world)
@@ -3786,7 +3789,7 @@ type BasicStaticBillboardEmitterFacet () =
                 RenderType = renderType }
         | None ->
             Particles.BasicStaticBillboardEmitter.makeEmpty
-                (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)
+                (entity.GetEmitterTime world)
                 (entity.GetEmitterLifeTimeOpt world)
                 (entity.GetParticleLifeTimeMaxOpt world)
                 (entity.GetParticleRate world)
@@ -3904,6 +3907,7 @@ type BasicStaticBillboardEmitterFacet () =
         [define Entity.SelfDestruct false
          define Entity.EmitterMaterial Material.defaultMaterial
          define Entity.EmitterMaterialProperties MaterialProperties.defaultProperties
+         define Entity.EmitterTime GameTime.zero
          define Entity.EmitterLifeTimeOpt GameTime.zero
          define Entity.ParticleLifeTimeMaxOpt (GameTime.ofSeconds 1.0)
          define Entity.ParticleRate (match Constants.GameTime.DesiredFrameRate with StaticFrameRate _ -> 1.0f | DynamicFrameRate _ -> 60.0f)
@@ -3942,10 +3946,11 @@ type BasicStaticBillboardEmitterFacet () =
 
     override this.Update (entity, world) =
         if entity.GetEnabled world then
-            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            entity.SetEmitterTime (entity.GetEmitterTime world + entity.GetEmitterDelta world) world
+            let emitterTime = entity.GetEmitterTime world
+            let emitterDelta = entity.GetEmitterDelta world
             let particleSystem = entity.GetParticleSystem world
-            let (particleSystem, output) = Particles.ParticleSystem.run gameDelta gameTime particleSystem
+            let (particleSystem, output) = Particles.ParticleSystem.run emitterDelta emitterTime particleSystem
             entity.SetParticleSystem particleSystem world
             processOutput output entity world
 
@@ -3953,12 +3958,12 @@ type BasicStaticBillboardEmitterFacet () =
         let castShadow = entity.GetEmitterCastShadow world
         let shadowObstructs = castShadow && entity.GetShadowObstructs world
         if (not renderPass.IsShadowPass || castShadow) && (not renderPass.IsObstructionPass || shadowObstructs) then
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let emitterTime = entity.GetEmitterTime world
             let presence = entity.GetPresence world
             let particleSystem = entity.GetParticleSystem world
             let particlesMessages =
                 particleSystem
-                |> Particles.ParticleSystem.toParticlesDescriptors gameTime
+                |> Particles.ParticleSystem.toParticlesDescriptors emitterTime
                 |> List.map (fun descriptor ->
                     match descriptor with
                     | Particles.BillboardParticlesDescriptor descriptor ->
@@ -4337,14 +4342,14 @@ module AnimatedModelFacetExtensions =
                 Some (Pose (nodeTransforms, morphTargetWeights))
             | None -> None
 
-        /// Attempt to compute the time in seconds that each clip of the entity's animation plays at at its current time
-        /// (scaled or unscaled per TimeScaled).
+        /// Attempt to compute the time in seconds that each clip of the entity's animation plays at its animation
+        /// time.
         member this.TryComputeClipTimes world =
-            let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let animationTime = this.GetAnimationTime world
             match Metadata.tryGetAnimatedModelMetadata (this.GetAnimatedModel world) with
             | ValueSome model ->
                 match model.SceneOpt with
-                | Some scene -> Some (scene.ComputeClipTimes (gameTime, this.GetAnimation world))
+                | Some scene -> Some (scene.ComputeClipTimes (animationTime, this.GetAnimation world))
                 | None -> None
             | ValueNone -> None
 
@@ -4367,27 +4372,26 @@ module AnimatedModelFacetExtensions =
             | Some scene -> Some (scene.ComputeClipNotifications (time, delta, animation, clipNotifications))
             | None -> None
 
-        /// Compute the entity's morph target weights from its animation at its current time (scaled or unscaled per
-        /// TimeScaled) and its overrides and set them, doing nothing when its animated model isn't loaded.
+        /// Compute the entity's morph target weights from its animation at its animation time and its overrides and set
+        /// them, doing nothing when its animated model isn't loaded.
         member this.AnimateMorphTargets (world : World) =
-            let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let animationTime = this.GetAnimationTime world
             let animation = this.GetAnimation world
             let overrides = this.GetMorphTargetWeightOverrides world
             let animatedModel = this.GetAnimatedModel world
             let sceneOpt = match Metadata.tryGetAnimatedModelMetadata animatedModel with ValueSome model -> model.SceneOpt | ValueNone -> None
-            match this.TryComputeMorphTargetWeights gameTime animation overrides sceneOpt with
+            match this.TryComputeMorphTargetWeights animationTime animation overrides sceneOpt with
             | Some morphTargetWeights -> this.SetMorphTargetWeightsFast morphTargetWeights world
             | None -> ()
 
-        /// Compute the entity's bone transforms from its animation at its current time (scaled or unscaled per
-        /// TimeScaled) and set them, then raise BonesAnimatedEvent, doing nothing when its animated model isn't loaded
-        /// or has no meshes.
+        /// Compute the entity's bone transforms from its animation at its animation time and set them, then raise
+        /// BonesAnimatedEvent, doing nothing when its animated model isn't loaded or has no meshes.
         member this.AnimateBones (world : World) =
-            let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let animationTime = this.GetAnimationTime world
             let animation = this.GetAnimation world
             let animatedModel = this.GetAnimatedModel world
             let sceneOpt = match Metadata.tryGetAnimatedModelMetadata animatedModel with ValueSome model -> model.SceneOpt | ValueNone -> None
-            match this.TryComputeBoneTransforms gameTime animation sceneOpt with
+            match this.TryComputeBoneTransforms animationTime animation sceneOpt with
             | Some (boneIds, boneParentIds, boneOffsets, boneTransforms) ->
                 this.SetBoneTransformsFast boneIds boneParentIds boneOffsets boneTransforms world
                 let eventTrace = EventTrace.debug "AnimatedModelFacet" "AnimateBones" "" EventTrace.empty
@@ -4398,9 +4402,9 @@ module AnimatedModelFacetExtensions =
 type AnimatedModelFacet () =
     inherit Facet (false)
 
-    static let computeAnimation (entity : Entity) gameTime animation overrides sceneOpt =
-        (entity.TryComputeMorphTargetWeights gameTime animation overrides sceneOpt,
-         entity.TryComputeBoneTransforms gameTime animation sceneOpt)
+    static let computeAnimation (entity : Entity) animationTime animation overrides sceneOpt =
+        (entity.TryComputeMorphTargetWeights animationTime animation overrides sceneOpt,
+         entity.TryComputeBoneTransforms animationTime animation sceneOpt)
 
     static let animate (entity : Entity) world =
         entity.AnimateMorphTargets world
@@ -4432,6 +4436,7 @@ type AnimatedModelFacet () =
          define Entity.SubsortOffsets Map.empty
          define Entity.DualRenderedSurfaces Map.empty
          define Entity.RenderStyle Deferred
+         define Entity.AnimationTime GameTime.zero
          define Entity.MorphTargetWeightOverrides Map.empty
          define Entity.ClipNotifications Map.empty
          nonPersistent Entity.MorphTargetWeightsOpt None
@@ -4444,14 +4449,18 @@ type AnimatedModelFacet () =
     override this.Register (entity, world) =
         animate entity world
         World.sense (nameof handleAnimationChange) (entity.ChangeEvent (nameof entity.Animation)) entity (nameof AnimatedModelFacet) world
+        World.sense (nameof handleAnimationChange) (entity.ChangeEvent (nameof entity.AnimationTime)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAnimationChange) (entity.ChangeEvent (nameof entity.MorphTargetWeightOverrides)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAnimatedModelChange) (entity.ChangeEvent (nameof entity.AnimatedModel)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof AnimatedModelFacet) world
 
     override this.Update (entity, world) =
         if entity.GetEnabled world then
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
+            entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
+            
+            // submit a job to compute the animation when the entity is using the job graph, otherwise compute it immediately
+            let animationTime = entity.GetAnimationTime world
+            let animationDelta = entity.GetAnimationDelta world
             let animation = entity.GetAnimation world
             let overrides = entity.GetMorphTargetWeightOverrides world
             let clipNotifications = entity.GetClipNotifications world
@@ -4463,10 +4472,10 @@ type AnimatedModelFacet () =
                         match World.tryAwaitJob (world.DateTime + TimeSpan.FromSeconds 0.001) (entity, nameof AnimatedModelFacet) world with
                         | Some (JobCompletion (_, _, (:? (single array option * (Dictionary<string, int> * int array * Matrix4x4 array * Matrix4x4 array) option) as result))) -> Some result
                         | _ -> None
-                    let job = Job.make (entity, nameof AnimatedModelFacet) (fun () -> box (computeAnimation entity gameTime animation overrides sceneOpt))
+                    let job = Job.make (entity, nameof AnimatedModelFacet) (fun () -> box (computeAnimation entity animationTime animation overrides sceneOpt))
                     World.enqueueJob 1.0f job world
                     resultOpt
-                else Some (computeAnimation entity gameTime animation overrides sceneOpt)
+                else Some (computeAnimation entity animationTime animation overrides sceneOpt)
             match resultOpt with
             | Some (morphTargetWeightsOpt, boneTransformsOpt) ->
                 match morphTargetWeightsOpt with
@@ -4481,7 +4490,7 @@ type AnimatedModelFacet () =
             | None -> ()
 
             // raise clip notifications on the main thread since a job result can be superseded and lost
-            match entity.TryComputeClipNotifications gameTime gameDelta animation clipNotifications sceneOpt with
+            match entity.TryComputeClipNotifications animationTime animationDelta animation clipNotifications sceneOpt with
             | Some clipNotificationDatas ->
                 for clipNotificationData in clipNotificationDatas do
                     let eventTrace = EventTrace.debug "AnimatedModelFacet" "Update" "" EventTrace.empty
@@ -4814,9 +4823,21 @@ module FoliageFacetExtensions =
         member this.GetFoliageFieldOpt world : FoliageField option = this.Get (nameof this.FoliageFieldOpt) world
         member this.SetFoliageFieldOpt (value : FoliageField option) world = this.Set (nameof this.FoliageFieldOpt) value world
         member this.FoliageFieldOpt = lens (nameof this.FoliageFieldOpt) this this.GetFoliageFieldOpt this.SetFoliageFieldOpt
-        member this.GetGustStartTimes world : GameTime2 = this.Get (nameof this.GustStartTimes) world
-        member this.SetGustStartTimes (value : GameTime2) world = this.Set (nameof this.GustStartTimes) value world
-        member this.GustStartTimes = lens (nameof this.GustStartTimes) this this.GetGustStartTimes this.SetGustStartTimes
+        member this.GetFoliageTime world : GameTime = this.Get (nameof this.FoliageTime) world
+        member this.SetFoliageTime (value : GameTime) world = this.Set (nameof this.FoliageTime) value world
+        member this.FoliageTime = lens (nameof this.FoliageTime) this this.GetFoliageTime this.SetFoliageTime
+        member this.GetGustOffset world : Vector2 = this.Get (nameof this.GustOffset) world
+        member this.SetGustOffset (value : Vector2) world = this.Set (nameof this.GustOffset) value world
+        member this.GustOffset = lens (nameof this.GustOffset) this this.GetGustOffset this.SetGustOffset
+
+        /// Get the time that passes on the entity's foliage time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetFoliageDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
 
 /// Augments an entity with wind-blown foliage covering a terrain.
 /// NOTE: a static model whose name ends in 0 is the finest of its levels of detail, with coarser levels named by the
@@ -5625,29 +5646,11 @@ type FoliageFacet () =
         regenerateField entity world
         Cascade
 
-    /// Drive the wind's direction and speed, re-basing when it started carrying gusts along each axis so that they
-    /// drift on unbroken.
-    static member driveWind (windDirection : Vector2) (windSpeed : single) (entity : Entity) world =
-        let windDirectionPrevious = entity.GetWindDirection world
-        let windSpeedPrevious = entity.GetWindSpeed world
-        if windDirection <> windDirectionPrevious || windSpeed <> windSpeedPrevious then
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let direction = if windDirection.MagnitudeSquared > 0.0f then windDirection.Normalized else v2 1.0f 0.0f
-            let directionPrevious = if windDirectionPrevious.MagnitudeSquared > 0.0f then windDirectionPrevious.Normalized else v2 1.0f 0.0f
-            let velocity = direction * windSpeed
-            let velocityPrevious = directionPrevious * windSpeedPrevious
-            let startTimes = entity.GetGustStartTimes world
-            let startTimes =
-                { GameTime2.X = GameTime.rebaseStartTime (startTimes.X, velocityPrevious.X, velocity.X, time)
-                  Y = GameTime.rebaseStartTime (startTimes.Y, velocityPrevious.Y, velocity.Y, time) }
-            entity.SetGustStartTimes startTimes world
-            entity.SetWindDirection windDirection world
-            entity.SetWindSpeed windSpeed world
-
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.PresenceConferred Exterior
          define Entity.Static true
+         define Entity.AlwaysUpdate true // so that its time advances while it's static
          define Entity.CastShadow false
          define Entity.ShadowObstructs false
          define Entity.StaticModel Assets.Default.FoliageModel
@@ -5686,7 +5689,8 @@ type FoliageFacet () =
          define Entity.FoliageBodySurfaceIndices Set.empty // finest level surfaces each instance has a body shape of
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
          nonPersistent Entity.FoliageFieldOpt None
-         nonPersistent Entity.GustStartTimes GameTime2.zero // when the wind started carrying gusts along each axis
+         define Entity.FoliageTime GameTime.zero
+         define Entity.GustOffset v2Zero // how far the wind has carried gusts along each axis
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None]
 
@@ -5724,7 +5728,6 @@ type FoliageFacet () =
         World.sense (nameof handlePropagatePhysics) entity.CollisionCategories.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handlePropagatePhysics) entity.CollisionMask.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handlePropagatePhysics) entity.FoliageBodySurfaceIndices.ChangeEvent entity (nameof FoliageFacet) world
-        entity.SetGustStartTimes (GameTime2.dup (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)) world
         subscribeTerrain entity world
         entity.SetAwakeTimeStamp world.UpdateTime world
 
@@ -5772,6 +5775,14 @@ type FoliageFacet () =
         match entity.GetFoliageFieldOpt world with
         | Some field -> destroyCellBodies entity field world
         | None -> ()
+
+    override this.Update (entity, world) =
+        if entity.GetEnabled world then
+            let foliageDelta = entity.GetFoliageDelta world
+            let windDirection = entity.GetWindDirection world
+            let direction = if windDirection.MagnitudeSquared > 0.0f then windDirection.Normalized else v2 1.0f 0.0f
+            entity.SetFoliageTime (entity.GetFoliageTime world + foliageDelta) world
+            entity.SetGustOffset (entity.GetGustOffset world + direction * entity.GetWindSpeed world * foliageDelta.SecondsF) world
 
     override this.Render (renderPass, entity, world) =
 
@@ -5822,17 +5833,17 @@ type FoliageFacet () =
             | Some struct (sortCenter, intersects, drawDistance, drawDistanceCulls, lodsCrossFade, impostorUsed) ->
 
                 // find how far the wind has carried gusts, wrapped over the tile that the gust noise repeats over
-                let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+                let foliageTime = entity.GetFoliageTime world
                 let windDirection = entity.GetWindDirection world
                 let direction = if windDirection.MagnitudeSquared > 0.0f then windDirection.Normalized else v2 1.0f 0.0f
-                let gustOffset = direction * entity.GetWindSpeed world * GameTime2.secondsSince (entity.GetGustStartTimes world) time
+                let gustOffset = entity.GetGustOffset world
                 let gustTileSize = Constants.Foliage.GustTileSize
                 let gustOffset = v2 (Math.WrapF (gustOffset.X, gustTileSize)) (Math.WrapF (gustOffset.Y, gustTileSize))
 
                 // compute wind settings as an override of the items' shared settings, leaving the fade settings to each
                 // pre-batch
                 let cycle = Constants.Foliage.WindCycle
-                let phase = single ((time.Seconds / float cycle) % 1.0)
+                let phase = single ((foliageTime.Seconds / float cycle) % 1.0)
                 let windProperties =
                     { MaterialProperties.empty with
                         SharedSetting0Opt = ValueSome phase
@@ -5957,6 +5968,9 @@ module WaterFacetExtensions =
         member this.GetWaveChoppiness world : single = this.Get (nameof this.WaveChoppiness) world
         member this.SetWaveChoppiness (value : single) world = this.Set (nameof this.WaveChoppiness) value world
         member this.WaveChoppiness = lens (nameof this.WaveChoppiness) this this.GetWaveChoppiness this.SetWaveChoppiness
+        member this.GetWaterTime world : GameTime = this.Get (nameof this.WaterTime) world
+        member this.SetWaterTime (value : GameTime) world = this.Set (nameof this.WaterTime) value world
+        member this.WaterTime = lens (nameof this.WaterTime) this this.GetWaterTime this.SetWaterTime
         member this.GetShoreChangeTime world : GameTime = this.Get (nameof this.ShoreChangeTime) world
         member this.SetShoreChangeTime (value : GameTime) world = this.Set (nameof this.ShoreChangeTime) value world
         member this.ShoreChangeTime = lens (nameof this.ShoreChangeTime) this this.GetShoreChangeTime this.SetShoreChangeTime
@@ -5966,12 +5980,21 @@ module WaterFacetExtensions =
         member this.GetShorePeriod world : GameTime = this.Get (nameof this.ShorePeriod) world
         member this.SetShorePeriod (value : GameTime) world = this.Set (nameof this.ShorePeriod) value world
         member this.ShorePeriod = lens (nameof this.ShorePeriod) this this.GetShorePeriod this.SetShorePeriod
-        member this.GetShoreStartTime world : GameTime = this.Get (nameof this.ShoreStartTime) world
-        member this.SetShoreStartTime (value : GameTime) world = this.Set (nameof this.ShoreStartTime) value world
-        member this.ShoreStartTime = lens (nameof this.ShoreStartTime) this this.GetShoreStartTime this.SetShoreStartTime
+        member this.GetShoreChangePhase world : single = this.Get (nameof this.ShoreChangePhase) world
+        member this.SetShoreChangePhase (value : single) world = this.Set (nameof this.ShoreChangePhase) value world
+        member this.ShoreChangePhase = lens (nameof this.ShoreChangePhase) this this.GetShoreChangePhase this.SetShoreChangePhase
         member this.GetShoreMapOpt world : WaterShoreMap option = this.Get (nameof this.ShoreMapOpt) world
         member this.SetShoreMapOpt (value : WaterShoreMap option) world = this.Set (nameof this.ShoreMapOpt) value world
         member this.ShoreMapOpt = lens (nameof this.ShoreMapOpt) this this.GetShoreMapOpt this.SetShoreMapOpt
+
+        /// Get the time that passes on the entity's water time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetWaterDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
 
 /// Augments an entity with a body of water whose surface follows the eye out to the horizon. Its height is the water
 /// level, its waves travel and steepen with the wind, and its shallows, shoreline, and foam are measured from the depth
@@ -6228,36 +6251,28 @@ type WaterFacet () =
         entity.SetShoreMapOpt None world
         Cascade
 
-    // count the waves that have left deep water by a time since one left at a start time before their period changed
-    // at a change time from its source
-    static let computeShoreWaves (changeTime : GameTime) (periodSource : GameTime) (period : GameTime) (startTime : GameTime) (time : GameTime) =
-        let before = GameTime.toSeconds (GameTime.min time changeTime - startTime) / GameTime.toSeconds periodSource
-        let after = max (GameTime.toSeconds (time - changeTime)) 0.0 / GameTime.toSeconds period
-        before + after
+    // compute how far the wave leaving deep water at a water time is through its period, given how far one was when
+    // the period last changed at a change time
+    static let computeShorePhase (changePhase : single) (changeTime : GameTime) (period : GameTime) (waterTime : GameTime) =
+        let waves = double changePhase + GameTime.toSeconds (waterTime - changeTime) / GameTime.toSeconds period
+        single (waves - floor waves)
 
-    /// Drive the period of the waves that come ashore to change at a time where they leave deep water from a source
-    /// period to another, re-basing when one left so that they carry on unbroken. Waves already on their way keep the
-    /// period they left with.
-    static member driveShorePeriod (changeTime : GameTime) (periodSource : GameTime) (period : GameTime) (entity : Entity) world =
-        let periodSource = max periodSource Constants.Water.ShorePeriodMin
-        let period = max period Constants.Water.ShorePeriodMin
-        let changeTimePrevious = entity.GetShoreChangeTime world
-        let periodSourcePrevious = entity.GetShorePeriodSource world
-        let periodPrevious = max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin
-        if changeTime <> changeTimePrevious || periodSource <> periodSourcePrevious || period <> periodPrevious then
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let waves = computeShoreWaves changeTimePrevious periodSourcePrevious periodPrevious (entity.GetShoreStartTime world) time
-            let leaving = GameTime.min time changeTime
-            let wavesChanged = computeShoreWaves changeTime periodSource period leaving time
-            let wavesLeft = waves - wavesChanged
-            entity.SetShoreStartTime (leaving - GameTime.scale (wavesLeft - floor wavesLeft) periodSource) world
-            entity.SetShoreChangeTime changeTime world
-            entity.SetShorePeriodSource periodSource world
-            entity.SetShorePeriod period world
+    // when the period of the waves that come ashore changes, note how far the wave leaving deep water then was through
+    // the previous period so that they carry on unbroken, waves already on their way keeping the period they left with
+    static let handleShorePeriodChange (evt : Event<ChangeData, Entity>) (world : World) =
+        let entity = evt.Subscriber : Entity
+        let periodPrevious = max (evt.Data.Previous :?> GameTime) Constants.Water.ShorePeriodMin
+        let waterTime = entity.GetWaterTime world
+        let changePhase = computeShorePhase (entity.GetShoreChangePhase world) (entity.GetShoreChangeTime world) periodPrevious waterTime
+        entity.SetShoreChangePhase changePhase world
+        entity.SetShoreChangeTime waterTime world
+        entity.SetShorePeriodSource periodPrevious world
+        Cascade
 
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.Static true
+         define Entity.AlwaysUpdate true // so that its time advances while it's static
          define Entity.CastShadow false
          define Entity.Material { Material.empty with NormalImageOpt = ValueSome Assets.Default.WaterNormal }
          define Entity.MaterialProperties
@@ -6268,10 +6283,11 @@ type WaterFacet () =
          define Entity.WaveDirection (v2 1.0f 0.5f) // horizontal direction (x, z) that waves travel toward
          define Entity.WaveHeight 0.4f // from trough to crest of the largest waves
          define Entity.WaveChoppiness 0.35f // from 0 to 1, how steep and sharp-crested waves become
-         nonPersistent Entity.ShoreChangeTime GameTime.zero // when the period of the waves coming ashore last changes
+         define Entity.WaterTime GameTime.zero
+         nonPersistent Entity.ShoreChangeTime GameTime.zero // when the waves' period last changed, in water time
          nonPersistent Entity.ShorePeriodSource (GameTime.ofSeconds 8.0) // time between the waves before that change
          define Entity.ShorePeriod (GameTime.ofSeconds 8.0) // time between the waves that come ashore after that change
-         nonPersistent Entity.ShoreStartTime GameTime.zero // when a wave left deep water before that change
+         nonPersistent Entity.ShoreChangePhase 0.0f // from 0 to 1, the shore phase at that change
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
          nonPersistent Entity.ShoreMapOpt None]
 
@@ -6279,14 +6295,18 @@ type WaterFacet () =
         World.sense (nameof handleShoreChange) (entity.ChangeEvent (nameof entity.Transform)) entity (nameof WaterFacet) world
         World.sense (nameof handleTerrainChange) entity.Terrain.ChangeEvent entity (nameof WaterFacet) world
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof WaterFacet) world
-        let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-        entity.SetShoreChangeTime time world
+        World.sense (nameof handleShorePeriodChange) entity.ShorePeriod.ChangeEvent entity (nameof WaterFacet) world
+        entity.SetShoreChangeTime (entity.GetWaterTime world) world
         entity.SetShorePeriodSource (max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin) world
-        entity.SetShoreStartTime time world
+        entity.SetShoreChangePhase 0.0f world
         subscribeTerrain entity world
 
     override this.Unregister (entity, world) =
         unsubscribeTerrain (entity.GetTerrain world) entity world
+
+    override this.Update (entity, world) =
+        if entity.GetEnabled world then
+            entity.SetWaterTime (entity.GetWaterTime world + entity.GetWaterDelta world) world
 
     override this.Render (renderPass, entity, world) =
         match renderPass with
@@ -6299,13 +6319,13 @@ type WaterFacet () =
                 | Some terrain -> entity.SetShoreMapOpt (tryCreateShoreMap entity terrain world) world
                 | None -> ()
 
-            // render water, its waves through their cycle by time
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let wavePhase = single ((time.Seconds / float Constants.Water.WaveCycle) % 1.0)
+            // render water, its waves through their cycle by its water time
+            let waterTime = entity.GetWaterTime world
+            let wavePhase = single ((waterTime.Seconds / float Constants.Water.WaveCycle) % 1.0)
             let shoreChangeTime = entity.GetShoreChangeTime world
             let shorePeriodSource = entity.GetShorePeriodSource world
             let shorePeriod = max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin
-            let shoreWaves = computeShoreWaves shoreChangeTime shorePeriodSource shorePeriod (entity.GetShoreStartTime world) time
+            let shorePhase = computeShorePhase (entity.GetShoreChangePhase world) shoreChangeTime shorePeriod waterTime
             let waveDirection = entity.GetWaveDirection world
             World.enqueueRenderMessage3d
                 (RenderWater
@@ -6315,10 +6335,10 @@ type WaterFacet () =
                       WaveHeight = max (entity.GetWaveHeight world) 0.0f
                       WaveChoppiness = Math.Clamp (entity.GetWaveChoppiness world, 0.0f, 1.0f)
                       WavePhase = wavePhase
-                      ShoreChangeTime = shoreChangeTime - time
+                      ShoreChangeTime = shoreChangeTime - waterTime
                       ShorePeriodSource = shorePeriodSource
                       ShorePeriod = shorePeriod
-                      ShorePhase = single (shoreWaves - floor shoreWaves)
+                      ShorePhase = shorePhase
                       ShoreMapOpt = entity.GetShoreMapOpt world
                       Material = entity.GetMaterial world
                       MaterialProperties = entity.GetMaterialProperties world
@@ -6333,9 +6353,12 @@ module WeatherFacetExtensions =
         member this.GetWindVelocity world : Vector2 = this.Get (nameof this.WindVelocity) world
         member this.SetWindVelocity (value : Vector2) world = this.Set (nameof this.WindVelocity) value world
         member this.WindVelocity = lens (nameof this.WindVelocity) this this.GetWindVelocity this.SetWindVelocity
-        member this.GetWindStartTimes world : GameTime2 = this.Get (nameof this.WindStartTimes) world
-        member this.SetWindStartTimes (value : GameTime2) world = this.Set (nameof this.WindStartTimes) value world
-        member this.WindStartTimes = lens (nameof this.WindStartTimes) this this.GetWindStartTimes this.SetWindStartTimes
+        member this.GetWeatherTime world : GameTime = this.Get (nameof this.WeatherTime) world
+        member this.SetWeatherTime (value : GameTime) world = this.Set (nameof this.WeatherTime) value world
+        member this.WeatherTime = lens (nameof this.WeatherTime) this this.GetWeatherTime this.SetWeatherTime
+        member this.GetWindOffset world : Vector2 = this.Get (nameof this.WindOffset) world
+        member this.SetWindOffset (value : Vector2) world = this.Set (nameof this.WindOffset) value world
+        member this.WindOffset = lens (nameof this.WindOffset) this this.GetWindOffset this.SetWindOffset
         member this.GetRain world : single = this.Get (nameof this.Rain) world
         member this.SetRain (value : single) world = this.Set (nameof this.Rain) value world
         member this.Rain = lens (nameof this.Rain) this this.GetRain this.SetRain
@@ -6366,9 +6389,9 @@ module WeatherFacetExtensions =
         member this.GetWetness world : single = this.Get (nameof this.Wetness) world
         member this.SetWetness (value : single) world = this.Set (nameof this.Wetness) value world
         member this.Wetness = lens (nameof this.Wetness) this this.GetWetness this.SetWetness
-        member this.GetWetnessStartTimes world : GameTime2 = this.Get (nameof this.WetnessStartTimes) world
-        member this.SetWetnessStartTimes (value : GameTime2) world = this.Set (nameof this.WetnessStartTimes) value world
-        member this.WetnessStartTimes = lens (nameof this.WetnessStartTimes) this this.GetWetnessStartTimes this.SetWetnessStartTimes
+        member this.GetAccumulatedWetness world : single = this.Get (nameof this.AccumulatedWetness) world
+        member this.SetAccumulatedWetness (value : single) world = this.Set (nameof this.AccumulatedWetness) value world
+        member this.AccumulatedWetness = lens (nameof this.AccumulatedWetness) this this.GetAccumulatedWetness this.SetAccumulatedWetness
         member this.GetWettingTime world : GameTime = this.Get (nameof this.WettingTime) world
         member this.SetWettingTime (value : GameTime) world = this.Set (nameof this.WettingTime) value world
         member this.WettingTime = lens (nameof this.WettingTime) this this.GetWettingTime this.SetWettingTime
@@ -6378,9 +6401,9 @@ module WeatherFacetExtensions =
         member this.GetSnowCover world : single = this.Get (nameof this.SnowCover) world
         member this.SetSnowCover (value : single) world = this.Set (nameof this.SnowCover) value world
         member this.SnowCover = lens (nameof this.SnowCover) this this.GetSnowCover this.SetSnowCover
-        member this.GetSnowCoverStartTimes world : GameTime2 = this.Get (nameof this.SnowCoverStartTimes) world
-        member this.SetSnowCoverStartTimes (value : GameTime2) world = this.Set (nameof this.SnowCoverStartTimes) value world
-        member this.SnowCoverStartTimes = lens (nameof this.SnowCoverStartTimes) this this.GetSnowCoverStartTimes this.SetSnowCoverStartTimes
+        member this.GetAccumulatedSnowCover world : single = this.Get (nameof this.AccumulatedSnowCover) world
+        member this.SetAccumulatedSnowCover (value : single) world = this.Set (nameof this.AccumulatedSnowCover) value world
+        member this.AccumulatedSnowCover = lens (nameof this.AccumulatedSnowCover) this this.GetAccumulatedSnowCover this.SetAccumulatedSnowCover
         member this.GetSnowingTime world : GameTime = this.Get (nameof this.SnowingTime) world
         member this.SetSnowingTime (value : GameTime) world = this.Set (nameof this.SnowingTime) value world
         member this.SnowingTime = lens (nameof this.SnowingTime) this this.GetSnowingTime this.SetSnowingTime
@@ -6402,10 +6425,22 @@ module WeatherFacetExtensions =
         member this.GetLightningDistance world : Vector2 = this.Get (nameof this.LightningDistance) world
         member this.SetLightningDistance (value : Vector2) world = this.Set (nameof this.LightningDistance) value world
         member this.LightningDistance = lens (nameof this.LightningDistance) this this.GetLightningDistance this.SetLightningDistance
+        member this.GetLightningStrikeTime world : GameTime = this.Get (nameof this.LightningStrikeTime) world
+        member this.SetLightningStrikeTime (value : GameTime) world = this.Set (nameof this.LightningStrikeTime) value world
+        member this.LightningStrikeTime = lens (nameof this.LightningStrikeTime) this this.GetLightningStrikeTime this.SetLightningStrikeTime
         member this.GetLightningStrikeOpt world : LightningStrike option = this.Get (nameof this.LightningStrikeOpt) world
         member this.SetLightningStrikeOpt (value : LightningStrike option) world = this.Set (nameof this.LightningStrikeOpt) value world
         member this.LightningStrikeOpt = lens (nameof this.LightningStrikeOpt) this this.GetLightningStrikeOpt this.SetLightningStrikeOpt
         member this.LightningStrikeEvent = Events.LightningStrikeEvent --> this
+
+        /// Get the time that passes on the entity's weather time each frame (scaled or unscaled per TimeScaled), zero
+        /// while the entity is disabled.
+        member this.GetWeatherDelta (world : World) =
+            if this.GetEnabled world then
+                if this.GetTimeScaled world
+                then world.ScaledDelta
+                else world.UnscaledDelta
+            else GameTime.zero
 
 /// Augments an entity with weather that renders rain and snow, wets surfaces and covers them in snow, and strikes
 /// lightning. An environment drives its precipitation, wind, surfaces, and lightning from its weather state along with
@@ -6438,9 +6473,7 @@ type WeatherFacet () =
     static let computeLightningBrightness (entity : Entity) world =
         match entity.GetLightningStrikeOpt world with
         | Some strike ->
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let localTime = gameTime - strike.LightningStrikeStartTime
-            computeLightningFlicker localTime strike.LightningStrikeStrokes * entity.GetLightningBrightness world
+            computeLightningFlicker (entity.GetLightningStrikeTime world) strike.LightningStrikeStrokes * entity.GetLightningBrightness world
         | None -> 0.0f
 
     // strike lightning at a random place around the eye, from the ceiling down to the ground beneath it, publishing the
@@ -6463,81 +6496,34 @@ type WeatherFacet () =
             match World.rayCastBodies3d ray UInt64.MaxValue UInt64.MaxValue true world |> Array.tryHead with
             | Some intersection -> intersection.Position
             | None -> v3 top.X (eyeCenter.Y - Constants.Environment.LightningGroundFallback) top.Z
-        let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
         let strike =
             { LightningStrikeTop = top
               LightningStrikeBottom = bottom
               LightningStrikeSeed = Gen.random
-              LightningStrikeStrokes = chooseLightningStrokes ()
-              LightningStrikeStartTime = gameTime }
+              LightningStrikeStrokes = chooseLightningStrokes () }
+        entity.SetLightningStrikeTime GameTime.zero world
         entity.SetLightningStrikeOpt (Some strike) world
         let lightningDistance = (bottom - eyeCenter).Magnitude
         let eventData = { LightningTop = top; LightningBottom = bottom; LightningDistance = lightningDistance; ThunderDelay = GameTime.ofSeconds (double (lightningDistance / Constants.Audio.SpeedOfSound)) }
         let eventTrace = EventTrace.debug "WeatherFacet" "strikeLightning" "" EventTrace.empty
         World.publishPlus eventData entity.LightningStrikeEvent eventTrace entity false false world
 
-    // compute how far an accumulation has gone toward its target at a time, rising from 0 since its first start time
-    // over one span or falling from 1 since its second over another, the start time it isn't using being the earliest
-    // time
-    static let computeAccumulation target (startTimes : GameTime2) (riseTime : GameTime) (fallTime : GameTime) (time : GameTime) =
-        let elapsed = GameTime2.secondsSince startTimes time
-        let rising = elapsed.X / riseTime.SecondsF
-        let falling = 1.0f - elapsed.Y / fallTime.SecondsF
-        max (min target rising) falling
-
-    // compute the start times that carry an accumulation on from a value toward a target
-    static let computeAccumulationStartTimes value target (riseTime : GameTime) (fallTime : GameTime) (time : GameTime) =
+    // advance an accumulation toward its target by a delta, rising from 0 to 1 over one span or falling from 1 to 0
+    // over another
+    static let advanceAccumulation value target (riseTime : GameTime) (fallTime : GameTime) (delta : GameTime) =
         if target >= value then
-            let rising = if riseTime > GameTime.zero then time - GameTime.scale (double value) riseTime else GameTime.MinValue
-            { GameTime2.X = rising; Y = GameTime.MinValue }
+            if riseTime > GameTime.zero
+            then min target (value + delta.SecondsF / riseTime.SecondsF)
+            else target
         else
-            let falling = if fallTime > GameTime.zero then time - GameTime.scale (1.0 - double value) fallTime else GameTime.MinValue
-            { GameTime2.X = GameTime.MinValue; Y = falling }
-
-    /// Drive the wind's velocity, re-basing when it started carrying precipitation along each axis so that
-    /// precipitation drifts on unbroken.
-    static member driveWindVelocity (wind : Vector2) (entity : Entity) world =
-        let windPrevious = entity.GetWindVelocity world
-        if wind <> windPrevious then
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let startTimes = entity.GetWindStartTimes world
-            let startTimes =
-                { GameTime2.X = GameTime.rebaseStartTime (startTimes.X, windPrevious.X, wind.X, time)
-                  Y = GameTime.rebaseStartTime (startTimes.Y, windPrevious.Y, wind.Y, time) }
-            entity.SetWindStartTimes startTimes world
-            entity.SetWindVelocity wind world
-
-    /// Drive the wetness that surfaces accumulate toward, re-basing when they started wetting or drying so that their
-    /// wetness carries on unbroken.
-    static member driveWetness (wetness : single) (entity : Entity) world =
-        let wetnessPrevious = entity.GetWetness world
-        if wetness <> wetnessPrevious then
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let wettingTime = entity.GetWettingTime world
-            let dryingTime = entity.GetDryingTime world
-            let value = computeAccumulation wetnessPrevious (entity.GetWetnessStartTimes world) wettingTime dryingTime time
-            entity.SetWetnessStartTimes (computeAccumulationStartTimes value wetness wettingTime dryingTime time) world
-            entity.SetWetness wetness world
-
-    /// Drive the snow cover that surfaces accumulate toward, re-basing when they started snowing or melting so that
-    /// their snow cover carries on unbroken.
-    static member driveSnowCover (snowCover : single) (entity : Entity) world =
-        let snowCoverPrevious = entity.GetSnowCover world
-        if snowCover <> snowCoverPrevious then
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let snowingTime = entity.GetSnowingTime world
-            let meltingTime = entity.GetMeltingTime world
-            let value = computeAccumulation snowCoverPrevious (entity.GetSnowCoverStartTimes world) snowingTime meltingTime time
-            entity.SetSnowCoverStartTimes (computeAccumulationStartTimes value snowCover snowingTime meltingTime time) world
-            entity.SetSnowCover snowCover world
+            if fallTime > GameTime.zero
+            then max target (value - delta.SecondsF / fallTime.SecondsF)
+            else target
 
     /// Settle the weather's accumulations of wetness and snow cover at their targets.
     static member settleAccumulations (entity : Entity) world =
-        let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-        let wetness = entity.GetWetness world
-        let snowCover = entity.GetSnowCover world
-        entity.SetWetnessStartTimes (computeAccumulationStartTimes wetness wetness (entity.GetWettingTime world) (entity.GetDryingTime world) time) world
-        entity.SetSnowCoverStartTimes (computeAccumulationStartTimes snowCover snowCover (entity.GetSnowingTime world) (entity.GetMeltingTime world) time) world
+        entity.SetAccumulatedWetness (entity.GetWetness world) world
+        entity.SetAccumulatedSnowCover (entity.GetSnowCover world) world
 
     /// Compute the light that the weather's precipitation scatters, which an environment also lights its fog with, from
     /// its celestial light and the flash of any current strike of lightning.
@@ -6548,8 +6534,9 @@ type WeatherFacet () =
 
     static member Properties =
         [define Entity.Presence Omnipresent
+         define Entity.WeatherTime GameTime.zero
          define Entity.WindVelocity (v2 5.0f 2.0f) // horizontally along x and z, carrying precipitation
-         nonPersistent Entity.WindStartTimes GameTime2.zero // when the wind started carrying precipitation along each axis
+         define Entity.WindOffset v2Zero // how far the wind has carried precipitation along each axis
          define Entity.Rain 0.0f // from 0 to 1
          define Entity.RainColor (Color (0.6f, 0.6f, 0.6f, 0.25f)) // the albedo of rain, with alpha as its opacity
          define Entity.RainWidth 0.012f // the width of a rain streak
@@ -6560,11 +6547,11 @@ type WeatherFacet () =
          define Entity.PrecipitationCeilingOpt None // where it fades
          define Entity.PrecipitationAccumulating true // whether wetness and snow accumulate, costing a pass
          define Entity.Wetness 0.0f // from 0 to 1, the wetness that surfaces accumulate toward
-         nonPersistent Entity.WetnessStartTimes GameTime2.zero // when surfaces started wetting (x) or drying (y)
+         define Entity.AccumulatedWetness 0.0f // from 0 to 1, the wetness that surfaces have accumulated
          define Entity.WettingTime (GameTime.ofSeconds 15.0) // for accumulated wetness to rise from dry to soaked
          define Entity.DryingTime (GameTime.ofSeconds 30.0) // for accumulated wetness to fall from soaked to dry
          define Entity.SnowCover 0.0f // from 0 to 1, the snow cover that surfaces accumulate toward
-         nonPersistent Entity.SnowCoverStartTimes GameTime2.zero // when surfaces started snowing (x) or melting (y)
+         define Entity.AccumulatedSnowCover 0.0f // from 0 to 1, the snow cover that surfaces have accumulated
          define Entity.SnowingTime (GameTime.ofSeconds 30.0) // for accumulated snow to rise from bare to deepest
          define Entity.MeltingTime (GameTime.ofSeconds 60.0) // for accumulated snow to fall from deepest to bare
          define Entity.ObstructionEnabled true // whether to check for shelter, which costs an extra depth pass
@@ -6572,27 +6559,35 @@ type WeatherFacet () =
          define Entity.LightningColor (color 0.8f 0.85f 1.0f 1.0f)
          define Entity.LightningBrightness 30.0f // brightness of a strike's flash at its brightest
          define Entity.LightningDistance (v2 400.0f 3000.0f) // how far from the eye strikes land
+         nonPersistent Entity.LightningStrikeTime GameTime.zero // time since the strike in progress began
          nonPersistent Entity.LightningStrikeOpt None] // the strike in progress, if any
 
     override this.Register (entity, world) =
 
-        // start the wind carrying precipitation from now, and accumulations at their targets rather than
-        // accumulating from nothing
-        entity.SetWindStartTimes (GameTime2.dup (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)) world
+        // start accumulations at their targets rather than accumulating from nothing
         WeatherFacet.settleAccumulations entity world
 
     override this.Update (entity, world) =
 
+        // advance the weather's time, carry precipitation with the wind, and accumulate wetness and snow cover toward
+        // their targets
+        let weatherDelta = entity.GetWeatherDelta world
+        entity.SetWeatherTime (entity.GetWeatherTime world + weatherDelta) world
+        entity.SetWindOffset (entity.GetWindOffset world + entity.GetWindVelocity world * weatherDelta.SecondsF) world
+        let accumulatedWetness = entity.GetAccumulatedWetness world
+        let accumulatedSnowCover = entity.GetAccumulatedSnowCover world
+        entity.SetAccumulatedWetness (advanceAccumulation accumulatedWetness (entity.GetWetness world) (entity.GetWettingTime world) (entity.GetDryingTime world) weatherDelta) world
+        entity.SetAccumulatedSnowCover (advanceAccumulation accumulatedSnowCover (entity.GetSnowCover world) (entity.GetSnowingTime world) (entity.GetMeltingTime world) weatherDelta) world
+
         // end the current strike once it's flickered out, then strike at random as often as its frequency in strikes
         // per minute
         match entity.GetLightningStrikeOpt world with
-        | Some strike ->
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let localTime = gameTime - strike.LightningStrikeStartTime
-            if localTime.Seconds >= Constants.Environment.LightningDurationSeconds then entity.SetLightningStrikeOpt None world
+        | Some _ ->
+            let lightningStrikeTime = entity.GetLightningStrikeTime world + weatherDelta
+            entity.SetLightningStrikeTime lightningStrikeTime world
+            if lightningStrikeTime.Seconds >= Constants.Environment.LightningDurationSeconds then entity.SetLightningStrikeOpt None world
         | None -> ()
-        let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-        let delta = gameDelta.SecondsF
+        let delta = weatherDelta.SecondsF
         let strikeChance = 1.0f - exp (-entity.GetLightningFrequency world / 60.0f * delta)
         if delta > 0.0f && Gen.randomf < strikeChance then strikeLightning entity world
 
@@ -6604,9 +6599,9 @@ type WeatherFacet () =
             // stay dry
             let rain = entity.GetRain world
             let snow = entity.GetSnow world
-            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let wetness = computeAccumulation (entity.GetWetness world) (entity.GetWetnessStartTimes world) (entity.GetWettingTime world) (entity.GetDryingTime world) time
-            let snowCover = computeAccumulation (entity.GetSnowCover world) (entity.GetSnowCoverStartTimes world) (entity.GetSnowingTime world) (entity.GetMeltingTime world) time
+            let weatherTime = entity.GetWeatherTime world
+            let wetness = entity.GetAccumulatedWetness world
+            let snowCover = entity.GetAccumulatedSnowCover world
             let accumulated = entity.GetPrecipitationAccumulating world && (wetness > 0.0f || snowCover > 0.0f)
             if  entity.GetObstructionEnabled world &&
                 (rain > 0.0f || snow > 0.0f || accumulated) then
@@ -6617,11 +6612,11 @@ type WeatherFacet () =
             if rain > 0.0f || snow > 0.0f then
                 let skyLight = WeatherFacet.computeLight entity world
                 let wind = entity.GetWindVelocity world
-                let windOffset = wind * GameTime2.secondsSince (entity.GetWindStartTimes world) time
+                let windOffset = entity.GetWindOffset world
                 let windWrap = Constants.Environment.PrecipitationWindWrap
-                let rainFall = Math.WrapF (Constants.Environment.PrecipitationRainFallSpeed * single time.Seconds, Constants.Environment.PrecipitationRainFallWrap)
-                let snowFall = Math.WrapF (Constants.Environment.PrecipitationSnowFallSpeed * single time.Seconds, Constants.Environment.PrecipitationSnowFallWrap)
-                let sway = Math.WrapF (single time.Seconds, Constants.Environment.PrecipitationSwayWrap)
+                let rainFall = Math.WrapF (Constants.Environment.PrecipitationRainFallSpeed * single weatherTime.Seconds, Constants.Environment.PrecipitationRainFallWrap)
+                let snowFall = Math.WrapF (Constants.Environment.PrecipitationSnowFallSpeed * single weatherTime.Seconds, Constants.Environment.PrecipitationSnowFallWrap)
+                let sway = Math.WrapF (single weatherTime.Seconds, Constants.Environment.PrecipitationSwayWrap)
                 World.enqueueRenderMessage3d
                     (RenderPrecipitation
                         { Wind = v3 wind.X 0.0f wind.Y
