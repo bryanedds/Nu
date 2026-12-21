@@ -357,7 +357,7 @@ type UnderwaterStruct =
     [<FieldOffset(16)>] val mutable ambientColor : Vector3
     [<FieldOffset(28)>] val mutable ambientBrightness : single
     [<FieldOffset(32)>] val mutable lightDownward : Vector3 // light from global lights, weighted by how directly it heads down
-    [<FieldOffset(44)>] val mutable reach : single // how far above water level waves and washes may displace the water
+    [<FieldOffset(44)>] val mutable reach : single // how far above water level waves may displace the water
     [<FieldOffset(48)>] val mutable waveSettings : Vector4 // wave angle, height, choppiness, and phase
     [<FieldOffset(64)>] val mutable shoreBounds : Vector4
 

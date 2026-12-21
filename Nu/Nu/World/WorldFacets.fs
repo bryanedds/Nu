@@ -2942,9 +2942,9 @@ module AtmosphereFacetExtensions =
         member this.GetCloudVelocity world : Vector3 = this.Get (nameof this.CloudVelocity) world
         member this.SetCloudVelocity (value : Vector3) world = this.Set (nameof this.CloudVelocity) value world
         member this.CloudVelocity = lens (nameof this.CloudVelocity) this this.GetCloudVelocity this.SetCloudVelocity
-        member this.GetCloudOffset world : Vector3 = this.Get (nameof this.CloudOffset) world
-        member this.SetCloudOffset (value : Vector3) world = this.Set (nameof this.CloudOffset) value world
-        member this.CloudOffset = lens (nameof this.CloudOffset) this this.GetCloudOffset this.SetCloudOffset
+        member this.GetCloudStartTimes world : GameTime3 = this.Get (nameof this.CloudStartTimes) world
+        member this.SetCloudStartTimes (value : GameTime3) world = this.Set (nameof this.CloudStartTimes) value world
+        member this.CloudStartTimes = lens (nameof this.CloudStartTimes) this this.GetCloudStartTimes this.SetCloudStartTimes
         member this.GetGroundHeight world : single = this.Get (nameof this.GroundHeight) world
         member this.SetGroundHeight (value : single) world = this.Set (nameof this.GroundHeight) value world
         member this.GroundHeight = lens (nameof this.GroundHeight) this this.GetGroundHeight this.SetGroundHeight
@@ -2965,6 +2965,19 @@ type AtmosphereFacet () =
         driveLights evt.Subscriber world
         Cascade
 
+    /// Drive the clouds' velocity, re-basing when they started drifting along each axis so that they drift on unbroken.
+    static member driveCloudVelocity (velocity : Vector3) (entity : Entity) world =
+        let velocityPrevious = entity.GetCloudVelocity world
+        if velocity <> velocityPrevious then
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let startTimes = entity.GetCloudStartTimes world
+            let startTimes =
+                { GameTime3.X = GameTime.rebaseStartTime (startTimes.X, velocityPrevious.X, velocity.X, time)
+                  Y = GameTime.rebaseStartTime (startTimes.Y, velocityPrevious.Y, velocity.Y, time)
+                  Z = GameTime.rebaseStartTime (startTimes.Z, velocityPrevious.Z, velocity.Z, time) }
+            entity.SetCloudStartTimes startTimes world
+            entity.SetCloudVelocity velocity world
+
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White // tints the atmosphere's light map, lighting where no probe applies
@@ -2982,7 +2995,7 @@ type AtmosphereFacet () =
          define Entity.MoonAngularRadius 0.01f
          define Entity.CloudCoverage 0.3f // from 0 to 1
          define Entity.CloudVelocity (v3 12.0f 9.0f 6.0f) // y evolving their shapes
-         define Entity.CloudOffset v3Zero // accumulated from the clouds' velocity
+         nonPersistent Entity.CloudStartTimes GameTime3.zero // when the clouds started drifting along each axis
          define Entity.GroundHeight 0.0f // the scene height at which the atmosphere's ground lies
          define Entity.Sun (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Sun"|])
          define Entity.Moon (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Moon"|])]
@@ -2999,23 +3012,19 @@ type AtmosphereFacet () =
         World.sense (nameof handleAtmosphereChange) entity.MoonBrightness.ChangeEvent entity (nameof AtmosphereFacet) world
         World.sense (nameof handleAtmosphereChange) entity.Sun.ChangeEvent entity (nameof AtmosphereFacet) world
         World.sense (nameof handleAtmosphereChange) entity.Moon.ChangeEvent entity (nameof AtmosphereFacet) world
+        entity.SetCloudStartTimes (GameTime3.dup (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)) world
 
         // drive lights once the frame's entities have registered since the lights may register after this entity
         World.defer (fun world -> if entity.GetExists world then driveLights entity world) entity world
 
     override this.Update (entity, world) =
 
-        // drift clouds
-        let cloudVelocity = entity.GetCloudVelocity world
-        if cloudVelocity <> v3Zero then
-            let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-            entity.SetCloudOffset (entity.GetCloudOffset world + cloudVelocity * gameDelta.SecondsF) world
-
         // drive lights since their relations may resolve to lights created later
         driveLights entity world
 
     override this.Render (renderPass, entity, world) =
         let (sunDirection, moonDirection, starRotation) = entity.ComputeCelestials world
+        let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
         World.enqueueRenderMessage3d
             (RenderAtmosphere
                 { AmbientColor = entity.GetAmbientColor world
@@ -3030,7 +3039,7 @@ type AtmosphereFacet () =
                   MoonAngularRadius = entity.GetMoonAngularRadius world
                   StarRotation = starRotation
                   CloudCoverage = entity.GetCloudCoverage world
-                  CloudOffset = entity.GetCloudOffset world
+                  CloudOffset = entity.GetCloudVelocity world * GameTime3.secondsSince (entity.GetCloudStartTimes world) time
                   GroundHeight = entity.GetGroundHeight world
                   RenderPass = renderPass })
             world
@@ -4892,12 +4901,9 @@ module FoliageFacetExtensions =
         member this.GetFoliageFieldOpt world : FoliageField option = this.Get (nameof this.FoliageFieldOpt) world
         member this.SetFoliageFieldOpt (value : FoliageField option) world = this.Set (nameof this.FoliageFieldOpt) value world
         member this.FoliageFieldOpt = lens (nameof this.FoliageFieldOpt) this this.GetFoliageFieldOpt this.SetFoliageFieldOpt
-        member this.GetGustOffset world : Vector2 = this.Get (nameof this.GustOffset) world
-        member this.SetGustOffset (value : Vector2) world = this.Set (nameof this.GustOffset) value world
-        member this.GustOffset = lens (nameof this.GustOffset) this this.GetGustOffset this.SetGustOffset
-        member this.GetGustTime world : GameTime = this.Get (nameof this.GustTime) world
-        member this.SetGustTime (value : GameTime) world = this.Set (nameof this.GustTime) value world
-        member this.GustTime = lens (nameof this.GustTime) this this.GetGustTime this.SetGustTime
+        member this.GetGustStartTimes world : GameTime2 = this.Get (nameof this.GustStartTimes) world
+        member this.SetGustStartTimes (value : GameTime2) world = this.Set (nameof this.GustStartTimes) value world
+        member this.GustStartTimes = lens (nameof this.GustStartTimes) this this.GetGustStartTimes this.SetGustStartTimes
 
 /// Augments an entity with wind-blown foliage covering a terrain.
 /// NOTE: a static model whose name ends in 0 is the finest of its levels of detail, with coarser levels named by the
@@ -5702,6 +5708,25 @@ type FoliageFacet () =
         regenerateField entity world
         Cascade
 
+    /// Drive the wind's direction and speed, re-basing when it started carrying gusts along each axis so that they
+    /// drift on unbroken.
+    static member driveWind (windDirection : Vector2) (windSpeed : single) (entity : Entity) world =
+        let windDirectionPrevious = entity.GetWindDirection world
+        let windSpeedPrevious = entity.GetWindSpeed world
+        if windDirection <> windDirectionPrevious || windSpeed <> windSpeedPrevious then
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let direction = if windDirection.MagnitudeSquared > 0.0f then windDirection.Normalized else v2 1.0f 0.0f
+            let directionPrevious = if windDirectionPrevious.MagnitudeSquared > 0.0f then windDirectionPrevious.Normalized else v2 1.0f 0.0f
+            let velocity = direction * windSpeed
+            let velocityPrevious = directionPrevious * windSpeedPrevious
+            let startTimes = entity.GetGustStartTimes world
+            let startTimes =
+                { GameTime2.X = GameTime.rebaseStartTime (startTimes.X, velocityPrevious.X, velocity.X, time)
+                  Y = GameTime.rebaseStartTime (startTimes.Y, velocityPrevious.Y, velocity.Y, time) }
+            entity.SetGustStartTimes startTimes world
+            entity.SetWindDirection windDirection world
+            entity.SetWindSpeed windSpeed world
+
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.PresenceConferred Exterior
@@ -5744,8 +5769,7 @@ type FoliageFacet () =
          define Entity.FoliageBodySurfaceIndices Set.empty // finest level surfaces each instance has a body shape of
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
          nonPersistent Entity.FoliageFieldOpt None
-         nonPersistent Entity.GustOffset v2Zero // how far the wind has carried gusts
-         nonPersistent Entity.GustTime GameTime.zero
+         nonPersistent Entity.GustStartTimes GameTime2.zero // when the wind started carrying gusts along each axis
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None]
 
@@ -5783,6 +5807,7 @@ type FoliageFacet () =
         World.sense (nameof handlePropagatePhysics) entity.CollisionCategories.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handlePropagatePhysics) entity.CollisionMask.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handlePropagatePhysics) entity.FoliageBodySurfaceIndices.ChangeEvent entity (nameof FoliageFacet) world
+        entity.SetGustStartTimes (GameTime2.dup (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)) world
         subscribeTerrain entity world
         entity.SetAwakeTimeStamp world.UpdateTime world
 
@@ -5879,25 +5904,13 @@ type FoliageFacet () =
             match passOpt with
             | Some struct (sortCenter, intersects, drawDistance, drawDistanceCulls, lodsCrossFade, impostorUsed) ->
 
-                // advance the gust offset by how far the wind carried gusts since it last advanced, tracking it
-                // rather than computing it from time so that gusts move smoothly while the wind changes. It advances
-                // here rather than in an update since static entities aren't updated, and once per frame by its time.
+                // find how far the wind has carried gusts, wrapped over the tile that the gust noise repeats over
                 let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
                 let windDirection = entity.GetWindDirection world
                 let direction = if windDirection.MagnitudeSquared > 0.0f then windDirection.Normalized else v2 1.0f 0.0f
-                let gustOffset =
-                    let gustOffset = entity.GetGustOffset world
-                    let gustTime = entity.GetGustTime world
-                    if time <> gustTime then
-                        let elapsed = time - gustTime
-                        let delta = max 0.0f elapsed.SecondsF
-                        let gustOffset = gustOffset + direction * entity.GetWindSpeed world * delta
-                        let wrap span (value : single) = value - floor (value / span) * span // the gust noise repeats over a tile
-                        let gustOffset = v2 (wrap Constants.Foliage.GustTileSize gustOffset.X) (wrap Constants.Foliage.GustTileSize gustOffset.Y)
-                        entity.SetGustOffset gustOffset world
-                        entity.SetGustTime time world
-                        gustOffset
-                    else gustOffset
+                let gustOffset = direction * entity.GetWindSpeed world * GameTime2.secondsSince (entity.GetGustStartTimes world) time
+                let wrap span (value : single) = value - floor (value / span) * span
+                let gustOffset = v2 (wrap Constants.Foliage.GustTileSize gustOffset.X) (wrap Constants.Foliage.GustTileSize gustOffset.Y)
 
                 // compute wind settings as an override of the items' shared settings, leaving the fade settings to each
                 // pre-batch
@@ -6043,52 +6056,58 @@ type WaterFacet () =
         | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world -> Some terrain
         | Some _ | None -> None
 
-    // compute the distance of each cell of a grid from its nearest seed cell, from the squared distances of its cells
-    // to seeds, which are zero at seeds and a large number elsewhere, transforming each row and then each column in
-    // linear time (Felzenszwalb and Huttenlocher, 2012)
-    static let computeDistances (squared : single array) (resolution : Vector2i) (cellSize : Vector2) =
-        let transform (input : single array) (count : int) (spacing : single) (output : single array) =
-            let peaks = Array.zeroCreate<int> count
-            let bounds = Array.zeroCreate<single> (inc count)
-            let mutable k = 0
-            bounds[0] <- Single.MinValue
-            bounds[1] <- Single.MaxValue
-            for q in 1 .. dec count do
-                let xq = single q * spacing
-                let intersect () =
-                    let xp = single peaks[k] * spacing
-                    ((input[q] + xq * xq) - (input[peaks[k]] + xp * xp)) / (2.0f * (xq - xp))
-                let mutable s = intersect ()
-                while s <= bounds[k] do
-                    k <- dec k
-                    s <- intersect ()
-                k <- inc k
-                peaks[k] <- q
-                bounds[k] <- s
-                bounds[inc k] <- Single.MaxValue
-            k <- 0
-            for q in 0 .. dec count do
-                let xq = single q * spacing
-                while bounds[inc k] < xq do k <- inc k
-                let dx = xq - single peaks[k] * spacing
-                output[q] <- dx * dx + input[peaks[k]]
-        let squared = Array.copy squared
-        let row = Array.zeroCreate<single> resolution.X
-        let rowOut = Array.zeroCreate<single> resolution.X
-        for y in 0 .. dec resolution.Y do
-            Array.blit squared (y * resolution.X) row 0 resolution.X
-            transform row resolution.X cellSize.X rowOut
-            Array.blit rowOut 0 squared (y * resolution.X) resolution.X
-        let column = Array.zeroCreate<single> resolution.Y
-        let columnOut = Array.zeroCreate<single> resolution.Y
-        for x in 0 .. dec resolution.X do
-            for y in 0 .. dec resolution.Y do column[y] <- squared[y * resolution.X + x]
-            transform column resolution.Y cellSize.Y columnOut
-            for y in 0 .. dec resolution.Y do squared[y * resolution.X + x] <- columnOut[y]
-        Array.map sqrt squared
+    // compute when waves arrive at each cell of a grid. Waves set out together from water deep enough that the shore
+    // doesn't slow them and from the grid's edges, beyond which deep water is assumed, and take the quickest way over
+    // the water at its shallow-water speed, carrying on over land as over the shallowest water so that times change
+    // smoothly across the waterline. Water that waves can't reach, and land beside it, never sees them arrive, marked
+    // by a negative time.
+    static let computeArrivals (depths : single array) (resolution : Vector2i) (cellSize : Vector2) =
 
-    // attempt to measure the depth of the water and its distance out from shore across the terrain, sampling the
-    // terrain's height at each texel's center
+        // prepare the steps to each cell's neighbors
+        let diagonal = sqrt (cellSize.X * cellSize.X + cellSize.Y * cellSize.Y)
+        let offsetsX = [|1; -1; 0; 0; 1; 1; -1; -1|]
+        let offsetsY = [|0; 0; 1; -1; 1; -1; 1; -1|]
+        let steps = [|cellSize.X; cellSize.X; cellSize.Y; cellSize.Y; diagonal; diagonal; diagonal; diagonal|]
+
+        // time waves outward from deep water, the waves of deep water arriving at once, never letting them cross land
+        // back into water
+        let times = Array.create depths.Length Single.MaxValue
+        let timing = PriorityQueue<int, single> ()
+        for i in 0 .. dec depths.Length do
+            let x = i % resolution.X
+            let y = i / resolution.X
+            if  depths[i] >= Constants.Water.ShoreDeepDepth ||
+                depths[i] > 0.0f && (x = 0 || y = 0 || x = dec resolution.X || y = dec resolution.Y) then
+                times[i] <- 0.0f
+                timing.Enqueue (i, 0.0f)
+        let mutable i = 0
+        let mutable time = 0.0f
+        while timing.TryDequeue (&i, &time) do
+            if time = times[i] then
+                let x = i % resolution.X
+                let y = i / resolution.X
+                for k in 0 .. dec offsetsX.Length do
+                    let neighborX = x + offsetsX[k]
+                    let neighborY = y + offsetsY[k]
+                    if  neighborX >= 0 &&
+                        neighborX < resolution.X &&
+                        neighborY >= 0 &&
+                        neighborY < resolution.Y then
+                        let neighbor = neighborY * resolution.X + neighborX
+                        if depths[i] > 0.0f || depths[neighbor] <= 0.0f then
+                            let depth = max ((depths[i] + depths[neighbor]) * 0.5f) Constants.Water.ShoreShallowDepthMin
+                            let neighborTime = time + steps[k] / sqrt (Constants.Water.Gravity * depth)
+                            if neighborTime < times[neighbor] then
+                                times[neighbor] <- neighborTime
+                                timing.Enqueue (neighbor, neighborTime)
+
+        // mark where waves never arrive
+        for i in 0 .. dec times.Length do
+            if times[i] = Single.MaxValue then times[i] <- -1.0f
+        times
+
+    // attempt to measure the depth of the water and when waves arrive across the terrain, sampling the terrain's
+    // height at each texel's center
     static let tryCreateShoreMap (entity : Entity) (terrain : Entity) world =
         let terrainBounds = terrain.GetBounds world
         let waterLevel = (entity.GetPosition world).Y
@@ -6118,17 +6137,15 @@ type WaterFacet () =
                     let v = (single (i / resolution.X) + 0.5f) / single resolution.Y
                     waterLevel - sampleHeight u v)
 
-            // measure distances out from shore, capped where shore maps stop measuring them
+            // measure when waves arrive
             let cellSize = v2 (terrainBounds.Size.X / single resolution.X) (terrainBounds.Size.Z / single resolution.Y)
-            let distanceMax = Constants.Water.ShoreDistanceMax
-            let squared = depths |> Array.map (fun depth -> if depth <= 0.0f then 0.0f else distanceMax * distanceMax * 4.0f)
-            let distances = computeDistances squared resolution cellSize
+            let times = computeArrivals depths resolution cellSize
 
             // fin
             Some
                 { Bounds = box2 (v2 terrainBounds.Min.X terrainBounds.Min.Z) (v2 terrainBounds.Size.X terrainBounds.Size.Z)
                   Resolution = resolution
-                  Texels = Array.map2 (fun depth distance -> v2 depth (min distance distanceMax)) depths distances }
+                  Texels = Array.map2 (fun depth time -> v2 depth time) depths times }
 
         | ValueSome _ | ValueNone -> None
 
@@ -6231,9 +6248,9 @@ module WeatherFacetExtensions =
         member this.GetWindVelocity world : Vector2 = this.Get (nameof this.WindVelocity) world
         member this.SetWindVelocity (value : Vector2) world = this.Set (nameof this.WindVelocity) value world
         member this.WindVelocity = lens (nameof this.WindVelocity) this this.GetWindVelocity this.SetWindVelocity
-        member this.GetWindOffset world : Vector2 = this.Get (nameof this.WindOffset) world
-        member this.SetWindOffset (value : Vector2) world = this.Set (nameof this.WindOffset) value world
-        member this.WindOffset = lens (nameof this.WindOffset) this this.GetWindOffset this.SetWindOffset
+        member this.GetWindStartTimes world : GameTime2 = this.Get (nameof this.WindStartTimes) world
+        member this.SetWindStartTimes (value : GameTime2) world = this.Set (nameof this.WindStartTimes) value world
+        member this.WindStartTimes = lens (nameof this.WindStartTimes) this this.GetWindStartTimes this.SetWindStartTimes
         member this.GetRain world : single = this.Get (nameof this.Rain) world
         member this.SetRain (value : single) world = this.Set (nameof this.Rain) value world
         member this.Rain = lens (nameof this.Rain) this this.GetRain this.SetRain
@@ -6252,9 +6269,6 @@ module WeatherFacetExtensions =
         member this.GetSnowSize world : single = this.Get (nameof this.SnowSize) world
         member this.SetSnowSize (value : single) world = this.Set (nameof this.SnowSize) value world
         member this.SnowSize = lens (nameof this.SnowSize) this this.GetSnowSize this.SetSnowSize
-        member this.GetFallOffsets world : Vector2 = this.Get (nameof this.FallOffsets) world
-        member this.SetFallOffsets (value : Vector2) world = this.Set (nameof this.FallOffsets) value world
-        member this.FallOffsets = lens (nameof this.FallOffsets) this this.GetFallOffsets this.SetFallOffsets
         member this.GetCelestialLight world : Color = this.Get (nameof this.CelestialLight) world
         member this.SetCelestialLight (value : Color) world = this.Set (nameof this.CelestialLight) value world
         member this.CelestialLight = lens (nameof this.CelestialLight) this this.GetCelestialLight this.SetCelestialLight
@@ -6267,9 +6281,9 @@ module WeatherFacetExtensions =
         member this.GetWetness world : single = this.Get (nameof this.Wetness) world
         member this.SetWetness (value : single) world = this.Set (nameof this.Wetness) value world
         member this.Wetness = lens (nameof this.Wetness) this this.GetWetness this.SetWetness
-        member this.GetWetnessAccumulation world : single = this.Get (nameof this.WetnessAccumulation) world
-        member this.SetWetnessAccumulation (value : single) world = this.Set (nameof this.WetnessAccumulation) value world
-        member this.WetnessAccumulation = lens (nameof this.WetnessAccumulation) this this.GetWetnessAccumulation this.SetWetnessAccumulation
+        member this.GetWetnessStartTimes world : GameTime2 = this.Get (nameof this.WetnessStartTimes) world
+        member this.SetWetnessStartTimes (value : GameTime2) world = this.Set (nameof this.WetnessStartTimes) value world
+        member this.WetnessStartTimes = lens (nameof this.WetnessStartTimes) this this.GetWetnessStartTimes this.SetWetnessStartTimes
         member this.GetWettingTime world : GameTime = this.Get (nameof this.WettingTime) world
         member this.SetWettingTime (value : GameTime) world = this.Set (nameof this.WettingTime) value world
         member this.WettingTime = lens (nameof this.WettingTime) this this.GetWettingTime this.SetWettingTime
@@ -6279,9 +6293,9 @@ module WeatherFacetExtensions =
         member this.GetSnowCover world : single = this.Get (nameof this.SnowCover) world
         member this.SetSnowCover (value : single) world = this.Set (nameof this.SnowCover) value world
         member this.SnowCover = lens (nameof this.SnowCover) this this.GetSnowCover this.SetSnowCover
-        member this.GetSnowCoverAccumulation world : single = this.Get (nameof this.SnowCoverAccumulation) world
-        member this.SetSnowCoverAccumulation (value : single) world = this.Set (nameof this.SnowCoverAccumulation) value world
-        member this.SnowCoverAccumulation = lens (nameof this.SnowCoverAccumulation) this this.GetSnowCoverAccumulation this.SetSnowCoverAccumulation
+        member this.GetSnowCoverStartTimes world : GameTime2 = this.Get (nameof this.SnowCoverStartTimes) world
+        member this.SetSnowCoverStartTimes (value : GameTime2) world = this.Set (nameof this.SnowCoverStartTimes) value world
+        member this.SnowCoverStartTimes = lens (nameof this.SnowCoverStartTimes) this this.GetSnowCoverStartTimes this.SetSnowCoverStartTimes
         member this.GetSnowingTime world : GameTime = this.Get (nameof this.SnowingTime) world
         member this.SetSnowingTime (value : GameTime) world = this.Set (nameof this.SnowingTime) value world
         member this.SnowingTime = lens (nameof this.SnowingTime) this this.GetSnowingTime this.SetSnowingTime
@@ -6377,6 +6391,69 @@ type WeatherFacet () =
         let eventTrace = EventTrace.debug "WeatherFacet" "strikeLightning" "" EventTrace.empty
         World.publishPlus eventData entity.LightningStrikeEvent eventTrace entity false false world
 
+    // compute how far an accumulation has gone toward its target at a time, rising from 0 since its first start time
+    // over one span or falling from 1 since its second over another, the start time it isn't using being the earliest
+    // time
+    static let computeAccumulation target (startTimes : GameTime2) (riseTime : GameTime) (fallTime : GameTime) (time : GameTime) =
+        let elapsed = GameTime2.secondsSince startTimes time
+        let rising = elapsed.X / riseTime.SecondsF
+        let falling = 1.0f - elapsed.Y / fallTime.SecondsF
+        max (min target rising) falling
+
+    // compute the start times that carry an accumulation on from a value toward a target
+    static let computeAccumulationStartTimes value target (riseTime : GameTime) (fallTime : GameTime) (time : GameTime) =
+        if target >= value then
+            let rising = if riseTime > GameTime.zero then time - GameTime.scale (double value) riseTime else GameTime.MinValue
+            { GameTime2.X = rising; Y = GameTime.MinValue }
+        else
+            let falling = if fallTime > GameTime.zero then time - GameTime.scale (1.0 - double value) fallTime else GameTime.MinValue
+            { GameTime2.X = GameTime.MinValue; Y = falling }
+
+    /// Drive the wind's velocity, re-basing when it started carrying precipitation along each axis so that
+    /// precipitation drifts on unbroken.
+    static member driveWindVelocity (wind : Vector2) (entity : Entity) world =
+        let windPrevious = entity.GetWindVelocity world
+        if wind <> windPrevious then
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let startTimes = entity.GetWindStartTimes world
+            let startTimes =
+                { GameTime2.X = GameTime.rebaseStartTime (startTimes.X, windPrevious.X, wind.X, time)
+                  Y = GameTime.rebaseStartTime (startTimes.Y, windPrevious.Y, wind.Y, time) }
+            entity.SetWindStartTimes startTimes world
+            entity.SetWindVelocity wind world
+
+    /// Drive the wetness that surfaces accumulate toward, re-basing when they started wetting or drying so that their
+    /// wetness carries on unbroken.
+    static member driveWetness (wetness : single) (entity : Entity) world =
+        let wetnessPrevious = entity.GetWetness world
+        if wetness <> wetnessPrevious then
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let wettingTime = entity.GetWettingTime world
+            let dryingTime = entity.GetDryingTime world
+            let value = computeAccumulation wetnessPrevious (entity.GetWetnessStartTimes world) wettingTime dryingTime time
+            entity.SetWetnessStartTimes (computeAccumulationStartTimes value wetness wettingTime dryingTime time) world
+            entity.SetWetness wetness world
+
+    /// Drive the snow cover that surfaces accumulate toward, re-basing when they started snowing or melting so that
+    /// their snow cover carries on unbroken.
+    static member driveSnowCover (snowCover : single) (entity : Entity) world =
+        let snowCoverPrevious = entity.GetSnowCover world
+        if snowCover <> snowCoverPrevious then
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let snowingTime = entity.GetSnowingTime world
+            let meltingTime = entity.GetMeltingTime world
+            let value = computeAccumulation snowCoverPrevious (entity.GetSnowCoverStartTimes world) snowingTime meltingTime time
+            entity.SetSnowCoverStartTimes (computeAccumulationStartTimes value snowCover snowingTime meltingTime time) world
+            entity.SetSnowCover snowCover world
+
+    /// Settle the weather's accumulations of wetness and snow cover at their targets.
+    static member settleAccumulations (entity : Entity) world =
+        let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+        let wetness = entity.GetWetness world
+        let snowCover = entity.GetSnowCover world
+        entity.SetWetnessStartTimes (computeAccumulationStartTimes wetness wetness (entity.GetWettingTime world) (entity.GetDryingTime world) time) world
+        entity.SetSnowCoverStartTimes (computeAccumulationStartTimes snowCover snowCover (entity.GetSnowingTime world) (entity.GetMeltingTime world) time) world
+
     /// Compute the light that the weather's precipitation scatters, which an environment also lights its fog with, from
     /// its celestial light and the flash of any current strike of lightning.
     static member computeLight (entity : Entity) world =
@@ -6387,23 +6464,22 @@ type WeatherFacet () =
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.WindVelocity (v2 5.0f 2.0f) // horizontally along x and z, carrying precipitation
-         nonPersistent Entity.WindOffset v2Zero // how far the wind has carried precipitation
+         nonPersistent Entity.WindStartTimes GameTime2.zero // when the wind started carrying precipitation along each axis
          define Entity.Rain 0.0f // from 0 to 1
          define Entity.RainColor (Color (0.6f, 0.6f, 0.6f, 0.25f)) // the albedo of rain, with alpha as its opacity
          define Entity.RainWidth 0.012f // the width of a rain streak
          define Entity.Snow 0.0f // from 0 to 1
          define Entity.SnowColor (Color (0.9f, 0.9f, 0.9f, 0.9f)) // albedo, alpha as opacity, also of settled snow
          define Entity.SnowSize 0.03f // the size of a snowflake
-         nonPersistent Entity.FallOffsets v2Zero // how far rain and snow have fallen
          define Entity.CelestialLight Color.White // light from the sun and moon that precipitation scatters evenly
          define Entity.PrecipitationCeilingOpt None // where it fades
          define Entity.PrecipitationAccumulating true // whether wetness and snow accumulate, costing a pass
          define Entity.Wetness 0.0f // from 0 to 1, the wetness that surfaces accumulate toward
-         nonPersistent Entity.WetnessAccumulation 0.0f // how wet surfaces are, approaching wetness as above
+         nonPersistent Entity.WetnessStartTimes GameTime2.zero // when surfaces started wetting (x) or drying (y)
          define Entity.WettingTime (GameTime.ofSeconds 15.0) // for accumulated wetness to rise from dry to soaked
          define Entity.DryingTime (GameTime.ofSeconds 30.0) // for accumulated wetness to fall from soaked to dry
          define Entity.SnowCover 0.0f // from 0 to 1, the snow cover that surfaces accumulate toward
-         nonPersistent Entity.SnowCoverAccumulation 0.0f // how snowy surfaces are, approaching snow cover as above
+         nonPersistent Entity.SnowCoverStartTimes GameTime2.zero // when surfaces started snowing (x) or melting (y)
          define Entity.SnowingTime (GameTime.ofSeconds 30.0) // for accumulated snow to rise from bare to deepest
          define Entity.MeltingTime (GameTime.ofSeconds 60.0) // for accumulated snow to fall from deepest to bare
          define Entity.ObstructionEnabled true // whether to check for shelter, which costs an extra depth pass
@@ -6415,38 +6491,12 @@ type WeatherFacet () =
 
     override this.Register (entity, world) =
 
-        // start accumulations at their targets rather than accumulating from nothing
-        entity.SetWetnessAccumulation (entity.GetWetness world) world
-        entity.SetSnowCoverAccumulation (entity.GetSnowCover world) world
+        // start the wind carrying precipitation from now, and accumulations at their targets rather than
+        // accumulating from nothing
+        entity.SetWindStartTimes (GameTime2.dup (if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime)) world
+        WeatherFacet.settleAccumulations entity world
 
     override this.Update (entity, world) =
-
-        // advance how far the wind has carried precipitation and how far it has fallen, tracking them rather than
-        // computing them from time so that precipitation moves smoothly while the wind changes, each wrapped over a
-        // span after which precipitation repeats so that the wrap is seamless
-        let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
-        let delta = gameDelta.SecondsF
-        let wrap span (value : single) = value - floor (value / span) * span
-        let windOffset = entity.GetWindOffset world + entity.GetWindVelocity world * delta
-        let windWrap = Constants.Environment.PrecipitationWindWrap
-        entity.SetWindOffset (v2 (wrap windWrap windOffset.X) (wrap windWrap windOffset.Y)) world
-        let fallOffsets = entity.GetFallOffsets world
-        let rainFallOffset = wrap Constants.Environment.PrecipitationRainFallWrap (fallOffsets.X + Constants.Environment.PrecipitationRainFallSpeed * delta)
-        let snowFallOffset = wrap Constants.Environment.PrecipitationSnowFallWrap (fallOffsets.Y + Constants.Environment.PrecipitationSnowFallSpeed * delta)
-        entity.SetFallOffsets (v2 rainFallOffset snowFallOffset) world
-
-        // accumulate wetness and snow cover toward their targets, wetting and snowing over one span of time while
-        // drying and melting over another
-        let approach current target (riseTime : GameTime) (fallTime : GameTime) =
-            let time = if target > current then riseTime else fallTime
-            if time > GameTime.zero then
-                let step = single (gameDelta / time)
-                if target > current then min target (current + step) else max target (current - step)
-            else target
-        let wetnessAccumulation = entity.GetWetnessAccumulation world
-        let snowCoverAccumulation = entity.GetSnowCoverAccumulation world
-        entity.SetWetnessAccumulation (approach wetnessAccumulation (entity.GetWetness world) (entity.GetWettingTime world) (entity.GetDryingTime world)) world
-        entity.SetSnowCoverAccumulation (approach snowCoverAccumulation (entity.GetSnowCover world) (entity.GetSnowingTime world) (entity.GetMeltingTime world)) world
 
         // end the current strike once it's flickered out, then strike at random as often as its frequency in strikes
         // per minute
@@ -6456,6 +6506,8 @@ type WeatherFacet () =
             let localTime = gameTime - strike.LightningStrikeStartTime
             if localTime.Seconds >= Constants.Environment.LightningDurationSeconds then entity.SetLightningStrikeOpt None world
         | None -> ()
+        let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
+        let delta = gameDelta.SecondsF
         let strikeChance = 1.0f - exp (-entity.GetLightningFrequency world / 60.0f * delta)
         if delta > 0.0f && Gen.randomf < strikeChance then strikeLightning entity world
 
@@ -6467,29 +6519,36 @@ type WeatherFacet () =
             // stay dry
             let rain = entity.GetRain world
             let snow = entity.GetSnow world
-            let accumulated =
-                entity.GetPrecipitationAccumulating world &&
-                (entity.GetWetnessAccumulation world > 0.0f || entity.GetSnowCoverAccumulation world > 0.0f)
+            let time = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+            let wetness = computeAccumulation (entity.GetWetness world) (entity.GetWetnessStartTimes world) (entity.GetWettingTime world) (entity.GetDryingTime world) time
+            let snowCover = computeAccumulation (entity.GetSnowCover world) (entity.GetSnowCoverStartTimes world) (entity.GetSnowingTime world) (entity.GetMeltingTime world) time
+            let accumulated = entity.GetPrecipitationAccumulating world && (wetness > 0.0f || snowCover > 0.0f)
             if  entity.GetObstructionEnabled world &&
                 (rain > 0.0f || snow > 0.0f || accumulated) then
                 World.requestObstructionRender Constants.Render.ObstructionSpan Constants.Render.ObstructionHeight world
 
-            // render precipitation falling from beneath the ceiling
+            // render precipitation falling from beneath the ceiling, how far the wind has carried it and how far it
+            // has fallen each wrapped over a span after which it repeats so that the wrap is seamless
             if rain > 0.0f || snow > 0.0f then
                 let skyLight = WeatherFacet.computeLight entity world
                 let wind = entity.GetWindVelocity world
                 let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+                let wrap span (value : single) = value - floor (value / span) * span
+                let windOffset = wind * GameTime2.secondsSince (entity.GetWindStartTimes world) time
+                let windWrap = Constants.Environment.PrecipitationWindWrap
+                let rainFall = wrap Constants.Environment.PrecipitationRainFallWrap (Constants.Environment.PrecipitationRainFallSpeed * single time.Seconds)
+                let snowFall = wrap Constants.Environment.PrecipitationSnowFallWrap (Constants.Environment.PrecipitationSnowFallSpeed * single time.Seconds)
                 World.enqueueRenderMessage3d
                     (RenderPrecipitation
                         { Wind = v3 wind.X 0.0f wind.Y
-                          WindOffset = entity.GetWindOffset world
+                          WindOffset = v2 (wrap windWrap windOffset.X) (wrap windWrap windOffset.Y)
                           Rain = rain
                           RainColor = entity.GetRainColor world
                           RainWidth = entity.GetRainWidth world
                           Snow = snow
                           SnowColor = entity.GetSnowColor world
                           SnowSize = entity.GetSnowSize world
-                          FallOffsets = entity.GetFallOffsets world
+                          FallOffsets = v2 rainFall snowFall
                           SwayTime = gameTime % GameTime.ofSeconds Constants.Environment.PrecipitationSwayPeriodSeconds
                           SkyLight = Color (skyLight.X, skyLight.Y, skyLight.Z, 1.0f)
                           CeilingOpt = entity.GetPrecipitationCeilingOpt world
@@ -6500,8 +6559,8 @@ type WeatherFacet () =
             if accumulated then
                 World.enqueueRenderMessage3d
                     (RenderSurfaceWeather
-                        { Wetness = entity.GetWetnessAccumulation world
-                          SnowCover = entity.GetSnowCoverAccumulation world
+                        { Wetness = wetness
+                          SnowCover = snowCover
                           SnowColor = entity.GetSnowColor world
                           RenderPass = renderPass })
                     world

@@ -675,10 +675,12 @@ module Water =
     let [<Literal>] GridPatchCells = 16 // cells across each side of the patches that tile the water grid's levels
     let [<Literal>] GridLevelRange = 96.0f // distance each water grid level reaches in its cells (see GRID_LEVEL_RANGE)
     let [<Literal>] GridExtent = 16384.0f // least distance from the eye that the water grid reaches
-    let [<Literal>] GridCullMargin = 1.0f // least distance that waves and washes may displace water from its patch
+    let [<Literal>] GridCullMargin = 1.0f // least distance that waves may displace water from its patch
     let [<Literal>] GridCullMarginPerWaveHeight = 3.0f // growth of that distance per meter of wave height
     let [<Literal>] ShoreMapResolution = 1024 // texels across each side of a shore map
-    let [<Literal>] ShoreDistanceMax = 256.0f // distance out from shore beyond which shore maps stop measuring it
+    let [<Literal>] ShoreDeepDepth = 20.0f // depth beyond which the shore doesn't slow waves (see SHORE_DEEP_DEPTH)
+    let [<Literal>] ShoreShallowDepthMin = 0.25f // least depth that shore maps time waves over, keeping them moving
+    let [<Literal>] Gravity = 9.81f // acceleration of gravity that waves travel by (see GRAVITY)
 
 [<RequireQualifiedAccess>]
 module Effects =

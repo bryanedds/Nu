@@ -128,6 +128,12 @@ and [<Struct; CustomEquality; CustomComparison; TypeConverter (typeof<GameTimeCo
         | struct (DynamicFrameRate frameRate, TickTime time) -> int64 (double time / double Stopwatch.Frequency * double frameRate)
         | struct (_, _) -> failwith "Cannot apply operation to mixed GameTimes."
 
+    /// Re-base the time that a value carried at a rate started from so that the value carries on unbroken at a new
+    /// rate, starting over from the current time when either rate is zero.
+    static member rebaseStartTime (startTime : GameTime, rate : single, rateNew : single, time : GameTime) =
+        if rate <> 0.0f && rateNew <> 0.0f then time - GameTime.scale (double rate / double rateNew) (time - startTime)
+        else time
+
     /// Get the total amount of seconds assuming desired frame rate is met.
     static member toSeconds time =
         match struct (Constants.GameTime.DesiredFrameRate, time) with
@@ -183,6 +189,7 @@ and [<Struct; CustomEquality; CustomComparison; TypeConverter (typeof<GameTimeCo
     static member notZero time = GameTime.unary notZero notZero time
     static member zero = GameTime.ofSeconds 0.0
     static member epsilon = match Constants.GameTime.DesiredFrameRate with StaticFrameRate _ -> UpdateTime 1L | DynamicFrameRate _ -> TickTime 1L
+    static member scale (scalar : double) time = GameTime.unary (fun updates -> UpdateTime (int64 (round (double updates * scalar)))) (fun ticks -> TickTime (int64 (round (double ticks * scalar)))) time
     static member min (left : GameTime) right = if left <= right then left else right
     static member max (left : GameTime) right = if left >= right then left else right
     static member MinValue = GameTime.make Int64.MinValue Double.MinValue
@@ -242,3 +249,38 @@ and [<Struct; CustomEquality; CustomComparison; TypeConverter (typeof<GameTimeCo
             match that with
             | :? GameTime as that -> (this :> GameTime IComparable).CompareTo that
             | _ -> failwithumf ()
+
+/// A pair of game times, such as when a value carried along two axes started along each.
+type [<Struct>] GameTime2 =
+    { X : GameTime
+      Y : GameTime }
+
+    /// A pair of game times both at the given time.
+    static member dup time =
+        { X = time; Y = time }
+
+    /// Compute the seconds since each of a pair of game times at a time.
+    static member secondsSince (times : GameTime2) (time : GameTime) =
+        Numerics.Vector2 (single (time.Seconds - times.X.Seconds), single (time.Seconds - times.Y.Seconds))
+
+    /// A pair of zero game times.
+    static member zero =
+        GameTime2.dup GameTime.zero
+
+/// A triple of game times, such as when a value carried along three axes started along each.
+type [<Struct>] GameTime3 =
+    { X : GameTime
+      Y : GameTime
+      Z : GameTime }
+
+    /// A triple of game times all at the given time.
+    static member dup time =
+        { X = time; Y = time; Z = time }
+
+    /// Compute the seconds since each of a triple of game times at a time.
+    static member secondsSince (times : GameTime3) (time : GameTime) =
+        Numerics.Vector3 (single (time.Seconds - times.X.Seconds), single (time.Seconds - times.Y.Seconds), single (time.Seconds - times.Z.Seconds))
+
+    /// A triple of zero game times.
+    static member zero =
+        GameTime3.dup GameTime.zero

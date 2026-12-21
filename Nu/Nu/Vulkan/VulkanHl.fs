@@ -982,9 +982,23 @@ module Hl =
             let mutable label = makeDebugLabel nameWrap
             InstanceApi.vkQueueInsertDebugUtilsLabelEXT (queue, &&label)
 
+    /// Expand each `#include "<file>"` line of a shader's source into that file's source, found beside the shader, so
+    /// that shaders can share code. Included files expand their own includes in turn.
+    let rec private expandShaderIncludes (shaderPath : string) (shaderStr : string) : string =
+        let shaderDirectory = PathF.GetDirectoryName shaderPath
+        let builder = StringBuilder ()
+        for line in shaderStr.Split '\n' do
+            let lineTrimmed = line.Trim ()
+            if lineTrimmed.StartsWith "#include \"" && lineTrimmed.EndsWith "\"" && lineTrimmed.Length > 10 then
+                let includePath = PathF.Combine (shaderDirectory, lineTrimmed.Substring (10, lineTrimmed.Length - 11))
+                let includeStr = expandShaderIncludes includePath (File.ReadAllText includePath)
+                builder.Append(includeStr).Append '\n' |> ignore<StringBuilder>
+            else builder.Append(line.TrimEnd '\r').Append '\n' |> ignore<StringBuilder>
+        builder.ToString ()
+
     /// Try to compile GLSL file to SPIR-V code, with debug info for debugging tools under engine or render debugging.
     let tryCompileShader shaderPath shaderKind =
-        let shaderStr = File.ReadAllText shaderPath
+        let shaderStr = expandShaderIncludes shaderPath (File.ReadAllText shaderPath)
         let optimizationLevel = if Constants.Render.RenderDebug then OptimizationLevel.Zero else OptimizationLevel.Performance
         let generatedDebug = Constants.Engine.EngineDebug || Constants.Render.RenderDebug
         let cacheKey = shaderStr + scstring shaderKind + "|" + scstring optimizationLevel + "|" + scstring generatedDebug

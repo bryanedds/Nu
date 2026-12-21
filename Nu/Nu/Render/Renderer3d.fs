@@ -864,12 +864,12 @@ type RenderSurfaceWeather =
       SnowColor : Color // the albedo of settled snow
       RenderPass : RenderPass }
 
-/// The depth of water beneath its surface and the distance out from its shore, measured on a grid over a horizontal
+/// The depth of water beneath its surface and when waves arrive from deep water, measured on a grid over a horizontal
 /// area, where land has a negative depth.
 type [<ReferenceEquality>] WaterShoreMap =
     { Bounds : Box2 // the horizontal (x, z) area that the map covers
       Resolution : Vector2i
-      Texels : Vector2 array } // depth and distance from shore in meters, row by row from the bounds' minimum
+      Texels : Vector2 array } // depth (m) and arrival time (s), row by row from the minimum
 
 /// Describes how to render a body of water whose surface follows the eye out to the horizon.
 type RenderWater =
@@ -5275,7 +5275,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         | (true, texture) -> texture
         | (false, _) ->
 
-            // pack the shore map's depths and distances as half floats so that it filters everywhere
+            // pack the shore map's depths and arrival times as half floats so that it filters everywhere
             let texels = shoreMap.Texels
             let halves = Array.zeroCreate<Half> (texels.Length * 2)
             for i in 0 .. dec texels.Length do
@@ -5298,7 +5298,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     // NOTE: a level's range must exceed 2 * sqrt 2 patches of its cells so that each level borders only the next one,
     // whose vertices it morphs onto by the end of its range.
     // Patches outside the frustum are culled along with the finer patches they'd subdivide into, their bounds reaching
-    // as far beyond water level as waves and washes may displace the water.
+    // as far beyond water level as waves may displace the water.
     static member private selectWaterPatches (eyeCenter : Vector3) (waterLevel : single) (waveHeight : single) (frustum : Frustum) =
 
         // find whether a square at water level comes within a distance of the eye
@@ -5308,7 +5308,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let dz = max (max (min.Y - eyeCenter.Z) (eyeCenter.Z - min.Y - size)) 0.0f
             dx * dx + dz * dz + eyeHeight * eyeHeight <= distance * distance
 
-        // find whether a patch's bounds, reaching as far as waves and washes may displace its water, meet the frustum
+        // find whether a patch's bounds, reaching as far as waves may displace its water, meet the frustum
         let margin = Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max waveHeight 0.0f
         let visible (min : Vector2) (size : single) =
             let boundsMin = v3 (min.X - margin) (waterLevel - margin) (min.Y - margin)
@@ -5341,7 +5341,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 if within min nodeSize reach then selectNode levelMax min
         patches
 
-    /// How far above its water level a water's waves and washes may displace it.
+    /// How far above its water level a water's waves may displace it.
     static member private getWaterReach (water : RenderWater) =
         Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max water.WaveHeight 0.0f
 
@@ -7772,7 +7772,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     let downward = max -light.SortableLightDirection.Y 0.0f
                     lightDownward <- lightDownward + light.SortableLightColor.V3 * light.SortableLightBrightness * downward
 
-            // find the water's shore map, by which its waves shoal and wash up the beach
+            // find the water's shore map, by which its waves shoal and break
             let (shoreTexture, shoreBounds) =
                 match water.ShoreMapOpt with
                 | Some shoreMap -> (VulkanRenderer3d.getWaterShoreTexture shoreMap renderer, shoreMap.Bounds)
