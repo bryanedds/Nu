@@ -2097,10 +2097,6 @@ and [<NoEquality; NoComparison>] World =
     member this.ScaledTime =
         AmbientState.getScaledTime this.AmbientState
 
-    /// Get the scaled game time that has transpired since a previous time.
-    member this.LocalTime previousTime =
-        this.ScaledTime - previousTime
-
     /// Get the time scalar - how fast scaled game time passes relative to unscaled game time, 0 holding it still.
     member this.TimeScalar =
         AmbientState.getTimeScalar this.AmbientState
