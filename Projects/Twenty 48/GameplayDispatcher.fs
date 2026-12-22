@@ -42,7 +42,7 @@ type GameplayDispatcher () =
     override this.Definitions (_, _) =
         [Screen.SelectEvent => StartPlaying
          Screen.DeselectingEvent => FinishQuitting
-         Game.TimeAdvanceEvent => AdvanceTime
+         Screen.PreUpdateEvent => AdvanceTime
          Game.KeyboardKeyDownEvent =|> fun evt ->
             if not evt.Data.Repeated then
                 match evt.Data.KeyboardKey with
