@@ -120,6 +120,7 @@ module Gaia =
     let private EntityHierarchyIndexed = List<Entity> () // indexed lookup of hierarchy's displayed entities
     let private PropagationSourcesIndexed = List<Entity> () // indexed lookup of the propagation sources displayed
     let private FsiSessionLateBindingTypes = HashSet<Type> HashIdentity.Reference
+    let private ReadOnlyTexts = Dictionary<string, string * bool> () // text last shown and whether by its alternate id, by name
 
     (* Configuration States *)
 
@@ -5276,16 +5277,30 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         // fin
         ImGui.End ()
 
+    /// Show selectable, read-only text.
+    /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
+    /// past the end of the text when it gets shorter (ocornut/imgui#8242). So we switch between two ids whenever the text
+    /// changes, dropping its activation and selection. Only two are used because ImGui never frees the child window it
+    /// makes for each.
+    /// TODO: P0: update ImGui to 1.91.7 or later and get rid of this workaround along with ReadOnlyTexts.
+    let private imGuiReadOnlyText (name : string) (text : string) size flags =
+        let alternate =
+            match ReadOnlyTexts.TryGetValue name with
+            | (true, (textShown, alternate)) -> if text = textShown then alternate else not alternate
+            | (false, _) -> false
+        ReadOnlyTexts[name] <- (text, alternate)
+        let mutable text = text
+        ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
+        ImGui.PushStyleColor (ImGuiCol.Border, 0u)
+        ImGui.InputTextMultiline ((if alternate then name + "Alternate" else name), &text, uint text.Length + 1u, size, ImGuiInputTextFlags.ReadOnly ||| flags) |> ignore<bool>
+        ImGui.PopStyleColor 2
+
     let private imGuiOutputText (name : string) (text : string) toBottom =
         ImGui.BeginChild (name, v2Zero, ImGuiChildFlags.None, ImGuiWindowFlags.AlwaysHorizontalScrollbar ||| ImGuiWindowFlags.AlwaysVerticalScrollbar ||| ImGuiWindowFlags.NoNavInputs) |> ignore<bool>
-        let mutable text = text
         let framePadding = ImGui.GetStyle().FramePadding
         let textSize = ImGui.CalcTextSize text + framePadding * 2.0f + v2 (ImGui.GetFontSize ()) (ImGui.GetTextLineHeight ()) // NOTE: room for the cursor.
         let available = ImGui.GetContentRegionAvail ()
-        ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
-        ImGui.PushStyleColor (ImGuiCol.Border, 0u)
-        ImGui.InputTextMultiline (name + "Text", &text, uint text.Length + 1u, v2 (max textSize.X available.X) (max textSize.Y available.Y), ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
-        ImGui.PopStyleColor 2
+        imGuiReadOnlyText (name + "Text") text (v2 (max textSize.X available.X) (max textSize.Y available.Y)) ImGuiInputTextFlags.None
         if toBottom then ImGui.SetScrollHereY 1.0f
         ImGui.EndChild ()
 
@@ -6665,14 +6680,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                     ChatEntriesWrapped[entry.ChatEntryIndex] <- (width, entryText, wrapped, unwrapped)
                                     (wrapped, unwrapped)|]
                         if entriesWrapped.Length > 0 then
-                            let mutable text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
+                            let text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
                             let lineCount = text |> Seq.filter (fun chr -> chr = '\n') |> Seq.length |> inc
                             let height = single lineCount * ImGui.GetTextLineHeight () + style.FramePadding.Y * 2.0f
-                            ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
-                            ImGui.PushStyleColor (ImGuiCol.Border, 0u)
-                            ImGui.InputTextMultiline ("##chatTranscriptText", &text, uint text.Length + 1u, v2 -1.0f height, ImGuiInputTextFlags.ReadOnly ||| ImGuiInputTextFlags.NoHorizontalScroll) |> ignore<bool>
-                            ImGui.PopStyleColor 2
-
+                            imGuiReadOnlyText "##chatTranscriptText" text (v2 -1.0f height) ImGuiInputTextFlags.NoHorizontalScroll
                             // copy the selection without the line breaks of wrapping, putting back what they replaced
                             let io = ImGui.GetIO ()
                             if  ImGui.IsItemActive () &&
