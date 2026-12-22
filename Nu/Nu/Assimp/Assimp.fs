@@ -68,7 +68,8 @@ type ClipNotificationData =
 type [<DefaultValue "[Clip \"\" 0 None 1 Loop]">] Animation =
 
     /// A clip of the model, played by name from its start time at its rate. Contributes nothing once its lifetime
-    /// ends.
+    /// ends. Adjusting Rate in the middle of the clip will jump around the track unless StartTime is adjusted to
+    /// compensate.
     | Clip of Name : string * StartTime : GameTime * LifeTimeOpt : GameTime option * Rate : single * Playback : Playback
 
     /// A frame of a clip, held by name at its frame time, which its playback wraps, clamps or bounces into the clip,
