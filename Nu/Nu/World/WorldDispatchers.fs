@@ -367,8 +367,8 @@ type Character2dDispatcher () =
     static let computeWalkCelInset time delay (celSize : Vector2) (celRun : int) =
         let compressedTime =
             match (time, delay) with
-            | (UpdateTime time, UpdateTime delay) -> time / delay
             | (TickTime time, TickTime delay) -> time / delay
+            | (UpdateTime time, UpdateTime delay) -> time / delay
             | (_, _) -> failwith "Cannot operate on incompatible GameTime values."
         let frame = compressedTime % int64 celRun
         let i = single (frame % 3L)

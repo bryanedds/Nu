@@ -11,14 +11,13 @@ type GameplayState =
     | Quit
 
 // this is our MMCC model type representing gameplay.
-// this model representation uses update time, that is, time based on number of engine updates.
 type Gameplay =
     { GameplayTime : GameTime
       GameplayState : GameplayState }
 
     // this represents the gameplay model in an unutilized state, such as when the gameplay screen is not selected.
     static member val empty =
-        { GameplayTime = 0L
+        { GameplayTime = 0.0
           GameplayState = Quit }
 
     // this represents the gameplay model in its initial state, such as when gameplay starts.

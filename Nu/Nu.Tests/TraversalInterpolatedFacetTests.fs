@@ -6,6 +6,7 @@
 
 namespace Nu.Tests
 open System
+open System.Diagnostics
 open System.Numerics
 open NUnit.Framework
 open Prime
@@ -14,6 +15,8 @@ open Nu.Tests
 
 [<DefaultFloatingPointTolerance 1e-6>]
 module TraversalInterpolatedFacetTests =
+
+    let private tickDeltaOverride = Stopwatch.Frequency / 120L + 1L // an update per frame, rounded up
 
     [<TestCase
         ([|0.0f; 1.0f; 2.0f; 3.0f; 4.0f; 5.0f; 6.0f|],
@@ -33,7 +36,7 @@ module TraversalInterpolatedFacetTests =
     let ``Interpolation should be interpolate latest 5 values by default.`` (inputs : single array, expected : single array) =
 
         Nu.init ()
-        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true } (TestPlugin ())
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true; TickDeltaOverride = Some tickDeltaOverride } (TestPlugin ())
         let runWhile (world : World) = world.UpdateTime < inputs.LongLength
         let preProcess (world : World) =
         
@@ -89,7 +92,7 @@ module TraversalInterpolatedFacetTests =
     let ``Interpolation should work with a different history and history size.`` (testOutOfRangeHistory : bool) =
 
         Nu.init ()
-        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true } (TestPlugin ())
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true; TickDeltaOverride = Some tickDeltaOverride } (TestPlugin ())
         let runWhile (world : World) = world.UpdateTime <= 20L
         let preProcess (world : World) =
             
@@ -171,7 +174,7 @@ module TraversalInterpolatedFacetTests =
     let ``Interpolation of an unchanging value should be exactly that value.`` () =
 
         Nu.init ()
-        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true } (TestPlugin ())
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true; TickDeltaOverride = Some tickDeltaOverride } (TestPlugin ())
         let runWhile (world : World) = world.UpdateTime <= 13L
         let value = v3 0.1f 3.3f -7.3f // values whose time-weighted sums don't divide back out exactly
         let rotation = Quaternion.CreateFromAngle2d 0.1f

@@ -34,8 +34,8 @@ type Coroutine =
     static member pass : CoroutineInstruction =
         let gameTime =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate _ -> UpdateTime 1L
             | DynamicFrameRate frameRate -> TickTime (1.0 / double frameRate * double Stopwatch.Frequency |> int64)
+            | StaticFrameRate _ -> UpdateTime 1L
         ToSleep gameTime
 
 /// A coroutine with delayed execution until the computation is run.

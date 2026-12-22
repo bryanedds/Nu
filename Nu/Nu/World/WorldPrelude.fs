@@ -940,24 +940,24 @@ module internal AmbientState =
 
     let internal getUnscaledDelta (state : 'w AmbientState) =
         match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ -> UpdateTime (getUpdateDelta state)
         | DynamicFrameRate _ -> TickTime (getTickDelta state)
+        | StaticFrameRate _ -> UpdateTime (getUpdateDelta state)
 
     let internal getUnscaledTime state =
         match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ -> UpdateTime (getUpdateTime state)
         | DynamicFrameRate _ -> TickTime (getTickTime state)
+        | StaticFrameRate _ -> UpdateTime (getUpdateTime state)
 
     let internal getScaledDelta (state : 'w AmbientState) =
         let units = if state.TimeAdvancing then state.ScaledDeltaUnits else 0L
         match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ -> UpdateTime units
         | DynamicFrameRate _ -> TickTime units
+        | StaticFrameRate _ -> UpdateTime units
 
     let internal getScaledTime (state : 'w AmbientState) =
         match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ -> UpdateTime state.ScaledTimeUnits
         | DynamicFrameRate _ -> TickTime state.ScaledTimeUnits
+        | StaticFrameRate _ -> UpdateTime state.ScaledTimeUnits
 
     let internal getTimeScalar (state : 'w AmbientState) =
         state.TimeScalar
@@ -1006,12 +1006,12 @@ module internal AmbientState =
         let tickTime = state.TickTime + tickDelta
         let unscaledDeltaUnits =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate _ -> updateDelta
             | DynamicFrameRate _ -> tickDelta
+            | StaticFrameRate _ -> updateDelta
         let scaledDeltaUnitsMax =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate frameRate -> double Constants.Engine.TickDeltaMax / double Stopwatch.Frequency * double frameRate
             | DynamicFrameRate _ -> double Constants.Engine.TickDeltaMax
+            | StaticFrameRate frameRate -> double Constants.Engine.TickDeltaMax / double Stopwatch.Frequency * double frameRate
         let scaledTimeAccumulator = state.ScaledTimeAccumulator + min (double unscaledDeltaUnits * double state.TimeScalar) scaledDeltaUnitsMax
         let scaledTimeUnits = int64 scaledTimeAccumulator
         let dateTime = DateTimeOffset.Now
