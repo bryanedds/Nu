@@ -113,6 +113,7 @@ module Gaia =
     let mutable private McpFrameEnded = false // whether tool calls are done for this frame, as when time was changed
     let private McpFrameTimes = Queue<DateTimeOffset> ()
     let mutable private ChatInputStr = ""
+    let mutable private ChatKeepGoing = false // whether Claude is told to keep going each time it stops
     let mutable private ChatServersShown = false
     let mutable private ChatResumeAttempted = false
     let mutable private ChatEntryCount = 0 // the transcript entries last shown, for scrolling to new ones
@@ -3869,6 +3870,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | ChatToolCall -> "Tool call"
                         | ChatToolResult -> "Tool result"
                         | ChatNote clientName -> "Note from " + clientName
+                        | ChatLimit -> "Limit"
                         | ChatError -> "Error"
                     entry.ChatEntryTime.ToString "HH:mm:ss" + " " + speaker + ": " + entry.ChatEntryText]
             let cursor = match Array.tryLast entries with Some entry -> inc entry.ChatEntryIndex | None -> Option.defaultValue 0 args.Cursor
@@ -6471,6 +6473,40 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
     let private getChatCwd () =
         if File.Exists ProjectDllPath then Path.GetFullPath (TargetDir + "/../../..") else Directory.GetCurrentDirectory ()
 
+    /// Attempt to send the user's message to Claude the way the settings choose, noting in the chat when it can't be.
+    let private trySendChat text world =
+        let settings = GaiaMcp.getSettings ()
+        if settings.ChatViaApi then
+            match GaiaChat.tryGetApiKey settings with
+            | Some apiKey ->
+                let tools = getMcpToolsEnabled world |> List.filter (fun tool -> tool.McpToolName <> "read_chat" && tool.McpToolName <> "post_message")
+                GaiaChat.sendViaApi text settings.ChatModel apiKey tools
+                true
+            | None ->
+                GaiaChat.noteError "No API key; set ANTHROPIC_API_KEY or enter one above."
+                false
+        else
+            if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
+                GaiaMcp.tryStart ()
+                publishMcpTools world
+            if GaiaMcp.getRunning () then
+                GaiaChat.sendViaAgent text settings.ChatAgentCommand (getChatCwd ()) (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
+                true
+            else
+                GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")
+                false
+
+    /// Tell Claude to keep going when it has stopped, unless the user is writing a message, there's no conversation to
+    /// continue, or it stopped on an error, which would only repeat.
+    let private updateChatKeepGoing world =
+        if  ChatKeepGoing &&
+            World.getAllowChat world &&
+            not (GaiaChat.getBusy ()) &&
+            String.IsNullOrWhiteSpace ChatInputStr then
+            match Array.tryLast (GaiaChat.getEntries ()) with
+            | Some entry when entry.ChatEntryKind <> ChatError -> trySendChat Constants.Gaia.ChatKeepGoingMessage world |> ignore<bool>
+            | Some _ | None -> ()
+
     let private imGuiChatServers () =
         let settings = GaiaMcp.getSettings ()
         let setServers servers = GaiaMcp.setSettings { settings with ChatServers = servers }
@@ -6618,6 +6654,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
                         ImGui.Text "Start a new conversation."
                         ImGui.EndTooltip ()
+                    ImGui.SameLine ()
+                    ImGui.Checkbox ("Keep Going", &ChatKeepGoing) |> ignore<bool>
+                    if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                        ImGui.Text ("Send \"" + Constants.Gaia.ChatKeepGoingMessage + "\" each time Claude stops, until unchecked or stopped. Waits while you're writing a message or after an error.")
+                        ImGui.EndTooltip ()
                     let entries = GaiaChat.getEntries ()
                     let getSpeaker entry =
                         match entry.ChatEntryKind with
@@ -6626,6 +6667,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | ChatToolCall -> "Tool call"
                         | ChatToolResult -> "Tool result"
                         | ChatNote clientName -> "Note from " + clientName
+                        | ChatLimit -> "Limit"
                         | ChatError -> "Error"
 
                     // transcript
@@ -6717,28 +6759,18 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 (ImGui.GetContentRegionAvail().X - 60.0f) inputHeight) |> ignore<bool>
                     ImGui.SameLine ()
                     if busy then
-                        if ImGui.Button ("Stop", v2 -1.0f inputHeight) then GaiaChat.stop ()
+                        if ImGui.Button ("Stop", v2 -1.0f inputHeight) then
+                            ChatKeepGoing <- false
+                            GaiaChat.stop ()
                     elif (ImGui.Button ("Send", v2 -1.0f inputHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
-                        if settings.ChatViaApi then
-                            match GaiaChat.tryGetApiKey settings with
-                            | Some apiKey ->
-                                let tools = getMcpToolsEnabled world |> List.filter (fun tool -> tool.McpToolName <> "read_chat" && tool.McpToolName <> "post_message")
-                                GaiaChat.sendViaApi (ChatInputStr.Trim ()) settings.ChatModel apiKey tools
-                                ChatInputStr <- ""
-                            | None -> GaiaChat.noteError "No API key; set ANTHROPIC_API_KEY or enter one above."
-                        else
-                            if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
-                                GaiaMcp.tryStart ()
-                                publishMcpTools world
-                            if GaiaMcp.getRunning () then
-                                let cwd = getChatCwd ()
-                                GaiaChat.sendViaAgent (ChatInputStr.Trim ()) settings.ChatAgentCommand cwd (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
-                                ChatInputStr <- ""
-                            else GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")
+                        if trySendChat (ChatInputStr.Trim ()) world then ChatInputStr <- ""
                     if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                         ImGui.Text (if busy then "Stop Claude's reply." else "Send the message (Ctrl+Enter).")
                         ImGui.EndTooltip ()
         ImGui.End ()
+
+        // keep going even while the window is hidden behind another tab
+        updateChatKeepGoing world
 
     let private imGuiEditorConfigWindow () =
         let windowName = "Editor"

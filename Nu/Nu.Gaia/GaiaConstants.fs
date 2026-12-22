@@ -84,6 +84,7 @@ module Constants =
         let [<Literal>] ChatApiVersion = "2023-06-01"
         let [<Literal>] ChatTokensMax = 16000 // the most tokens a reply in the chat may take.
         let [<Literal>] ChatRoundsMax = 50 // the most rounds of tool calls one message in the chat may lead to.
+        let [<Literal>] ChatKeepGoingMessage = "Keep going..." // what's sent for the user each time Claude stops while Keep Going is checked.
         let [<Literal>] ChatClientName = "Gaia Chat" // the name the chat's tool calls show under in the Mcp window.
         let [<Literal>] ChatToolResultCharactersMax = 400 // how much of a tool result the chat's transcript shows.
         let [<Literal>] McpInstructions =

@@ -25,6 +25,7 @@ type ChatEntryKind =
     | ChatToolCall
     | ChatToolResult
     | ChatNote of ClientName : string // posted by an MCP client
+    | ChatLimit // a reply cut short by a limit, which another message continues past
     | ChatError
 
 /// An entry in the Gaia editor's chat transcript.
@@ -186,10 +187,10 @@ module GaiaChat =
                     // continue while tools were called or the reply was paused
                     let stopReason = getString reply "stop_reason"
                     if toolResults.Count > 0 then lock Lock (fun () -> addUserContent toolResults)
-                    if stopReason = "max_tokens" then addEntry ChatError "The reply was cut at its token limit."
+                    if stopReason = "max_tokens" then addEntry ChatLimit "The reply was cut at its token limit."
                     running <- (toolResults.Count > 0 || stopReason = "pause_turn")
                     if running && rounds >= Constants.Gaia.ChatRoundsMax then
-                        addEntry ChatError ("Stopped after " + string rounds + " rounds of tool calls.")
+                        addEntry ChatLimit ("Stopped after " + string rounds + " rounds of tool calls.")
                         running <- false
 
                 // failure
@@ -538,8 +539,8 @@ module GaiaChat =
                 parameters["prompt"] <- prompt
                 let! result = requestAgentAsync "session/prompt" parameters cancellationToken
                 match getString result "stopReason" with
-                | "max_tokens" -> addEntry ChatError "The reply was cut at its token limit."
-                | "max_turn_requests" -> addEntry ChatError "The agent stopped at its limit of turns."
+                | "max_tokens" -> addEntry ChatLimit "The reply was cut at its token limit."
+                | "max_turn_requests" -> addEntry ChatLimit "The agent stopped at its limit of turns."
                 | "refusal" -> addEntry ChatError "The agent declined to continue."
                 | "cancelled" -> addEntry ChatError "Stopped."
                 | _ -> ()
