@@ -265,7 +265,7 @@ type CursorDispatcher () =
 
 /// Gives an entity the base behavior of basic static sprite emitter.
 type BasicStaticSpriteEmitterDispatcher () =
-    inherit Entity2dDispatcher (true)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<BasicStaticSpriteEmitterFacet>]
@@ -275,7 +275,7 @@ type BasicStaticSpriteEmitterDispatcher () =
 
 /// Gives an entity the base behavior of a 2d effect.
 type Effect2dDispatcher () =
-    inherit Entity2dDispatcher (true)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<EffectFacet>]
