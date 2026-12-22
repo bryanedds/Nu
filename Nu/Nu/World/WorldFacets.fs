@@ -104,6 +104,15 @@ type StaticSpriteFacet () =
 [<AutoOpen>]
 module AnimatedSpriteFacetExtensions =
     type Entity with
+        member this.GetCelSize world : Vector2 = this.Get (nameof this.CelSize) world
+        member this.SetCelSize (value : Vector2) world = this.Set (nameof this.CelSize) value world
+        member this.CelSize = lens (nameof this.CelSize) this this.GetCelSize this.SetCelSize
+        member this.GetCelCount world : int = this.Get (nameof this.CelCount) world
+        member this.SetCelCount (value : int) world = this.Set (nameof this.CelCount) value world
+        member this.CelCount = lens (nameof this.CelCount) this this.GetCelCount this.SetCelCount
+        member this.GetCelRun world : int = this.Get (nameof this.CelRun) world
+        member this.SetCelRun (value : int) world = this.Set (nameof this.CelRun) value world
+        member this.CelRun = lens (nameof this.CelRun) this this.GetCelRun this.SetCelRun
         member this.GetAnimationTime world : GameTime = this.Get (nameof this.AnimationTime) world
         member this.SetAnimationTime (value : GameTime) world = this.Set (nameof this.AnimationTime) value world
         member this.AnimationTime = lens (nameof this.AnimationTime) this this.GetAnimationTime this.SetAnimationTime
@@ -116,15 +125,6 @@ module AnimatedSpriteFacetExtensions =
         member this.GetAnimationSheet world : Image AssetTag = this.Get (nameof this.AnimationSheet) world
         member this.SetAnimationSheet (value : Image AssetTag) world = this.Set (nameof this.AnimationSheet) value world
         member this.AnimationSheet = lens (nameof this.AnimationSheet) this this.GetAnimationSheet this.SetAnimationSheet
-        member this.GetCelSize world : Vector2 = this.Get (nameof this.CelSize) world
-        member this.SetCelSize (value : Vector2) world = this.Set (nameof this.CelSize) value world
-        member this.CelSize = lens (nameof this.CelSize) this this.GetCelSize this.SetCelSize
-        member this.GetCelCount world : int = this.Get (nameof this.CelCount) world
-        member this.SetCelCount (value : int) world = this.Set (nameof this.CelCount) value world
-        member this.CelCount = lens (nameof this.CelCount) this this.GetCelCount this.SetCelCount
-        member this.GetCelRun world : int = this.Get (nameof this.CelRun) world
-        member this.SetCelRun (value : int) world = this.Set (nameof this.CelRun) value world
-        member this.CelRun = lens (nameof this.CelRun) this this.GetCelRun this.SetCelRun
 
         /// Get the time that passes on the entity's animation time each frame (scaled or unscaled per TimeScaled), zero
         /// while the entity is disabled.
@@ -161,13 +161,13 @@ type AnimatedSpriteFacet () =
         [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
          define Entity.UserDefinedImages UserDefinedImages.defaultImages
          define Entity.PipelineName Constants.Render.PipelineNameDefault
+         define Entity.CelSize (Vector2 (32.0f, 32.0f))
+         define Entity.CelCount 16
+         define Entity.CelRun 4
          define Entity.AnimationTime GameTime.zero
          define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
          define Entity.AnimationStride 1
          define Entity.AnimationSheet Assets.Default.AnimatedSprite
-         define Entity.CelSize (Vector2 (32.0f, 32.0f))
-         define Entity.CelCount 16
-         define Entity.CelRun 4
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Blend Transparent
@@ -3724,12 +3724,12 @@ type AnimatedBillboardFacet () =
 
     static member Properties =
         [define Entity.ShadowObstructs false
-         define Entity.AnimationTime GameTime.zero
-         define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
-         define Entity.AnimationStride 1
          define Entity.CelSize (Vector2 (32.0f, 32.0f))
          define Entity.CelCount 16
          define Entity.CelRun 4
+         define Entity.AnimationTime GameTime.zero
+         define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
+         define Entity.AnimationStride 1
          define Entity.Material Material.defaultMaterial
          define Entity.MaterialProperties MaterialProperties.defaultProperties
          define Entity.RenderStyle Deferred
