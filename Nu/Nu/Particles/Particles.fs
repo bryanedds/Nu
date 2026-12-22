@@ -946,8 +946,8 @@ module BasicStaticSpriteEmitter =
               Flip = Unflipped }
         let particleScalar =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate frameRate -> 1.0f / single frameRate
             | DynamicFrameRate _ -> 1.0f
+            | StaticFrameRate frameRate -> 1.0f / single frameRate
         let particleInitializer = fun _ (emitter : BasicStaticSpriteEmitter) ->
             let particle = emitter.ParticleSeed
             particle.Body.Position <- emitter.Body.Position
@@ -966,8 +966,8 @@ module BasicStaticSpriteEmitter =
             Output.empty
         let gravity =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate frameRate -> Constants.Physics.GravityDefault * Constants.Engine.Meter2d / single frameRate * 0.1f
             | DynamicFrameRate _ -> Constants.Physics.GravityDefault * Constants.Engine.Meter2d * 0.1f
+            | StaticFrameRate frameRate -> Constants.Physics.GravityDefault * Constants.Engine.Meter2d / single frameRate * 0.1f
         let particleBehaviors =
             Behaviors.singleton
                 (Behavior.ofSeq BasicParticle.body
@@ -975,8 +975,8 @@ module BasicStaticSpriteEmitter =
                      Transformer.force (Velocity Constraint.empty)])
         let emitterSpin =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate _ -> 0.1f
             | DynamicFrameRate frameRate -> 0.1f * single frameRate
+            | StaticFrameRate _ -> 0.1f
         let emitterBehavior = fun delta _ (emitter : BasicStaticSpriteEmitter) ->
             emitter.Body.Angles <- emitter.Body.Angles + v3 0.0f 0.0f (emitterSpin * (delta |> double |> single))
             Output.empty
@@ -1209,8 +1209,8 @@ module BasicStaticBillboardEmitter =
               Flip = Unflipped }
         let particleScalar =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate frameRate -> 1.0f / single frameRate
             | DynamicFrameRate _ -> 1.0f
+            | StaticFrameRate frameRate -> 1.0f / single frameRate
         let particleInitializer = fun _ (emitter : BasicStaticBillboardEmitter) ->
             let particle = emitter.ParticleSeed
             particle.Body.Position <- emitter.Body.Position
@@ -1229,8 +1229,8 @@ module BasicStaticBillboardEmitter =
             Output.empty
         let gravity =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate frameRate -> v3 0.0f -1.0f 0.0f / single frameRate
             | DynamicFrameRate _ -> v3 0.0f -1.0f 0.0f
+            | StaticFrameRate frameRate -> v3 0.0f -1.0f 0.0f / single frameRate
         let particleBehaviors =
             Behaviors.singleton
                 (Behavior.ofSeq BasicParticle.body
@@ -1238,8 +1238,8 @@ module BasicStaticBillboardEmitter =
                      Transformer.force (Velocity Constraint.empty)])
         let emitterSpin =
             match Constants.GameTime.DesiredFrameRate with
-            | StaticFrameRate _ -> 0.1f
             | DynamicFrameRate frameRate -> 0.1f * single frameRate
+            | StaticFrameRate _ -> 0.1f
         let emitterBehavior = fun delta _ (emitter : BasicStaticBillboardEmitter) ->
             emitter.Body.Angles <- emitter.Body.Angles + v3 0.0f 0.0f (emitterSpin * (delta |> double |> single))
             Output.empty

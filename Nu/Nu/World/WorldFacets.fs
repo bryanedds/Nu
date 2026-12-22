@@ -104,6 +104,15 @@ type StaticSpriteFacet () =
 [<AutoOpen>]
 module AnimatedSpriteFacetExtensions =
     type Entity with
+        member this.GetCelSize world : Vector2 = this.Get (nameof this.CelSize) world
+        member this.SetCelSize (value : Vector2) world = this.Set (nameof this.CelSize) value world
+        member this.CelSize = lens (nameof this.CelSize) this this.GetCelSize this.SetCelSize
+        member this.GetCelCount world : int = this.Get (nameof this.CelCount) world
+        member this.SetCelCount (value : int) world = this.Set (nameof this.CelCount) value world
+        member this.CelCount = lens (nameof this.CelCount) this this.GetCelCount this.SetCelCount
+        member this.GetCelRun world : int = this.Get (nameof this.CelRun) world
+        member this.SetCelRun (value : int) world = this.Set (nameof this.CelRun) value world
+        member this.CelRun = lens (nameof this.CelRun) this this.GetCelRun this.SetCelRun
         member this.GetAnimationTime world : GameTime = this.Get (nameof this.AnimationTime) world
         member this.SetAnimationTime (value : GameTime) world = this.Set (nameof this.AnimationTime) value world
         member this.AnimationTime = lens (nameof this.AnimationTime) this this.GetAnimationTime this.SetAnimationTime
@@ -116,15 +125,6 @@ module AnimatedSpriteFacetExtensions =
         member this.GetAnimationSheet world : Image AssetTag = this.Get (nameof this.AnimationSheet) world
         member this.SetAnimationSheet (value : Image AssetTag) world = this.Set (nameof this.AnimationSheet) value world
         member this.AnimationSheet = lens (nameof this.AnimationSheet) this this.GetAnimationSheet this.SetAnimationSheet
-        member this.GetCelSize world : Vector2 = this.Get (nameof this.CelSize) world
-        member this.SetCelSize (value : Vector2) world = this.Set (nameof this.CelSize) value world
-        member this.CelSize = lens (nameof this.CelSize) this this.GetCelSize this.SetCelSize
-        member this.GetCelCount world : int = this.Get (nameof this.CelCount) world
-        member this.SetCelCount (value : int) world = this.Set (nameof this.CelCount) value world
-        member this.CelCount = lens (nameof this.CelCount) this this.GetCelCount this.SetCelCount
-        member this.GetCelRun world : int = this.Get (nameof this.CelRun) world
-        member this.SetCelRun (value : int) world = this.Set (nameof this.CelRun) value world
-        member this.CelRun = lens (nameof this.CelRun) this this.GetCelRun this.SetCelRun
 
         /// Get the time that passes on the entity's animation time each frame (scaled or unscaled per TimeScaled), zero
         /// while the entity is disabled.
@@ -161,13 +161,13 @@ type AnimatedSpriteFacet () =
         [define Entity.UserDefinedSettings UserDefinedSettings.defaultSettings
          define Entity.UserDefinedImages UserDefinedImages.defaultImages
          define Entity.PipelineName Constants.Render.PipelineNameDefault
+         define Entity.CelSize (Vector2 (32.0f, 32.0f))
+         define Entity.CelCount 16
+         define Entity.CelRun 4
          define Entity.AnimationTime GameTime.zero
          define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
          define Entity.AnimationStride 1
          define Entity.AnimationSheet Assets.Default.AnimatedSprite
-         define Entity.CelSize (Vector2 (32.0f, 32.0f))
-         define Entity.CelCount 16
-         define Entity.CelRun 4
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Blend Transparent
@@ -403,7 +403,7 @@ type BasicStaticSpriteEmitterFacet () =
          define Entity.EmitterTime GameTime.zero
          define Entity.EmitterLifeTimeOpt GameTime.zero
          define Entity.ParticleLifeTimeMaxOpt (GameTime.ofSeconds 1.0)
-         define Entity.ParticleRate (match Constants.GameTime.DesiredFrameRate with StaticFrameRate _ -> 1.0f | DynamicFrameRate _ -> 60.0f)
+         define Entity.ParticleRate (match Constants.GameTime.DesiredFrameRate with DynamicFrameRate _ -> 60.0f | StaticFrameRate _ -> 1.0f)
          define Entity.ParticleMax 60
          define Entity.BasicParticleSeed { Life = Particles.Life.make GameTime.zero (GameTime.ofSeconds 1.0); Body = Particles.Body.defaultBody; Size = Constants.Engine.Particle2dSizeDefault; Offset = v3Zero; Inset = box2Zero; Color = Color.One; Emission = Color.Zero; Flip = Unflipped }
          define Entity.EmitterConstraint Particles.Constraint.empty
@@ -3752,12 +3752,12 @@ type AnimatedBillboardFacet () =
 
     static member Properties =
         [define Entity.ShadowObstructs false
-         define Entity.AnimationTime GameTime.zero
-         define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
-         define Entity.AnimationStride 1
          define Entity.CelSize (Vector2 (32.0f, 32.0f))
          define Entity.CelCount 16
          define Entity.CelRun 4
+         define Entity.AnimationTime GameTime.zero
+         define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
+         define Entity.AnimationStride 1
          define Entity.Material Material.defaultMaterial
          define Entity.MaterialProperties MaterialProperties.defaultProperties
          define Entity.RenderStyle Deferred
@@ -3969,7 +3969,7 @@ type BasicStaticBillboardEmitterFacet () =
          define Entity.EmitterTime GameTime.zero
          define Entity.EmitterLifeTimeOpt GameTime.zero
          define Entity.ParticleLifeTimeMaxOpt (GameTime.ofSeconds 1.0)
-         define Entity.ParticleRate (match Constants.GameTime.DesiredFrameRate with StaticFrameRate _ -> 1.0f | DynamicFrameRate _ -> 60.0f)
+         define Entity.ParticleRate (match Constants.GameTime.DesiredFrameRate with DynamicFrameRate _ -> 60.0f | StaticFrameRate _ -> 1.0f)
          define Entity.ParticleMax 60
          define Entity.BasicParticleSeed { Life = Particles.Life.make GameTime.zero (GameTime.ofSeconds 1.0); Body = Particles.Body.defaultBody; Size = v3Dup 0.25f; Offset = v3Zero; Inset = box2Zero; Color = Color.One; Emission = Color.Zero; Flip = Unflipped }
          define Entity.EmitterConstraint Particles.Constraint.empty
@@ -6324,7 +6324,7 @@ type WaterFacet () =
     // the previous period so that they carry on unbroken, waves already on their way keeping the period they left with
     static let handleShorePeriodChange (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
-        let periodPrevious = max (evt.Data.Previous :?> GameTime) Constants.Water.ShorePeriodMin
+        let periodPrevious = max (evt.Data.Previous :?> GameTime) (GameTime.ofSeconds Constants.Water.ShorePeriodSecondsMin)
         let waterTime = entity.GetWaterTime world
         let changePhase = computeShorePhase (entity.GetShoreChangePhase world) (entity.GetShoreChangeTime world) periodPrevious waterTime
         entity.SetShoreChangePhase changePhase world
@@ -6360,7 +6360,7 @@ type WaterFacet () =
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof WaterFacet) world
         World.sense (nameof handleShorePeriodChange) entity.ShorePeriod.ChangeEvent entity (nameof WaterFacet) world
         entity.SetShoreChangeTime (entity.GetWaterTime world) world
-        entity.SetShorePeriodSource (max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin) world
+        entity.SetShorePeriodSource (max (entity.GetShorePeriod world) (GameTime.ofSeconds Constants.Water.ShorePeriodSecondsMin)) world
         entity.SetShoreChangePhase 0.0f world
         subscribeTerrain entity world
 
@@ -6386,7 +6386,7 @@ type WaterFacet () =
             let wavePhase = single ((waterTime.Seconds / float Constants.Water.WaveCycle) % 1.0)
             let shoreChangeTime = entity.GetShoreChangeTime world
             let shorePeriodSource = entity.GetShorePeriodSource world
-            let shorePeriod = max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin
+            let shorePeriod = max (entity.GetShorePeriod world) (GameTime.ofSeconds Constants.Water.ShorePeriodSecondsMin)
             let shorePhase = computeShorePhase (entity.GetShoreChangePhase world) shoreChangeTime shorePeriod waterTime
             let waveDirection = entity.GetWaveDirection world
             World.enqueueRenderMessage3d

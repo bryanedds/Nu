@@ -349,6 +349,9 @@ type BallBody2dDispatcher () =
 [<AutoOpen>]
 module Character2dDispatcherExtensions =
     type Entity with
+        member this.GetCharacter2dTime world : GameTime = this.Get (nameof this.Character2dTime) world
+        member this.SetCharacter2dTime (value : GameTime) world = this.Set (nameof this.Character2dTime) value world
+        member this.Character2dTime = lens (nameof this.Character2dTime) this this.GetCharacter2dTime this.SetCharacter2dTime
         member this.GetCharacter2dIdleImage world : Image AssetTag = this.Get (nameof this.Character2dIdleImage) world
         member this.SetCharacter2dIdleImage (value : Image AssetTag) world = this.Set (nameof this.Character2dIdleImage) value world
         member this.Character2dIdleImage = lens (nameof this.Character2dIdleImage) this this.GetCharacter2dIdleImage this.SetCharacter2dIdleImage
@@ -361,9 +364,6 @@ module Character2dDispatcherExtensions =
         member this.GetCharacter2dFacingLeft world : bool = this.Get (nameof this.Character2dFacingLeft) world
         member this.SetCharacter2dFacingLeft (value : bool) world = this.Set (nameof this.Character2dFacingLeft) value world
         member this.Character2dFacingLeft = lens (nameof this.Character2dFacingLeft) this this.GetCharacter2dFacingLeft this.SetCharacter2dFacingLeft
-        member this.GetCharacter2dTime world : GameTime = this.Get (nameof this.Character2dTime) world
-        member this.SetCharacter2dTime (value : GameTime) world = this.Set (nameof this.Character2dTime) value world
-        member this.Character2dTime = lens (nameof this.Character2dTime) this this.GetCharacter2dTime this.SetCharacter2dTime
 
         /// Get the time that passes on the character each frame (scaled or unscaled per TimeScaled).
         member this.GetCharacter2dDelta (world : World) =
@@ -376,8 +376,8 @@ type Character2dDispatcher () =
     static let computeWalkCelInset time delay (celSize : Vector2) (celRun : int) =
         let compressedTime =
             match (time, delay) with
-            | (UpdateTime time, UpdateTime delay) -> time / delay
             | (TickTime time, TickTime delay) -> time / delay
+            | (UpdateTime time, UpdateTime delay) -> time / delay
             | (_, _) -> failwith "Cannot operate on incompatible GameTime values."
         let frame = compressedTime % int64 celRun
         let i = single (frame % 3L)
@@ -399,11 +399,11 @@ type Character2dDispatcher () =
          define Entity.SleepingAllowed true
          define Entity.Gravity (GravityScale 3.0f)
          define Entity.BodyShape (CapsuleShape { Height = 0.5f; Radius = 0.25f; TransformOpt = None; PropertiesOpt = None })
+         define Entity.Character2dTime GameTime.zero
          define Entity.Character2dIdleImage Assets.Default.Character2dIdle
          define Entity.Character2dJumpImage Assets.Default.Character2dJump
          define Entity.Character2dWalkSheet Assets.Default.Character2dWalk
-         define Entity.Character2dFacingLeft false
-         define Entity.Character2dTime GameTime.zero]
+         define Entity.Character2dFacingLeft false]
 
     override this.PreUpdate (entity, world) =
         entity.SetCharacter2dTime (entity.GetCharacter2dTime world + entity.GetCharacter2dDelta world) world

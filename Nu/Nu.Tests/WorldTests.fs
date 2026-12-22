@@ -21,20 +21,18 @@ module WorldTests =
 
     let [<Test>] ``Scaled game time advances by the time scalar, and unscaled game time regardless.`` () =
         Nu.init ()
-        match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ ->
-            let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true } (TestPlugin ())
-            World.setTimeScalar 0.5f world
-            World.runWithoutCleanUp (fun world -> world.UpdateTime < 10L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
-            Assert.Equal (UpdateTime 10L, world.UnscaledTime)
-            Assert.Equal (UpdateTime 5L, world.ScaledTime)
-            World.setTimeScalar 0.0f world
-            World.runWithoutCleanUp (fun world -> world.UpdateTime < 15L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
-            Assert.Equal (UpdateTime 15L, world.UnscaledTime)
-            Assert.Equal (UpdateTime 5L, world.ScaledTime)
-            Assert.Equal (UpdateTime 0L, world.ScaledDelta)
-            World.cleanUp world
-        | DynamicFrameRate _ -> ()
+        let tickDeltaOverride = Stopwatch.Frequency / 10L // a tenth of a second per frame
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true; TickDeltaOverride = Some tickDeltaOverride } (TestPlugin ())
+        World.setTimeScalar 0.5f world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 10L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.Equal (GameTime.ofSeconds 1.0, world.UnscaledTime)
+        Assert.Equal (GameTime.ofSeconds 0.5, world.ScaledTime)
+        World.setTimeScalar 0.0f world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 15L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.Equal (GameTime.ofSeconds 1.5, world.UnscaledTime)
+        Assert.Equal (GameTime.ofSeconds 0.5, world.ScaledTime)
+        Assert.Equal (GameTime.zero, world.ScaledDelta)
+        World.cleanUp world
 
     let [<Test>] ``With a tick delta override, each frame advances time by exactly it, faster than real time.`` () =
         Nu.init ()

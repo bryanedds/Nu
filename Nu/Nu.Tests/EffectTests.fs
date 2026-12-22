@@ -63,13 +63,13 @@ module EffectTests =
             if history.Count > Constants.Effects.EffectHistoryMaxDefault then history.RemoveFromBack () |> ignore
         (tags, history)
 
-    /// Parents emitted upward that each emit children drifting rightward, as in issue #141.
+    /// Parents emitted upward that each emit children drifting rightward, as in issue #141. Rates are per second.
     let private nestedEmitDescriptor childEmitterAspects =
         let child =
-            Emit (Shift 0.0f, Rate 0.2, childEmitterAspects, [|line (v3 100.0f 0.0f 0.0f)|], Tag ("Child", [||], Nil))
+            Emit (Shift 0.0f, Rate 24.0, childEmitterAspects, [|line (v3 100.0f 0.0f 0.0f)|], Tag ("Child", [||], Nil))
         let parent =
             let content = Contents (Shift 0.0f, [|Tag ("Parent", [||], Nil); child|])
-            Emit (Shift 0.0f, Rate 0.1, [||], [|line (v3 0.0f 100.0f 0.0f)|], content)
+            Emit (Shift 0.0f, Rate 12.0, [||], [|line (v3 0.0f 100.0f 0.0f)|], content)
         EffectDescriptor.make "NestedEmit" None Map.empty parent
 
     let private positionsOf name tags =

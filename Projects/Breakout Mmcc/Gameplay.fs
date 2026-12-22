@@ -203,8 +203,8 @@ type GameplayDispatcher () =
     override this.Definitions (_, _) =
         [Screen.SelectEvent => StartPlaying
          Screen.DeselectingEvent => FinishQuitting
-         Screen.UpdateEvent => Update
-         Game.TimeAdvanceEvent => AdvanceTime]
+         Screen.PreUpdateEvent => AdvanceTime
+         Screen.UpdateEvent => Update]
 
     // here we handle the above messages
     override this.Message (gameplay, message, _, world) =
@@ -218,13 +218,13 @@ type GameplayDispatcher () =
             let gameplay = Gameplay.empty
             just gameplay
 
-        | Update ->
-            let gameplay = Gameplay.update gameplay world
-            just gameplay
-
         | AdvanceTime ->
             let gameDelta = world.ScaledDelta
             let gameplay = { gameplay with GameplayTime = gameplay.GameplayTime + gameDelta.Updates }
+            just gameplay
+
+        | Update ->
+            let gameplay = Gameplay.update gameplay world
             just gameplay
 
     // here we handle the above commands
