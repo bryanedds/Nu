@@ -398,10 +398,14 @@ module WorldPhysics =
                 World.handlePhysicsMessage2d moveBodyMessage world
 
         /// Send a physics message to set the forward input of a vehicle body with the given body id.
-        static member setBodyVehicleForwardInput forwardInput bodyId world =
-            let setBodyVehicleForwardInputMessage = SetBodyVehicleForwardInputMessage { BodyId = bodyId; ForwardInput = forwardInput }
+        static member setBodyVehicleDriveInput forwardInput releaseDrive bodyId world =
+            let setBodyVehicleForwardInputMessage = SetBodyVehicleForwardInputMessage { BodyId = bodyId; ForwardInput = forwardInput; ReleaseDrive = releaseDrive }
             World.handlePhysicsMessage3d setBodyVehicleForwardInputMessage world
             World.handlePhysicsMessage2d setBodyVehicleForwardInputMessage world
+
+        /// Preserve the automatic transmission behaviour by default.
+        static member setBodyVehicleForwardInput forwardInput bodyId world =
+            World.setBodyVehicleDriveInput forwardInput false bodyId world
 
         /// Send a physics message to set the right input of a vehicle body with the given body id.
         static member setBodyVehicleRightInput rightInput bodyId world =

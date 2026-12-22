@@ -274,7 +274,9 @@ module WorldModuleEntity =
                     World.publishEntityChange (nameof transformNew.Overflow) transformOld.Overflow transformNew.Overflow publishChangeEvents entity world
 
         static member internal getEntityExists entity (world : World) =
-            SUMap.containsKey entity world.EntityStates
+            // The SUMap member uses TryGetValue directly. The module
+            // function allocates an option on every successful lookup.
+            world.EntityStates.ContainsKey entity
 
         static member internal getEntitySelected (entity : Entity) world =
             let gameState = World.getGameState Game.Handle world

@@ -39,8 +39,8 @@ module internal WorldModuleInternal2 =
     let mutable internal FramePaceChecks = 0
 
     (* Cached ImSim Collections *)
-    let internal ImSimSimulantComparer = Comparer<int64 * Simulant>.Create (fun (a, _) (b, _) -> a.CompareTo b)
-    let internal ImSimSimulantsToDestroy = List ()
+    let internal ImSimSimulantComparer = Comparer<struct (int64 * Simulant)>.Create (fun struct (a, _) struct (b, _) -> a.CompareTo b)
+    let internal ImSimSimulantsToDestroy = List<struct (int64 * Simulant)> ()
 
 /// Universal function definitions for the world (2/4).
 [<AutoOpen>]
@@ -1409,22 +1409,26 @@ module WorldModule2 =
         static member internal sweepSimulants (world : World) =
 
             // update simulant bookkeeping, collecting simulants to destroy in the process
-            for (simulantAddress, simulantJournal) in world.SimulantJournals do
+            // Visit journal fields directly. Building a tuple array whenever a
+            // streamed entity enters or leaves allocates for every live entity.
+            // Defer structural changes until the imperative traversal has ended.
+            let imperative = world.Imperative
+            world.SimulantJournals.Iter (fun simulantAddress simulantJournal ->
                 if not simulantJournal.SimulantUtilized then
                     let simulant = World.deriveFromAddress simulantAddress
-                    WorldModuleInternal2.ImSimSimulantsToDestroy.Add (simulantJournal.InitializationTime, simulant)
-                    World.setSimulantJournals (SUMap.remove simulantAddress world.SimulantJournals) world
+                    WorldModuleInternal2.ImSimSimulantsToDestroy.Add struct (simulantJournal.InitializationTime, simulant)
+                elif imperative then
+                    simulantJournal.SimulantUtilized <- false
+                    simulantJournal.SimulantInitializing <- false
                 else
-                    if world.Imperative then
-                        simulantJournal.SimulantUtilized <- false
-                        simulantJournal.SimulantInitializing <- false
-                    else
-                        let simulantsImSim = SUMap.add simulantAddress { simulantJournal with SimulantUtilized = false; SimulantInitializing = false } world.SimulantJournals
-                        World.setSimulantJournals simulantsImSim world
+                    let updated = { simulantJournal with SimulantUtilized = false; SimulantInitializing = false }
+                    World.setSimulantJournals (world.SimulantJournals.Add (simulantAddress, updated)) world)
+            for struct (_, simulant) in WorldModuleInternal2.ImSimSimulantsToDestroy do
+                World.removeSimulantJournal simulant world
             WorldModuleInternal2.ImSimSimulantsToDestroy.Sort WorldModuleInternal2.ImSimSimulantComparer
 
             // destroy simulants
-            for (_, simulant) in WorldModuleInternal2.ImSimSimulantsToDestroy do World.destroy simulant world
+            for struct (_, simulant) in WorldModuleInternal2.ImSimSimulantsToDestroy do World.destroy simulant world
             WorldModuleInternal2.ImSimSimulantsToDestroy.Clear ()
 
             // update subscription bookkeeping

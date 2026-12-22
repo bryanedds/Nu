@@ -495,29 +495,37 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
     static member private attachBodyBvhTriangles (bodyProperties : BodyProperties) (vertices : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) =
-        let triangles =
-            vertices
-            |> Seq.chunkBySize 3
-            |> Seq.map (fun t -> Triangle (&t[0], &t[1], &t[2]))
-            |> Array.ofSeq
-        use shapeSettings = new MeshShapeSettings (triangles)
-        shapeSettings.Sanitize ()
-        let struct (center, rotation) =
-            match transformOpt with
-            | Some transform -> struct (transform.Translation, transform.Rotation)
-            | None -> (v3Zero, quatIdentity)
-        let shapeSettings =
-            match transformOpt with
-            | Some transform ->
-                let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
-            | None when bodyProperties.Scale <> v3One ->
-                let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale)
-            | None -> shapeSettings
-        use shapeSettings = shapeSettings
-        let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
-        scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
+        if vertices.Length = 0 || vertices.Length % 3 <> 0 then
+            Log.infoOnce ("Ignoring Jolt triangle mesh with incomplete or empty " + nameof vertices + ".")
+        else
+            // Jolt copies the span into native storage in the constructor. Avoid
+            // one temporary array per triangle when admitting streamed meshes.
+            let count = vertices.Length / 3
+            let pool = System.Buffers.ArrayPool<Triangle>.Shared
+            let triangles = pool.Rent count
+            use shapeSettings =
+                try for i in 0 .. dec count do
+                        let j = i * 3
+                        triangles[i] <- Triangle (&vertices[j], &vertices[j+1], &vertices[j+2])
+                    new MeshShapeSettings (triangles.AsSpan (0, count))
+                finally pool.Return triangles
+            shapeSettings.Sanitize ()
+            let struct (center, rotation) =
+                match transformOpt with
+                | Some transform -> struct (transform.Translation, transform.Rotation)
+                | None -> (v3Zero, quatIdentity)
+            let shapeSettings =
+                match transformOpt with
+                | Some transform ->
+                    let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
+                    new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
+                | None when bodyProperties.Scale <> v3One ->
+                    let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
+                    new ScaledShapeSettings (shapeSettings, &shapeScale)
+                | None -> shapeSettings
+            use shapeSettings = shapeSettings
+            let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
+            scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
     static member private attachBodyBoundsShape (bodyProperties : BodyProperties) (points : Vector3 array) (transformOpt : Affine option) (propertiesOpt : BodyShapeProperties option) (scShapeSettings : StaticCompoundShapeSettings) =
         let bounds = Box3.Enclose points
@@ -1460,6 +1468,8 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | (true, vehicleConstraint) ->
             let wheeledVehicleController = vehicleConstraint.GetController<WheeledVehicleController> ()
             wheeledVehicleController.ForwardInput <- setBodyVehicleForwardInputMessage.ForwardInput
+            if setBodyVehicleForwardInputMessage.ReleaseDrive then
+                wheeledVehicleController.Transmission.Set (0, 0.0f)
         | (false, _) -> ()
 
     static member private setBodyVehicleRightInput (setBodyVehicleRightInputMessage : SetBodyVehicleRightInputMessage) physicsEngine =

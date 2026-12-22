@@ -548,7 +548,10 @@ module WorldModule4 =
             let worldExtension =
                 { ContextImSim = Address.empty
                   DeclaredImSim = Address.empty
-                  SimulantJournals = SUMap.makeEmpty HashIdentity.Structural collectionConfig
+                  SimulantJournals =
+                    if worldConfig.Imperative
+                    then MutableJournals (Dictionary HashIdentity.Structural)
+                    else PersistentJournals (SUMap.makeEmpty HashIdentity.Structural collectionConfig)
                   SubscriptionJournals = SUMap.makeEmpty HashIdentity.Structural collectionConfig
                   JobGraph = jobGraph
                   GeometryViewport = geometryViewport

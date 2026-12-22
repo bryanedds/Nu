@@ -370,11 +370,11 @@ module WorldModule =
             world.SimulantJournals[simulant]
 
         static member internal addSimulantJournal simulant simulantJournal (world : World) =
-            let simulantJournals = SUMap.add simulant simulantJournal world.SimulantJournals
+            let simulantJournals = world.SimulantJournals.Add (simulant, simulantJournal)
             World.setSimulantJournals simulantJournals world
 
         static member internal removeSimulantJournal (simulant : Simulant) (world : World) =
-            World.setSimulantJournals (SUMap.remove simulant.SimulantAddress world.SimulantJournals) world
+            World.setSimulantJournals (world.SimulantJournals.Remove simulant.SimulantAddress) world
 
         static member internal tryMapSimulantJournal mapper simulant (world : World) =
             match world.SimulantJournals.TryGetValue simulant with
@@ -393,7 +393,7 @@ module WorldModule =
                 simulantJournal.SimulantUtilized <- true
             else
                 let simulantJournal = { simulantJournal with SimulantUtilized = true }
-                let simulantJournals = SUMap.add simulant simulantJournal world.SimulantJournals
+                let simulantJournals = world.SimulantJournals.Add (simulant, simulantJournal)
                 World.setSimulantJournals simulantJournals world
 
         static member internal getSubscriptionJournals (world : World) =

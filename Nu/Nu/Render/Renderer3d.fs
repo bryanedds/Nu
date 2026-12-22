@@ -582,6 +582,13 @@ type TerrainGeometryDescriptor =
       Tiles : Vector2
       HeightMap : HeightMap }
 
+    // Terrain tiles are spatially partitioned. Avoid boxing every field of
+    // the structural key on each lookup. Coincident tiles still compare in full.
+    static member internal Comparer =
+        { new IEqualityComparer<TerrainGeometryDescriptor> with
+            member _.GetHashCode d = HashCode.Combine (d.Bounds.Min, d.Bounds.Size)
+            member _.Equals (a, b) = a = b }
+
 /// A static 3d terrain's geometry, its vertices at full resolution along with the indices of one patch of its quadtree,
 /// drawn once for each patch selected, as in CDLOD (Strugar, 2009).
 type TerrainGeometry =
@@ -8675,8 +8682,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               QuadGeometry = quadGeometry
               BillboardGeometry = billboardGeometry
               WaterGeometry = waterGeometry
-              TerrainGeometries = Dictionary HashIdentity.Structural
-              TerrainGeometriesUtilized = HashSet HashIdentity.Structural
+              TerrainGeometries = Dictionary TerrainGeometryDescriptor.Comparer
+              TerrainGeometriesUtilized = HashSet TerrainGeometryDescriptor.Comparer
               WaterShoreTextures = Dictionary HashIdentity.Reference
               WaterShoreTexturesUtilized = HashSet HashIdentity.Reference
               CubeMap = cubeMap

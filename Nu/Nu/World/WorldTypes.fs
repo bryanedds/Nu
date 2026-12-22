@@ -1872,6 +1872,39 @@ and [<NoEquality; NoComparison>] internal SimulantJournal =
       InitializationTime : int64
       Result : obj }
 
+/// Functional worlds retain their persistent map. In imperative worlds the
+/// sweep can iterate dictionary entries without allocating a tuple per entity.
+and [<NoEquality; NoComparison>] internal SimulantJournals =
+    | MutableJournals of Dictionary<Address, SimulantJournal>
+    | PersistentJournals of SUMap<Address, SimulantJournal>
+
+    member this.Item
+        with get key =
+            match this with
+            | MutableJournals entries -> entries[key]
+            | PersistentJournals entries -> entries[key]
+
+    member this.TryGetValue (key, [<System.Runtime.InteropServices.Out>] value : byref<SimulantJournal>) =
+        match this with
+        | MutableJournals entries -> entries.TryGetValue (key, &value)
+        | PersistentJournals entries -> entries.TryGetValue (key, &value)
+
+    member this.Add (key, value) =
+        match this with
+        | MutableJournals entries -> entries[key] <- value; this
+        | PersistentJournals entries -> PersistentJournals (SUMap.add key value entries)
+
+    member this.Remove key =
+        match this with
+        | MutableJournals entries -> entries.Remove key |> ignore<bool>; this
+        | PersistentJournals entries -> PersistentJournals (SUMap.remove key entries)
+
+    member this.Iter action =
+        match this with
+        | MutableJournals entries ->
+            for entry in entries do action entry.Key entry.Value
+        | PersistentJournals entries -> SUMap.iter action entries
+
 /// Provides subscription bookkeeping information with the ImSim API.
 and [<NoEquality; NoComparison>] internal SubscriptionJournal =
     { mutable SubscriptionUtilized : bool
@@ -1914,7 +1947,7 @@ and [<ReferenceEquality>] internal WorldExtension =
     { // cache line 1 (assuming 16 byte header)
       mutable ContextImSim : Address
       mutable DeclaredImSim : Address
-      mutable SimulantJournals : SUMap<Address, SimulantJournal>
+      mutable SimulantJournals : SimulantJournals
       mutable SubscriptionJournals : SUMap<int * string * Address * Address, SubscriptionJournal>
       JobGraph : JobGraph
       GeometryViewport : Viewport

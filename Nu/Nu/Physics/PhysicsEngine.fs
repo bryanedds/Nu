@@ -83,7 +83,8 @@ type MoveBodyMessage =
 /// A message to the physics system to set the forward input of a vehicle body.
 type SetBodyVehicleForwardInputMessage =
     { BodyId : BodyId
-      ForwardInput : single }
+      ForwardInput : single
+      ReleaseDrive : bool }
 
 /// A message to the physics system to set the right input of a vehicle body.
 type SetBodyVehicleRightInputMessage =

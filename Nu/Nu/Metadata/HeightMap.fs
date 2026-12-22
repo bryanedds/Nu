@@ -109,9 +109,22 @@ type [<StructuralEquality; NoComparison>] HeightMap =
         match HeightMap.tryGetRawAssetData tryGetFilePath map.RawAsset with
         | ValueSome rawAsset ->
 
-            try // read normalized heights
-                let resolutionX = map.Resolution.X
-                let resolutionY = map.Resolution.Y
+            // Validate before allocating or slicing, including products that exceed Int32.
+            let resolutionX = map.Resolution.X
+            let resolutionY = map.Resolution.Y
+            let sampleSize =
+                match map.RawFormat with
+                | RawUInt8 -> sizeof<byte>
+                | RawUInt16 _ -> sizeof<uint16>
+                | RawUInt32 _ -> sizeof<uint32>
+                | RawSingle _ -> sizeof<single>
+            if resolutionX < 2 || resolutionY < 2 then
+                Log.infoOnce ("Ignoring raw height map. " + nameof map.Resolution + " must span at least one quad.")
+                ValueNone
+            elif int64 resolutionX * int64 resolutionY > int64 (rawAsset.Length / sampleSize) then
+                Log.infoOnce ("Ignoring truncated raw height map " + scstring map.RawAsset + ".")
+                ValueNone
+            else
                 let quadSizeX = bounds.Size.X / single (dec resolutionX)
                 let quadSizeY = bounds.Size.Z / single (dec resolutionY)
                 let terrainHeight = bounds.Size.Y
@@ -120,50 +133,48 @@ type [<StructuralEquality; NoComparison>] HeightMap =
                 let terrainPositionZ = bounds.Min.Z
                 let texelWidth = 1.0f / single resolutionX
                 let texelHeight = 1.0f / single resolutionY
-                use rawMemory = new MemoryStream (rawAsset)
-                use rawReader = new BinaryReader (rawMemory)
-                let heightsNormalized =
-                    [|match map.RawFormat with
-                      | RawUInt8 ->
-                        let scalar = 1.0f / single Byte.MaxValue
-                        for _ in 0 .. dec (resolutionY * resolutionX) do
-                            single (rawReader.ReadByte ()) * scalar
-                      | RawUInt16 endianness ->
-                        let scalar = 1.0f / single UInt16.MaxValue
-                        for _ in 0 .. dec (resolutionY * resolutionX) do
-                            let value =
-                                match endianness with
-                                | LittleEndian -> BinaryPrimitives.ReadUInt16LittleEndian (rawReader.ReadBytes 2)
-                                | BigEndian -> BinaryPrimitives.ReadUInt16BigEndian (rawReader.ReadBytes 2)
-                            single value * scalar
-                      | RawUInt32 endianness ->
-                        let scalar = 1.0f / single UInt32.MaxValue
-                        for _ in 0 .. dec (resolutionY * resolutionX) do
-                            let value =
-                                match endianness with
-                                | LittleEndian -> BinaryPrimitives.ReadUInt32LittleEndian (rawReader.ReadBytes 4)
-                                | BigEndian -> BinaryPrimitives.ReadUInt32BigEndian (rawReader.ReadBytes 4)
-                            single value * scalar
-                      | RawSingle endianness ->
-                        for _ in 0 .. dec (resolutionY * resolutionX) do
-                            let value =
-                                match endianness with
-                                | LittleEndian -> BinaryPrimitives.ReadSingleLittleEndian (rawReader.ReadBytes 4)
-                                | BigEndian -> BinaryPrimitives.ReadSingleBigEndian (rawReader.ReadBytes 4)
-                            value|]
+                let count = resolutionY * resolutionX
+                let heightsNormalized = Array.zeroCreate<single> count
+                match map.RawFormat with
+                | RawUInt8 ->
+                    let scalar = 1.0f / single Byte.MaxValue
+                    for i in 0 .. dec count do
+                        heightsNormalized[i] <- single rawAsset[i] * scalar
+                | RawUInt16 endianness ->
+                    let scalar = 1.0f / single UInt16.MaxValue
+                    for i in 0 .. dec count do
+                        let value =
+                            match endianness with
+                            | LittleEndian -> BinaryPrimitives.ReadUInt16LittleEndian (ReadOnlySpan<byte> (rawAsset, i * sampleSize, sampleSize))
+                            | BigEndian -> BinaryPrimitives.ReadUInt16BigEndian (ReadOnlySpan<byte> (rawAsset, i * sampleSize, sampleSize))
+                        heightsNormalized[i] <- single value * scalar
+                | RawUInt32 endianness ->
+                    let scalar = 1.0f / single UInt32.MaxValue
+                    for i in 0 .. dec count do
+                        let value =
+                            match endianness with
+                            | LittleEndian -> BinaryPrimitives.ReadUInt32LittleEndian (ReadOnlySpan<byte> (rawAsset, i * sampleSize, sampleSize))
+                            | BigEndian -> BinaryPrimitives.ReadUInt32BigEndian (ReadOnlySpan<byte> (rawAsset, i * sampleSize, sampleSize))
+                        heightsNormalized[i] <- single value * scalar
+                | RawSingle endianness ->
+                    for i in 0 .. dec count do
+                        let value =
+                            match endianness with
+                            | LittleEndian -> BinaryPrimitives.ReadSingleLittleEndian (ReadOnlySpan<byte> (rawAsset, i * sampleSize, sampleSize))
+                            | BigEndian -> BinaryPrimitives.ReadSingleBigEndian (ReadOnlySpan<byte> (rawAsset, i * sampleSize, sampleSize))
+                        heightsNormalized[i] <- value
 
                 // compute positions and tex coordses
-                let positionsAndTexCoordses =
-                    [|for y in 0 .. dec resolutionY do
-                        for x in 0 .. dec resolutionX do
-                            let normalized = heightsNormalized[y * resolutionX + x]
-                            let position = v3 (single x * quadSizeX + terrainPositionX) (normalized * terrainHeight + terrainPositionY) (single y * quadSizeY + terrainPositionZ)
-                            let texCoords = v2 (single x * texelWidth) (1.0f - single y * texelHeight) * tiles // NOTE: flip y because textures are loaded 'upside-down'
-                            struct (position, texCoords)|]
+                let positionsAndTexCoordses = Array.zeroCreate<struct (Vector3 * Vector2)> count
+                for y in 0 .. dec resolutionY do
+                    for x in 0 .. dec resolutionX do
+                        let normalized = heightsNormalized[y * resolutionX + x]
+                        let position = v3 (single x * quadSizeX + terrainPositionX) (normalized * terrainHeight + terrainPositionY) (single y * quadSizeY + terrainPositionZ)
+                        let texCoords = v2 (single x * texelWidth) (1.0f - single y * texelHeight) * tiles // NOTE: flip y because textures are loaded 'upside-down'
+                        positionsAndTexCoordses[y * resolutionX + x] <- struct (position, texCoords)
 
                 // fin
                 ValueSome { Resolution = v2i resolutionX resolutionY; HeightsNormalized = heightsNormalized; PositionsAndTexCoordses = positionsAndTexCoordses }
-            with exn -> Log.infoOnce ("Attempt to read raw height map failed with the following exception: " + exn.Message); ValueNone
         | ValueNone -> ValueNone
 
     /// Attempt to compute height map metadata, loading assets as required.
