@@ -196,7 +196,7 @@ module EffectSystem =
         match aspect with
         | Position position -> slice.Position <- slice.Position + position; slice
         | PositionLocal positionLocal ->
-            let oriented = positionLocal.Transform slice.Angles.RollPitchYaw
+            let oriented = positionLocal.Transform slice.Angles.YawPitchRoll
             let translated = slice.Position + oriented
             slice.Position <- translated
             slice
@@ -243,7 +243,7 @@ module EffectSystem =
                 let (keyFrameTime, keyFrame, keyFrame2) = selectKeyFrames effectSystem.EffectTime playback keyFrames
                 let progress = evalProgress keyFrameTime keyFrame.TweenLength effectSystem
                 let tweened = tween (fun (x, y) -> x * single y) keyFrame.TweenValue keyFrame2.TweenValue progress algorithm
-                let oriented = tweened.Transform slice.Angles.RollPitchYaw
+                let oriented = tweened.Transform slice.Angles.YawPitchRoll
                 let applied = applyTween Vector3.Multiply Vector3.Divide Vector3.Pow Vector3.Modulo slice.Position oriented applicator
                 slice.Position <- applied
             slice
@@ -549,7 +549,7 @@ module EffectSystem =
         // build light tokens
         let effectSystem =
             if slice.Enabled then
-                let rotation = Quaternion.CreateFromYawPitchRoll (slice.Angles.Y, slice.Angles.X, slice.Angles.Z)
+                let rotation = slice.Angles.YawPitchRoll
                 let direction = rotation.Down
                 let lightToken =
                     Light3dToken
@@ -580,7 +580,7 @@ module EffectSystem =
         // build billboard tokens
         let effectSystem =
             if slice.Enabled then
-                let affineMatrix = Matrix4x4.CreateAffine (slice.Position, slice.Angles.RollPitchYaw, slice.Scale)
+                let affineMatrix = Matrix4x4.CreateAffine (slice.Position, slice.Angles.YawPitchRoll, slice.Scale)
                 let insetOpt = if slice.Inset.Equals box2Zero then None else Some slice.Inset
                 let properties =
                     { properties with
@@ -625,7 +625,7 @@ module EffectSystem =
         let effectSystem =
             if slice.Enabled then
                 let staticModel = AssetTag.specialize<StaticModel> staticModel
-                let affineMatrix = Matrix4x4.CreateAffine (slice.Position, slice.Angles.RollPitchYaw, slice.Scale)
+                let affineMatrix = Matrix4x4.CreateAffine (slice.Position, slice.Angles.YawPitchRoll, slice.Scale)
                 let insetOpt = if slice.Inset.Equals box2Zero then None else Some slice.Inset
                 let properties =
                     { properties with

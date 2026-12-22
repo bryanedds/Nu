@@ -222,7 +222,7 @@ module WorldModuleGroup =
                     | _ -> true
                 else false
 
-        static member internal tryGetGroupXtensionValueObj<'a> propertyName group world =
+        static member internal tryGetGroupXtensionValueObj<'a> propertyName group world : obj voption =
             let groupState = World.getGroupState group world
             let mutable property = Unchecked.defaultof<_>
             if GroupState.tryGetProperty (propertyName, groupState, &property) then
@@ -232,8 +232,8 @@ module WorldModuleGroup =
                     | :? ComputedProperty as cp -> cp.ComputedGet group world
                     | _ -> property.PropertyValue
                 match valueObj with
-                | :? 'a -> Some valueObj
-                | null -> null :> obj |> Some
+                | :? 'a -> ValueSome valueObj
+                | null -> null :> obj |> ValueSome
                 | _ ->
                     let valueObj =
                         try valueObj |> valueToSymbol |> symbolToValue<'a> :> obj
@@ -247,7 +247,7 @@ module WorldModuleGroup =
                     | _ ->
                         property.PropertyType <- typeof<'a>
                         property.PropertyValue <- valueObj
-                    Some valueObj
+                    ValueSome valueObj
             else
                 let definitions = Reflection.getPropertyDefinitions (getType groupState.Dispatcher)
                 let valueObj =
@@ -260,17 +260,17 @@ module WorldModuleGroup =
                     | None -> failwith ("Group property '" + propertyName + "' not found on '" + scstring group + "' (sentinel properties are only supported by Entities).")
                 let property = { PropertyType = typeof<'a>; PropertyValue = valueObj }
                 groupState.Xtension <- Xtension.attachProperty propertyName property groupState.Xtension
-                Some valueObj
+                ValueSome valueObj
 
         static member internal tryGetGroupXtensionValue<'a> propertyName group world : 'a voption =
             match World.tryGetGroupXtensionValueObj<'a> propertyName group world with
-            | Some valueObj -> valueObj :?> 'a |> ValueSome
-            | None -> ValueNone
+            | ValueSome valueObj -> valueObj :?> 'a |> ValueSome
+            | ValueNone -> ValueNone
 
         static member internal getGroupXtensionValue<'a> propertyName group (world : World) =
             match World.tryGetGroupXtensionValueObj<'a> propertyName group world with
-            | Some valueObj -> valueObj :?> 'a
-            | None ->
+            | ValueSome valueObj -> valueObj :?> 'a
+            | ValueNone ->
                 Log.warnOnce ("Getting sentinel property '" + propertyName + "' for '" + scstringMemo group + "'.")
                 scsentinel<'a> ()
 

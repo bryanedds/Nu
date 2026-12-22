@@ -127,7 +127,7 @@ type FieldDispatcher () =
          Screen.PostUpdateEvent => UpdateFieldTransition
          Screen.PostUpdateEvent => UpdateEye
          Screen.PostUpdateEvent => UpdateAvatarBodyTracking
-         Screen.TimeAdvanceEvent => AdvanceTime
+         Game.TimeAdvanceEvent => AdvanceTime
          Screen.SelectEvent => StartPlaying
          Screen.IncomingStartEvent => ScreenTransitioning true
          Screen.IncomingFinishEvent => ScreenTransitioning false
@@ -166,8 +166,8 @@ type FieldDispatcher () =
 
         | AdvanceTime ->
 
-            // update field time
-            Field.advanceTime field
+            // update field time while selected since the game advances time for every screen
+            if screen.GetSelected world then Field.advanceTime field else just field
 
         | UpdateFieldTransition ->
 
@@ -898,7 +898,7 @@ type FieldDispatcher () =
                             match field.FieldSongTimeOpt with
                             | Some playTime ->
                                 let startTime = time - playTime
-                                if playTime < int64 Constants.Audio.SongResumptionMax
+                                if playTime < int64 (GameTime.ofSeconds Constants.Audio.SongResumptionSecondsMax)
                                 then (playTime, startTime)
                                 else (0L, time)
                             | None -> (0L, time)
@@ -913,7 +913,7 @@ type FieldDispatcher () =
                         match field.FieldSongTimeOpt with
                         | Some playTime ->
                             let startTime = time - playTime
-                            if playTime < int64 Constants.Audio.SongResumptionMax
+                            if playTime < int64 (GameTime.ofSeconds Constants.Audio.SongResumptionSecondsMax)
                             then (playTime, startTime)
                             else (0L, time)
                         | None -> (0L, time)

@@ -11,6 +11,9 @@
         <None Include="Assets\*\*" />
         <Compile Include="GaiaConstants.fs" />
         <Compile Include="GaiaPrelude.fs" />
+        <Compile Include="GaiaTerrain.fs" />
+        <Compile Include="GaiaMcp.fs" />
+        <Compile Include="GaiaChat.fs" />
         <Compile Include="Gaia.fs" />
         <Compile Include="GaiaPlugin.fs" />
         <Compile Include="Program.fs" />
@@ -21,6 +24,8 @@
 
 	<ItemGroup>
 	    <PackageReference Include="FSharp.Compiler.Service" Version="43.13.101" />
+	    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+	    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
         <ProjectReference Include="../../Projects/*/*.fsproj" ReferenceOutputAssembly="false" />
     </ItemGroup>
 

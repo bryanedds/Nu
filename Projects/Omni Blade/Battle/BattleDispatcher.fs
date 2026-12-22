@@ -49,7 +49,7 @@ type BattleDispatcher () =
          Screen.UpdateEvent => Update
          Screen.DeselectingEvent => Conclude
          Screen.PostUpdateEvent => UpdateEye
-         Screen.TimeAdvanceEvent => AdvanceTime
+         Game.TimeAdvanceEvent => AdvanceTime
          Simulants.BattleRide.EffectTagTokens.ChangeEvent =|> fun evt -> UpdateRideTokens (evt.Data.Value :?> Map<string, Effects.Slice>)]
 
     override this.Message (battle, message, screen, world) =
@@ -70,7 +70,9 @@ type BattleDispatcher () =
             | None -> just battle
 
         | AdvanceTime ->
-            Battle.advanceTime battle
+
+            // update battle time while selected since the game advances time for every screen
+            if screen.GetSelected world then Battle.advanceTime battle else just battle
 
         | InteractDialog ->
             match battle.DialogOpt with

@@ -59,7 +59,7 @@ module LightMap =
         let mips = inc (int (MathF.Log2 (single resolution)))
         let reflectionCubeMapInternal =
             TextureInternal.create
-                (MipmapManual mips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst)
+                "Reflection Map" (MipmapManual mips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst)
                 Rgba16f Rgba metadata context
         let reflectionCubeMap = EagerTexture reflectionCubeMapInternal
 
@@ -121,8 +121,8 @@ module LightMap =
     let createIrradiancePipeline shaderPath colorAttachmentFormat (context : VulkanContext) =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let irradianceUniform = VulkanBuffer.create Uniform sizeof<IrradianceStruct> context
+        let eyeUniform = VulkanBuffer.create "Irradiance Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let irradianceUniform = VulkanBuffer.create "Irradiance Uniform" Uniform sizeof<IrradianceStruct> context
 
         // create pipeline
         let pipeline =
@@ -161,7 +161,6 @@ module LightMap =
         (colorAttachment : VkImageView)
         (pipeline : IrradiancePipeline)
         (getCommandBuffer : unit -> VkCommandBuffer)
-        (advanceCommandBufferWhenNeeded : unit -> unit)
         (context : VulkanContext) =
 
         // compute matrices
@@ -198,7 +197,7 @@ module LightMap =
             let commandBuffer = getCommandBuffer ()
             let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (commandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (commandBuffer, 0u, 1u, &&vkViewport)
@@ -230,9 +229,6 @@ module LightMap =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer when needed
-            advanceCommandBufferWhenNeeded ()
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
@@ -240,14 +236,14 @@ module LightMap =
     /// radiance casts, convolved with the cosine lobe and divided by pi, one per texel of a 9x1 texture. They're
     /// projected from the cube map's mip of IrradianceSampleResolution if it has one, otherwise more densely from its
     /// full resolution.
-    let createIrradianceMap (cubeMapSurface : CubeMapSurface) sampler colorFormat irradiancePipeline getCommandBuffer advanceCommandBufferWhenNeeded context =
+    let createIrradianceMap (cubeMapSurface : CubeMapSurface) sampler colorFormat irradiancePipeline getCommandBuffer context =
 
         // create irradiance map
         let resolution = v2i Constants.Render.IrradianceMapCoefficients 1
         let metadata = TextureMetadata.make resolution.X resolution.Y
         let irradianceMapInternal =
             TextureInternal.create
-                MipmapNone (AttachmentColor false) Texture2d VkImageUsageFlags.Sampled
+                "Irradiance Map" MipmapNone (AttachmentColor false) Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
                 colorFormat Rgba metadata context
         let irradianceMap = EagerTexture irradianceMapInternal
 
@@ -268,7 +264,7 @@ module LightMap =
         drawIrradiance
             v3Zero view projection sampleResolution (single sampleLod) cubeMap sampler
             cubeMapSurface.Geometry resolution irradianceMap.ImageView
-            irradiancePipeline getCommandBuffer advanceCommandBufferWhenNeeded context
+            irradiancePipeline getCommandBuffer context
         Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead irradianceMap.Image (getCommandBuffer ())
 
         // fin
@@ -278,8 +274,8 @@ module LightMap =
     let createEnvironmentFilterPipeline shaderPath colorAttachmentFormat (context : VulkanContext) =
 
         // create uniform buffers
-        let eyeUniform = VulkanBuffer.create Uniform sizeof<Eye3dStruct> context
-        let environmentFilterUniform = VulkanBuffer.create Uniform sizeof<EnvironmentFilterStruct> context
+        let eyeUniform = VulkanBuffer.create "Environment Filter Eye Uniform" Uniform sizeof<Eye3dStruct> context
+        let environmentFilterUniform = VulkanBuffer.create "Environment Filter Uniform" Uniform sizeof<EnvironmentFilterStruct> context
 
         // create pipeline
         let pipeline =
@@ -317,7 +313,6 @@ module LightMap =
         (colorAttachment : VkImageView)
         (pipeline : EnvironmentFilterPipeline)
         (getCommandBuffer : unit -> VkCommandBuffer)
-        (advanceCommandBufferWhenNeeded : unit -> unit)
         (context : VulkanContext) =
 
         // compute matrices
@@ -354,7 +349,7 @@ module LightMap =
             let commandBuffer = getCommandBuffer ()
             let mutable renderArea = VkRect2D (0, 0, uint resolution, uint resolution)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (commandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (commandBuffer, 0u, 1u, &&vkViewport)
@@ -386,20 +381,17 @@ module LightMap =
             // advance pipeline
             Pipeline.advance pipeline.Pipeline
 
-            // advance rendering command buffer when needed
-            advanceCommandBufferWhenNeeded ()
-
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
     
     /// Create an environment filter map.
-    let createEnvironmentFilterMap resolution (environmentFilterSurface : CubeMapSurface) sampler colorFormat environmentFilterPipeline getCommandBuffer advanceCommandBufferWhenNeeded context =
+    let createEnvironmentFilterMap resolution (environmentFilterSurface : CubeMapSurface) sampler colorFormat environmentFilterPipeline getCommandBuffer context =
 
         // create environment filter cube map
         let metadata = TextureMetadata.make resolution resolution
         let cubeMapInternal =
             TextureInternal.create
-                (MipmapManual Constants.Render.EnvironmentFilterMips) (AttachmentColor false) TextureCubeMap VkImageUsageFlags.Sampled
+                "Environment Filter Map" (MipmapManual Constants.Render.EnvironmentFilterMips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
                 colorFormat Rgba metadata context
         let cubeMap = EagerTexture cubeMapInternal
         
@@ -428,7 +420,7 @@ module LightMap =
                 drawEnvironmentFilter
                     eyeCenter view projection mipRoughness mipResolution environmentFilterSurface.CubeMap sampler
                     environmentFilterSurface.Geometry cubeMap.SubViews[mip, i]
-                    environmentFilterPipeline getCommandBuffer advanceCommandBufferWhenNeeded context
+                    environmentFilterPipeline getCommandBuffer context
 
                 // take a snapshot for testing
                 //Hl.saveFramebufferRgbaToBitmap (int mipResolution) (int mipResolution) ("EnvironmentFilter." + string i + "." + string mip + ".bmp")
@@ -448,6 +440,65 @@ module LightMap =
           Bounds = bounds
           IrradianceMap = irradianceMap
           EnvironmentFilterMap = environmentFilterMap }
+
+    /// Get the size in bytes of a light map's raw form, which is its irradiance map followed by each face of each mip
+    /// of its environment filter map.
+    let getRawSize irradianceFormat environmentFilterFormat environmentFilterResolution =
+        let mutable size = ImageFormat.getImageSize Constants.Render.IrradianceMapCoefficients 1 irradianceFormat
+        for mip in 0 .. dec Constants.Render.EnvironmentFilterMips do
+            let mipResolution = environmentFilterResolution >>> mip
+            size <- size + ImageFormat.getImageSize mipResolution mipResolution environmentFilterFormat * 6
+        size
+
+    /// Record commands to copy a light map's irradiance and environment filter maps to a buffer in raw form.
+    let recordCopyToBuffer (irradianceMap : Texture) (environmentFilterMap : Texture) vkBuffer commandBuffer =
+
+        // copy irradiance map
+        let irradianceWidth = irradianceMap.TextureMetadata.TextureWidth
+        let irradianceHeight = irradianceMap.TextureMetadata.TextureHeight
+        Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentRead TransferSrc irradianceMap.Image commandBuffer
+        Hl.recordCopyImageToBuffer commandBuffer irradianceWidth irradianceHeight 0 0 irradianceMap.Image 0UL vkBuffer
+        Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color TransferSrc ColorAttachmentRead irradianceMap.Image commandBuffer
+
+        // copy each face of each environment filter map mip
+        let mutable offset = uint64 (ImageFormat.getImageSize irradianceWidth irradianceHeight irradianceMap.ImageFormat)
+        let mips = environmentFilterMap.MipLevels
+        Hl.recordTransitionLayout true mips 0 6 VkImageAspectFlags.Color ColorAttachmentRead TransferSrc environmentFilterMap.Image commandBuffer
+        for mip in 0 .. dec mips do
+            let mipResolution = environmentFilterMap.TextureMetadata.TextureWidth >>> mip
+            for face in 0 .. dec 6 do
+                Hl.recordCopyImageToBuffer commandBuffer mipResolution mipResolution mip face environmentFilterMap.Image offset vkBuffer
+                offset <- offset + uint64 (ImageFormat.getImageSize mipResolution mipResolution environmentFilterMap.ImageFormat)
+        Hl.recordTransitionLayout true mips 0 6 VkImageAspectFlags.Color TransferSrc ColorAttachmentRead environmentFilterMap.Image commandBuffer
+
+    /// Create a light map's irradiance and environment filter maps, recording commands to fill them from a buffer in
+    /// raw form.
+    let createMapsFromBuffer irradianceFormat environmentFilterFormat environmentFilterResolution vkBuffer commandBuffer context =
+
+        // create irradiance map from buffer
+        let irradianceWidth = Constants.Render.IrradianceMapCoefficients
+        let irradianceMetadata = TextureMetadata.make irradianceWidth 1
+        let irradianceMapInternal =
+            TextureInternal.create
+                "Irradiance Map" MipmapNone AttachmentNone Texture2d VkImageUsageFlags.TransferSrc
+                irradianceFormat Rgba irradianceMetadata context
+        Hl.recordCopyBufferToImage commandBuffer irradianceWidth 1 0 0 0UL vkBuffer irradianceMapInternal.Image
+
+        // create environment filter map from buffer, filling each face of each mip
+        let mutable offset = uint64 (ImageFormat.getImageSize irradianceWidth 1 irradianceFormat)
+        let environmentFilterMetadata = TextureMetadata.make environmentFilterResolution environmentFilterResolution
+        let environmentFilterMapInternal =
+            TextureInternal.create
+                "Environment Filter Map" (MipmapManual Constants.Render.EnvironmentFilterMips) AttachmentNone TextureCubeMap VkImageUsageFlags.TransferSrc
+                environmentFilterFormat Rgba environmentFilterMetadata context
+        for mip in 0 .. dec Constants.Render.EnvironmentFilterMips do
+            let mipResolution = environmentFilterResolution >>> mip
+            for face in 0 .. dec 6 do
+                Hl.recordCopyBufferToImage commandBuffer mipResolution mipResolution mip face offset vkBuffer environmentFilterMapInternal.Image
+                offset <- offset + uint64 (ImageFormat.getImageSize mipResolution mipResolution environmentFilterFormat)
+
+        // fin
+        (EagerTexture irradianceMapInternal, EagerTexture environmentFilterMapInternal)
 
     /// Destroy a light map, including its irradiance environment filter maps.
     let destroyLightMap lightMap context =

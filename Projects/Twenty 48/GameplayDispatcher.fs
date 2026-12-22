@@ -42,7 +42,7 @@ type GameplayDispatcher () =
     override this.Definitions (_, _) =
         [Screen.SelectEvent => StartPlaying
          Screen.DeselectingEvent => FinishQuitting
-         Screen.TimeAdvanceEvent => AdvanceTime
+         Game.TimeAdvanceEvent => AdvanceTime
          Game.KeyboardKeyDownEvent =|> fun evt ->
             if not evt.Data.Repeated then
                 match evt.Data.KeyboardKey with
@@ -64,7 +64,7 @@ type GameplayDispatcher () =
             just Gameplay.empty
 
         | AdvanceTime ->
-            just { gameplay with GameplayTime = inc gameplay.GameplayTime }
+            just { gameplay with GameplayTime = gameplay.GameplayTime + world.ScaledDelta.Updates }
 
         | TryShift direction ->
             if world.TimeAdvancing && gameplay.GameplayState = Playing false then

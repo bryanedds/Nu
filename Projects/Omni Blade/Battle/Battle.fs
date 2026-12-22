@@ -2235,7 +2235,7 @@ module Battle =
             let battle = animateEnemiesPoised battle
             match battle.BattleSongOpt_ with
             | Some battleSong ->
-                World.playSong 0L Constants.Audio.FadeOutTimeDefault 0L None 0.5f battleSong world
+                World.playSong 0L (GameTime.ofSeconds Constants.Audio.FadeOutTimeSecondsDefault) 0L None 0.5f battleSong world
                 just battle
             | None -> just battle
         elif localTime = 36L then

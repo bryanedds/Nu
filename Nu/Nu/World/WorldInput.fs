@@ -34,6 +34,16 @@ module WorldInputModule =
                 MouseState.getPositionSdl () * pixelDensity - margin
             | None -> v2Zero
 
+        /// Set the position of the mouse.
+        static member setMousePosition (position : Vector2) (world : World) =
+            match World.tryGetWindowPixelDensity world with
+            | Some pixelDensity ->
+                let viewport = world.WindowViewport
+                let offset = viewport.Bounds.Min
+                let margin = v2 (single offset.X) (single offset.Y)
+                AmbientState.trySetMousePosition ((position + margin) / pixelDensity) world.AmbientState
+            | None -> ()
+
         /// Get the 2d inset position of the mouse.
         static member getMousePosition2dInset (world : World) =
             let viewport = world.WindowViewport
@@ -263,3 +273,28 @@ module WorldInputModule =
         static member isButtonUp index button world =
             ignore (world : World)
             not (GamepadState.isButtonDown index button)
+
+        /// Simulate the given mouse button changing as if by the user, through SDL's event queue, taking effect on the
+        /// next frame's input processing.
+        static member simulateMouseButtonChange mouseButton down (world : World) =
+            AmbientState.trySimulateMouseButtonChange mouseButton down world.AmbientState
+
+        /// Simulate the mouse scrolling by the given travel as if by the user, through SDL's event queue, taking effect
+        /// on the next frame's input processing.
+        static member simulateMouseScroll travel (world : World) =
+            AmbientState.trySimulateMouseScroll travel world.AmbientState
+
+        /// Simulate the given keyboard key changing as if by the user, through SDL's event queue, taking effect on the
+        /// next frame's input processing.
+        static member simulateKeyboardKeyChange key down (world : World) =
+            AmbientState.trySimulateKeyboardKeyChange key down world.AmbientState
+
+        /// Simulate the given text being input as if by the user, through SDL's event queue, taking effect on the next
+        /// frame's input processing.
+        static member simulateTextInput text (world : World) =
+            AmbientState.trySimulateTextInput text world.AmbientState
+
+        /// Release every mouse button and keyboard key held in simulation as if by the user, through SDL's event
+        /// queue, taking effect on the next frame's input processing.
+        static member releaseSimulatedInput (world : World) =
+            AmbientState.tryReleaseSimulatedInput world.AmbientState

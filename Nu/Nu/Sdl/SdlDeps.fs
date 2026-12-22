@@ -65,20 +65,125 @@ type [<ReferenceEquality>] SdlConfig =
 [<RequireQualifiedAccess>]
 module SdlEvents =
 
-    let private PolledEvents = Queue ()
+    let private EventsCache = Array.zeroCreate<SDL_Event> 64
+    let private EventsPolled = Queue ()
+    let private TextsPushed = HashSet<nativeint> () // the texts of pushed text input events, freed once consumed
+    let mutable private TextConsumed = 0n // the text of the text input event last consumed, freed on the next
+
+    let private push (event : SDL_Event) =
+        let mutable event = event
+        SDL3.SDL_PushEvent &&event |> ignore<SDLBool>
 
     /// Accumulate SDL events. Necessary to call when you have a long-running process on the main thread to keep OS's
     /// like Windows from eco-hanging the application when it sees user input not getting processed in a timely
     /// fashion.
     let poll () =
-        let mutable polledEvent = SDL_Event ()
-        while (SDL3.SDL_PollEvent &&polledEvent : bool) do
-            PolledEvents.Enqueue polledEvent
+        SDL3.SDL_PumpEvents () // pumping just once since SDL_PollEvent pumps on every call
+        let mutable peepedCount =
+            SDL3.SDL_PeepEvents (EventsCache, SDL_EventAction.SDL_GETEVENT, SDL_EventType.SDL_EVENT_FIRST, SDL_EventType.SDL_EVENT_LAST)
+        while peepedCount > 0 do
+            for i in 0 .. dec peepedCount do
+                EventsPolled.Enqueue EventsCache[i]
+            peepedCount <-
+                SDL3.SDL_PeepEvents (EventsCache, SDL_EventAction.SDL_GETEVENT, SDL_EventType.SDL_EVENT_FIRST, SDL_EventType.SDL_EVENT_LAST)
 
     /// Attempt to consume an SDL event. Usually only the engine should call this, but there might be cases where the
     /// user needs to utilize it to cancel a long-running process or something.
     let tryConsume (event : SDL_Event outref) =
-        PolledEvents.TryDequeue &event
+
+        // free the text of the last consumed text input event if it was pushed
+        if TextConsumed <> 0n then
+            Marshal.FreeCoTaskMem TextConsumed
+            TextConsumed <- 0n
+
+        // attempt to consume, noting the text of a pushed text input event
+        let consumed = EventsPolled.TryDequeue &event
+        if consumed then
+            match event.Type with
+            | SDL_EventType.SDL_EVENT_TEXT_INPUT ->
+                let text = NativePtr.toNativeInt event.text.text
+                if TextsPushed.Remove text then TextConsumed <- text
+            | SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP -> // NOTE: so a release by the user ends a simulated hold too.
+                match int event.button.button |> enum<SDLButton> with
+                | SDLButton.SDL_BUTTON_LEFT | SDLButton.SDL_BUTTON_MIDDLE | SDLButton.SDL_BUTTON_RIGHT
+                | SDLButton.SDL_BUTTON_X1 | SDLButton.SDL_BUTTON_X2 as sdlMouseButton ->
+                    MouseState.setButtonSimulated (MouseState.toNuButton sdlMouseButton) false
+                | _ -> ()
+            | SDL_EventType.SDL_EVENT_KEY_UP -> // NOTE: so a release by the user ends a simulated hold too.
+                KeyboardState.setKeySimulated (event.key.scancode |> int |> enum<KeyboardKey>) false
+            | _ -> ()
+        consumed
+
+    /// Push a mouse button change to SDL's event queue as if made by the user in the given window, holding or
+    /// releasing the button in the polled mouse state as well since SDL's state omits pushed events.
+    let internal pushMouseButtonChange (window : SDL_Window nativeptr) mouseButton down =
+        let position = MouseState.getPositionSdl ()
+        let mutable event = SDL_Event ()
+        event.button.``type`` <- if down then SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN else SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP
+        event.button.timestamp <- SDL3.SDL_GetTicksNS ()
+        event.button.windowID <- SDL3.SDL_GetWindowID window
+        event.button.button <- byte (MouseState.toSdlButton mouseButton)
+        event.button.down <- SDLBool.op_Implicit down
+        event.button.clicks <- 1uy
+        event.button.x <- position.X
+        event.button.y <- position.Y
+        MouseState.setButtonSimulated mouseButton down
+        push event
+
+    /// Push a mouse scroll to SDL's event queue as if made by the user in the given window.
+    let internal pushMouseScroll (window : SDL_Window nativeptr) (travel : single) =
+        let position = MouseState.getPositionSdl ()
+        let mutable event = SDL_Event ()
+        event.wheel.``type`` <- SDL_EventType.SDL_EVENT_MOUSE_WHEEL
+        event.wheel.timestamp <- SDL3.SDL_GetTicksNS ()
+        event.wheel.windowID <- SDL3.SDL_GetWindowID window
+        event.wheel.y <- travel
+        event.wheel.direction <- SDL_MouseWheelDirection.SDL_MOUSEWHEEL_NORMAL
+        event.wheel.mouse_x <- position.X
+        event.wheel.mouse_y <- position.Y
+        event.wheel.integer_y <- int travel
+        push event
+
+    /// Push a keyboard key change to SDL's event queue as if made by the user in the given window, holding or
+    /// releasing the key in the polled keyboard state as well since SDL's state omits pushed events.
+    let internal pushKeyboardKeyChange (window : SDL_Window nativeptr) (key : KeyboardKey) down =
+        KeyboardState.setKeySimulated key down
+        let scancode = key |> int |> enum<SDL_Scancode>
+        let modState = KeyboardState.getModState ()
+        let mutable event = SDL_Event ()
+        event.key.``type`` <- if down then SDL_EventType.SDL_EVENT_KEY_DOWN else SDL_EventType.SDL_EVENT_KEY_UP
+        event.key.timestamp <- SDL3.SDL_GetTicksNS ()
+        event.key.windowID <- SDL3.SDL_GetWindowID window
+        event.key.scancode <- scancode
+        event.key.key <- SDL3.SDL_GetKeyFromScancode (scancode, modState, true)
+        event.key.``mod`` <- modState
+        event.key.down <- SDLBool.op_Implicit down
+        push event
+
+    /// Push a text input to SDL's event queue as if made by the user in the given window.
+    let internal pushTextInput (window : SDL_Window nativeptr) (text : string) =
+        let textPtr = Marshal.StringToCoTaskMemUTF8 text
+        TextsPushed.Add textPtr |> ignore<bool>
+        let mutable event = SDL_Event ()
+        event.text.``type`` <- SDL_EventType.SDL_EVENT_TEXT_INPUT
+        event.text.timestamp <- SDL3.SDL_GetTicksNS ()
+        event.text.windowID <- SDL3.SDL_GetWindowID window
+        event.text.text <- NativePtr.ofNativeInt textPtr
+        push event
+
+    /// Push a release of each mouse button and keyboard key held in simulation to SDL's event queue, as if released
+    /// by the user in the given window.
+    let internal pushSimulatedReleases (window : SDL_Window nativeptr) =
+        for mouseButton in MouseState.getButtonsSimulated () do pushMouseButtonChange window mouseButton false
+        for key in KeyboardState.getKeysSimulated () do pushKeyboardKeyChange window key false
+
+    /// Free the texts of pushed text input events that weren't consumed, as when SDL shuts down.
+    let internal cleanUp () =
+        if TextConsumed <> 0n then
+            Marshal.FreeCoTaskMem TextConsumed
+            TextConsumed <- 0n
+        for text in TextsPushed do Marshal.FreeCoTaskMem text
+        TextsPushed.Clear ()
 
 /// SdlDeps abstract data type module.
 [<RequireQualifiedAccess>]
@@ -335,6 +440,7 @@ module SdlDeps =
                              ", SDL_image " + sdlVersionToString (SDL3_image.IMG_Version ()) +
                              ".")
                         GamepadState.init ()
+                        let destroy () = destroy (); SdlEvents.cleanUp ()
                         Right { WindowOpt = Some window; Config = sdlConfig; Destroy = destroy }
 
     /// An empty SdlDeps.

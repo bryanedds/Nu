@@ -13,6 +13,7 @@ open SDL
 open TiledSharp
 open DotRecast.Core.Collections
 open DotRecast.Core.Numerics
+open DotRecast.Detour
 open DotRecast.Recast
 open DotRecast.Recast.Geom
 open Prime
@@ -76,7 +77,8 @@ type RunMode =
 
 /// Configure the construction of 3d navigation meshes.
 type [<SymbolicExpansion>] Nav3dConfig =
-    { CellSize : single
+    { Bounds : Box3 // the box within which navigation is built
+      CellSize : single
       CellHeight : single
       AgentHeight : single
       AgentRadius : single
@@ -96,7 +98,8 @@ type [<SymbolicExpansion>] Nav3dConfig =
 
     /// The default 3d navigation configuration.
     static member val defaultConfig =
-        { CellSize = 0.1f
+        { Bounds = box3 (v3Dup -32.0f) (v3Dup 64.0f)
+          CellSize = 0.1f
           CellHeight = 0.1f
           AgentHeight = 1.5f
           AgentRadius = 0.3f
@@ -139,88 +142,317 @@ type NavOutput =
       NavLinearVelocity : Vector3
       NavAngularVelocity : Vector3 }
 
-/// The data collected from a navigation builder result.
-type [<SymbolicExpansion>] NavBuilderResultData =
-    { NavEdgesMinY : single
-      NavEdgesMaxY : single
-      NavInteriorEdges : Segment3 array
-      NavExteriorEdges : Segment3 array }
+/// The data collected from a built navigation mesh for drawing it.
+type [<SymbolicExpansion>] NavDataCached =
+    { NavTriangles : Triangles3d // the walkable area, colored by height
+      NavBorders : Segments3d } // the edges of the walkable area, colored by height
 
-    /// Make from an RcBuilderResult.
-    static member make (builderResult : RcBuilderResult) =
+    /// Make from a DtNavMesh.
+    static member make (navMesh : DtNavMesh) =
 
-        // compute interior edges
-        let dmesh = builderResult.MeshDetail
-        let mutable edgesMinY = Single.MaxValue
-        let mutable edgesMaxY = Single.MinValue
-        let interiorEdges =
-            [|for i in 0 .. dec dmesh.nmeshes do
-                let m = i * 4
-                let bverts = dmesh.meshes[m]
-                let btris = dmesh.meshes[m + 2]
-                let ntris = dmesh.meshes[m + 3]
-                let verts = bverts * 3
-                let tris = btris * 4
-                for j in 0 .. dec ntris do
-                    let t = tris + j * 4
-                    let mutable k = 0
-                    let mutable kp = 2
-                    while k < 3 do
-                        let ef = (dmesh.tris[t + 3] >>> (kp * 2)) &&& 0x3
-                        if ef = 0 then
-                            let start =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 2]
-                            let stop =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 2]
-                            segment3 start stop
-                        kp <- k
-                        k <- inc k|]
+        // collect the detail triangles of each tile's ground polygons, skipping off-mesh connections, along with the
+        // edges of the polygons that have no neighbor, which border the walkable area
+        let positions = List<struct (Vector3 * Vector3 * Vector3)> ()
+        let borders = List<Segment3> ()
+        for tileIndex in 0 .. dec (navMesh.GetMaxTiles ()) do
+            let tile = navMesh.GetTile tileIndex
+            if notNull tile && notNull tile.data then
+                let data = tile.data
+                for polyIndex in 0 .. dec data.header.polyCount do
+                    let poly = data.polys[polyIndex]
+                    if poly.GetPolyType () <> DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION then
+                        let detail = data.detailMeshes[polyIndex]
+                        let getVertex index =
+                            if index < poly.vertCount then
+                                let v = poly.verts[index] * 3
+                                v3 data.verts[v] data.verts[v + 1] data.verts[v + 2]
+                            else
+                                let v = (detail.vertBase + index - poly.vertCount) * 3
+                                v3 data.detailVerts[v] data.detailVerts[v + 1] data.detailVerts[v + 2]
+                        for triIndex in 0 .. dec (int detail.triCount) do
+                            let t = (detail.triBase + triIndex) * 4
+                            let a = getVertex data.detailTris[t]
+                            let b = getVertex data.detailTris[t + 1]
+                            let c = getVertex data.detailTris[t + 2]
+                            positions.Add struct (a, b, c)
+                        for edgeIndex in 0 .. dec poly.vertCount do
+                            if poly.neis[edgeIndex] = 0 then
+                                let a = getVertex edgeIndex
+                                let b = getVertex ((edgeIndex + 1) % poly.vertCount)
+                                borders.Add (segment3 a b)
 
-        // compute exterior edges
-        let exteriorEdges =
-            [|for i in 0 .. dec dmesh.nmeshes do
-                let m = i * 4
-                let bverts = dmesh.meshes[m]
-                let btris = dmesh.meshes[m + 2]
-                let ntris = dmesh.meshes[m + 3]
-                let verts = bverts * 3
-                let tris = btris * 4
-                for j in 0 .. dec ntris do
-                    let t = tris + j * 4
-                    let mutable k = 0
-                    let mutable kp = 2
-                    while k < 3 do
-                        let ef = (dmesh.tris[t + 3] >>> (kp * 2)) &&& 0x3
-                        if ef <> 0 then
-                            let start =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + kp] * 3 + 2]
-                            let stop =
-                                v3
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 1]
-                                    dmesh.verts[verts + dmesh.tris[t + k] * 3 + 2]
-                            if edgesMinY > start.Y then edgesMinY <- start.Y
-                            if edgesMaxY < start.Y then edgesMaxY <- start.Y
-                            if edgesMinY > stop.Y then edgesMinY <- stop.Y
-                            if edgesMaxY < stop.Y then edgesMaxY <- stop.Y
-                            segment3 start stop
-                        kp <- k
-                        k <- inc k|]
+        // color each triangle and border by its height within the mesh, from red at the bottom to blue at the top,
+        // the borders less faded than the triangles so that the edges of the walkable area stand out
+        let mutable minY = Single.MaxValue
+        let mutable maxY = Single.MinValue
+        for struct (a, b, c) in positions do
+            let y = (a.Y + b.Y + c.Y) / 3.0f
+            minY <- min minY y
+            maxY <- max maxY y
+        let rangeY = maxY - minY
+        let computeColor y alpha =
+            let height = if rangeY > 0.0f then saturate ((y - minY) / rangeY) else 0.0f
+            Color (1.0f, 1.0f - height, height, alpha)
+        let triangles =
+            { Vertices = [|for struct (a, b, c) in positions do a; b; c|]
+              Color =
+                Right
+                    [|for struct (a, b, c) in positions do
+                        computeColor ((a.Y + b.Y + c.Y) / 3.0f) Constants.Nav.Mesh3dRenderAlpha|]
+              DepthTest = LessThanOrEqualTest }
+        let borders =
+            { Segment = borders.ToArray ()
+              Color =
+                Right
+                    [|for border in borders do
+                        computeColor ((border.A.Y + border.B.Y) * 0.5f) Constants.Nav.Mesh3dBorderRenderAlpha|]
+              Width = Constants.Nav.Mesh3dBorderRenderWidth
+              DepthTest = LessThanOrEqualTest }
 
         // fin
-        { NavEdgesMinY = edgesMinY
-          NavEdgesMaxY = edgesMaxY
-          NavInteriorEdges = interiorEdges
-          NavExteriorEdges = exteriorEdges }
+        { NavTriangles = triangles
+          NavBorders = borders }
+
+/// Tracks the static shadow passes of point and spot lights whose casters the 3d renderer keeps, so that their casters
+/// are sent only when the passes are first sent. The renderer forgets the kept casters of a pass that isn't sent in a
+/// frame, and this likewise forgets a pass that isn't sent in a frame.
+type internal StaticShadowPasses () =
+
+    let mutable sent = HashSet<RenderPass> HashIdentity.Structural
+    let mutable sending = HashSet<RenderPass> HashIdentity.Structural
+    let mutable resendFrames = 0
+
+    /// Send the casters of every static shadow pass anew for the given number of frames.
+    member this.Resend frames =
+        resendFrames <- max frames resendFrames
+
+    /// Note that a static shadow pass is sent this frame, returning whether the renderer keeps its casters.
+    member this.Send renderPass =
+        sending.Add renderPass |> ignore<bool>
+        resendFrames = 0 && sent.Contains renderPass
+
+    /// Finish the current frame's sending of static shadow passes.
+    member this.Finish () =
+        let sentOld = sent
+        sent <- sending
+        sending <- sentOld
+        sending.Clear ()
+        if resendFrames > 0 then resendFrames <- dec resendFrames
+
+/// A cell of generated foliage instances.
+type [<ReferenceEquality>] FoliageCell =
+    { Bounds : Box3
+      Footprint : Box3 // grid square over its terrain's heights, the same for all foliage of the terrain and cell size
+      Items : StaticModelSurfacePreBatchItem array array // by layer
+      PreBatchIds : Guid array array array } // by layer, then level of detail, then surface index
+
+/// An octahedral impostor baked from the coarsest level of detail of a foliage model.
+type [<ReferenceEquality>] FoliageImpostor =
+    { StaticModel : StaticModel AssetTag // user-defined card whose material holds the atlases
+      Images : Image AssetTag array // user-defined atlases - albedo, normal with depth as alpha, roughness, scatter
+      Center : Vector3 // in object space, of the sphere bounding the coarsest level that the frames look at
+      Radius : single }
+
+/// The generated state of a foliage layer, covering its entire terrain.
+type [<ReferenceEquality>] FoliageField =
+    { Bounds : Box3
+      Resolution : Vector2i
+      Positions : Vector3 array
+      Normals : Vector3 array
+      Variation : Vector4 array // tileable variation texture - RG = lean, B = density, A = height
+      ControlOpt : (Vector2i * Vector4 array) option // control map - RG = lean, B = density, A = height
+      ModelBounds : Box3
+      Lods : struct (StaticModel AssetTag * int) array // model and surface count by level of detail, finest first
+      ImpostorOpt : FoliageImpostor option // drawn as the last level of detail when present
+      Cells : FoliageCell array }
+
+/// Describes a state of weather as it looks across an environment, from its clouds, wind, waves, and precipitation to
+/// its fog, surfaces, lightning, and sky box. Every value but the fog type is continuous, so states blend by
+/// interpolation, with rain and snow blending into sleet and the fog type switching to the target's halfway through.
+type [<SymbolicExpansion>] WeatherState =
+    { CloudCoverage : single // from 0 to 1
+      CloudDiffusion : single // light diffusing through thick cloud, which overcast skies want more of
+      CloudEvolution : single // how quickly clouds change shape
+      WindVelocity : Vector2 // horizontally along x and z
+      WindStrength : single // how far gusts bend foliage
+      WaveHeight : single // from trough to crest of the largest waves on water
+      WaveChoppiness : single // from 0 to 1, how steep and sharp-crested waves on water become
+      ShorePeriod : GameTime // time between the waves that come ashore
+      Rain : single // from 0 to 1
+      Snow : single // from 0 to 1
+      FogType : FogType // how distance fog thickens with distance
+      FogStart : single // where linear distance fog begins
+      FogFinish : single // where linear distance fog reaches its full opacity
+      FogDensity : single // how quickly exponential distance fog thickens with distance
+      FogColor : Color // albedo lit by the sun and moon, with alpha as full opacity, where 0 disables it
+      FogVariance : single // from 0 to 1, how far fog's density varies in banks and wisps that drift with the wind
+      FogVarianceScale : single // the span over which fog's variance repeats
+      FogThickness : single // the height over which distance fog thins, 0 keeping it uniform
+      SsvfIntensity : single // intensity of the volumetric fog that lights scatter through, where 0 disables it
+      Wetness : single // from 0 to 1, how wet surfaces become
+      SnowCover : single // from 0 to 1, how much snow settles on surfaces
+      LightningFrequency : single // in strikes per minute
+      SkyBoxAmbientColor : Color // tints the sky box's ambient lighting
+      SkyBoxAmbientBrightness : single // scales the sky box's ambient lighting
+      SkyBoxColor : Color // tints the sky box
+      SkyBoxBrightness : single } // scales the sky box
+
+    /// Interpolate between two weather states.
+    static member lerp (a : WeatherState) (b : WeatherState) (progress : single) =
+        let lerp (x : single) (y : single) = x + (y - x) * progress
+        let lerpColor (x : Color) (y : Color) = Color (lerp x.R y.R, lerp x.G y.G, lerp x.B y.B, lerp x.A y.A)
+        { CloudCoverage = lerp a.CloudCoverage b.CloudCoverage
+          CloudDiffusion = lerp a.CloudDiffusion b.CloudDiffusion
+          CloudEvolution = lerp a.CloudEvolution b.CloudEvolution
+          WindVelocity = Vector2.Lerp (a.WindVelocity, b.WindVelocity, progress)
+          WindStrength = lerp a.WindStrength b.WindStrength
+          WaveHeight = lerp a.WaveHeight b.WaveHeight
+          WaveChoppiness = lerp a.WaveChoppiness b.WaveChoppiness
+          ShorePeriod = a.ShorePeriod + GameTime.scale (double progress) (b.ShorePeriod - a.ShorePeriod)
+          Rain = lerp a.Rain b.Rain
+          Snow = lerp a.Snow b.Snow
+          FogType = if progress < 0.5f then a.FogType else b.FogType
+          FogStart = lerp a.FogStart b.FogStart
+          FogFinish = lerp a.FogFinish b.FogFinish
+          FogDensity = lerp a.FogDensity b.FogDensity
+          FogColor = lerpColor a.FogColor b.FogColor
+          FogVariance = lerp a.FogVariance b.FogVariance
+          FogVarianceScale = lerp a.FogVarianceScale b.FogVarianceScale
+          FogThickness = lerp a.FogThickness b.FogThickness
+          SsvfIntensity = lerp a.SsvfIntensity b.SsvfIntensity
+          Wetness = lerp a.Wetness b.Wetness
+          SnowCover = lerp a.SnowCover b.SnowCover
+          LightningFrequency = lerp a.LightningFrequency b.LightningFrequency
+          SkyBoxAmbientColor = lerpColor a.SkyBoxAmbientColor b.SkyBoxAmbientColor
+          SkyBoxAmbientBrightness = lerp a.SkyBoxAmbientBrightness b.SkyBoxAmbientBrightness
+          SkyBoxColor = lerpColor a.SkyBoxColor b.SkyBoxColor
+          SkyBoxBrightness = lerp a.SkyBoxBrightness b.SkyBoxBrightness }
+
+    /// Clear skies with a light breeze.
+    static member val clear =
+        { CloudCoverage = 0.15f; CloudDiffusion = 0.0f; CloudEvolution = 0.3f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.1f
+          WaveHeight = 0.15f; WaveChoppiness = 0.2f; ShorePeriod = GameTime.ofSeconds 7.0
+          Rain = 0.0f; Snow = 0.0f
+          FogType = ExponentialSquaredFog; FogStart = 128.0f; FogFinish = 4096.0f; FogDensity = 0.0002f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.0f)
+          FogVariance = 0.2f; FogVarianceScale = 48.0f; FogThickness = 200.0f; SsvfIntensity = 0.1f
+          Wetness = 0.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 0.5f; SkyBoxColor = Color.White; SkyBoxBrightness = 1.0f }
+
+    /// Scattered clouds with a moderate breeze.
+    static member val cloudy =
+        { CloudCoverage = 0.25f; CloudDiffusion = 0.1f; CloudEvolution = 0.5f; WindVelocity = v2 5.0f 2.0f; WindStrength = 0.25f
+          WaveHeight = 0.4f; WaveChoppiness = 0.35f; ShorePeriod = GameTime.ofSeconds 8.0
+          Rain = 0.0f; Snow = 0.0f
+          FogType = ExponentialSquaredFog; FogStart = 96.0f; FogFinish = 2048.0f; FogDensity = 0.0005f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.1f)
+          FogVariance = 0.2f; FogVarianceScale = 48.0f; FogThickness = 200.0f; SsvfIntensity = 0.2f
+          Wetness = 0.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 0.45f; SkyBoxColor = Color (0.95f, 0.95f, 0.97f, 1.0f); SkyBoxBrightness = 0.9f }
+
+    /// A sky mostly covered by cloud.
+    static member val overcast =
+        { CloudCoverage = 0.5f; CloudDiffusion = 0.6f; CloudEvolution = 0.4f; WindVelocity = v2 6.0f 3.0f; WindStrength = 0.3f
+          WaveHeight = 0.6f; WaveChoppiness = 0.45f; ShorePeriod = GameTime.ofSeconds 8.5
+          Rain = 0.0f; Snow = 0.0f
+          FogType = ExponentialSquaredFog; FogStart = 64.0f; FogFinish = 1024.0f; FogDensity = 0.001f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.25f)
+          FogVariance = 0.4f; FogVarianceScale = 48.0f; FogThickness = 300.0f; SsvfIntensity = 0.3f
+          Wetness = 0.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxAmbientBrightness = 0.38f; SkyBoxColor = Color (0.8f, 0.82f, 0.85f, 1.0f); SkyBoxBrightness = 0.65f }
+
+    /// A light sprinkle from scattered cloud with barely a breeze, leaving surfaces damp.
+    static member val sprinkle =
+        { CloudCoverage = 0.35f; CloudDiffusion = 0.3f; CloudEvolution = 0.4f; WindVelocity = v2 1.5f 0.75f; WindStrength = 0.1f
+          WaveHeight = 0.12f; WaveChoppiness = 0.2f; ShorePeriod = GameTime.ofSeconds 7.0
+          Rain = 0.15f; Snow = 0.0f
+          FogType = ExponentialSquaredFog; FogStart = 64.0f; FogFinish = 1536.0f; FogDensity = 0.0008f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.15f)
+          FogVariance = 0.3f; FogVarianceScale = 48.0f; FogThickness = 200.0f; SsvfIntensity = 0.25f
+          Wetness = 0.4f; SnowCover = 0.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color (0.92f, 0.93f, 0.95f, 1.0f); SkyBoxAmbientBrightness = 0.42f; SkyBoxColor = Color (0.88f, 0.89f, 0.92f, 1.0f); SkyBoxBrightness = 0.8f }
+
+    /// Steady rain under heavy cloud.
+    static member val rain =
+        { CloudCoverage = 0.5f; CloudDiffusion = 0.8f; CloudEvolution = 0.5f; WindVelocity = v2 2.0f 1.0f; WindStrength = 0.4f
+          WaveHeight = 0.3f; WaveChoppiness = 0.35f; ShorePeriod = GameTime.ofSeconds 8.0
+          Rain = 0.5f; Snow = 0.0f
+          FogType = ExponentialSquaredFog; FogStart = 24.0f; FogFinish = 512.0f; FogDensity = 0.004f; FogColor = Color (0.6f, 0.62f, 0.66f, 0.5f)
+          FogVariance = 0.7f; FogVarianceScale = 48.0f; FogThickness = 250.0f; SsvfIntensity = 0.6f
+          Wetness = 1.0f; SnowCover = 0.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color (0.75f, 0.78f, 0.82f, 1.0f); SkyBoxAmbientBrightness = 0.3f; SkyBoxColor = Color (0.7f, 0.72f, 0.76f, 1.0f); SkyBoxBrightness = 0.5f }
+
+    /// Downpour, high winds, and lightning.
+    static member val storm =
+        { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 1.0f; WindVelocity = v2 16.0f 8.0f; WindStrength = 0.8f
+          WaveHeight = 2.5f; WaveChoppiness = 0.85f; ShorePeriod = GameTime.ofSeconds 11.0
+          Rain = 1.0f; Snow = 0.0f
+          FogType = ExponentialSquaredFog; FogStart = 12.0f; FogFinish = 256.0f; FogDensity = 0.008f; FogColor = Color (0.55f, 0.57f, 0.62f, 0.7f)
+          FogVariance = 1.0f; FogVarianceScale = 48.0f; FogThickness = 300.0f; SsvfIntensity = 0.7f
+          Wetness = 1.0f; SnowCover = 0.0f; LightningFrequency = 6.0f
+          SkyBoxAmbientColor = Color (0.6f, 0.63f, 0.68f, 1.0f); SkyBoxAmbientBrightness = 0.2f; SkyBoxColor = Color (0.55f, 0.57f, 0.62f, 1.0f); SkyBoxBrightness = 0.3f }
+
+    /// Steady snowfall under heavy cloud.
+    static member val snow =
+        { CloudCoverage = 0.5f; CloudDiffusion = 0.6f; CloudEvolution = 0.3f; WindVelocity = v2 4.0f 2.0f; WindStrength = 0.2f
+          WaveHeight = 0.35f; WaveChoppiness = 0.3f; ShorePeriod = GameTime.ofSeconds 8.0
+          Rain = 0.0f; Snow = 0.5f
+          FogType = ExponentialSquaredFog; FogStart = 16.0f; FogFinish = 384.0f; FogDensity = 0.005f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.5f)
+          FogVariance = 0.5f; FogVarianceScale = 48.0f; FogThickness = 250.0f; SsvfIntensity = 0.6f
+          Wetness = 0.0f; SnowCover = 1.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color (0.88f, 0.9f, 0.94f, 1.0f); SkyBoxAmbientBrightness = 0.42f; SkyBoxColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxBrightness = 0.7f }
+
+    /// Heavy snowfall driven by high winds.
+    static member val blizzard =
+        { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 0.8f; WindVelocity = v2 18.0f 9.0f; WindStrength = 0.9f
+          WaveHeight = 2.5f; WaveChoppiness = 0.8f; ShorePeriod = GameTime.ofSeconds 11.0
+          Rain = 0.0f; Snow = 1.0f
+          FogType = ExponentialSquaredFog; FogStart = 2.0f; FogFinish = 48.0f; FogDensity = 0.04f; FogColor = Color (0.8f, 0.82f, 0.86f, 0.9f)
+          FogVariance = 1.0f; FogVarianceScale = 48.0f; FogThickness = 400.0f; SsvfIntensity = 0.8f
+          Wetness = 0.0f; SnowCover = 1.0f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxAmbientBrightness = 0.35f; SkyBoxColor = Color (0.8f, 0.82f, 0.86f, 1.0f); SkyBoxBrightness = 0.55f }
+
+    /// Steady rain and snow together as sleet under heavy cloud, leaving surfaces soaked under thin patches of slush.
+    static member val sleet =
+        { CloudCoverage = 0.5f; CloudDiffusion = 0.7f; CloudEvolution = 0.4f; WindVelocity = v2 3.0f 1.5f; WindStrength = 0.3f
+          WaveHeight = 0.3f; WaveChoppiness = 0.35f; ShorePeriod = GameTime.ofSeconds 8.0
+          Rain = 0.5f; Snow = 0.5f
+          FogType = ExponentialSquaredFog; FogStart = 20.0f; FogFinish = 448.0f; FogDensity = 0.0045f; FogColor = Color (0.7f, 0.72f, 0.76f, 0.5f)
+          FogVariance = 0.5f; FogVarianceScale = 48.0f; FogThickness = 250.0f; SsvfIntensity = 0.7f
+          Wetness = 1.0f; SnowCover = 0.333f; LightningFrequency = 0.0f
+          SkyBoxAmbientColor = Color (0.82f, 0.84f, 0.88f, 1.0f); SkyBoxAmbientBrightness = 0.36f; SkyBoxColor = Color (0.77f, 0.79f, 0.83f, 1.0f); SkyBoxBrightness = 0.6f }
+
+    /// Heavy rain and snow together as sleet, driven by high winds, leaving surfaces soaked under patchy slush.
+    static member val sleetStorm =
+        { CloudCoverage = 0.7f; CloudDiffusion = 1.0f; CloudEvolution = 0.9f; WindVelocity = v2 14.0f 7.0f; WindStrength = 0.8f
+          WaveHeight = 2.0f; WaveChoppiness = 0.8f; ShorePeriod = GameTime.ofSeconds 10.5
+          Rain = 1.0f; Snow = 1.0f
+          FogType = ExponentialSquaredFog; FogStart = 6.0f; FogFinish = 128.0f; FogDensity = 0.016f; FogColor = Color (0.68f, 0.7f, 0.74f, 0.8f)
+          FogVariance = 1.0f; FogVarianceScale = 48.0f; FogThickness = 300.0f; SsvfIntensity = 0.9f
+          Wetness = 1.0f; SnowCover = 0.5f; LightningFrequency = 1.0f
+          SkyBoxAmbientColor = Color (0.72f, 0.75f, 0.79f, 1.0f); SkyBoxAmbientBrightness = 0.27f; SkyBoxColor = Color (0.66f, 0.68f, 0.72f, 1.0f); SkyBoxBrightness = 0.4f }
+
+    /// The weather presets by name, in the order that they're listed for selection.
+    static member val presets =
+        [|("Clear", WeatherState.clear)
+          ("Cloudy", WeatherState.cloudy)
+          ("Overcast", WeatherState.overcast)
+          ("Sprinkle", WeatherState.sprinkle)
+          ("Rain", WeatherState.rain)
+          ("Storm", WeatherState.storm)
+          ("Sleet", WeatherState.sleet)
+          ("Sleet Storm", WeatherState.sleetStorm)
+          ("Snow", WeatherState.snow)
+          ("Blizzard", WeatherState.blizzard)|]
+
+/// A return stroke of a strike of lightning.
+[<Struct>]
+type LightningStroke =
+    { LightningStrokeDelay : GameTime // from when its strike began to when it flashes
+      LightningStrokeStrength : single } // relative to its strike's first stroke
+
+/// A strike of lightning in progress.
+type LightningStrike =
+    { LightningStrikeTop : Vector3 // where the bolt leaves the sky
+      LightningStrikeBottom : Vector3 // where the bolt meets the ground
+      LightningStrikeSeed : int // shapes the bolt
+      LightningStrikeStrokes : LightningStroke array } // its return strokes
 
 /// The manner in which a gui entity may be docked by a parent entity.
 type DockType =
@@ -397,6 +629,7 @@ type Timers =
       PreUpdateGameTimer : Stopwatch
       PreUpdateScreensTimer : Stopwatch
       PreUpdateGroupsTimer : Stopwatch
+      PreUpdateEntitiesTimer : Stopwatch
       UpdateTimer : Stopwatch
       UpdateGatherTimer : Stopwatch
       UpdateGameTimer : Stopwatch
@@ -408,6 +641,7 @@ type Timers =
       PostUpdateGameTimer : Stopwatch
       PostUpdateScreensTimer : Stopwatch
       PostUpdateGroupsTimer : Stopwatch
+      PostUpdateEntitiesTimer : Stopwatch
       CoroutinesTimer : Stopwatch
       TaskletsTimer : Stopwatch
       DestructionTimer : Stopwatch
@@ -423,12 +657,11 @@ type Timers =
       mutable MainThreadTime : TimeSpan
       ImGuiTimer : Stopwatch
       mutable ImGuiTime : TimeSpan
-      mutable GcTotalTime : TimeSpan
-      mutable GcFrameTime : TimeSpan }
+      GcStallMaxes : single array
+      mutable GcStallFrameCount : int64 }
 
     /// Make timers.
     static member make () =
-        let gcTime = GC.GetTotalPauseDuration ()
         { InputTimer = Stopwatch ()
           PhysicsTimer = Stopwatch ()
           PreUpdateTimer = Stopwatch ()
@@ -436,6 +669,7 @@ type Timers =
           PreUpdateGameTimer = Stopwatch ()
           PreUpdateScreensTimer = Stopwatch ()
           PreUpdateGroupsTimer = Stopwatch ()
+          PreUpdateEntitiesTimer = Stopwatch ()
           UpdateTimer = Stopwatch ()
           UpdateGatherTimer = Stopwatch ()
           UpdateGameTimer = Stopwatch ()
@@ -447,6 +681,7 @@ type Timers =
           PostUpdateGameTimer = Stopwatch ()
           PostUpdateScreensTimer = Stopwatch ()
           PostUpdateGroupsTimer = Stopwatch ()
+          PostUpdateEntitiesTimer = Stopwatch ()
           CoroutinesTimer = Stopwatch ()
           TaskletsTimer = Stopwatch ()
           DestructionTimer = Stopwatch ()
@@ -462,19 +697,164 @@ type Timers =
           MainThreadTime = TimeSpan.Zero
           ImGuiTimer = Stopwatch ()
           ImGuiTime = TimeSpan.Zero
-          GcTotalTime = gcTime
-          GcFrameTime = gcTime }
+          GcStallMaxes = Array.zeroCreate Constants.Runtime.GcStallHistoryLength
+          GcStallFrameCount = 0L }
+
+/// Measures the main thread's GC stalls - the runtime's stop-the-world execution engine suspensions for garbage
+/// collection - as each frame's longest stall in milliseconds, into Timers.GcStallMaxes indexed by frame count modulo
+/// its length. Frames are contiguous, each starting where the last ended, and a stall counts the whole of its busy
+/// time (all but that spent frame pacing), attributed to the frame it overlaps the most even when it spans several.
+/// Suspensions are reported by the runtime's events on another thread, a few milliseconds or more late, so a recent
+/// frame's stall can grow as they arrive.
+/// Their timestamps are of the runtime's event clock, which is offset from Stopwatch by its session's coarse start
+/// time, so that offset is calibrated by timing forced collections.
+[<RequireQualifiedAccess>]
+module GcStallProfiler =
+
+    let private HistoryLength = Constants.Runtime.GcStallHistoryLength
+    let private UncalibratedMax = 4096
+    let private Suspensions = System.Collections.Concurrent.ConcurrentQueue<struct (double * double * bool)> ()
+    let private SuspensionsUncalibrated = List<struct (double * double)> () // event clock ms
+    let private SuspensionsUnattributed = List<struct (double * double)> () // stopwatch ms
+    let private Calibrations = List<struct (double * double)> () // stopwatch ms before and after each forced collection
+    let private CalibrationSuspensions = List<struct (double * double)> () // event clock ms
+    let private FrameStarts = Array.zeroCreate<double> HistoryLength
+    let private FrameIdleStarts = Array.zeroCreate<double> HistoryLength
+    let private FrameIdleEnds = Array.zeroCreate<double> HistoryLength
+    let private FrameEnds = Array.zeroCreate<double> HistoryLength
+    let mutable private OffsetOpt = ValueNone // event clock ms less stopwatch ms
+    let mutable private IdleStartOpt = ValueNone
+    let mutable private IdleEndOpt = ValueNone
+
+    let private getStopwatchMs () =
+        double (Stopwatch.GetTimestamp ()) * 1000.0 / double Stopwatch.Frequency
+
+    let private getOverlap start end' start2 end2 =
+        max 0.0 (min end' end2 - max start start2)
+
+    /// Add a suspension reported by the runtime by its event clock's start and end ticks. Thread-safe.
+    let addSuspension (startTicks : int64) (endTicks : int64) induced =
+        Suspensions.Enqueue struct (double startTicks / 10000.0, double endTicks / 10000.0, induced)
+
+    /// Calibrate the event clock's offset from Stopwatch by timing forced gen 0 collections, whose suspensions arrive
+    /// flagged as induced. Call once, on the main thread, after the runtime's suspension events are listened to.
+    let calibrate () =
+        for _ in 0 .. dec Constants.Runtime.GcStallCalibrations do
+            let before = getStopwatchMs ()
+            GC.Collect (0, GCCollectionMode.Forced, true)
+            let after = getStopwatchMs ()
+            Calibrations.Add struct (before, after)
+
+    /// Mark the start of the main thread idling, as when it paces a frame.
+    let beginIdle () =
+        IdleStartOpt <- ValueSome (getStopwatchMs ())
+
+    /// Mark the end of the main thread idling.
+    let endIdle () =
+        IdleEndOpt <- ValueSome (getStopwatchMs ())
+
+    let private tryCalibrate () =
+
+        // a suspension of a timed collection started and ended inside its timing, bounding the clocks' offset
+        if OffsetOpt.IsNone && Calibrations.Count > 0 && CalibrationSuspensions.Count = Calibrations.Count then
+            let mutable offsetMin = Double.NegativeInfinity
+            let mutable offsetMax = Double.PositiveInfinity
+            for i in 0 .. dec Calibrations.Count do
+                let struct (before, after) = Calibrations[i]
+                let struct (start, end') = CalibrationSuspensions[i]
+                offsetMin <- max offsetMin (end' - after)
+                offsetMax <- min offsetMax (start - before)
+            if offsetMin > offsetMax then
+                Log.warn "GC stall clock calibration was inconsistent; GC stalls may be misattributed to frames."
+            OffsetOpt <- ValueSome ((offsetMin + offsetMax) * 0.5)
+
+    let private attributeSuspensions (timers : Timers) =
+
+        // attribute each suspension to the frame it overlaps most once the latest frame has ended after it
+        let frameCount = timers.GcStallFrameCount
+        let frameIndexOldest = max 0L (frameCount - int64 HistoryLength)
+        let frameEndLatest = FrameEnds[int ((frameCount - 1L) % int64 HistoryLength)]
+        let mutable i = 0
+        while i < SuspensionsUnattributed.Count do
+            let struct (start, end') = SuspensionsUnattributed[i]
+            if end' <= frameEndLatest then
+
+                // total the suspension's busy time across the frames it overlaps, finding the one it overlaps most
+                let mutable frameIndex = dec frameCount
+                let mutable overlapTotal = 0.0
+                let mutable overlapMost = 0.0
+                let mutable slotMost = -1
+                while frameIndex >= frameIndexOldest && FrameEnds[int (frameIndex % int64 HistoryLength)] > start do
+                    let slot = int (frameIndex % int64 HistoryLength)
+                    let overlap =
+                        getOverlap start end' FrameStarts[slot] FrameIdleStarts[slot] +
+                        getOverlap start end' FrameIdleEnds[slot] FrameEnds[slot]
+                    overlapTotal <- overlapTotal + overlap
+                    if overlap > overlapMost then
+                        overlapMost <- overlap
+                        slotMost <- slot
+                    frameIndex <- dec frameIndex
+
+                // attribute the suspension's whole busy time to that frame
+                if slotMost >= 0 then
+                    timers.GcStallMaxes[slotMost] <- max timers.GcStallMaxes[slotMost] (single overlapTotal)
+
+                // be done with the suspension
+                SuspensionsUnattributed[i] <- SuspensionsUnattributed[dec SuspensionsUnattributed.Count]
+                SuspensionsUnattributed.RemoveAt (dec SuspensionsUnattributed.Count)
+            else i <- inc i
+
+    /// Mark the end of a frame, just after its frame timer has stopped, attributing to the frames in history the
+    /// suspensions reported so far.
+    let endFrame (timers : Timers) =
+
+        // record frame, starting it where the last frame ended so that no time between frames goes unattributed
+        let frameEnd = getStopwatchMs ()
+        let slot = int (timers.GcStallFrameCount % int64 HistoryLength)
+        FrameStarts[slot] <-
+            if timers.GcStallFrameCount > 0L
+            then FrameEnds[int ((timers.GcStallFrameCount - 1L) % int64 HistoryLength)]
+            else frameEnd - timers.FrameTimer.Elapsed.TotalMilliseconds
+        FrameIdleStarts[slot] <- match IdleStartOpt with ValueSome idleStart -> idleStart | ValueNone -> frameEnd
+        FrameIdleEnds[slot] <- match IdleEndOpt with ValueSome idleEnd -> idleEnd | ValueNone -> frameEnd
+        FrameEnds[slot] <- frameEnd
+        timers.GcStallMaxes[slot] <- 0.0f
+        timers.GcStallFrameCount <- inc timers.GcStallFrameCount
+        IdleStartOpt <- ValueNone
+        IdleEndOpt <- ValueNone
+
+        // collect reported suspensions, using those of the timed collections to calibrate
+        let mutable suspension = Unchecked.defaultof<_>
+        while Suspensions.TryDequeue &suspension do
+            let struct (start, end', induced) = suspension
+            if induced && CalibrationSuspensions.Count < Calibrations.Count
+            then CalibrationSuspensions.Add struct (start, end')
+            else SuspensionsUncalibrated.Add struct (start, end')
+        tryCalibrate ()
+
+        // attribute calibrated suspensions, bounding those waiting on calibration in case it never completes
+        match OffsetOpt with
+        | ValueSome offset ->
+            for struct (start, end') in SuspensionsUncalibrated do
+                SuspensionsUnattributed.Add struct (start - offset, end' - offset)
+            SuspensionsUncalibrated.Clear ()
+            attributeSuspensions timers
+        | ValueNone ->
+            if SuspensionsUncalibrated.Count > UncalibratedMax then
+                SuspensionsUncalibrated.RemoveRange (0, SuspensionsUncalibrated.Count - UncalibratedMax)
 
 [<AutoOpen>]
 module internal AmbientState =
 
-    let [<Literal>] private ImperativeMask =                0b0000001u
-    let [<Literal>] private AccompaniedMask =               0b0000010u
-    let [<Literal>] private TimeAdvancingMask =             0b0000100u
-    let [<Literal>] private TimeResumptionRequestedMask =   0b0001000u
-    let [<Literal>] private TimeHaltRequestedMask =         0b0010000u
-    let [<Literal>] private TimeAdvancementClearedMask =    0b0100000u
-    let [<Literal>] private FramePacingMask =               0b1000000u
+    let [<Literal>] private ImperativeMask =                  0b000000001u
+    let [<Literal>] private AccompaniedMask =                 0b000000010u
+    let [<Literal>] private TimeAdvancingMask =               0b000000100u
+    let [<Literal>] private TimeResumptionRequestedMask =     0b000001000u
+    let [<Literal>] private TimeHaltRequestedMask =           0b000010000u
+    let [<Literal>] private TimeAdvancementClearedMask =      0b000100000u
+    let [<Literal>] private FramePacingMask =                 0b001000000u
+    let [<Literal>] private UpdatingSimulantsMask =           0b010000000u
+    let [<Literal>] private EndFrameProcessingStartedMask =   0b100000000u
 
     /// The 'ambient' state of the world (miscellaneous world state such as time).
     type [<ReferenceEquality>] internal 'w AmbientState =
@@ -503,7 +883,9 @@ module internal AmbientState =
               Symbolics : Symbolics
               Overlayer : Overlayer
               Timers : Timers
-              LightMapRenderRequested : bool }
+              LightMapRenderRequested : bool
+              VistaShadowRenderRequested : bool
+              ObstructionRenderRequestOpt : (single * single) option }
 
         member this.Imperative = this.Flags &&& ImperativeMask <> 0u
         member this.Accompanied = this.Flags &&& AccompaniedMask <> 0u
@@ -512,6 +894,8 @@ module internal AmbientState =
         member this.TimeHaltedRequested = this.Flags &&& TimeHaltRequestedMask <> 0u
         member this.TimeAdvancementCleared = this.Flags &&& TimeAdvancementClearedMask <> 0u
         member this.FramePacing = this.Flags &&& FramePacingMask <> 0u
+        member this.UpdatingSimulants = this.Flags &&& UpdatingSimulantsMask <> 0u
+        member this.EndFrameProcessingStarted = this.Flags &&& EndFrameProcessingStartedMask <> 0u
 
     let internal getAlive state =
         state.Alive
@@ -523,6 +907,18 @@ module internal AmbientState =
 
     let internal setFramePacing framePacing (state : _ AmbientState) =
         { state with Flags = if framePacing then state.Flags ||| FramePacingMask else state.Flags &&& ~~~FramePacingMask }
+
+    let internal getUpdatingSimulants (state : _ AmbientState) =
+        state.UpdatingSimulants
+
+    let internal setUpdatingSimulants updatingSimulants (state : _ AmbientState) =
+        { state with Flags = if updatingSimulants then state.Flags ||| UpdatingSimulantsMask else state.Flags &&& ~~~UpdatingSimulantsMask }
+
+    let internal getEndFrameProcessingStarted (state : _ AmbientState) =
+        state.EndFrameProcessingStarted
+
+    let internal setEndFrameProcessingStarted endFrameProcessingStarted (state : _ AmbientState) =
+        { state with Flags = if endFrameProcessingStarted then state.Flags ||| EndFrameProcessingStartedMask else state.Flags &&& ~~~EndFrameProcessingStartedMask }
 
     let internal getCollectionConfig (state : _ AmbientState) =
         if state.Imperative then TConfig.Imperative else TConfig.Functional
@@ -564,7 +960,7 @@ module internal AmbientState =
 
     let internal getUnscaledDelta (state : 'w AmbientState) =
         match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ -> UpdateTime (if state.TimeAdvancing then 1L else 0L)
+        | StaticFrameRate _ -> UpdateTime (getUpdateDelta state)
         | DynamicFrameRate _ -> TickTime (getTickDelta state)
 
     let internal getUnscaledTime state =
@@ -756,6 +1152,36 @@ module internal AmbientState =
             SDL3.SDL_SetWindowPosition (window, int (single position.X / pixelDensity), int (single position.Y / pixelDensity)) |> ignore<SDLBool>
         | None -> ()
 
+    let internal trySetMousePosition (position : Vector2) state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> MouseState.setPositionSdl window position
+        | None -> ()
+
+    let internal trySimulateMouseButtonChange mouseButton down state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushMouseButtonChange window mouseButton down
+        | None -> ()
+
+    let internal trySimulateMouseScroll travel state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushMouseScroll window travel
+        | None -> ()
+
+    let internal trySimulateKeyboardKeyChange key down state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushKeyboardKeyChange window key down
+        | None -> ()
+
+    let internal trySimulateTextInput text state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushTextInput window text
+        | None -> ()
+
+    let internal tryReleaseSimulatedInput state =
+        match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
+        | Some window -> SdlEvents.pushSimulatedReleases window
+        | None -> ()
+
     let internal tryGetWindowSize state =
         match Option.flatten (Option.map SdlDeps.getWindowOpt state.SdlDepsOpt) with
         | Some window ->
@@ -805,6 +1231,28 @@ module internal AmbientState =
     let internal requestLightMapRender state =
         { state with LightMapRenderRequested = true }
 
+    let internal acknowledgeVistaShadowRenderRequest state =
+        { state with VistaShadowRenderRequested = false }
+
+    let internal getVistaShadowRenderRequested state =
+        state.VistaShadowRenderRequested
+
+    let internal requestVistaShadowRender state =
+        { state with VistaShadowRenderRequested = true }
+
+    let internal acknowledgeObstructionRenderRequest state =
+        { state with ObstructionRenderRequestOpt = None }
+
+    let internal getObstructionRenderRequestOpt state =
+        state.ObstructionRenderRequestOpt
+
+    let internal requestObstructionRender span height state =
+        if span > 0.0f && height > 0.0f then
+            match state.ObstructionRenderRequestOpt with
+            | Some (spanRequested, heightRequested) -> { state with ObstructionRenderRequestOpt = Some (max span spanRequested, max height heightRequested) }
+            | None -> { state with ObstructionRenderRequestOpt = Some (span, height) }
+        else state
+
     let internal make imperative accompanied timeAdvancing tickDeltaOverride framePacing symbolics overlayer timers sdlDepsOpt =
         let flags =
             (if imperative then ImperativeMask else 0u) |||
@@ -822,7 +1270,7 @@ module internal AmbientState =
           ScaledTimeUnits = 0L
           ClockTime = 0.0f
           TickDelta = 0L
-          KeyValueStore = SUMap.makeEmpty HashIdentity.Structural config
+          KeyValueStore = SUMap.makeEmpty StringComparer.Ordinal config
           TickTime = 0L
           ScaledTimeAccumulator = 0.0
           TickWatch = if timeAdvancing then Stopwatch.StartNew () else Stopwatch ()
@@ -836,6 +1284,8 @@ module internal AmbientState =
           Symbolics = symbolics
           Overlayer = overlayer
           Timers = timers
-          LightMapRenderRequested = false }
+          LightMapRenderRequested = false
+          VistaShadowRenderRequested = false
+          ObstructionRenderRequestOpt = None }
 
 type internal 'w AmbientState = 'w AmbientState.AmbientState

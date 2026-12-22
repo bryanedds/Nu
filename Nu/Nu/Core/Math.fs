@@ -144,7 +144,7 @@ module Vector3 =
         member inline this.Cross that = Vector3.Cross (this, that)
         member inline this.Transform (m : Matrix4x4) = Vector3.Transform (this, m)
         member inline this.Transform (q : Quaternion) = Vector3.Transform (this, q)
-        member inline this.RollPitchYaw = Math.RollPitchYaw &this
+        member inline this.YawPitchRoll = Math.YawPitchRoll &this
 
         /// Compute an up vector that is orthonormal to this.
         member this.OrthonormalUp =
@@ -674,9 +674,9 @@ module Quaternion =
         member inline this.RightUpForward =
             (this.Right, this.Up, this.Forward)
 
-        /// Decompose the quaternion into roll, pitch, and yaw angles.
-        member this.RollPitchYaw =
-            Math.RollPitchYaw &this
+        /// Decompose the quaternion into angles about [x, y, z] as built by Vector3.YawPitchRoll.
+        member this.YawPitchRoll =
+            Math.YawPitchRoll &this
 
         /// Derive an axis angle from the quaternion.
         member this.AxisAngle =
@@ -892,6 +892,11 @@ module Box3 =
 
         member this.Translate translation =
             Box3 (this.Min + translation, this.Size)
+
+        /// The squared distance from the given point to the nearest point of the box, zero when it's inside the box.
+        member this.DistanceSquared (point : Vector3) =
+            let nearest = Vector3.Clamp (point, this.Min, this.Max)
+            (point - nearest).MagnitudeSquared
 
         member this.Transform (transformation : Matrix4x4) =
             if not transformation.IsIdentity then
@@ -1258,6 +1263,16 @@ module Matrix4x4 =
         member inline this.Flipped =
             let mutable result = this
             result.M22 <- -result.M22 // vulkan clip space has an inverted Y axis compared to the projection matrix produced by CreatePerspectiveFieldOfView
+            result
+
+        /// The vulkan-flipped value of a projection matrix with its depth reversed, mapping its near plane to a depth
+        /// of 1 and its far plane to 0 so that a floating-point depth buffer keeps its precision out to the far plane.
+        member inline this.FlippedReversed =
+            let mutable result = this.Flipped
+            result.M13 <- this.M14 - this.M13 // clip z becomes clip w minus clip z
+            result.M23 <- this.M24 - this.M23
+            result.M33 <- this.M34 - this.M33
+            result.M43 <- this.M44 - this.M43
             result
 
         /// The transposed value of a matrix.
@@ -1777,6 +1792,29 @@ module Math =
     let SnapDegree3d (offset, v3 : Vector3) =
         Vector3 (SnapDegreeF (offset, v3.X), SnapDegreeF (offset, v3.Y), SnapDegreeF (offset, v3.Z))
 
+    /// Smoothly step a value from 0 to 1 as it goes from one edge to another, as GLSL's smoothstep does.
+    let SmoothStepF (edge0 : single, edge1 : single, value : single) =
+        let ratio = Math.Clamp ((value - edge0) / (edge1 - edge0), 0.0f, 1.0f)
+        ratio * ratio * (3.0f - 2.0f * ratio)
+
+    /// Smoothly step a value from 0 to 1 as it goes from one edge to another, as GLSL's smoothstep does.
+    let SmoothStep (edge0 : double, edge1 : double, value : double) =
+        let ratio = Math.Clamp ((value - edge0) / (edge1 - edge0), 0.0, 1.0)
+        ratio * ratio * (3.0 - 2.0 * ratio)
+
+    /// Wrap an int into the range from zero up to but excluding a count.
+    let WrapI (value : int, count : int) =
+        let remainder = value % count
+        if remainder < 0 then remainder + count else remainder
+
+    /// Wrap a value into the span from zero up to but excluding a given span, such as for one that repeats over it.
+    let WrapF (value : single, span : single) =
+        value - floor (value / span) * span
+
+    /// Wrap a value into the span from zero up to but excluding a given span, such as for one that repeats over it.
+    let Wrap (value : double, span : double) =
+        value - floor (value / span) * span
+
     /// Find the union of a line segment and a frustum if one exists.
     let TryUnionSegmentAndFrustum (segment : Segment3, frustum : Frustum) : Segment3 option =
         let start = segment.A
@@ -1939,7 +1977,9 @@ type Pipeline3dType =
     | DeferredAnimatedPipeline
     | ForwardStaticPipeline
     | ForwardAnimatedPipeline
+    | FoliagePipeline
     | TerrainPipeline
+    | WaterPipeline
 
 /// Describes a user-defined 3d rendering pipeline.
 type UserDefinedPipeline3dDescriptor =
@@ -2145,6 +2185,98 @@ type [<Struct>] FocalType =
         | 0 -> StaticFocalDistance
         | 1 -> DynamicFocalDistance
         | _ -> failwithumf ()
+
+/// The manner in which smaa detects the edges it smooths.
+type [<Struct>] SmaaEdgeDetection =
+
+    /// Detects edges from contrast in luma, smoothing geometric, texture, and shading edges alike.
+    | LumaEdgeDetection
+
+    /// Detects edges from discontinuities in depth, smoothing only the silhouettes of geometry.
+    | DepthEdgeDetection
+
+    /// Detects edges from contrast in luma, favoring geometric edges by requiring more contrast away from
+    /// discontinuities in depth and less at them.
+    | PredicatedEdgeDetection
+
+    /// The names of the smaa edge detections.
+    static member Names =
+        [|nameof LumaEdgeDetection
+          nameof DepthEdgeDetection
+          nameof PredicatedEdgeDetection|]
+
+    /// Convert to an int tag that can be utilized by a shader.
+    member this.Enumerate =
+        match this with
+        | LumaEdgeDetection -> 0
+        | DepthEdgeDetection -> 1
+        | PredicatedEdgeDetection -> 2
+
+    /// Make an smaa edge detection from an enumeration value that can be utilized by a shader.
+    static member makeFromEnumeration enumeration =
+        match enumeration with
+        | 0 -> LumaEdgeDetection
+        | 1 -> DepthEdgeDetection
+        | 2 -> PredicatedEdgeDetection
+        | _ -> failwithumf ()
+
+/// Computes where the sun, moon, and stars are over a day and drives the lights that stand in for the sun and moon, as
+/// shared by the facets that keep a time of day.
+[<RequireQualifiedAccess>]
+module Celestial =
+
+    /// Compute the directions toward the sun and the moon and the rotation of the stars at a time of day in hours, a
+    /// day of the year, a latitude and a north yaw, and a phase of the moon.
+    let compute (timeOfDay : single) (dayOfYear : single) (latitude : single) (northYaw : single) (moonPhase : single) =
+        let northRotation = Quaternion.CreateFromAxisAngle (v3Up, northYaw)
+        let north = Vector3.Transform (v3Forward, northRotation)
+        let east = Vector3.Cross (north, v3Up)
+        let computeDirection (hourAngle : single) (declination : single) =
+            let east' = -cos declination * sin hourAngle
+            let north' = cos latitude * sin declination - sin latitude * cos declination * cos hourAngle
+            let up' = sin latitude * sin declination + cos latitude * cos declination * cos hourAngle
+            (east * east' + north * north' + v3Up * up').Normalized
+        let axialTilt = 23.44f.ToRadians ()
+        let season = MathF.Tau / 365.0f * (dayOfYear + 10.0f)
+        let sunHourAngle = MathF.Tau / 24.0f * (timeOfDay - 12.0f)
+        let sunDirection = computeDirection sunHourAngle (-axialTilt * cos season)
+        let moonHourAngle = sunHourAngle - MathF.Tau * moonPhase
+        let moonDirection = computeDirection moonHourAngle (-axialTilt * cos (season + MathF.Tau * moonPhase))
+        let pole = north * cos latitude + v3Up * sin latitude
+        let siderealAngle = MathF.Tau * (timeOfDay / 24.0f + dayOfYear / 365.0f)
+        let starRotation = Matrix4x4.CreateFromQuaternion (Quaternion.CreateFromAxisAngle (pole, siderealAngle))
+        (sunDirection, moonDirection, starRotation)
+
+    /// Advance a time of day by some clock time at a day's length in clock time, advancing the day of the year and the
+    /// phase of the moon continuously by the same fraction of a day so that nothing jumps when the day wraps, each
+    /// wrapped over the span that the computations above repeat over.
+    let advance (timeOfDay : single) (dayOfYear : single) (moonPhase : single) (delta : single) (dayLength : single) =
+        let days = delta / dayLength
+        (Math.WrapF (timeOfDay + days * 24.0f, 24.0f), Math.WrapF (dayOfYear + days, 365.0f), Math.WrapF (moonPhase + days / 29.53f, 1.0f))
+
+    /// Lift a direction toward a light to at least the given elevation above the horizon, keeping its azimuth.
+    let clampLightElevation (elevationMin : single) (direction : Vector3) =
+        let heightMin = sin elevationMin
+        if direction.Y >= heightMin then direction
+        else
+            let horizontal = v3 direction.X 0.0f direction.Z
+            let horizontal = if horizontal.MagnitudeSquared > 0.0f then horizontal.Normalized else v3Forward
+            horizontal * cos elevationMin + v3Up * heightMin
+
+    /// Compute the rotation of a light shining in a direction.
+    let computeLightRotation (lightDirection : Vector3) =
+        let cosAngle = Vector3.Dot (v3Down, lightDirection)
+        if cosAngle > 0.9999f then quatIdentity
+        elif cosAngle < -0.9999f then Quaternion.CreateFromAxisAngle (v3Right, MathF.PI)
+        else Quaternion.CreateFromAxisAngle ((Vector3.Cross (v3Down, lightDirection)).Normalized, acos cosAngle)
+
+    /// Compute a light's color and brightness as tinted by its transmittance through the atmosphere.
+    let computeLightColorAndBrightness (color : Color) brightness (transmittance : Vector3) =
+        let tinted = color.V3 * transmittance
+        let scalar = max tinted.X (max tinted.Y tinted.Z)
+        if scalar > 0.0f
+        then (Color (tinted.X / scalar, tinted.Y / scalar, tinted.Z / scalar, 1.0f), brightness * scalar)
+        else (color, 0.0f)
 
 namespace System.Collections.Generic
 

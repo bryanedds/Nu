@@ -29,7 +29,7 @@ module EnemyExtensions =
         member this.DeathEvent = Events.DeathEvent --> this
 
 type EnemyDispatcher () =
-    inherit Entity2dDispatcher<Enemy, EnemyMessage, EnemyCommand> (true, false, false, Enemy.initial)
+    inherit Entity2dDispatcher<Enemy, EnemyMessage, EnemyCommand> (true, Enemy.initial)
 
     static member Facets =
         [typeof<RigidBodyFacet>

@@ -65,8 +65,8 @@ module Assets =
         let MistakeSound = asset<Sound> PackageName "Mistake"
         let SlotSound = asset<Sound> PackageName "Slot"
         let PointerImage = asset<Image> PackageName "Pointer"
-        let TitleSong = { FadeInTime = 0L; FadeOutTime = Constants.Audio.FadeOutTimeDefault; StartTime = 0L; RepeatLimitOpt = None; Volume = Constants.Audio.SongVolumeDefault; Song = asset<Song> PackageName "Title" }
-        let CreditsSong = { FadeInTime = 0L; FadeOutTime = Constants.Audio.FadeOutTimeDefault; StartTime = 0L; RepeatLimitOpt = Some 0u; Volume = Constants.Audio.SongVolumeDefault; Song = asset<Song> PackageName "Credits" }
+        let TitleSong = { FadeInTime = 0L; FadeOutTime = GameTime.ofSeconds Constants.Audio.FadeOutTimeSecondsDefault; StartTime = 0L; RepeatLimitOpt = None; Volume = Constants.Audio.SongVolumeDefault; Song = asset<Song> PackageName "Title" }
+        let CreditsSong = { FadeInTime = 0L; FadeOutTime = GameTime.ofSeconds Constants.Audio.FadeOutTimeSecondsDefault; StartTime = 0L; RepeatLimitOpt = Some 0u; Volume = Constants.Audio.SongVolumeDefault; Song = asset<Song> PackageName "Credits" }
         let IntroSong = { FadeInTime = 0L; FadeOutTime = 90L; StartTime = 0L; RepeatLimitOpt = None; Volume = Constants.Audio.SongVolumeDefault; Song = asset<Song> PackageName "Intro" }
         let TitleGroupFilePath = "Assets/Gui/Groups/Title.nugroup"
         let PickGroupFilePath = "Assets/Gui/Groups/Pick.nugroup"

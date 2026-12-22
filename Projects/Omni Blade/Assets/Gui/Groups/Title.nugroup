@@ -4,9 +4,7 @@
   [Persistent True]
   [Visible True]]
  [[TextDispatcher
-   [[Light False]
-    [LightProbe False]
-    [Name Title]
+   [[Name Title]
     [Position [-96 39 0]]
     [Size [192 48 0]]
     [Text "Omni Blade"]
@@ -14,8 +12,6 @@
    []]
   [ButtonDispatcher
    [[DownImage [Gui ButtonTranslucentDown]]
-    [Light False]
-    [LightProbe False]
     [Name Play]
     [Position [-96 -57 0]]
     [Size [192 48 0]]
@@ -25,8 +21,6 @@
    []]
   [ButtonDispatcher
    [[DownImage [Gui ButtonTranslucentDown]]
-    [Light False]
-    [LightProbe False]
     [Name Credits]
     [Position [-96 -117 0]]
     [Size [192 48 0]]
@@ -36,8 +30,6 @@
    []]
   [ButtonDispatcher
    [[DownImage [Gui ButtonTranslucentDown]]
-    [Light False]
-    [LightProbe False]
     [Name Exit]
     [Position [-96 -177 0]]
     [Size [192 48 0]]

@@ -11,7 +11,7 @@ type BulletCommand =
     interface Command
 
 type BulletDispatcher () =
-    inherit Entity2dDispatcher<GameTime, Message, BulletCommand> (true, false, false, fun world -> world.ScaledTime)
+    inherit Entity2dDispatcher<GameTime, Message, BulletCommand> (true, fun world -> world.ScaledTime)
 
     static member Facets =
         [typeof<RigidBodyFacet>

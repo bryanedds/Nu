@@ -127,8 +127,8 @@ module WorldEntityHierarchyExtensions =
                             let subsurfaceCutoff = Vulkan.PhysicallyBasedSurfaceFns.extractSubsurfaceCutoff Constants.Render.SubsurfaceCutoffDefault staticModelMetadata.SceneOpt surface
                             let subsurfaceCutoffMargin = Vulkan.PhysicallyBasedSurfaceFns.extractSubsurfaceCutoffMargin Constants.Render.SubsurfaceCutoffMarginDefault staticModelMetadata.SceneOpt surface
                             let refractiveIndex = Vulkan.PhysicallyBasedSurfaceFns.extractRefractiveIndex Constants.Render.RefractiveIndexDefault staticModelMetadata.SceneOpt surface
-                            let clearCoat = Vulkan.PhysicallyBasedSurfaceFns.extractClearCoat Constants.Render.ClearCoatDefault staticModelMetadata.SceneOpt surface
-                            let clearCoatRoughness = Vulkan.PhysicallyBasedSurfaceFns.extractClearCoatRoughness Constants.Render.ClearCoatRoughnessDefault staticModelMetadata.SceneOpt surface
+                            let sharedSetting0 = Vulkan.PhysicallyBasedSurfaceFns.extractSharedSetting0 surface.SurfaceMaterialProperties.SharedSetting0 staticModelMetadata.SceneOpt surface
+                            let sharedSetting1 = Vulkan.PhysicallyBasedSurfaceFns.extractSharedSetting1 surface.SurfaceMaterialProperties.SharedSetting1 staticModelMetadata.SceneOpt surface
                             let userDefinedSettings =
                                 [for i in 0 .. dec 8 do
                                     Vulkan.PhysicallyBasedSurfaceFns.extractUserDefinedSetting i 0.0f staticModelMetadata.SceneOpt surface]
@@ -150,9 +150,9 @@ module WorldEntityHierarchyExtensions =
                                       SubdermalImageOpt = Metadata.tryGetStaticModelSubdermalImage surface.SurfaceMaterialIndex staticModel
                                       FinenessImageOpt = Metadata.tryGetStaticModelFinenessImage surface.SurfaceMaterialIndex staticModel
                                       ScatterImageOpt = Metadata.tryGetStaticModelScatterImage surface.SurfaceMaterialIndex staticModel
-                                      ClearCoatImageOpt = Metadata.tryGetStaticModelClearCoatImage surface.SurfaceMaterialIndex staticModel
-                                      ClearCoatRoughnessImageOpt = Metadata.tryGetStaticModelClearCoatRoughnessImage surface.SurfaceMaterialIndex staticModel
-                                      ClearCoatNormalImageOpt = Metadata.tryGetStaticModelClearCoatNormalImage surface.SurfaceMaterialIndex staticModel
+                                      SharedImage0Opt = Metadata.tryGetStaticModelSharedImage0 surface.SurfaceMaterialIndex staticModel
+                                      SharedImage1Opt = Metadata.tryGetStaticModelSharedImage1 surface.SurfaceMaterialIndex staticModel
+                                      SharedImage2Opt = Metadata.tryGetStaticModelSharedImage2 surface.SurfaceMaterialIndex staticModel
                                       UserDefinedImage0Opt = Metadata.tryGetStaticModelUserDefinedImage0 surface.SurfaceMaterialIndex staticModel
                                       UserDefinedImage1Opt = Metadata.tryGetStaticModelUserDefinedImage1 surface.SurfaceMaterialIndex staticModel
                                       UserDefinedImage2Opt = Metadata.tryGetStaticModelUserDefinedImage2 surface.SurfaceMaterialIndex staticModel
@@ -179,8 +179,14 @@ module WorldEntityHierarchyExtensions =
                                   SubsurfaceCutoffOpt = ValueSome subsurfaceCutoff
                                   SubsurfaceCutoffMarginOpt = ValueSome subsurfaceCutoffMargin
                                   RefractiveIndexOpt = ValueSome refractiveIndex
-                                  ClearCoatOpt = ValueSome clearCoat
-                                  ClearCoatRoughnessOpt = ValueSome clearCoatRoughness
+                                  SharedSetting0Opt = ValueSome sharedSetting0
+                                  SharedSetting1Opt = ValueSome sharedSetting1
+                                  SharedSetting2Opt = ValueSome surface.SurfaceMaterialProperties.SharedSetting2
+                                  SharedSetting3Opt = ValueSome surface.SurfaceMaterialProperties.SharedSetting3
+                                  SharedSetting4Opt = ValueSome surface.SurfaceMaterialProperties.SharedSetting4
+                                  SharedSetting5Opt = ValueSome surface.SurfaceMaterialProperties.SharedSetting5
+                                  SharedSetting6Opt = ValueSome surface.SurfaceMaterialProperties.SharedSetting6
+                                  SharedSetting7Opt = ValueSome surface.SurfaceMaterialProperties.SharedSetting7
                                   UserDefinedSetting0Opt = ValueSome userDefinedSettings[0]
                                   UserDefinedSetting1Opt = ValueSome userDefinedSettings[1]
                                   UserDefinedSetting2Opt = ValueSome userDefinedSettings[2]
@@ -204,7 +210,8 @@ module WorldEntityHierarchyExtensions =
                 Dictionary<
                     Material * Vulkan.PhysicallyBasedSurface * RenderType,
                     Guid * StaticModel AssetTag * int * StaticModelSurfacePreBatchItem List> ()
-            let frozenShapes = List ()
+            let frozenNavShapes = List ()
+            let frozenBodyShapes = List ()
             let rec getFrozenArtifacts (entity : Entity) =
                 if entity <> parent then
                     if entity.GetSurfaceFreezable world then // NOTE: shouldn't matter in practice, but there are O(n^2) calls to GetFreezable implicated here.
@@ -213,6 +220,8 @@ module WorldEntityHierarchyExtensions =
                         elif entity.Has<StaticModelSurfaceFacet> world then
                             let mutable transform = entity.GetTransform world
                             let castShadow = transform.CastShadow
+                            let static_ = transform.Static
+                            let shadowObstructs = transform.ShadowObstructs
                             let affineMatrix = transform.AffineMatrix
                             let entityBounds = transform.Bounds3d
                             let presence = transform.Presence
@@ -230,6 +239,8 @@ module WorldEntityHierarchyExtensions =
                             let frozenValue =
                                 { ModelMatrix = affineMatrix
                                   CastShadow = castShadow
+                                  Static = static_
+                                  ShadowObstructs = shadowObstructs
                                   Presence = presence
                                   Inset = Option.defaultValue box2Zero insetOpt
                                   MaterialProperties = properties
@@ -241,10 +252,13 @@ module WorldEntityHierarchyExtensions =
                                 let affine = Affine.make (entity.GetPosition world) (entity.GetRotation world) (entity.GetScale world)
                                 let navShape = entity.GetNavShape world
                                 let bodyShape = entity.GetBodyShape world
-                                frozenShapes.Add (entityBounds, affineMatrix, staticModel, surfaceIndex, navShape, affine, bodyShape)
+                                frozenNavShapes.Add (entityBounds, affineMatrix, staticModel, surfaceIndex, navShape)
+                                frozenBodyShapes.Add (affine, bodyShape)
                         else
                             let mutable transform = entity.GetTransform world
                             let castShadow = transform.CastShadow
+                            let static_ = transform.Static
+                            let shadowObstructs = transform.ShadowObstructs
                             let affineMatrix = transform.AffineMatrix
                             let insetOpt = match entity.GetInsetOpt world with Some inset -> Some inset | None -> None // OPTIMIZATION: localize boxed value in memory.
                             let material = entity.GetMaterial world
@@ -276,9 +290,9 @@ module WorldEntityHierarchyExtensions =
                                           SubdermalImageOpt = Metadata.tryGetStaticModelSubdermalImage surface.SurfaceMaterialIndex staticModel
                                           FinenessImageOpt = Metadata.tryGetStaticModelFinenessImage surface.SurfaceMaterialIndex staticModel
                                           ScatterImageOpt = Metadata.tryGetStaticModelScatterImage surface.SurfaceMaterialIndex staticModel
-                                          ClearCoatImageOpt = Metadata.tryGetStaticModelClearCoatImage surface.SurfaceMaterialIndex staticModel
-                                          ClearCoatRoughnessImageOpt = Metadata.tryGetStaticModelClearCoatRoughnessImage surface.SurfaceMaterialIndex staticModel
-                                          ClearCoatNormalImageOpt = Metadata.tryGetStaticModelClearCoatNormalImage surface.SurfaceMaterialIndex staticModel
+                                          SharedImage0Opt = Metadata.tryGetStaticModelSharedImage0 surface.SurfaceMaterialIndex staticModel
+                                          SharedImage1Opt = Metadata.tryGetStaticModelSharedImage1 surface.SurfaceMaterialIndex staticModel
+                                          SharedImage2Opt = Metadata.tryGetStaticModelSharedImage2 surface.SurfaceMaterialIndex staticModel
                                           UserDefinedImage0Opt = Metadata.tryGetStaticModelUserDefinedImage0 surface.SurfaceMaterialIndex staticModel
                                           UserDefinedImage1Opt = Metadata.tryGetStaticModelUserDefinedImage1 surface.SurfaceMaterialIndex staticModel
                                           UserDefinedImage2Opt = Metadata.tryGetStaticModelUserDefinedImage2 surface.SurfaceMaterialIndex staticModel
@@ -296,6 +310,8 @@ module WorldEntityHierarchyExtensions =
                                 let frozenValue =
                                     { ModelMatrix = surfaceMatrix
                                       CastShadow = castShadow
+                                      Static = static_
+                                      ShadowObstructs = shadowObstructs
                                       Presence = presence
                                       Inset = Option.defaultValue box2Zero insetOpt
                                       MaterialProperties = properties
@@ -304,11 +320,13 @@ module WorldEntityHierarchyExtensions =
                                 | (true, (_, _, _, preBatch)) -> preBatch.Add frozenValue
                                 | (false, _) -> frozenPreBatches.Add (frozenKey, (Gen.id, staticModel, surfaceIndex, List [frozenValue]))
                                 if entity.GetBodyFreezableWhenSurfaceFreezable world then
-                                    let affine = Affine.make (entity.GetPosition world) (entity.GetRotation world) (entity.GetScale world)
                                     let navShape = entity.GetNavShape world
-                                    let bodyShape = entity.GetBodyShape world
-                                    frozenShapes.Add (surfaceBounds, surfaceMatrix, staticModel, surfaceIndex, navShape, affine, bodyShape)
+                                    frozenNavShapes.Add (surfaceBounds, surfaceMatrix, staticModel, surfaceIndex, navShape)
                                 surfaceIndex <- inc surfaceIndex
+                            if entity.GetBodyFreezableWhenSurfaceFreezable world then
+                                let affine = Affine.make (entity.GetPosition world) (entity.GetRotation world) (entity.GetScale world)
+                                let bodyShape = entity.GetBodyShape world // covers all of the model's surfaces
+                                frozenBodyShapes.Add (affine, bodyShape)
                             frozenEntities.Add entity
                 for child in entity.GetChildren world do
                     getFrozenArtifacts child
@@ -344,7 +362,7 @@ module WorldEntityHierarchyExtensions =
                       SurfaceIndex = surfaceIndex
                       RenderType = renderType })
                 |> Seq.toArray
-            (frozenPreBatches, Array.ofSeq frozenShapes, world)
+            (frozenPreBatches, Array.ofSeq frozenNavShapes, Array.ofSeq frozenBodyShapes, world)
 
         /// Attempt to thaw an entity hierarchy where certain types of children's rendering functionality were baked
         /// into a manually renderable array.
@@ -372,25 +390,25 @@ module Permafreezer3dDispatcherExtensions =
         member this.GetPermafrozenPreBatches world : StaticModelSurfacePreBatch array = this.Get (nameof this.PermafrozenPreBatches) world
         member this.SetPermafrozenPreBatches (value : StaticModelSurfacePreBatch array) world = this.Set (nameof this.PermafrozenPreBatches) value world
         member this.PermafrozenPreBatches = lens (nameof this.PermafrozenPreBatches) this this.GetPermafrozenPreBatches this.SetPermafrozenPreBatches
-        member this.GetPermafrozenShapes world : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape * Affine * BodyShape) array = this.Get (nameof this.PermafrozenShapes) world
-        member this.SetPermafrozenShapes (value : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape * Affine * BodyShape) array) world = this.Set (nameof this.PermafrozenShapes) value world
-        member this.PermafrozenShapes = lens (nameof this.PermafrozenShapes) this this.GetPermafrozenShapes this.SetPermafrozenShapes
-        member this.GetPresenceConferred world : Presence = this.Get (nameof this.PresenceConferred) world
-        member this.SetPresenceConferred (value : Presence) world = this.Set (nameof this.PresenceConferred) value world
-        member this.PresenceConferred = lens (nameof this.PresenceConferred) this this.GetPresenceConferred this.SetPresenceConferred
+        member this.GetPermafrozenNavShapes world : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape) array = this.Get (nameof this.PermafrozenNavShapes) world
+        member this.SetPermafrozenNavShapes (value : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape) array) world = this.Set (nameof this.PermafrozenNavShapes) value world
+        member this.PermafrozenNavShapes = lens (nameof this.PermafrozenNavShapes) this this.GetPermafrozenNavShapes this.SetPermafrozenNavShapes
+        member this.GetPermafrozenBodyShapes world : (Affine * BodyShape) array = this.Get (nameof this.PermafrozenBodyShapes) world
+        member this.SetPermafrozenBodyShapes (value : (Affine * BodyShape) array) world = this.Set (nameof this.PermafrozenBodyShapes) value world
+        member this.PermafrozenBodyShapes = lens (nameof this.PermafrozenBodyShapes) this this.GetPermafrozenBodyShapes this.SetPermafrozenBodyShapes
 
-        member internal this.RegisterFrozenShapesNav getFrozenShapes world =
+        member internal this.RegisterFrozenShapesNav getFrozenNavShapes world =
             let mutable index = 0
-            let frozenShapes = getFrozenShapes this world
-            for (bounds, matrix, staticModel, surfaceIndex, navShape, _, _) in frozenShapes do
+            let frozenNavShapes = getFrozenNavShapes this world
+            for (bounds, matrix, staticModel, surfaceIndex, navShape) in frozenNavShapes do
                 let navId = { NavIndex = index; NavEntity = this }
                 World.setNav3dBodyOpt (Some (bounds, matrix, StaticModelSurfaceNavBody (staticModel, surfaceIndex), navShape)) navId world
                 index <- inc index
 
-        member internal this.RegisterFrozenShapesPhysics getFrozenShapes world =
+        member internal this.RegisterFrozenShapesPhysics getFrozenBodyShapes world =
             let mutable index = 0
-            let frozenShapes = getFrozenShapes this world
-            for (_, _, _, _, _, affine : Affine, bodyShape) in frozenShapes do
+            let frozenBodyShapes = getFrozenBodyShapes this world
+            for (affine : Affine, bodyShape) in frozenBodyShapes do
                 let bodyId = { BodySource = this; BodyIndex = index }
                 let bodyProperties =
                     { Enabled = true
@@ -424,29 +442,29 @@ module Permafreezer3dDispatcherExtensions =
                 SdlEvents.poll () // avoid eco-hanging
                 index <- inc index
 
-        member internal this.RegisterFrozenShapes getFrozenShapes world =
-            this.RegisterFrozenShapesNav getFrozenShapes world
-            this.RegisterFrozenShapesPhysics getFrozenShapes world
+        member internal this.RegisterFrozenShapes getFrozenNavShapes getFrozenBodyShapes world =
+            this.RegisterFrozenShapesNav getFrozenNavShapes world
+            this.RegisterFrozenShapesPhysics getFrozenBodyShapes world
 
-        member internal this.UnregisterFrozenShapesNav getFrozenShapes world =
+        member internal this.UnregisterFrozenShapesNav getFrozenNavShapes world =
             let mutable index = 0
-            let frozenShapes = getFrozenShapes this world
-            for _ in frozenShapes do
+            let frozenNavShapes = getFrozenNavShapes this world
+            for _ in frozenNavShapes do
                 let navId = { NavIndex = index; NavEntity = this }
                 World.setNav3dBodyOpt None navId world
                 index <- inc index
 
-        member internal this.UnregisterFrozenShapesPhysics getFrozenShapes world =
+        member internal this.UnregisterFrozenShapesPhysics getFrozenBodyShapes world =
             let mutable index = 0
-            let frozenShapes = getFrozenShapes this world
-            for _ in frozenShapes do
+            let frozenBodyShapes = getFrozenBodyShapes this world
+            for _ in frozenBodyShapes do
                 let bodyId = { BodySource = this; BodyIndex = index }
                 World.destroyBody3d bodyId world
                 index <- inc index
 
-        member internal this.UnregisterFrozenShapes getFrozenShapes world =
-            this.UnregisterFrozenShapesNav getFrozenShapes world
-            this.UnregisterFrozenShapesPhysics getFrozenShapes world
+        member internal this.UnregisterFrozenShapes getFrozenNavShapes getFrozenBodyShapes world =
+            this.UnregisterFrozenShapesNav getFrozenNavShapes world
+            this.UnregisterFrozenShapesPhysics getFrozenBodyShapes world
 
         member internal this.RenderFrozenPreBatches (bounds, presenceConferred, getFrozenPreBatches, renderPass, entity, world) =
 
@@ -454,27 +472,28 @@ module Permafreezer3dDispatcherExtensions =
             let intersects =
                 let interiorOpt = ValueSome (World.getGameEye3dFrustumInterior Game world)
                 let exterior = World.getGameEye3dFrustumExterior Game world
-                let imposter = World.getGameEye3dFrustumImposter Game world
-                fun probe light presence (bounds : Box3) ->
+                fun presence (bounds : Box3) ->
                     match renderPass with
-                    | LightMapPass (_, lightMapBounds) -> not probe && not light && lightMapBounds.Intersects bounds
-                    | ShadowPass (_, _, _, _, _, frustum) -> not probe && not light && frustum.Intersects bounds
+                    | LightMapPass (_, lightMapBounds) -> lightMapBounds.Intersects bounds
+                    | ShadowPass (_, _, _, _, _, frustum) -> frustum.Intersects bounds
+                    | ObstructionPass (_, _, _, frustum) -> frustum.Intersects bounds
                     | ReflectionPass (_, _) -> false
-                    | NormalPass -> Presence.intersects3d interiorOpt exterior imposter probe presence bounds
+                    | NormalPass -> Presence.intersects3d interiorOpt exterior presence bounds
 
             // render unculled surfaces
-            if intersects false false presenceConferred bounds then
+            if intersects presenceConferred bounds then
                 let preBatches = getFrozenPreBatches entity world
                 let message = RenderStaticModelSurfacePreBatches { StaticModelSurfacePreBatches = preBatches; RenderPass = renderPass }
                 World.enqueueRenderMessage3d message world
 
 /// Gives an entity the base behavior of a permafrozen hierarchy of potentially-rigid model surfaces.
 type Permafreezer3dDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static member Properties =
         [define Entity.PermafrozenPreBatches [||]
-         define Entity.PermafrozenShapes [||]
+         define Entity.PermafrozenNavShapes [||]
+         define Entity.PermafrozenBodyShapes [||]
          define Entity.PresenceConferred Exterior]
 
     override this.Render (renderPass, entity, world) =
@@ -484,12 +503,12 @@ type Permafreezer3dDispatcher () =
         entity.RenderFrozenPreBatches (bounds, presenceConferred, getFrozenPreBatches, renderPass, entity, world)
 
     override this.RegisterPhysics (entity, world) =
-        let getFrozenShapes = fun (entity : Entity) -> entity.GetPermafrozenShapes
-        entity.RegisterFrozenShapesPhysics getFrozenShapes world
+        let getFrozenBodyShapes = fun (entity : Entity) -> entity.GetPermafrozenBodyShapes
+        entity.RegisterFrozenShapesPhysics getFrozenBodyShapes world
 
     override this.UnregisterPhysics (entity, world) =
-        let getFrozenShapes = fun (entity : Entity) -> entity.GetPermafrozenShapes
-        entity.UnregisterFrozenShapesPhysics getFrozenShapes world
+        let getFrozenBodyShapes = fun (entity : Entity) -> entity.GetPermafrozenBodyShapes
+        entity.UnregisterFrozenShapesPhysics getFrozenBodyShapes world
 
     override this.RayCast (ray, entity, world) =
         if entity.GetPickable world then
@@ -504,9 +523,12 @@ module Freezer3dFacetExtensions =
         member this.GetFrozenPreBatches world : StaticModelSurfacePreBatch array = this.Get (nameof this.FrozenPreBatches) world
         member this.SetFrozenPreBatches (value : StaticModelSurfacePreBatch array) world = this.Set (nameof this.FrozenPreBatches) value world
         member this.FrozenPreBatches = lens (nameof this.FrozenPreBatches) this this.GetFrozenPreBatches this.SetFrozenPreBatches
-        member this.GetFrozenShapes world : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape * Affine * BodyShape) array = this.Get (nameof this.FrozenShapes) world
-        member this.SetFrozenShapes (value : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape * Affine * BodyShape) array) world = this.Set (nameof this.FrozenShapes) value world
-        member this.FrozenShapes = lens (nameof this.FrozenShapes) this this.GetFrozenShapes this.SetFrozenShapes
+        member this.GetFrozenNavShapes world : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape) array = this.Get (nameof this.FrozenNavShapes) world
+        member this.SetFrozenNavShapes (value : (Box3 * Matrix4x4 * StaticModel AssetTag * int * NavShape) array) world = this.Set (nameof this.FrozenNavShapes) value world
+        member this.FrozenNavShapes = lens (nameof this.FrozenNavShapes) this this.GetFrozenNavShapes this.SetFrozenNavShapes
+        member this.GetFrozenBodyShapes world : (Affine * BodyShape) array = this.Get (nameof this.FrozenBodyShapes) world
+        member this.SetFrozenBodyShapes (value : (Affine * BodyShape) array) world = this.Set (nameof this.FrozenBodyShapes) value world
+        member this.FrozenBodyShapes = lens (nameof this.FrozenBodyShapes) this this.GetFrozenBodyShapes this.SetFrozenBodyShapes
         member this.GetFrozen world : bool = this.Get (nameof this.Frozen) world
         member this.SetFrozen (value : bool) world = this.Set (nameof this.Frozen) value world
         member this.Frozen = lens (nameof this.Frozen) this this.GetFrozen this.SetFrozen
@@ -518,18 +540,21 @@ module Freezer3dFacetExtensions =
         member this.IgnoreGlobalFreezerCommands = lens (nameof this.IgnoreGlobalFreezerCommands) this this.GetIgnoreGlobalFreezerCommands this.SetIgnoreGlobalFreezerCommands
 
         member internal this.UpdateFrozenHierarchy world =
-            let getFrozenShapes = fun (entity : Entity) -> entity.GetFrozenShapes
+            let getFrozenNavShapes = fun (entity : Entity) -> entity.GetFrozenNavShapes
+            let getFrozenBodyShapes = fun (entity : Entity) -> entity.GetFrozenBodyShapes
             if this.GetFrozen world then
                 let surfaceMaterialsPopulated = this.GetSurfaceMaterialsPopulated world
-                let (frozenPreBatches, frozenShapes, world) = World.freezeEntityHierarchy surfaceMaterialsPopulated this world
+                let (frozenPreBatches, frozenNavShapes, frozenBodyShapes, world) = World.freezeEntityHierarchy surfaceMaterialsPopulated this world
                 this.SetFrozenPreBatches frozenPreBatches world
                 this.SetStatic true world
-                if this.GetSelected world then this.UnregisterFrozenShapes getFrozenShapes world
-                this.SetFrozenShapes frozenShapes world
-                if this.GetSelected world then this.RegisterFrozenShapes getFrozenShapes world
+                if this.GetSelected world then this.UnregisterFrozenShapes getFrozenNavShapes getFrozenBodyShapes world
+                this.SetFrozenNavShapes frozenNavShapes world
+                this.SetFrozenBodyShapes frozenBodyShapes world
+                if this.GetSelected world then this.RegisterFrozenShapes getFrozenNavShapes getFrozenBodyShapes world
             else
-                if this.GetSelected world then this.UnregisterFrozenShapes getFrozenShapes world
-                this.SetFrozenShapes [||] world
+                if this.GetSelected world then this.UnregisterFrozenShapes getFrozenNavShapes getFrozenBodyShapes world
+                this.SetFrozenNavShapes [||] world
+                this.SetFrozenBodyShapes [||] world
                 this.SetStatic false world
                 this.SetFrozenPreBatches [||] world
                 World.thawEntityHierarchy (this.GetPresenceConferred world) this world
@@ -545,9 +570,30 @@ module Freezer3dFacetExtensions =
                 if descendent.GetExists world && descendent.GetSurfaceFreezable world then
                     World.destroyEntityImmediate descendent world
 
+        /// Permafreeze a freezer entity, then convert it to a permafreezer that keeps its frozen batches and shapes.
+        member this.ConvertToPermafreezer world =
+            this.Permafreeze world
+            let size = this.GetSize world
+            let offset = this.GetOffset world
+            let frozenPreBatches = this.GetFrozenPreBatches world
+            let frozenNavShapes = this.GetFrozenNavShapes world
+            let frozenBodyShapes = this.GetFrozenBodyShapes world
+            World.changeEntityDispatcher (nameof Permafreezer3dDispatcher) this world
+            World.defer
+                (fun world ->
+                    // TODO: P1: figure out why we have to defer most of this stuff.
+                    this.SetSize size world
+                    this.SetOffset offset world
+                    this.SetPermafrozenPreBatches frozenPreBatches world
+                    this.SetPermafrozenNavShapes frozenNavShapes world
+                    this.SetPermafrozenBodyShapes frozenBodyShapes world
+                    this.RegisterFrozenShapesPhysics _.GetPermafrozenBodyShapes world
+                    this.FacetNames.Map (Set.remove "Freezer3dFacet") world) // NOTE: named as Freezer3dFacet is defined below.
+                this world
+
 /// Gives an entity the ability to freeze hierarchies of 3D entities.
 type Freezer3dFacet () =
-    inherit Facet (false, false, false)
+    inherit Facet (false)
 
     static let handleUpdateFrozenHierarchy (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
@@ -557,7 +603,8 @@ type Freezer3dFacet () =
     static member Properties =
         [define Entity.StaticModel Assets.Default.StaticModel
          nonPersistent Entity.FrozenPreBatches [||]
-         nonPersistent Entity.FrozenShapes [||]
+         nonPersistent Entity.FrozenNavShapes [||]
+         nonPersistent Entity.FrozenBodyShapes [||]
          define Entity.Frozen false
          define Entity.PresenceConferred Exterior
          define Entity.SurfaceMaterialsPopulated false
@@ -575,12 +622,12 @@ type Freezer3dFacet () =
         entity.RenderFrozenPreBatches (bounds, presenceConferred, getFrozenPreBatches, renderPass, entity, world)
 
     override this.RegisterPhysics (entity, world) =
-        let getFrozenShapes = fun (entity : Entity) -> entity.GetFrozenShapes
-        entity.RegisterFrozenShapesPhysics getFrozenShapes world
+        let getFrozenBodyShapes = fun (entity : Entity) -> entity.GetFrozenBodyShapes
+        entity.RegisterFrozenShapesPhysics getFrozenBodyShapes world
 
     override this.UnregisterPhysics (entity, world) =
-        let getFrozenShapes = fun (entity : Entity) -> entity.GetFrozenShapes
-        entity.UnregisterFrozenShapesPhysics getFrozenShapes world
+        let getFrozenBodyShapes = fun (entity : Entity) -> entity.GetFrozenBodyShapes
+        entity.UnregisterFrozenShapesPhysics getFrozenBodyShapes world
 
     override this.RayCast (ray, entity, world) =
         if entity.GetPickable world then
@@ -593,22 +640,7 @@ type Freezer3dFacet () =
         | AppendProperties append ->
             if ImGui.Button "Permafreeze" then
                 append.EditContext.Snapshot Permafreeze world
-                entity.Permafreeze world
-                let size = entity.GetSize world
-                let offset = entity.GetOffset world
-                let frozenPreBatches = entity.GetFrozenPreBatches world
-                let frozenShapes = entity.GetFrozenShapes world
-                World.changeEntityDispatcher (nameof Permafreezer3dDispatcher) entity world
-                World.defer
-                    (fun world ->
-                        // TODO: P1: figure out why we have to defer most of this stuff.
-                        entity.SetSize size world
-                        entity.SetOffset offset world
-                        entity.SetPermafrozenPreBatches frozenPreBatches world
-                        entity.SetPermafrozenShapes frozenShapes world
-                        entity.RegisterFrozenShapesPhysics _.GetPermafrozenShapes world
-                        entity.FacetNames.Map (Set.remove typeof<Freezer3dFacet>.Name) world)
-                    entity world
+                entity.ConvertToPermafreezer world
         | _ -> ()
 
 [<AutoOpen>]
@@ -621,7 +653,7 @@ module StaticModelHierarchyDispatcherExtensions =
 
 /// Gives an entity the base behavior of hierarchy of indexed static models.
 type StaticModelHierarchyDispatcher () =
-    inherit Entity3dDispatcher (false, false, false)
+    inherit Entity3dDispatcher (false)
 
     static let updateLoadedHierarchy (entity : Entity) world =
         for child in entity.GetChildren world do
@@ -670,7 +702,7 @@ module RigidModelHierarchyDispatcherExtensions =
 
 /// Gives an entity the base behavior of a hierarchy of indexed, physics-driven rigid models.
 type RigidModelHierarchyDispatcher () =
-    inherit Entity3dDispatcher (true, false, false)
+    inherit Entity3dDispatcher (true)
 
     static let updateLoadedHierarchy (entity : Entity) world =
         for child in entity.GetChildren world do

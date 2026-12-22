@@ -14,32 +14,35 @@ open Prime
 module TransformMasks =
 
     // OPTIMIZATION: Transform flag bit-masks for performance.
-    let [<Literal>] ActiveMask =                    0b0000000000000000000000001u // for use as a component in an ECS or other data-oriented context
-    let [<Literal>] DirtyMask =                     0b0000000000000000000000010u // for use as a component in an ECS or other data-oriented context
-    let [<Literal>] InvalidatedMask =               0b0000000000000000000000100u
-    let [<Literal>] AbsoluteMask =                  0b0000000000000000000001000u
-    let [<Literal>] EnabledMask =                   0b0000000000000000000010000u
-    let [<Literal>] VisibleMask =                   0b0000000000000000000100000u
-    let [<Literal>] TimeScaledMask =                0b0000000000000000001000000u
-    let [<Literal>] CastShadowMask =                0b0000000000000000010000000u
-    let [<Literal>] PickableMask =                  0b0000000000000000100000000u
-    let [<Literal>] AlwaysUpdateMask =              0b0000000000000001000000000u
-    let [<Literal>] AlwaysRenderMask =              0b0000000000000010000000000u
-    let [<Literal>] PublishChangeEventsMask =       0b0000000000000100000000000u
-    let [<Literal>] PublishUpdatesMask =            0b0000000000001000000000000u
-    let [<Literal>] PersistentMask =                0b0000000000010000000000000u
-    let [<Literal>] OverflowAbsoluteMask =          0b0000000000100000000000000u
-    let [<Literal>] MountedMask =                   0b0000000001000000000000000u
-    let [<Literal>] EnabledLocalMask =              0b0000000010000000000000000u
-    let [<Literal>] VisibleLocalMask =              0b0000000100000000000000000u
-    let [<Literal>] PerimeterCenteredMask =         0b0000001000000000000000000u // NOTE: PerimeterCentered removed from the main engine.
-    let [<Literal>] StaticMask =                    0b0000010000000000000000000u
-    let [<Literal>] AnglesDirtyMask =               0b0000100000000000000000000u
-    let [<Literal>] RotationMatrixDirtyMask =       0b0001000000000000000000000u
-    let [<Literal>] Bounds3dDirtyMask =             0b0010000000000000000000000u
-    let [<Literal>] ManualProtectionMask =          0b0100000000000000000000000u
-    let [<Literal>] DeclarativeProtectionMask =     0b1000000000000000000000000u
-    let [<Literal>] FlagsDefault =                  0b0000001110010000111110001u
+    let [<Literal>] ActiveMask =                    0b0000000000000000000000000001u // for use as a component in an ECS or other data-oriented context
+    let [<Literal>] DirtyMask =                     0b0000000000000000000000000010u // for use as a component in an ECS or other data-oriented context
+    let [<Literal>] InvalidatedMask =               0b0000000000000000000000000100u
+    let [<Literal>] AbsoluteMask =                  0b0000000000000000000000001000u
+    let [<Literal>] EnabledMask =                   0b0000000000000000000000010000u
+    let [<Literal>] VisibleMask =                   0b0000000000000000000000100000u
+    let [<Literal>] TimeScaledMask =                0b0000000000000000000001000000u
+    let [<Literal>] CastShadowMask =                0b0000000000000000000010000000u
+    let [<Literal>] ShadowObstructsMask =           0b0000000000000000000100000000u
+    let [<Literal>] PickableMask =                  0b0000000000000000001000000000u
+    let [<Literal>] AlwaysUpdateMask =              0b0000000000000000010000000000u
+    let [<Literal>] AlwaysRenderMask =              0b0000000000000000100000000000u
+    let [<Literal>] PublishChangeEventsMask =       0b0000000000000001000000000000u
+    let [<Literal>] PublishPreUpdatesMask =         0b0000000000000010000000000000u
+    let [<Literal>] PublishUpdatesMask =            0b0000000000000100000000000000u
+    let [<Literal>] PublishPostUpdatesMask =        0b0000000000001000000000000000u
+    let [<Literal>] PersistentMask =                0b0000000000010000000000000000u
+    let [<Literal>] OverflowAbsoluteMask =          0b0000000000100000000000000000u
+    let [<Literal>] MountedMask =                   0b0000000001000000000000000000u
+    let [<Literal>] EnabledLocalMask =              0b0000000010000000000000000000u
+    let [<Literal>] VisibleLocalMask =              0b0000000100000000000000000000u
+    let [<Literal>] PerimeterCenteredMask =         0b0000001000000000000000000000u // NOTE: PerimeterCentered removed from the main engine.
+    let [<Literal>] StaticMask =                    0b0000010000000000000000000000u
+    let [<Literal>] AnglesDirtyMask =               0b0000100000000000000000000000u
+    let [<Literal>] RotationMatrixDirtyMask =       0b0001000000000000000000000000u
+    let [<Literal>] Bounds3dDirtyMask =             0b0010000000000000000000000000u
+    let [<Literal>] ManualProtectionMask =          0b0100000000000000000000000000u
+    let [<Literal>] DeclarativeProtectionMask =     0b1000000000000000000000000000u
+    let [<Literal>] FlagsDefault =                  0b0000001110010000001111110001u
 
 // opening masks for succinctness
 open TransformMasks
@@ -61,7 +64,6 @@ type [<NoEquality; NoComparison>] Transform =
         val mutable private Overflow_ : single
         val mutable private Bounds3d_ : Box3
         val mutable private Presence_ : Presence
-        val mutable private PresenceOverride_ : Presence voption
         end
 
     member this.Active                  with get () = this.Flags_ &&& ActiveMask <> 0u                  and set value = this.Flags_ <- if value then this.Flags_ ||| ActiveMask else this.Flags_ &&& ~~~ActiveMask
@@ -73,10 +75,13 @@ type [<NoEquality; NoComparison>] Transform =
     member this.Visible                 with get () = this.Flags_ &&& VisibleMask <> 0u                 and set value = this.Flags_ <- if value then this.Flags_ ||| VisibleMask else this.Flags_ &&& ~~~VisibleMask
     member this.TimeScaled              with get () = this.Flags_ &&& TimeScaledMask <> 0u              and set value = this.Flags_ <- if value then this.Flags_ ||| TimeScaledMask else this.Flags_ &&& ~~~TimeScaledMask
     member this.CastShadow              with get () = this.Flags_ &&& CastShadowMask <> 0u              and set value = this.Flags_ <- if value then this.Flags_ ||| CastShadowMask else this.Flags_ &&& ~~~CastShadowMask
+    member this.ShadowObstructs         with get () = this.Flags_ &&& ShadowObstructsMask <> 0u         and set value = this.Flags_ <- if value then this.Flags_ ||| ShadowObstructsMask else this.Flags_ &&& ~~~ShadowObstructsMask
     member this.Pickable                with get () = this.Flags_ &&& PickableMask <> 0u                and set value = this.Flags_ <- if value then this.Flags_ ||| PickableMask else this.Flags_ &&& ~~~PickableMask
     member this.AlwaysUpdate            with get () = this.Flags_ &&& AlwaysUpdateMask <> 0u            and set value = this.Flags_ <- if value then this.Flags_ ||| AlwaysUpdateMask else this.Flags_ &&& ~~~AlwaysUpdateMask
     member this.AlwaysRender            with get () = this.Flags_ &&& AlwaysRenderMask <> 0u            and set value = this.Flags_ <- if value then this.Flags_ ||| AlwaysRenderMask else this.Flags_ &&& ~~~AlwaysRenderMask
+    member this.PublishPreUpdates       with get () = this.Flags_ &&& PublishPreUpdatesMask <> 0u       and set value = this.Flags_ <- if value then this.Flags_ ||| PublishPreUpdatesMask else this.Flags_ &&& ~~~PublishPreUpdatesMask
     member this.PublishUpdates          with get () = this.Flags_ &&& PublishUpdatesMask <> 0u          and set value = this.Flags_ <- if value then this.Flags_ ||| PublishUpdatesMask else this.Flags_ &&& ~~~PublishUpdatesMask
+    member this.PublishPostUpdates      with get () = this.Flags_ &&& PublishPostUpdatesMask <> 0u      and set value = this.Flags_ <- if value then this.Flags_ ||| PublishPostUpdatesMask else this.Flags_ &&& ~~~PublishPostUpdatesMask
     member this.Persistent              with get () = this.Flags_ &&& PersistentMask <> 0u              and set value = this.Flags_ <- if value then this.Flags_ ||| PersistentMask else this.Flags_ &&& ~~~PersistentMask
     member this.Mounted                 with get () = this.Flags_ &&& MountedMask <> 0u                 and set value = this.Flags_ <- if value then this.Flags_ ||| MountedMask else this.Flags_ &&& ~~~MountedMask
     member this.EnabledLocal            with get () = this.Flags_ &&& EnabledLocalMask <> 0u            and set value = this.Flags_ <- if value then this.Flags_ ||| EnabledLocalMask else this.Flags_ &&& ~~~EnabledLocalMask
@@ -87,7 +92,6 @@ type [<NoEquality; NoComparison>] Transform =
     member this.Bounds3dDirty           with get () = this.Flags_ &&& Bounds3dDirtyMask <> 0u           and set value = this.Flags_ <- if value then this.Flags_ ||| Bounds3dDirtyMask else this.Flags_ &&& ~~~Bounds3dDirtyMask
     member this.Elevation               with get () = this.Elevation_                                   and set value = this.Elevation_ <- value
     member this.Presence                with get () = this.Presence_                                    and set value = this.Presence_ <- value
-    member this.PresenceOverride        with get () = this.PresenceOverride_                            and set value = this.PresenceOverride_ <- value
     
     member this.OverflowAbsolute
         with get () = this.Flags_ &&& OverflowAbsoluteMask <> 0u
@@ -165,7 +169,7 @@ type [<NoEquality; NoComparison>] Transform =
         and set (value : Vector3) =
             this.Angles_ <- value
             this.AnglesDirty <- false
-            this.Rotation_ <- value.RollPitchYaw
+            this.Rotation_ <- value.YawPitchRoll
             this.RotationMatrixDirty <- true
             this.Bounds3dDirty <- true
 
@@ -351,10 +355,10 @@ type [<NoEquality; NoComparison>] Transform =
 
     static member private cleanAngles (this : Transform byref) =
         if this.AnglesDirty then
-            let rollPitchYaw = this.Rotation_.RollPitchYaw
-            this.Angles_.X <- rollPitchYaw.X
-            this.Angles_.Y <- rollPitchYaw.Y
-            this.Angles_.Z <- rollPitchYaw.Z
+            let yawPitchRoll = this.Rotation_.YawPitchRoll
+            this.Angles_.X <- yawPitchRoll.X
+            this.Angles_.Y <- yawPitchRoll.Y
+            this.Angles_.Z <- yawPitchRoll.Z
             this.AnglesDirty <- false
 
     static member cleanRotationMatrixInternal (this : Transform byref) =
@@ -378,13 +382,7 @@ type [<NoEquality; NoComparison>] Transform =
         left.Size_.Equals right.Size_ &&
         left.Elevation_ = right.Elevation_ &&
         left.Overflow_ = right.Overflow_ &&
-        Presence.equals left.Presence_ right.Presence_ &&
-        match left.PresenceOverride_ with
-        | ValueSome leftPresence ->
-            match right.PresenceOverride_ with
-            | ValueSome rightPresence -> Presence.equals leftPresence rightPresence
-            | ValueNone -> false
-        | ValueNone -> match right.PresenceOverride_ with ValueSome _ -> false | ValueNone -> true
+        Presence.equals left.Presence_ right.Presence_
 
     /// Test transforms for equality.
     static member inline equals (left : Transform) (right : Transform) =
@@ -404,7 +402,6 @@ type [<NoEquality; NoComparison>] Transform =
         target.Overflow_ <- source.Overflow_
         if source.Flags_ &&& Bounds3dDirtyMask = 0u then target.Bounds3d_ <- source.Bounds3d_; target.Bounds3dDirty <- false
         target.Presence_ <- source.Presence_
-        target.PresenceOverride_ <- source.PresenceOverride_
 
     /// Assign the value of the left transform to the right.
     static member inline assign (source : Transform byref, target : Transform byref) =
@@ -429,7 +426,6 @@ type [<NoEquality; NoComparison>] Transform =
         transform.Overflow_ <- 1.0f
         transform.Bounds3d_ <- Box3 (Vector3 -0.5f, Vector3.One)
         transform.Presence_ <- Exterior
-        transform.PresenceOverride_ <- ValueNone
         transform.PerimeterCentered <- perimeterCentered
         transform
 

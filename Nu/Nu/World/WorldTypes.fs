@@ -275,6 +275,7 @@ and NavId =
 and Nav3dBody =
     | StaticModelNavBody of StaticModel AssetTag
     | StaticModelSurfaceNavBody of StaticModel AssetTag * int
+    | StaticModelInstancesNavBody of StaticModel AssetTag * int Set * Matrix4x4 array // surface indices, instances
     | HeightMapNavBody of HeightMap
 
 /// Represents 3d navigation capabilies for a screen.
@@ -285,7 +286,7 @@ and [<ReferenceEquality; NoComparison>] Nav3d =
       Nav3dBodiesOldOpt : Map<NavId, Box3 * Matrix4x4 * Nav3dBody * NavShape> option
       Nav3dConfig : Nav3dConfig
       Nav3dConfigOldOpt : Nav3dConfig option
-      Nav3dMeshOpt : (string option * NavBuilderResultData * DtNavMesh * DtNavMeshQuery) option }
+      Nav3dMeshOpt : (string option * NavDataCached * DtNavMesh * DtNavMeshQuery) option }
 
     // Make an empty 3d navigation service.
     static member makeEmpty () =
@@ -396,6 +397,7 @@ and SnapshotType =
     | CloseGroup
     | ChangeProperty of int64 option * string
     | Evaluate of string
+    | McpCall of string
     | RestorePoint
     | NormalizeAttenuation
     | RencenterInProbeBounds
@@ -443,6 +445,7 @@ and SnapshotType =
         | CloseGroup -> (scstringMemo this).Spaced
         | ChangeProperty (_, propertyName) -> "Change Property " + propertyName
         | Evaluate _ -> "Evaluate F# Expression"
+        | McpCall toolName -> "MCP Call " + toolName
         | RestorePoint -> (scstringMemo this).Spaced
         | NormalizeAttenuation -> (scstringMemo this).Spaced
         | RencenterInProbeBounds -> (scstringMemo this).Spaced
@@ -642,7 +645,7 @@ and GroupDispatcher () =
     default this.TryUntruncateModel (_, _, _) = None
 
 /// The default dispatcher for entities.
-and EntityDispatcher (is2d, perimeterCentered, physical, lightProbe, light) =
+and EntityDispatcher (is2d, perimeterCentered, physical) =
     inherit SimulantDispatcher ()
 
     static member Properties =
@@ -672,6 +675,7 @@ and EntityDispatcher (is2d, perimeterCentered, physical, lightProbe, light) =
          Define? VisibleLocal true
          Define? TimeScaled true
          Define? CastShadow true
+         Define? ShadowObstructs true
          Define? Pickable true
          Define? PerimeterCentered true
          Define? Static false
@@ -683,10 +687,6 @@ and EntityDispatcher (is2d, perimeterCentered, physical, lightProbe, light) =
          Define? Persistent true
          Define? OverflowAbsolute false
          Define? PropagatedDescriptorOpt Option<EntityDescriptor>.None]
-
-    /// The presence override, if any.
-    abstract PresenceOverride : Presence voption
-    default this.PresenceOverride = ValueNone
 
     /// Register an entity when adding it to a group.
     abstract Register : entity : Entity * world : World -> unit
@@ -708,9 +708,17 @@ and EntityDispatcher (is2d, perimeterCentered, physical, lightProbe, light) =
     abstract TryProcess : zeroDelta : bool * entity : Entity * world : World -> unit
     default this.TryProcess (_, _, _) = ()
 
+    /// Pre-update an entity.
+    abstract PreUpdate : entity : Entity * world : World -> unit
+    default this.PreUpdate (_, _) = ()
+
     /// Update an entity.
     abstract Update : entity : Entity * world : World -> unit
     default this.Update (_, _) = ()
+
+    /// Post-update an entity.
+    abstract PostUpdate : entity : Entity * world : World -> unit
+    default this.PostUpdate (_, _) = ()
 
     /// Render an entity.
     abstract Render : renderPass : RenderPass * entity : Entity * world : World -> unit
@@ -767,19 +775,9 @@ and EntityDispatcher (is2d, perimeterCentered, physical, lightProbe, light) =
     /// Whether the dispatcher participates directly in a physics system (not counting its facets).
     member this.Physical = physical
 
-    /// Whether the dispatcher participates directly in light mapping (not counting its facets).
-    member this.LightProbe = lightProbe
-
-    /// Whether the dispatcher participates directly in lighting (not counting its facets).
-    member this.Light = light
-
 /// Dynamically augments an entity's behavior in a composable way.
 and [<DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicMethods ||| DynamicallyAccessedMemberTypes.NonPublicMethods)>]
-    Facet (physical, lightProbe, light) =
-
-    /// The presence override, if any.
-    abstract PresenceOverride : Presence voption
-    default this.PresenceOverride = ValueNone
+    Facet (physical) =
 
     /// Register a facet when adding it to an entity.
     abstract Register : entity : Entity * world : World -> unit
@@ -797,9 +795,17 @@ and [<DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicMethods |
     abstract UnregisterPhysics : entity : Entity * world : World -> unit
     default this.UnregisterPhysics (_, _) = ()
 
+    /// Pre-update a facet.
+    abstract PreUpdate : entity : Entity * world : World -> unit
+    default this.PreUpdate (_, _) = ()
+
     /// Update a facet.
     abstract Update : entity : Entity * world : World -> unit
     default this.Update (_, _) = ()
+
+    /// Post-update a facet.
+    abstract PostUpdate : entity : Entity * world : World -> unit
+    default this.PostUpdate (_, _) = ()
 
     /// Render a facet.
     abstract Render : renderPass : RenderPass * entity : Entity * world : World -> unit
@@ -819,12 +825,6 @@ and [<DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicMethods |
 
     /// Whether a facet participates in a physics system.
     member this.Physical = physical
-
-    /// Whether a facet participates in light mapping.
-    member this.LightProbe = lightProbe
-
-    /// Whether a facet participates in lighting.
-    member this.Light = light
 
     interface LateBindings
 
@@ -1025,7 +1025,6 @@ and [<ReferenceEquality; CLIMutable>] GameState =
       Eye3dFieldOfView : single
       Eye3dFrustumInterior : Frustum // OPTIMIZATION: cached value.
       Eye3dFrustumExterior : Frustum // OPTIMIZATION: cached value.
-      Eye3dFrustumImposter : Frustum // OPTIMIZATION: cached value.
       Order : int64
       Id : uint64
       Name : string }
@@ -1064,7 +1063,6 @@ and [<ReferenceEquality; CLIMutable>] GameState =
         let eye3dFieldOfView = Constants.Engine.Eye3dFieldOfViewDefault
         let viewportInterior = Viewport.makeInterior ()
         let viewportExterior = Viewport.makeExterior ()
-        let viewportImposter = Viewport.makeImposter ()
         { Dispatcher = dispatcher
           Xtension = Xtension.makeFunctional ()
           Model = { DesignerType = typeof<unit>; DesignerValue = () }
@@ -1078,7 +1076,6 @@ and [<ReferenceEquality; CLIMutable>] GameState =
           Eye3dFieldOfView = eye3dFieldOfView
           Eye3dFrustumInterior = Viewport.getFrustum eye3dCenter eye3dRotation eye3dFieldOfView viewportInterior
           Eye3dFrustumExterior = Viewport.getFrustum eye3dCenter eye3dRotation eye3dFieldOfView viewportExterior
-          Eye3dFrustumImposter = Viewport.getFrustum eye3dCenter eye3dRotation eye3dFieldOfView viewportImposter
           Order = Core.getTimeStampUnique ()
           Id = Gen.id64
           Name = Constants.Engine.GameName }
@@ -1274,23 +1271,23 @@ and [<ReferenceEquality; CLIMutable>] EntityState =
     member this.VisibleLocal with get () = this.Transform.VisibleLocal and set value = this.Transform.VisibleLocal <- value
     member this.TimeScaled with get () = this.Transform.TimeScaled and set value = this.Transform.TimeScaled <- value
     member this.CastShadow with get () = this.Transform.CastShadow and set value = this.Transform.CastShadow <- value
+    member this.ShadowObstructs with get () = this.Transform.ShadowObstructs and set value = this.Transform.ShadowObstructs <- value
     member this.Pickable with get () = this.Transform.Pickable and internal set value = this.Transform.Pickable <- value
     member this.AlwaysUpdate with get () = this.Transform.AlwaysUpdate and set value = this.Transform.AlwaysUpdate <- value
     member this.AlwaysRender with get () = this.Transform.AlwaysRender and set value = this.Transform.AlwaysRender <- value
+    member this.PublishPreUpdates with get () = this.Transform.PublishPreUpdates and set value = this.Transform.PublishPreUpdates <- value
     member this.PublishUpdates with get () = this.Transform.PublishUpdates and set value = this.Transform.PublishUpdates <- value
+    member this.PublishPostUpdates with get () = this.Transform.PublishPostUpdates and set value = this.Transform.PublishPostUpdates <- value
     member this.Persistent with get () = this.Transform.Persistent and set value = this.Transform.Persistent <- value
     member this.OverflowAbsolute with get () = this.Transform.OverflowAbsolute and set value = this.Transform.OverflowAbsolute <- value
     member this.Mounted with get () = this.Transform.Mounted and set value = this.Transform.Mounted <- value
     member this.Is2d = this.Dispatcher.Is2d
     member this.Is3d = this.Dispatcher.Is3d
     member this.Physical = this.Dispatcher.Physical || Array.exists (fun (facet : Facet) -> facet.Physical) this.Facets
-    member this.LightProbe = this.Dispatcher.LightProbe || Array.exists (fun (facet : Facet) -> facet.LightProbe) this.Facets
-    member this.Light = this.Dispatcher.Light || Array.exists (fun (facet : Facet) -> facet.Light) this.Facets
     member this.PerimeterCentered with get () = this.Transform.PerimeterCentered and set value = this.Transform.PerimeterCentered <- value
     member this.Static with get () = this.Transform.Static and set value = this.Transform.Static <- value
     member this.Optimized imperative = this.Transform.Optimized imperative
     member internal this.VisibleInView = this.Visible || this.AlwaysRender
-    member internal this.StaticInPlay = this.Static && not this.AlwaysUpdate
 
     member this.Protection
         with get () = this.Transform.Protection
@@ -1299,15 +1296,6 @@ and [<ReferenceEquality; CLIMutable>] EntityState =
     member this.Presence
         with get () = if this.Absolute then Omnipresent else this.Transform.Presence
         and set value = this.Transform.Presence <- value
-
-    member this.PresenceOverride
-        with get () = this.Transform.PresenceOverride
-        and set value = this.Transform.PresenceOverride <- value
-
-    member internal this.PresenceInPlay =
-        match this.PresenceOverride with
-        | ValueSome presence -> if this.Absolute then Omnipresent else presence
-        | ValueNone -> this.Presence
 
     /// Copy an entity state, invalidating the incoming reference.
     /// This is used when we want to retain an old version of an entity state in face of mutation.
@@ -1943,7 +1931,8 @@ and [<ReferenceEquality>] internal WorldExtension =
       TryMakeEditContext : unit -> EditContext option
       Plugin : NuPlugin
       PropagationTargets : UMap<Entity, Entity USet>
-      EditDeferrals : UMap<EditDeferralId, UList<EditDeferral>> }
+      EditDeferrals : UMap<EditDeferralId, UList<EditDeferral>>
+      StaticShadowPasses : StaticShadowPasses }
 
 /// The world state, in a functional programming sense. Hosts the simulation state, the dependencies needed to
 /// implement a game, messages to be consumed by the various engine subsystems, and general configuration data. This
@@ -1967,6 +1956,7 @@ and [<ReferenceEquality>] WorldState =
           Subsystems : Subsystems
           Simulants : UMap<Simulant, Simulant USet option> // OPTIMIZATION: using None instead of empty USet to decrease number of USet instances.
           EntitiesIndexed : UMap<struct (Group * Type), Entity USet>
+          EntitiesUpdatingOrProcessing : UMap<Group, Entity USet>
           WorldExtension : WorldExtension }
 
     override this.ToString () =
@@ -2005,7 +1995,6 @@ and [<NoEquality; NoComparison>] World =
 
     member internal this.Octree =
         this.WorldState.Octree
-
     member internal this.AmbientState =
         this.WorldState.AmbientState
 
@@ -2017,6 +2006,9 @@ and [<NoEquality; NoComparison>] World =
 
     member internal this.EntitiesIndexed =
         this.WorldState.EntitiesIndexed
+
+    member internal this.EntitiesUpdatingOrProcessing =
+        this.WorldState.EntitiesUpdatingOrProcessing
 
     member internal this.WorldExtension =
         this.WorldState.WorldExtension
@@ -2109,10 +2101,6 @@ and [<NoEquality; NoComparison>] World =
     /// Get the game time that has transpired since the world began advancing, scaled by the time scalar as it went.
     member this.ScaledTime =
         AmbientState.getScaledTime this.AmbientState
-
-    /// Get the scaled game time that has transpired since a previous time.
-    member this.LocalTime previousTime =
-        this.ScaledTime - previousTime
 
     /// Get the time scalar - how fast scaled game time passes relative to unscaled game time, 0 holding it still.
     member this.TimeScalar =
@@ -2264,10 +2252,6 @@ and [<NoEquality; NoComparison>] World =
     member this.Eye3dFrustumExterior =
         this.GameState.Eye3dFrustumExterior
 
-    /// Get the exterior frustum of the 3D eye.
-    member this.Eye3dFrustumImposter =
-        this.GameState.Eye3dFrustumImposter
-
     /// Get the view frustum of the 3D eye.
     member this.Eye3dFrustumView =
         let eyeCenter = this.Eye3dCenter
@@ -2279,6 +2263,39 @@ and [<NoEquality; NoComparison>] World =
         // NOTE: too big to print in the debugger, so printing nothing.
         ""
 
+/// The access an MCP tool needs, from least to most trusted.
+and McpAccess =
+    | McpRead // changes nothing
+    | McpWrite // changes the world or the project's files
+    | McpExecute // runs or reloads code
+
+/// The result of an MCP tool call.
+and McpResult =
+    | McpText of string
+    | McpImage of Png : byte array * Text : string
+    | McpError of string
+    | McpContinuation of (World -> McpResult) // called again each frame until it gives another kind of result
+
+/// A tool that the editor serves to agents over MCP. Its arguments are a record whose fields are the tool's
+/// parameters, an option field being an optional parameter and a field's System.ComponentModel.Description its
+/// description, or unit for a tool without parameters.
+and McpTool =
+    { McpToolName : string
+      McpToolDescription : string
+      McpToolAccess : McpAccess
+      McpToolArgumentsType : Type
+      McpToolRun : obj -> World -> McpResult }
+
+    /// Make an MCP tool whose arguments are the record 'a, or unit.
+    static member make<'a> toolName toolDescription toolAccess (toolRun : 'a -> World -> McpResult) =
+        if typeof<'a> <> typeof<unit> && not (Reflection.FSharpType.IsRecord (typeof<'a>, BindingFlags.Public ||| BindingFlags.NonPublic)) then
+            raise (ArgumentException ("The arguments of MCP tool '" + toolName + "' must be a record or unit."))
+        { McpToolName = toolName
+          McpToolDescription = toolDescription
+          McpToolAccess = toolAccess
+          McpToolArgumentsType = typeof<'a>
+          McpToolRun = fun arguments world -> toolRun (arguments :?> 'a) world }
+
 /// Provides a way to make user-defined dispatchers, facets, and various other sorts of game-
 /// specific values and configurations.
 and [<AbstractClass>] NuPlugin () =
@@ -2286,6 +2303,10 @@ and [<AbstractClass>] NuPlugin () =
     /// Whether or not code reloading is permitted by current plugin
     abstract AllowCodeReload : bool
     default this.AllowCodeReload = true
+
+    /// Whether or not the editor's chat is permitted by current plugin
+    abstract AllowChat : bool
+    default this.AllowChat = true
 
     /// Provides a list of modes for setting game state via the editor.
     abstract EditModes : Map<string, World -> unit>
@@ -2319,6 +2340,10 @@ and [<AbstractClass>] NuPlugin () =
     /// Attempt to make a block process function of the given name.
     abstract ProcessFns : Map<string, Vector3i * BlockMap.ProcessFn<Entity, World>>
     default this.ProcessFns = Map.empty
+
+    /// The tools the editor serves to agents over MCP in addition to its own.
+    abstract McpTools : McpTool list
+    default this.McpTools = []
 
     /// Make the 2D physics engine for the engine to use.
     abstract MakePhysicsEngine2d : unit -> PhysicsEngine

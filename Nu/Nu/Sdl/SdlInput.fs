@@ -89,6 +89,7 @@ module internal MouseState =
 
     let mutable private MouseButtonStatePrevious : SDL_MouseButtonFlags = LanguagePrimitives.EnumOfValue 0u
     let mutable private MouseButtonStateCurrent : SDL_MouseButtonFlags = LanguagePrimitives.EnumOfValue 0u
+    let mutable private MouseButtonStateSimulated : SDL_MouseButtonFlags = LanguagePrimitives.EnumOfValue 0u
     let mutable internal MouseScrollStatePrevious = 0.0f
     let mutable internal MouseScrollStateCurrent = 0.0f
 
@@ -126,7 +127,7 @@ module internal MouseState =
         // update button state
         MouseButtonStatePrevious <- MouseButtonStateCurrent
         let sdlMouseButtonState = SDL3.SDL_GetMouseState (NativePtr.nullPtr, NativePtr.nullPtr)
-        MouseButtonStateCurrent <- sdlMouseButtonState
+        MouseButtonStateCurrent <- sdlMouseButtonState ||| MouseButtonStateSimulated // NOTE: SDL omits pushed events.
 
         // update scroll state
         MouseScrollStatePrevious <- MouseScrollStateCurrent
@@ -136,6 +137,23 @@ module internal MouseState =
         let mutable x, y = 0.0f, 0.0f
         SDL3.SDL_GetMouseState (&&x, &&y) |> ignore<SDL_MouseButtonFlags>
         v2 x y
+
+    /// Set the position of the mouse within the given window in SDL terms (IE, not accounting for pixel density).
+    let internal setPositionSdl (window : SDL_Window nativeptr) (position : Vector2) =
+        SDL3.SDL_WarpMouseInWindow (window, position.X, position.Y)
+
+    /// Hold or release the given mouse button in simulation, as pushed to SDL's event queue, from the next update.
+    let internal setButtonSimulated mouseButton down =
+        let sdlMouseButton = toSdlButtonFlags mouseButton
+        MouseButtonStateSimulated <-
+            if down
+            then MouseButtonStateSimulated ||| sdlMouseButton
+            else MouseButtonStateSimulated &&& ~~~sdlMouseButton
+
+    /// Get the mouse buttons held in simulation.
+    let internal getButtonsSimulated () =
+        [MouseLeft; MouseMiddle; MouseRight; MouseX1; MouseX2]
+        |> List.filter (fun mouseButton -> MouseButtonStateSimulated &&& toSdlButtonFlags mouseButton <> LanguagePrimitives.EnumOfValue 0u)
 
     /// Get the scroll of the mouse.
     let internal getScroll () =
@@ -178,22 +196,59 @@ module internal MouseState =
 [<RequireQualifiedAccess>]
 module internal KeyboardState =
     
-    let mutable private keysCount = 0
+    let mutable private KeysCount = 0
     let mutable private KeyboardStatePrevious = Array.empty
     let mutable private KeyboardStateCurrent = Array.empty
+    let private KeysSimulated = Collections.Generic.HashSet<int> ()
 
     /// Update the current keyboard state from SDL.
     let internal update () =
+
         // move keyboard state current to previous
         if KeyboardStatePrevious.Length <> KeyboardStateCurrent.Length
         then KeyboardStatePrevious <- Array.copy KeyboardStateCurrent
         else KeyboardStateCurrent.CopyTo (KeyboardStatePrevious.AsSpan ())
 
         // get current keyboard state
-        let oldKeysCount = keysCount
-        let keyboardStatePtr = SDL3.SDL_GetKeyboardState &&keysCount
-        if oldKeysCount <> keysCount then KeyboardStateCurrent <- Array.zeroCreate keysCount
-        Span(NativePtr.toVoidPtr keyboardStatePtr, keysCount).CopyTo (KeyboardStateCurrent.AsSpan ())
+        let oldKeysCount = KeysCount
+        let keyboardStatePtr = SDL3.SDL_GetKeyboardState &&KeysCount
+        if oldKeysCount <> KeysCount then KeyboardStateCurrent <- Array.zeroCreate KeysCount
+        Span(NativePtr.toVoidPtr keyboardStatePtr, KeysCount).CopyTo(KeyboardStateCurrent.AsSpan ())
+
+        // hold simulated keys since SDL's state omits pushed events
+        for key in KeysSimulated do
+            if key < KeysCount then
+                KeyboardStateCurrent[key] <- true
+
+    /// Hold or release the given keyboard key in simulation, as pushed to SDL's event queue, from the next update.
+    let internal setKeySimulated (key : KeyboardKey) down =
+        if down
+        then KeysSimulated.Add (int key) |> ignore<bool>
+        else KeysSimulated.Remove (int key) |> ignore<bool>
+
+    /// Get the keyboard keys held in simulation.
+    let internal getKeysSimulated () =
+        [for key in KeysSimulated do enum<KeyboardKey> key]
+
+    /// Get the modifier keys held in simulation in SDL's representation.
+    let internal getModSimulated () =
+        let mutable modState = SDL_Keymod.SDL_KMOD_NONE
+        for key in KeysSimulated do
+            match enum<KeyboardKey> key with
+            | KeyboardKey.LCtrl -> modState <- modState ||| SDL_Keymod.SDL_KMOD_LCTRL
+            | KeyboardKey.RCtrl -> modState <- modState ||| SDL_Keymod.SDL_KMOD_RCTRL
+            | KeyboardKey.LShift -> modState <- modState ||| SDL_Keymod.SDL_KMOD_LSHIFT
+            | KeyboardKey.RShift -> modState <- modState ||| SDL_Keymod.SDL_KMOD_RSHIFT
+            | KeyboardKey.LAlt -> modState <- modState ||| SDL_Keymod.SDL_KMOD_LALT
+            | KeyboardKey.RAlt -> modState <- modState ||| SDL_Keymod.SDL_KMOD_RALT
+            | KeyboardKey.LGui -> modState <- modState ||| SDL_Keymod.SDL_KMOD_LGUI
+            | KeyboardKey.RGui -> modState <- modState ||| SDL_Keymod.SDL_KMOD_RGUI
+            | _ -> ()
+        modState
+
+    /// Get the modifier keys held, by the user or in simulation, in SDL's representation.
+    let internal getModState () =
+        SDL3.SDL_GetModState () ||| getModSimulated () // NOTE: SDL omits pushed events.
 
     /// Check that the given keyboard key is down.
     let internal isKeyDown (key : KeyboardKey) =
@@ -249,7 +304,7 @@ module internal KeyboardState =
 
     /// Check that either ctrl key is down.
     let internal isCtrlDown () =
-        SDL3.SDL_GetModState () &&& SDL_Keymod.SDL_KMOD_CTRL <> SDL_Keymod.SDL_KMOD_NONE
+        getModState () &&& SDL_Keymod.SDL_KMOD_CTRL <> SDL_Keymod.SDL_KMOD_NONE
 
     /// Check that both ctrl keys are up.
     let internal isCtrlUp () =
@@ -257,7 +312,7 @@ module internal KeyboardState =
 
     /// Check that either alt key is down.
     let internal isAltDown () =
-        SDL3.SDL_GetModState () &&& SDL_Keymod.SDL_KMOD_ALT <> SDL_Keymod.SDL_KMOD_NONE
+        getModState () &&& SDL_Keymod.SDL_KMOD_ALT <> SDL_Keymod.SDL_KMOD_NONE
 
     /// Check that both alt keys are up.
     let internal isAltUp () =
@@ -265,7 +320,7 @@ module internal KeyboardState =
 
     /// Check that either shift key is down.
     let internal isShiftDown () =
-        SDL3.SDL_GetModState () &&& SDL_Keymod.SDL_KMOD_SHIFT <> SDL_Keymod.SDL_KMOD_NONE
+        getModState () &&& SDL_Keymod.SDL_KMOD_SHIFT <> SDL_Keymod.SDL_KMOD_NONE
 
     /// Check that both shift keys are up.
     let internal isShiftUp () =
