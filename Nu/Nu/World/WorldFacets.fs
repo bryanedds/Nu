@@ -6296,7 +6296,7 @@ type WaterFacet () =
     // the previous period so that they carry on unbroken, waves already on their way keeping the period they left with
     static let handleShorePeriodChange (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber : Entity
-        let periodPrevious = max (evt.Data.Previous :?> GameTime) Constants.Water.ShorePeriodMin
+        let periodPrevious = max (evt.Data.Previous :?> GameTime) (GameTime.ofSeconds Constants.Water.ShorePeriodSecondsMin)
         let waterTime = entity.GetWaterTime world
         let changePhase = computeShorePhase (entity.GetShoreChangePhase world) (entity.GetShoreChangeTime world) periodPrevious waterTime
         entity.SetShoreChangePhase changePhase world
@@ -6332,7 +6332,7 @@ type WaterFacet () =
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof WaterFacet) world
         World.sense (nameof handleShorePeriodChange) entity.ShorePeriod.ChangeEvent entity (nameof WaterFacet) world
         entity.SetShoreChangeTime (entity.GetWaterTime world) world
-        entity.SetShorePeriodSource (max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin) world
+        entity.SetShorePeriodSource (max (entity.GetShorePeriod world) (GameTime.ofSeconds Constants.Water.ShorePeriodSecondsMin)) world
         entity.SetShoreChangePhase 0.0f world
         subscribeTerrain entity world
 
@@ -6358,7 +6358,7 @@ type WaterFacet () =
             let wavePhase = single ((waterTime.Seconds / float Constants.Water.WaveCycle) % 1.0)
             let shoreChangeTime = entity.GetShoreChangeTime world
             let shorePeriodSource = entity.GetShorePeriodSource world
-            let shorePeriod = max (entity.GetShorePeriod world) Constants.Water.ShorePeriodMin
+            let shorePeriod = max (entity.GetShorePeriod world) (GameTime.ofSeconds Constants.Water.ShorePeriodSecondsMin)
             let shorePhase = computeShorePhase (entity.GetShoreChangePhase world) shoreChangeTime shorePeriod waterTime
             let waveDirection = entity.GetWaveDirection world
             World.enqueueRenderMessage3d
