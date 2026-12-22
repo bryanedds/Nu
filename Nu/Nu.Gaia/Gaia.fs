@@ -6654,11 +6654,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if ImGui.IsItemHovered (ImGuiHoveredFlags.DelayNormal ||| ImGuiHoveredFlags.AllowWhenDisabled) && ImGui.BeginTooltip () then
                         ImGui.Text "Start a new conversation."
                         ImGui.EndTooltip ()
-                    ImGui.SameLine ()
-                    ImGui.Checkbox ("Keep Going", &ChatKeepGoing) |> ignore<bool>
-                    if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
-                        ImGui.Text ("Send \"" + Constants.Gaia.ChatKeepGoingMessage + "\" each time Claude stops, until unchecked or stopped. Waits while you're writing a message or after an error.")
-                        ImGui.EndTooltip ()
                     let entries = GaiaChat.getEntries ()
                     let getSpeaker entry =
                         match entry.ChatEntryKind with
@@ -6756,17 +6751,28 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
                     // input
                     let sendRequested = ImGui.IsAnyItemActive () && ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown ()
-                    ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 (ImGui.GetContentRegionAvail().X - 60.0f) inputHeight) |> ignore<bool>
+                    let keepGoingWidth = ImGui.GetFrameHeight () + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize("Keep Going").X
+                    let inputWidth = ImGui.GetContentRegionAvail().X - keepGoingWidth - ImGui.GetStyle().ItemSpacing.X
+                    ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 inputWidth inputHeight) |> ignore<bool>
                     ImGui.SameLine ()
+
+                    // send or stop, with keep going below, together as tall as the input
+                    ImGui.BeginGroup ()
+                    let sendHeight = inputHeight - ImGui.GetFrameHeight () - ImGui.GetStyle().ItemSpacing.Y
                     if busy then
-                        if ImGui.Button ("Stop", v2 -1.0f inputHeight) then
+                        if ImGui.Button ("Stop", v2 -1.0f sendHeight) then
                             ChatKeepGoing <- false
                             GaiaChat.stop ()
-                    elif (ImGui.Button ("Send", v2 -1.0f inputHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
+                    elif (ImGui.Button ("Send", v2 -1.0f sendHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
                         if trySendChat (ChatInputStr.Trim ()) world then ChatInputStr <- ""
                     if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                         ImGui.Text (if busy then "Stop Claude's reply." else "Send the message (Ctrl+Enter).")
                         ImGui.EndTooltip ()
+                    ImGui.Checkbox ("Keep Going", &ChatKeepGoing) |> ignore<bool>
+                    if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                        ImGui.Text ("Send \"" + Constants.Gaia.ChatKeepGoingMessage + "\" each time Claude stops, until unchecked or stopped. Waits while you're writing a message or after an error.")
+                        ImGui.EndTooltip ()
+                    ImGui.EndGroup ()
         ImGui.End ()
 
         // keep going even while the window is hidden behind another tab

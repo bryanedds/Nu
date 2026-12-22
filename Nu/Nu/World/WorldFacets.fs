@@ -3645,7 +3645,7 @@ type StaticBillboardFacet () =
         [|Intersection.ofNullable intersectionOpt|]
 
 [<AutoOpen>]
-module DecalFacetExtensions =
+module StaticDecalFacetExtensions =
     type Entity with
         member this.GetAlbedoEnabled world : bool = this.Get (nameof this.AlbedoEnabled) world
         member this.SetAlbedoEnabled (value : bool) world = this.Set (nameof this.AlbedoEnabled) value world
@@ -3660,8 +3660,8 @@ module DecalFacetExtensions =
         member this.SetDecalSort (value : int) world = this.Set (nameof this.DecalSort) value world
         member this.DecalSort = lens (nameof this.DecalSort) this this.GetDecalSort this.SetDecalSort
 
-/// Augments an entity with a decal, projected along its box's local -z onto the static surfaces within the box.
-type DecalFacet () =
+/// Augments an entity with a static decal, projected along its box's local -z onto the static surfaces within the box.
+type StaticDecalFacet () =
     inherit Facet (false)
 
     static let getBoundsMatrix (entity : Entity) world =
@@ -3670,6 +3670,7 @@ type DecalFacet () =
 
     static member Properties =
         [define Entity.Size Constants.Engine.DecalSizeDefault
+         define Entity.InsetOpt None
          define Entity.Material
             { Material.empty with
                 AlbedoImageOpt = ValueSome Assets.Default.DecalAlbedo
@@ -3687,6 +3688,76 @@ type DecalFacet () =
                 (RenderDecal
                     { ModelMatrix = getBoundsMatrix entity world
                       Presence = entity.GetPresence world
+                      InsetOpt = entity.GetInsetOpt world
+                      Material = entity.GetMaterial world
+                      MaterialProperties = entity.GetMaterialProperties world
+                      AlbedoEnabled = entity.GetAlbedoEnabled world
+                      MaterialEnabled = entity.GetMaterialEnabled world
+                      NormalEnabled = entity.GetNormalEnabled world
+                      DecalSort = entity.GetDecalSort world
+                      RenderPass = renderPass })
+                world
+
+    override this.RayCast (ray, entity, world) =
+        let boundsMatrix = getBoundsMatrix entity world
+        let rayBounds = ray.Transform (Matrix4x4.Invert boundsMatrix |> snd)
+        let intersectionOpt = rayBounds.Intersects (box3 (v3Dup -0.5f) v3One)
+        if intersectionOpt.HasValue then
+            let pointBounds = rayBounds.Origin + rayBounds.Direction * intersectionOpt.Value
+            let point = pointBounds.Transform boundsMatrix
+            [|Hit (point - ray.Origin).Magnitude|]
+        else [|Miss|]
+
+    override this.GetAttributesInferred (_, _) =
+        AttributesInferred.important Constants.Engine.DecalSizeDefault v3Zero
+
+    override this.Edit (op, entity, world) =
+        match op with
+        | ViewportOverlay _ ->
+            let boundsMatrix = getBoundsMatrix entity world
+            for segment in (box3 (v3Dup -0.5f) v3One).Segments do
+                let segment = segment3 (segment.A.Transform boundsMatrix) (segment.B.Transform boundsMatrix)
+                World.imGuiSegment3d segment 1.0f Color.Yellow world
+        | _ -> ()
+
+/// Augments an entity with an animated decal, projected along its box's local -z onto the static surfaces within the
+/// box.
+type AnimatedDecalFacet () =
+    inherit Facet (false)
+
+    static let getBoundsMatrix (entity : Entity) world =
+        let mutable transform = entity.GetTransform world
+        Matrix4x4.CreateScale transform.Size * Matrix4x4.CreateTranslation transform.Offset * transform.AffineMatrix
+
+    static member Properties =
+        [define Entity.Size Constants.Engine.DecalSizeDefault
+         define Entity.CelSize (Vector2 (32.0f, 32.0f))
+         define Entity.CelCount 16
+         define Entity.CelRun 4
+         define Entity.AnimationTime GameTime.zero
+         define Entity.AnimationDelay (GameTime.ofSeconds (1.0 / 15.0))
+         define Entity.AnimationStride 1
+         define Entity.Material
+            { Material.empty with
+                AlbedoImageOpt = ValueSome Assets.Default.DecalAlbedo
+                RoughnessImageOpt = ValueSome Assets.Default.DecalRoughness
+                NormalImageOpt = ValueSome Assets.Default.DecalNormal }
+         define Entity.MaterialProperties MaterialProperties.defaultProperties
+         define Entity.AlbedoEnabled true
+         define Entity.MaterialEnabled true
+         define Entity.NormalEnabled true
+         define Entity.DecalSort 0]
+
+    override this.PreUpdate (entity, world) =
+        entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
+
+    override this.Render (renderPass, entity, world) =
+        if not renderPass.IsShadowPass && not renderPass.IsObstructionPass then
+            World.enqueueRenderMessage3d
+                (RenderDecal
+                    { ModelMatrix = getBoundsMatrix entity world
+                      Presence = entity.GetPresence world
+                      InsetOpt = entity.TryComputeCelInset world
                       Material = entity.GetMaterial world
                       MaterialProperties = entity.GetMaterialProperties world
                       AlbedoEnabled = entity.GetAlbedoEnabled world

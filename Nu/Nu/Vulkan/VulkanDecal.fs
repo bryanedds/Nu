@@ -13,17 +13,18 @@ open Prime
 open Nu
 
 /// A decal's uniform values, laid out as the surface decal shaders' SurfaceDecalStruct.
-[<Struct; StructLayout (LayoutKind.Explicit, Size = 176)>]
+[<Struct; StructLayout (LayoutKind.Explicit, Size = 192)>]
 type SurfaceDecalStruct =
     [<FieldOffset(0)>] val mutable model : Matrix4x4
     [<FieldOffset(64)>] val mutable modelInverse : Matrix4x4
-    [<FieldOffset(128)>] val mutable albedo : Vector4
-    [<FieldOffset(144)>] val mutable roughness : single
-    [<FieldOffset(148)>] val mutable metallic : single
-    [<FieldOffset(152)>] val mutable ambientOcclusion : single
-    [<FieldOffset(156)>] val mutable albedoEnabled : int
-    [<FieldOffset(160)>] val mutable materialEnabled : int
-    [<FieldOffset(164)>] val mutable normalEnabled : int
+    [<FieldOffset(128)>] val mutable texCoordsOffset : Vector4
+    [<FieldOffset(144)>] val mutable albedo : Vector4
+    [<FieldOffset(160)>] val mutable roughness : single
+    [<FieldOffset(164)>] val mutable metallic : single
+    [<FieldOffset(168)>] val mutable ambientOcclusion : single
+    [<FieldOffset(172)>] val mutable albedoEnabled : int
+    [<FieldOffset(176)>] val mutable materialEnabled : int
+    [<FieldOffset(180)>] val mutable normalEnabled : int
 
 /// The geometry buffers that decals are written to, read in place of the originals by the passes after.
 type SurfaceDecalAttachments =
@@ -37,9 +38,11 @@ type SurfaceDecalPipeline =
       SurfaceDecalUniform : VulkanBuffer
       Pipeline : Pipeline }
 
-/// A decal to draw: where its box is, its material and properties, and which of the surface's channels it changes.
+/// A decal to draw: where its box is, the part of its images it shows, its material and properties, and which of the
+/// surface's channels it changes.
 type SurfaceDecal =
     { Model : Matrix4x4
+      TexCoordsOffset : Box2
       Material : PhysicallyBasedMaterial
       MaterialProperties : PhysicallyBasedMaterialProperties
       AlbedoEnabled : bool
@@ -206,6 +209,7 @@ module Decal =
                         SurfaceDecalStruct
                             (model = decal.Model,
                              modelInverse = decal.Model.Inverted,
+                             texCoordsOffset = Vector4 (decal.TexCoordsOffset.Min, decal.TexCoordsOffset.Size.X, decal.TexCoordsOffset.Size.Y),
                              albedo = properties.Albedo.V4,
                              roughness = properties.Roughness,
                              metallic = properties.Metallic,

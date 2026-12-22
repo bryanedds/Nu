@@ -824,6 +824,7 @@ type RenderAtmosphere =
 type RenderDecal =
     { ModelMatrix : Matrix4x4 // places the unit box centered on the origin that the decal projects through
       Presence : Presence
+      InsetOpt : Box2 option
       Material : Material
       MaterialProperties : MaterialProperties
       AlbedoEnabled : bool
@@ -7211,7 +7212,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderTasks.Decals
                     |> Seq.sortBy (fun struct (_, _, decal) -> decal.DecalSort)
                     |> Seq.map (fun struct (material, properties, decal) ->
+                        let texCoordsOffset =
+                            match decal.InsetOpt with
+                            | Some inset ->
+                                let albedoMetadata = material.AlbedoTexture.TextureMetadata
+                                let texel = v2 albedoMetadata.TextureTexelWidth albedoMetadata.TextureTexelHeight
+                                box2 (inset.Min * texel) (inset.Size * texel)
+                            | None -> box2 v2Zero v2One
                         { Model = decal.ModelMatrix
+                          TexCoordsOffset = texCoordsOffset
                           Material = material
                           MaterialProperties = properties
                           AlbedoEnabled = decal.AlbedoEnabled
