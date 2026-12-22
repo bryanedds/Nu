@@ -247,12 +247,12 @@ type Pipeline =
           VkDescriptorSetLayouts_ : VkDescriptorSetLayout array
           ShaderPathVert_ : string
           ShaderPathFrag_ : string
-          PipelineSettings_ : (VulkanBlend * CullMode) array
+          PipelineSettings_ : struct (VulkanBlend * CullMode) array
           VkVertexBindings_ : VkVertexInputBindingDescription array
           VkVertexAttributes_ : VkVertexInputAttributeDescription array
           VkColorAttachmentFormats_ : ImageFormat array
           VkDepthAttachmentFormatOpt_ : ImageFormat option
-          mutable VkPipelines_ : Dictionary<VulkanBlend * CullMode, VkPipeline> // TODO: P0: make sure no allocation happens on look-up.
+          mutable VkPipelines_ : Dictionary<struct (VulkanBlend * CullMode), VkPipeline>
           mutable DrawIndex_ : int }
 
     /// The name given to the pipeline's vulkan objects for debugging and profiling tools, that of its shaders.
@@ -308,7 +308,7 @@ type Pipeline =
         name
         shaderPathVert
         shaderPathFrag
-        (pipelineSettings : (VulkanBlend * CullMode) array)
+        (pipelineSettings : struct (VulkanBlend * CullMode) array)
         (vertexBindings : VkVertexInputBindingDescription array)
         (vertexAttributes : VkVertexInputAttributeDescription array)
         pipelineLayout
@@ -395,7 +395,7 @@ type Pipeline =
             for i in 0 .. dec pipelineSettings.Length do
 
                 // extract settings
-                let (blend, cullMode) = pipelineSettings[i]
+                let struct (blend, cullMode) = pipelineSettings[i]
 
                 // blend info (specifying blend state for each color attachment whose format is blendable)
                 for j in 0 .. dec colorAttachmentFormats.Length do
@@ -437,7 +437,7 @@ type Pipeline =
             use vkPipelinesPin = new ArrayPin<_> (vkPipelines)
             DeviceApi.vkCreateGraphicsPipelines (VkPipelineCache.Null, uint vkPipelines.Length, infos, nullPtr, vkPipelinesPin.Pointer) |> Hl.check
             for i in 0 .. dec vkPipelines.Length do
-                let (blend, cullMode) = pipelineSettings[i]
+                let struct (blend, cullMode) = pipelineSettings[i]
                 Hl.setObjectName VkObjectType.Pipeline vkPipelines[i].Handle (name + " " + scstring blend + " " + scstring cullMode)
 
             // destroy shader modules
@@ -445,7 +445,10 @@ type Pipeline =
             DeviceApi.vkDestroyShaderModule (moduleFrag, nullPtr)
 
             // pack vulkan pipelines with settings
-            Array.zip pipelineSettings vkPipelines
+            let pipelines = Dictionary<struct (VulkanBlend * CullMode), VkPipeline> (vkPipelines.Length)
+            for i in 0 .. dec vkPipelines.Length do
+                pipelines.Add (pipelineSettings[i], vkPipelines[i])
+            pipelines
 
         // abort
         | (moduleVertResult, moduleFragResult) ->
@@ -455,8 +458,8 @@ type Pipeline =
             match moduleFragResult with
             | Right moduleFrag -> DeviceApi.vkDestroyShaderModule (moduleFrag, nullPtr)
             | Left msg -> Log.warn msg
-            Log.warn "VkPipeline creation aborted."
-            [||]
+            Log.warn (nameof VkPipeline + " creation aborted.")
+            Dictionary<struct (VulkanBlend * CullMode), VkPipeline> ()
 
     /// Create the VkPipelines for use by the given pipeline.
     static member private createVkPipelines pipeline =
@@ -471,8 +474,7 @@ type Pipeline =
                 pipeline.VkPipelineLayout_
                 pipeline.VkColorAttachmentFormats_
                 pipeline.VkDepthAttachmentFormatOpt_
-        for (config, vkPipeline) in vkPipelines do
-            pipeline.VkPipelines_.Add (config, vkPipeline)
+        pipeline.VkPipelines_ <- vkPipelines
 
     /// Destroy the VkPipelines used by the given pipelin.
     static member private destroyVkPipelines pipeline =
@@ -482,7 +484,7 @@ type Pipeline =
 
     /// Try to get the VkPipeline built for the given settings.
     static member tryGetVkPipeline blend cullMode pipeline =
-        Dictionary.tryFind (blend, cullMode) pipeline.VkPipelines_
+        Dictionary.tryFind (struct (blend, cullMode)) pipeline.VkPipelines_
 
     /// Write a uniform buffer to the given descriptor set.
     static member writeDescriptorUniformBuffer (binding : int) (descriptorIndex : int) (buffer : VulkanBuffer) vkDescriptorSet =
@@ -767,7 +769,10 @@ type Pipeline =
         if blends.Length < 1 then Log.error "No pipeline blend was specified."
         let shaderPathVert = shaderPath + ".vert"
         let shaderPathFrag = shaderPath + ".frag"
-        let pipelineSettings = Array.allPairs blends cullModes
+        let pipelineSettings =
+            [|for blend in blends do
+                for cullMode in cullModes do
+                    struct (blend, cullMode)|]
         let vkPipelineLayout = Pipeline.createVkPipelineLayout (name + " Layout") descriptorSetLayouts pushConstantRanges
         let vkPipelines =
             Pipeline.tryCreateVertAndFragPipelines
@@ -795,7 +800,7 @@ type Pipeline =
               VkVertexAttributes_ = vertexAttributes
               VkColorAttachmentFormats_ = colorAttachmentFormats
               VkDepthAttachmentFormatOpt_ = depthAttachmemntFormatOpt
-              VkPipelines_ = dictPlus HashIdentity.Structural vkPipelines
+              VkPipelines_ = vkPipelines
               DrawIndex_ = 0 }
 
         // fin

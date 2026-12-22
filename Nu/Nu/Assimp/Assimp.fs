@@ -1962,6 +1962,10 @@ module AssimpContext =
         with exn ->
             Left ("Could not load assimp scene from '" + filePath + "' due to: " + scstring exn)
 
+    /// Release only this import. Concurrent readers retain their own scene references.
+    let internal forgetScene filePath scene =
+        AssimpScenesCached.TryRemove (KeyValuePair (filePath, scene)) |> ignore<bool>
+
     /// Clear the assimp scene cache.
     /// Thread-safe.
     let Wipe () =

@@ -1430,6 +1430,25 @@ type RenderMessage3d =
     | UnloadRenderPackage3d of string
     | ReloadRenderAssets3d
 
+/// Arrays uploaded together for a set of sorted light maps.
+type [<ReferenceEquality>] private LightMapBuffers =
+    { Origins : Vector3 array
+      Mins : Vector3 array
+      Sizes : Vector3 array
+      AmbientColors : Color array
+      AmbientBrightnesses : single array
+      IrradianceMaps : Texture array
+      EnvironmentFilterMaps : Texture array }
+
+    static member make count irradianceMap environmentFilterMap =
+        { Origins = Array.zeroCreate count
+          Mins = Array.zeroCreate count
+          Sizes = Array.zeroCreate count
+          AmbientColors = Array.zeroCreate count
+          AmbientBrightnesses = Array.zeroCreate count
+          IrradianceMaps = Array.replicate count irradianceMap
+          EnvironmentFilterMaps = Array.replicate count environmentFilterMap }
+
 /// A sortable light map.
 /// OPTIMIZATION: mutable field for caching distance squared.
 type private SortableLightMap =
@@ -1445,13 +1464,7 @@ type private SortableLightMap =
     /// Sort light maps into array for uploading to Vulkan.
     /// TODO: consider getting rid of allocation here.
     static member sortLightMaps lightMapsMax position boundsOpt irradianceMapDefault environmentMapDefault lightMaps =
-        let lightMapOrigins = Array.zeroCreate<Vector3> lightMapsMax
-        let lightMapMins = Array.zeroCreate<Vector3> lightMapsMax
-        let lightMapSizes = Array.zeroCreate<Vector3> lightMapsMax
-        let lightMapAmbientColors = Array.zeroCreate<Color> lightMapsMax
-        let lightMapAmbientBrightnesses = Array.zeroCreate<single> lightMapsMax
-        let lightMapIrradianceMaps = Array.replicate<Texture> lightMapsMax irradianceMapDefault
-        let lightMapEnvironmentFilterMaps = Array.replicate<Texture> lightMapsMax environmentMapDefault
+        let buffers = LightMapBuffers.make lightMapsMax irradianceMapDefault environmentMapDefault
         let lightMapsFiltered =
             match boundsOpt with
             | Some (bounds : Box3) -> lightMaps |> Array.filter (fun lightMap -> lightMap.SortableLightMapBounds.Intersects bounds)
@@ -1464,61 +1477,47 @@ type private SortableLightMap =
         for i in 0 .. dec lightMapsMax do
             if i < lightMapsSorted.Length then
                 let lightMap = lightMapsSorted[i]
-                lightMapOrigins[i] <- lightMap.SortableLightMapOrigin
-                lightMapMins[i] <- lightMap.SortableLightMapBounds.Min
-                lightMapSizes[i] <- lightMap.SortableLightMapBounds.Size
-                lightMapAmbientColors[i] <- lightMap.SortableLightMapAmbientColor
-                lightMapAmbientBrightnesses[i] <- lightMap.SortableLightMapAmbientBrightness
-                lightMapIrradianceMaps[i] <- lightMap.SortableLightMapIrradianceMap
-                lightMapEnvironmentFilterMaps[i] <- lightMap.SortableLightMapEnvironmentFilterMap
-        (lightMapOrigins, lightMapMins, lightMapSizes, lightMapAmbientColors, lightMapAmbientBrightnesses, lightMapIrradianceMaps, lightMapEnvironmentFilterMaps)
+                buffers.Origins[i] <- lightMap.SortableLightMapOrigin
+                buffers.Mins[i] <- lightMap.SortableLightMapBounds.Min
+                buffers.Sizes[i] <- lightMap.SortableLightMapBounds.Size
+                buffers.AmbientColors[i] <- lightMap.SortableLightMapAmbientColor
+                buffers.AmbientBrightnesses[i] <- lightMap.SortableLightMapAmbientBrightness
+                buffers.IrradianceMaps[i] <- lightMap.SortableLightMapIrradianceMap
+                buffers.EnvironmentFilterMaps[i] <- lightMap.SortableLightMapEnvironmentFilterMap
+        buffers
 
-/// A sortable light 'projection' used for sorting lights by desirability for rendering.
-[<CustomComparison; CustomEquality>]
-type private SortableLightProjection =
-    { DirectionalWeight : int
-      LightDistance : single
-      DesiredShadowsWeight : int }
+/// Renderer-owned arrays copied to the corresponding light uniforms before reuse.
+type [<ReferenceEquality>] private LightBuffers =
+    { LightIds : uint64 array
+      LightOrigins : Vector3 array
+      LightDirections : Vector3 array
+      LightColors : Color array
+      LightBrightnesses : single array
+      LightAttenuationLinears : single array
+      LightAttenuationQuadratics : single array
+      LightSpecularities : single array
+      LightCutoffs : single array
+      LightTypes : int array
+      LightRadii : single array
+      LightConeInners : single array
+      LightConeOuters : single array
+      LightDesireFogs : int array }
 
-    /// Compare two sortable light projections for equality.
-    static member equals left right =
-        left.DirectionalWeight = right.DirectionalWeight &&
-        left.LightDistance = right.LightDistance &&
-        left.DesiredShadowsWeight = right.DesiredShadowsWeight
-
-    /// Compare two sortable light projections for ordering.
-    static member compare left right =
-        if left.DirectionalWeight < right.DirectionalWeight then -1
-        elif left.DirectionalWeight > right.DirectionalWeight then 1
-        elif left.LightDistance < right.LightDistance then -1
-        elif left.LightDistance > right.LightDistance then 1
-        elif left.DesiredShadowsWeight < right.DesiredShadowsWeight then -1
-        elif left.DesiredShadowsWeight > right.DesiredShadowsWeight then 1
-        else 0
-
-    /// Make a sortable light projection.
-    static member make directionalWeight lightDistance desiredShadowsWeight =
-        { DirectionalWeight = directionalWeight
-          LightDistance = lightDistance
-          DesiredShadowsWeight = desiredShadowsWeight }
-
-    override this.Equals that =
-        match that with
-        | :? SortableLightProjection as that -> SortableLightProjection.equals this that
-        | _ -> false
-
-    override this.GetHashCode () =
-        HashCode.Combine (this.DirectionalWeight, this.LightDistance, this.DesiredShadowsWeight)
-
-    interface IComparable<SortableLightProjection> with
-        member this.CompareTo that =
-            SortableLightProjection.compare this that
-
-    interface IComparable with
-        member this.CompareTo that =
-            match that with
-            | :? SortableLightProjection as that -> SortableLightProjection.compare this that
-            | _ -> failwithumf ()
+    static member make lightsMax =
+        { LightIds = Array.zeroCreate lightsMax
+          LightOrigins = Array.zeroCreate lightsMax
+          LightDirections = Array.zeroCreate lightsMax
+          LightColors = Array.zeroCreate lightsMax
+          LightBrightnesses = Array.zeroCreate lightsMax
+          LightAttenuationLinears = Array.zeroCreate lightsMax
+          LightAttenuationQuadratics = Array.zeroCreate lightsMax
+          LightSpecularities = Array.zeroCreate lightsMax
+          LightCutoffs = Array.zeroCreate lightsMax
+          LightTypes = Array.zeroCreate lightsMax
+          LightRadii = Array.zeroCreate lightsMax
+          LightConeInners = Array.zeroCreate lightsMax
+          LightConeOuters = Array.zeroCreate lightsMax
+          LightDesireFogs = Array.zeroCreate lightsMax }
 
 /// A sortable light.
 /// OPTIMIZATION: mutable field for caching distance squared.
@@ -1541,10 +1540,16 @@ type private SortableLight =
       SortableLightDesireFog : int
       mutable SortableLightDistance : single }
 
-    static member private project light =
-        let directionalWeight = match light.SortableLightType with 2 -> -1 | _ -> 0
-        let desiredShadowsWeight = -light.SortableLightDesireShadows
-        SortableLightProjection.make directionalWeight light.SortableLightDistance desiredShadowsWeight
+    static member val private DirectionalType = (DirectionalLight 0.0f).Enumerate
+
+    // Maintain the same stable order as sortBy. Equal lights must keep
+    // submission order when their influence volumes both contain the surface.
+    static member private precedes a b =
+        let directionalA = a.SortableLightType = SortableLight.DirectionalType
+        let directionalB = b.SortableLightType = SortableLight.DirectionalType
+        if directionalA <> directionalB then directionalA
+        elif a.SortableLightDistance <> b.SortableLightDistance then a.SortableLightDistance < b.SortableLightDistance
+        else a.SortableLightDesireShadows > b.SortableLightDesireShadows
 
     /// Collect shadowing lights of the given types in the order their shadow passes were received, which is the order
     /// in which World prioritized them.
@@ -1559,55 +1564,65 @@ type private SortableLight =
             | (_, _) -> ()
         lightsArray
 
-    /// Sort lights into float array for uploading to Vulkan.
-    /// TODO: see if we can get rid of allocation here.
-    static member sortLights lightsMax position lights =
-        let lightIds = Array.zeroCreate<uint64> lightsMax
-        let lightOrigins = Array.zeroCreate<Vector3> lightsMax
-        let lightDirections = Array.zeroCreate<Vector3> lightsMax
-        let lightColors = Array.zeroCreate<Color> lightsMax
-        let lightBrightnesses = Array.zeroCreate<single> lightsMax
-        let lightAttenuationLinears = Array.zeroCreate<single> lightsMax
-        let lightAttenuationQuadratics = Array.zeroCreate<single> lightsMax
-        let lightSpecularities = Array.zeroCreate<single> lightsMax
-        let lightCutoffs = Array.zeroCreate<single> lightsMax
-        let lightTypes = Array.zeroCreate<int> lightsMax
-        let lightRadii = Array.zeroCreate<single> lightsMax
-        let lightConeInners = Array.zeroCreate<single> lightsMax
-        let lightConeOuters = Array.zeroCreate<single> lightsMax
-        let lightDesireFogs = Array.zeroCreate<int> lightsMax
+    // Draws upload a copy into Vulkan uniform storage before returning.
+    // Keep the renderer's forward and deferred scratch buffers separate.
+    static member fillLights (sorted : SortableLight List) (buffers : LightBuffers) position (lights : SortableLight List) =
+        let lightsMax = Array.length buffers.LightIds
+        // Keep only the closest lights that fit in the shader, in renderer-local storage.
+        sorted.Clear ()
         for light in lights do
             light.SortableLightDistance <-
                 (light.SortableLightOrigin - position).Magnitude - light.SortableLightCutoff |> max 0.0f
-        let lightsSorted = lights |> Seq.toArray |> Array.sortBy SortableLight.project
+            let mutable low = 0
+            let mutable high = sorted.Count
+            while low < high do
+                let mid = (low + high) / 2
+                if SortableLight.precedes light sorted[mid] then high <- mid
+                else low <- mid + 1
+            if low < lightsMax then
+                if sorted.Count = lightsMax then sorted.RemoveAt (lightsMax - 1)
+                sorted.Insert (low, light)
         for i in 0 .. dec lightsMax do
-            if i < lightsSorted.Length then
-                let light = lightsSorted[i]
-                lightIds[i] <- light.SortableLightId
-                lightOrigins[i] <- light.SortableLightOrigin
-                lightDirections[i] <- light.SortableLightDirection
-                lightColors[i] <- light.SortableLightColor
-                lightBrightnesses[i] <- light.SortableLightBrightness
-                lightAttenuationLinears[i] <- light.SortableLightAttenuationLinear
-                lightAttenuationQuadratics[i] <- light.SortableLightAttenuationQuadratic
-                lightSpecularities[i] <- light.SortableLightSpecularity
-                lightCutoffs[i] <- light.SortableLightCutoff
-                lightTypes[i] <- light.SortableLightType
-                lightRadii[i] <- light.SortableLightRadius
-                lightConeInners[i] <- light.SortableLightConeInner
-                lightConeOuters[i] <- light.SortableLightConeOuter
-                lightDesireFogs[i] <- light.SortableLightDesireFog
-        (lightIds, lightOrigins, lightDirections, lightColors, lightBrightnesses, lightAttenuationLinears, lightAttenuationQuadratics, lightSpecularities, lightCutoffs, lightTypes, lightRadii, lightConeInners, lightConeOuters, lightDesireFogs)
+            if i < sorted.Count then
+                let light = sorted[i]
+                buffers.LightIds[i] <- light.SortableLightId
+                buffers.LightOrigins[i] <- light.SortableLightOrigin
+                buffers.LightDirections[i] <- light.SortableLightDirection
+                buffers.LightColors[i] <- light.SortableLightColor
+                buffers.LightBrightnesses[i] <- light.SortableLightBrightness
+                buffers.LightAttenuationLinears[i] <- light.SortableLightAttenuationLinear
+                buffers.LightAttenuationQuadratics[i] <- light.SortableLightAttenuationQuadratic
+                buffers.LightSpecularities[i] <- light.SortableLightSpecularity
+                buffers.LightCutoffs[i] <- light.SortableLightCutoff
+                buffers.LightTypes[i] <- light.SortableLightType
+                buffers.LightRadii[i] <- light.SortableLightRadius
+                buffers.LightConeInners[i] <- light.SortableLightConeInner
+                buffers.LightConeOuters[i] <- light.SortableLightConeOuter
+                buffers.LightDesireFogs[i] <- light.SortableLightDesireFog
+            else
+                // The shadow lookup also reads unused ids.
+                buffers.LightIds[i] <- 0UL
+                buffers.LightOrigins[i] <- v3Zero
+                buffers.LightDirections[i] <- v3Zero
+                buffers.LightColors[i] <- Unchecked.defaultof<Color>
+                buffers.LightBrightnesses[i] <- 0f
+                buffers.LightAttenuationLinears[i] <- 0f
+                buffers.LightAttenuationQuadratics[i] <- 0f
+                buffers.LightSpecularities[i] <- 0f
+                buffers.LightCutoffs[i] <- 0f
+                buffers.LightTypes[i] <- 0
+                buffers.LightRadii[i] <- 0f
+                buffers.LightConeInners[i] <- 0f
+                buffers.LightConeOuters[i] <- 0f
+                buffers.LightDesireFogs[i] <- 0
+        buffers
 
     /// Sort light shadow indices.
     static member sortLightShadowIndices (lightShadowIndices : Dictionary<uint64, int>) (lightIds : uint64 array) =
-        let indices =
-            [|for lightId in lightIds do
-                match lightShadowIndices.TryGetValue lightId with
-                | (true, index) -> index
-                | (false, _) -> -1|]
-        let indicesPadded = Array.append indices (Array.create lightIds.Length -1)
-        Array.take lightIds.Length indicesPadded
+        Array.init lightIds.Length (fun i ->
+            match lightShadowIndices.TryGetValue lightIds[i] with
+            | (true, index) -> index
+            | (false, _) -> -1)
 
 /// Enables efficient comparison of animated model surfaces.
 type [<CustomEquality; NoComparison; Struct>] private AnimatedModelSurfaceKey =
@@ -1648,6 +1663,28 @@ type [<CustomEquality; NoComparison; Struct>] private AnimatedModelSurfaceKey =
         | :? AnimatedModelSurfaceKey as that -> AnimatedModelSurfaceKey.equals this that
         | _ -> false
 
+/// Parameters shared by deferred surfaces and their shadow passes.
+type [<Struct; NoEquality; NoComparison>] private SurfaceInstance =
+    { Model : Matrix4x4
+      CastShadow : bool
+      Static : bool
+      Presence : Presence
+      TexCoordsOffset : Box2
+      Properties : MaterialProperties }
+
+    static member make model castShadow static_ presence texCoordsOffset properties =
+        { Model = model
+          CastShadow = castShadow
+          Static = static_
+          Presence = presence
+          TexCoordsOffset = texCoordsOffset
+          Properties = properties }
+
+/// The last material override applied to a static surface.
+type [<ReferenceEquality>] private StaticSurfaceOverride =
+    { Material : Material
+      Surface : PhysicallyBasedSurface }
+
 /// A collection of tasks in a render pass.
 type [<ReferenceEquality>] private RenderTasks =
     { SkyBoxes : (Color * single * Color * single * CubeMap AssetTag) List
@@ -1666,12 +1703,12 @@ type [<ReferenceEquality>] private RenderTasks =
       ShadowVistaRenders : uint64 HashSet
       ShadowVistaFilePathOpts : Dictionary<uint64, string option>
       Lights : SortableLight List
-      DeferredStatic : Dictionary<string, Dictionary<PhysicallyBasedSurface, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
+      DeferredStatic : Dictionary<string, Dictionary<PhysicallyBasedSurface, SurfaceInstance List>>
       DeferredStaticPreBatches : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
-      DeferredStaticClipped : Dictionary<string, Dictionary<PhysicallyBasedSurface, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
+      DeferredStaticClipped : Dictionary<string, Dictionary<PhysicallyBasedSurface, SurfaceInstance List>>
       DeferredStaticClippedPreBatches : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
       DeferredFoliage : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * MaterialProperties voption * StaticModelSurfacePreBatchItem array)>>
-      DeferredAnimated : Dictionary<string, Dictionary<AnimatedModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
+      DeferredAnimated : Dictionary<string, Dictionary<AnimatedModelSurfaceKey, SurfaceInstance List>>
       DeferredTerrains : Dictionary<string, struct (TerrainDescriptor * TerrainGeometry) List>
       Forward : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface) List
       ForwardSorted : struct (Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface) List
@@ -1832,7 +1869,7 @@ type [<ReferenceEquality>] private RenderTasks =
                                 match valueInnerCached.TryGetValue entryInner.Key with
                                 | (true, valueCached) ->
                                     if  value.Count <> valueCached.Count ||
-                                        Seq.exists2 (fun struct (m, cs, _, _, _, _) struct (mCached, csCached, _, _, _, _) -> m <> mCached || cs <> csCached) value valueCached then
+                                        Seq.exists2 (fun instance cached -> instance.Model <> cached.Model || instance.CastShadow <> cached.CastShadow) value valueCached then
                                         changed <- true
                                 | (false, _) -> changed <- true
                     | (false, _) -> changed <- true
@@ -1857,7 +1894,7 @@ type [<ReferenceEquality>] private RenderTasks =
                                 match valueInnerCached.TryGetValue entryInner.Key with
                                 | (true, valueCached) ->
                                     if  value.Count <> valueCached.Count ||
-                                        Seq.exists2 (fun struct (m, cs, _, _, _, _) struct (mCached, csCached, _, _, _, _) -> m <> mCached || cs <> csCached) value valueCached then
+                                        Seq.exists2 (fun instance cached -> instance.Model <> cached.Model || instance.CastShadow <> cached.CastShadow) value valueCached then
                                         changed <- true
                                 | (false, _) -> changed <- true
                     | (false, _) -> changed <- true
@@ -1915,7 +1952,7 @@ type [<ReferenceEquality>] private RenderTasks =
                                 match valueInnerCached.TryGetValue entryInner.Key with
                                 | (true, valueCached) ->
                                     if  value.Count <> valueCached.Count ||
-                                        Seq.exists2 (fun struct (m, cs, _, _, _, _) struct (mCached, csCached, _, _, _, _) -> m <> mCached || cs <> csCached) value valueCached then
+                                        Seq.exists2 (fun instance cached -> instance.Model <> cached.Model || instance.CastShadow <> cached.CastShadow) value valueCached then
                                         changed <- true
                                 | (false, _) -> changed <- true
                     | (false, _) -> changed <- true
@@ -1975,8 +2012,8 @@ type [<ReferenceEquality>] private RenderTasks =
             let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
                 let mutable hash = combine (combine 1L entryOuterKeyHash) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
-                for struct (model, castShadow, _, _, _, _) in entryInner.Value do
-                    hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+                for instance in entryInner.Value do
+                    hash <- combine (combine hash (instance.Model.GetHashCode ())) (if instance.CastShadow then 1 else 0)
                 total <- total + scramble hash
 
         // hash clipped static instances
@@ -1984,8 +2021,8 @@ type [<ReferenceEquality>] private RenderTasks =
             let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
                 let mutable hash = combine (combine 2L entryOuterKeyHash) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
-                for struct (model, castShadow, _, _, _, _) in entryInner.Value do
-                    hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+                for instance in entryInner.Value do
+                    hash <- combine (combine hash (instance.Model.GetHashCode ())) (if instance.CastShadow then 1 else 0)
                 total <- total + scramble hash
 
         // hash static pre-batches
@@ -2013,8 +2050,8 @@ type [<ReferenceEquality>] private RenderTasks =
         for entryOuter in renderTasks.DeferredAnimated do
             for entryInner in entryOuter.Value do
                 let mutable hash = combine (combine 6L (entryOuter.Key.GetHashCode ())) (AnimatedModelSurfaceKey.hash entryInner.Key)
-                for struct (model, castShadow, _, _, _, _) in entryInner.Value do
-                    hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
+                for instance in entryInner.Value do
+                    hash <- combine (combine hash (instance.Model.GetHashCode ())) (if instance.CastShadow then 1 else 0)
                 total <- total + scramble hash
 
         // hash terrains
@@ -2187,6 +2224,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable EnvironmentFilterPipeline : EnvironmentFilterPipeline
           mutable PhysicallyBasedPipelines : PhysicallyBasedPipelines
           ShadowMatricesFlipped : Matrix4x4 array
+          ShadowInstance : SurfaceInstance List
+          SortedLights : SortableLight List
+          ForwardLights : LightBuffers
+          ForwardLightIndices : int array
+          DeferredLights : LightBuffers
+          WaterLights : LightBuffers
           LightShadowIndices : Dictionary<uint64, int>
           LightsDesiringShadows : Dictionary<uint64, SortableLight>
           ShadowLightIdList : uint64 List
@@ -2195,6 +2238,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           ShadowVistasUtilized : uint64 HashSet
           ShadowVistaFilePathOpts : Dictionary<uint64, string option> // where each light's vista shadow is cached, if anywhere
           StaticShadowTasks : Dictionary<RenderPass, struct (RenderTasks * int64)> // kept static shadow casters, hashed
+          StaticSurfaceOverrides : System.Runtime.CompilerServices.ConditionalWeakTable<PhysicallyBasedSurface, StaticSurfaceOverride>
           StaticShadowPassesSent : RenderPass HashSet // static shadow passes sent with their casters this frame
           StaticShadowPassesKept : RenderPass HashSet // static shadow passes sent to draw with kept casters this frame
           mutable ShadowVistaAttachmentsOpt : struct (Texture * Texture) voption // blur and depth attachments, made with the first vista
@@ -2448,7 +2492,17 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | Some model ->
                 if model.Animated
                 then Some (AnimatedModelAsset model)
-                else Some (StaticModelAsset (false, model))
+                else
+                    // Static geometry is resident on the GPU. Keep the material data
+                    // for overrides and shader reloads without modifying shared scenes.
+                    let sceneOpt =
+                        model.SceneOpt |> Option.map (fun scene ->
+                            let retained = Assimp.Scene ()
+                            retained.Materials.AddRange scene.Materials
+                            retained.Textures.AddRange scene.Textures
+                            AssimpContext.forgetScene asset.FilePath scene
+                            retained)
+                    Some (StaticModelAsset (false, { model with SceneOpt = sceneOpt }))
             | None -> None
         | _ -> None
 
@@ -3372,7 +3426,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               UserDefinedSetting7 = properties.UserDefinedSetting7 }
         struct (material, properties)
 
-    static member private applySurfaceMaterial (material : Material) (surfaceMaterial : PhysicallyBasedMaterial) renderer =
+    static member private resolveSurfaceMaterial (previous : PhysicallyBasedMaterial voption) (material : Material) (surfaceMaterial : PhysicallyBasedMaterial) renderer =
         let albedoTexture =
             match material.AlbedoImageOpt with
             | ValueSome image ->
@@ -3494,7 +3548,27 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match material.PipelineNameOpt with
             | ValueSome pipelineName -> pipelineName
             | ValueNone -> Constants.Render.PipelineNameDefault
-        let surfaceMaterial : PhysicallyBasedMaterial =
+        // The caller only supplies a previous result for the identical
+        // material and source surface. Check all resolved texture objects
+        // again because images can be streamed or reloaded independently.
+        match previous with
+        | ValueSome cached when
+               refEq cached.AlbedoTexture albedoTexture &&
+               refEq cached.RoughnessTexture roughnessTexture &&
+               refEq cached.MetallicTexture metallicTexture &&
+               refEq cached.AmbientOcclusionTexture ambientOcclusionTexture &&
+               refEq cached.EmissionTexture emissionTexture &&
+               refEq cached.NormalTexture normalTexture &&
+               refEq cached.SubdermalTexture subdermalTexture &&
+               refEq cached.FinenessTexture finenessTexture &&
+               refEq cached.ScatterTexture scatterTexture &&
+               refEq cached.SharedImage0Texture sharedImage0Texture &&
+               refEq cached.SharedImage1Texture sharedImage1Texture &&
+               refEq cached.SharedImage2Texture sharedImage2Texture &&
+               refEq cached.UserDefinedImage0Texture userDefinedImage0Texture &&
+               refEq cached.UserDefinedImage1Texture userDefinedImage1Texture &&
+               refEq cached.UserDefinedImage2Texture userDefinedImage2Texture -> cached
+        | _ ->
             { AlbedoTexture = albedoTexture
               RoughnessTexture = roughnessTexture
               MetallicTexture = metallicTexture
@@ -3517,7 +3591,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               Blend = blend
               PipelineName = pipelineNameOpt
               Names = "" }
-        surfaceMaterial
+
+    static member private applySurfaceMaterial material surfaceMaterial renderer =
+        VulkanRenderer3d.resolveSurfaceMaterial ValueNone material surfaceMaterial renderer
 
     static member private handleReloadShaders renderer =
         Pipeline.reloadShaders renderer.SkyBoxPipeline.Pipeline renderer.VulkanContext
@@ -3680,8 +3756,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
                     if item.TryGetValue (billboardSurface, &renderOps)
-                    then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    then renderOps.Add (SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties)
+                    else item.Add (billboardSurface, List ([SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties]))
                 else
                     let item =
                         match renderTasks.DeferredStaticClipped.TryGetValue billboardSurface.SurfaceMaterial.PipelineName with
@@ -3692,8 +3768,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
                     if item.TryGetValue (billboardSurface, &renderOps)
-                    then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    then renderOps.Add (SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties)
+                    else item.Add (billboardSurface, List ([SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties]))
             | ForwardRenderType (subsort, sort) ->
                 renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, billboardSurface)
 
@@ -3754,8 +3830,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
                     if item.TryGetValue (billboardSurface, &renderOps)
-                    then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    then renderOps.Add (SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties)
+                    else item.Add (billboardSurface, List ([SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties]))
                 else
                     let item =
                         match renderTasks.DeferredStaticClipped.TryGetValue billboardSurface.SurfaceMaterial.PipelineName with
@@ -3766,8 +3842,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
                     if item.TryGetValue (billboardSurface, &renderOps)
-                    then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    then renderOps.Add (SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties)
+                    else item.Add (billboardSurface, List ([SurfaceInstance.make billboardMatrix castShadow static_ presence texCoordsOffset properties]))
             | ForwardRenderType (subsort, sort) ->
                 renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, billboardSurface)
 
@@ -3817,8 +3893,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         item
                 let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
                 if item.TryGetValue (surface, &renderOps)
-                then renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
-                else item.Add (surface, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
+                then renderOps.Add (SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties)
+                else item.Add (surface, List ([SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties]))
             else
                 let item =
                     match renderTasks.DeferredStaticClipped.TryGetValue surface.SurfaceMaterial.PipelineName with
@@ -3829,8 +3905,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         item
                 let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
                 if item.TryGetValue (surface, &renderOps)
-                then renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
-                else item.Add (surface, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
+                then renderOps.Add (SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties)
+                else item.Add (surface, List ([SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties]))
         | ForwardRenderType (subsort, sort) ->
             renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, surface)
 
@@ -3967,6 +4043,23 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | _ -> Log.infoOnce ("Cannot render foliage with a non-static model asset for '" + scstring preBatch.StaticModel + "'.")
         | ValueNone -> Log.infoOnce ("Cannot render foliage due to unloadable asset(s) for '" + scstring preBatch.StaticModel + "'.")
 
+    // A static model can be submitted to many passes with the same flags.
+    // Keep one result per source surface, with a weak key so retirement does
+    // not retain geometry. Image overrides must still resolve on every pass
+    // because their assets can be streamed independently of the model.
+    static member private staticSurface (material : Material) (surface : PhysicallyBasedSurface) renderer =
+        if material = Material.empty then surface
+        else
+            let mutable entry = Unchecked.defaultof<StaticSurfaceOverride>
+            let reuse = renderer.StaticSurfaceOverrides.TryGetValue (surface, &entry) && refEq entry.Material material
+            let previous = if reuse then ValueSome entry.Surface.SurfaceMaterial else ValueNone
+            let resolved = VulkanRenderer3d.resolveSurfaceMaterial previous material surface.SurfaceMaterial renderer
+            if reuse && refEq resolved entry.Surface.SurfaceMaterial then entry.Surface
+            else
+                let applied = { surface with HashCode = surface.HashCode ^^^ hash resolved; SurfaceMaterial = resolved }
+                renderer.StaticSurfaceOverrides.AddOrUpdate (surface, { Material = material; Surface = applied })
+                applied
+
     static member private categorizeStaticModel
         (frustumInterior : Frustum,
          frustumExterior : Frustum,
@@ -4018,23 +4111,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                               SortableLightDistance = Single.MaxValue }
                         renderTasks.Lights.Add light
                 for surface in modelAsset.Surfaces do
-                    let surface = // OPTIMIZATION: apply surface material only if effective.
-                        if material <> Material.empty then
-                            let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
-                            { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
-                        else surface
                     let surfaceMatrix = if surface.SurfaceMatrixIsIdentity then model else surface.SurfaceMatrix * model
                     let surfaceBounds = surface.SurfaceBounds.Transform surfaceMatrix
                     let presence = PhysicallyBasedSurface.extractPresence presence modelAsset.SceneOpt surface
-                    let renderStyle = PhysicallyBasedSurface.extractRenderStyle renderStyle modelAsset.SceneOpt surface
-                    let renderType = match renderStyle with Deferred -> DeferredRenderType | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-                    let ignoreLightMaps = PhysicallyBasedSurface.extractIgnoreLightMaps properties.IgnoreLightMaps modelAsset.SceneOpt surface
-                    let properties = if ignoreLightMaps <> properties.IgnoreLightMaps then { properties with IgnoreLightMapsOpt = ValueSome ignoreLightMaps } else properties
-                    let finenessOffset = PhysicallyBasedSurface.extractFinenessOffset properties.FinenessOffset modelAsset.SceneOpt surface
-                    let properties = if finenessOffset <> properties.FinenessOffset then { properties with FinenessOffsetOpt = ValueSome finenessOffset } else properties
-                    let scatterType = PhysicallyBasedSurface.extractScatterType properties.ScatterType modelAsset.SceneOpt surface
-                    let properties = if scatterType <> properties.ScatterType then { properties with ScatterTypeOpt = ValueSome scatterType } else properties
                     if VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass presence surfaceBounds then
+                        let surface = VulkanRenderer3d.staticSurface material surface renderer
+                        let renderStyle = PhysicallyBasedSurface.extractRenderStyle renderStyle modelAsset.SceneOpt surface
+                        let renderType = match renderStyle with Deferred -> DeferredRenderType | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
+                        let ignoreLightMaps = PhysicallyBasedSurface.extractIgnoreLightMaps properties.IgnoreLightMaps modelAsset.SceneOpt surface
+                        let properties = if ignoreLightMaps <> properties.IgnoreLightMaps then { properties with IgnoreLightMapsOpt = ValueSome ignoreLightMaps } else properties
+                        let finenessOffset = PhysicallyBasedSurface.extractFinenessOffset properties.FinenessOffset modelAsset.SceneOpt surface
+                        let properties = if finenessOffset <> properties.FinenessOffset then { properties with FinenessOffsetOpt = ValueSome finenessOffset } else properties
+                        let scatterType = PhysicallyBasedSurface.extractScatterType properties.ScatterType modelAsset.SceneOpt surface
+                        let properties = if scatterType <> properties.ScatterType then { properties with ScatterTypeOpt = ValueSome scatterType } else properties
                         VulkanRenderer3d.categorizeStaticModelSurface (&surfaceMatrix, castShadow, static_, presence, &insetOpt, properties, surface, renderType, renderPass, ValueSome renderTasks, renderer)
             | _ -> Log.infoOnce ("Cannot render static model with a non-static model asset for '" + scstring staticModel + "'.")
         | ValueNone -> Log.infoOnce ("Cannot render static model due to unloadable asset(s) for '" + scstring staticModel + "'.")
@@ -4102,8 +4191,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             item
                     let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                     match item.TryGetValue animatedModelSurfaceKey with
-                    | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
-                    | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    | (true, renderOps) -> renderOps.Add (SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties)
+                    | (false, _) -> item.Add (animatedModelSurfaceKey, List ([SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties]))
 
                 // forward render animated surface when needed
                 let settingsOpt =
@@ -4193,8 +4282,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 item
                         let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                         match item.TryGetValue animatedModelSurfaceKey with
-                        | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
-                        | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
+                        | (true, renderOps) -> renderOps.Add (SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties)
+                        | (false, _) -> item.Add (animatedModelSurfaceKey, List ([SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties]))
 
                     // forward render animated surface when needed
                     let settingsOpt =
@@ -4283,8 +4372,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                     item
                             let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                             match item.TryGetValue animatedModelSurfaceKey with
-                            | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
-                            | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
+                            | (true, renderOps) -> renderOps.Add (SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties)
+                            | (false, _) -> item.Add (animatedModelSurfaceKey, List ([SurfaceInstance.make model castShadow static_ presence texCoordsOffset properties]))
 
                         // forward render animated surface when needed
                         let settingsOpt =
@@ -4750,7 +4839,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent ditherOrigin renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedShadowSurfaces
-        cubeMapFace morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        cubeMapFace morphTargetWeights bones (parameters : SurfaceInstance List) (surface : PhysicallyBasedSurface)
         uniformsDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
@@ -4761,7 +4850,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // blit parameters to instance fields
         for i in 0 .. dec parameters.Count do
-            let struct (model, _, _, _, _, _) = parameters[i]
+            let model = parameters[i].Model
             model.ToArray (renderer.InstanceFields, i * Constants.Render.InstanceFieldCount)
 
         // draw deferred surfaces
@@ -4857,7 +4946,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             eyeCenter view projection materialSamplers loadOperation colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedDeferredSurfaces
-        morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        morphTargetWeights bones (parameters : SurfaceInstance List) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
                                                                       
         // ensure we have a large enough instance fields array
@@ -4868,7 +4957,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // blit parameters to instance fields
         for i in 0 .. dec parameters.Count do
-            let struct (model, _, static_, _, texCoordsOffset, properties) = parameters[i]
+            let instance = parameters[i]
+            let model = instance.Model
+            let static_ = instance.Static
+            let texCoordsOffset = instance.TexCoordsOffset
+            let properties = instance.Properties
             model.ToArray (renderer.InstanceFields, i * Constants.Render.InstanceFieldCount)
             renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16] <- texCoordsOffset.Min.X
             renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 1] <- texCoordsOffset.Min.Y
@@ -5960,9 +6053,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     match boneTransformsOpt with
                     | ValueNone -> ([||], shadowStaticPipeline, uniformsDescriptorSet)
                     | ValueSome boneTransforms -> (boneTransforms, shadowAnimatedPipeline, animatedDescriptorSet)
+                renderer.ShadowInstance.Add (SurfaceInstance.make model castShadow false presence texCoordsOffset properties)
                 VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
-                    lightType.ShadowsUseCubeMap morphTargetWeights boneTransforms (List ([struct (model, castShadow, false, presence, texCoordsOffset, properties)]))
+                    lightType.ShadowsUseCubeMap morphTargetWeights boneTransforms renderer.ShadowInstance
                     surface forwardDescriptorSet forwardPipeline renderer
+                renderer.ShadowInstance.Clear ()
         VulkanRenderer3d.endTiming true renderer
 
         // end rendering the shadow
@@ -6923,26 +7018,20 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             |> Array.filter (fun lightMap -> lightMap.SortableLightMapEnabled && geometryFrustum.Intersects lightMap.SortableLightMapBounds)
 
         // sort light maps for deferred rendering relative to eye center
-        let (lightMapOrigins, lightMapMins, lightMapSizes, lightMapAmbientColors, lightMapAmbientBrightnesses, lightMapIrradianceMaps, lightMapEnvironmentFilterMaps) =
+        let mapBuffers =
             if topLevelRender then
                 SortableLightMap.sortLightMaps Constants.Render.LightMapsMaxDeferred eyeCenter None renderer.IrradianceMap renderer.EnvironmentFilterMap lightMaps
             else
-                (Array.zeroCreate Constants.Render.LightMapsMaxDeferred,
-                 Array.zeroCreate Constants.Render.LightMapsMaxDeferred,
-                 Array.zeroCreate Constants.Render.LightMapsMaxDeferred,
-                 Array.zeroCreate Constants.Render.LightMapsMaxDeferred,
-                 Array.zeroCreate Constants.Render.LightMapsMaxDeferred,
-                 Array.create Constants.Render.LightMapsMaxDeferred renderer.IrradianceMap,
-                 Array.create Constants.Render.LightMapsMaxDeferred renderer.EnvironmentFilterMap)
+                LightMapBuffers.make Constants.Render.LightMapsMaxDeferred renderer.IrradianceMap renderer.EnvironmentFilterMap
 
         // sort lights for deferred rendering relative to eye center
-        let (lightIds, lightOrigins, lightDirections, lightColors, lightBrightnesses, lightAttenuationLinears, lightAttenuationQuadratics, lightSpecularities, lightCutoffs, lightTypes, lightRadii, lightConeInners, lightConeOuters, lightDesireFogs) =
-            SortableLight.sortLights Constants.Render.LightsMaxDeferred eyeCenter renderTasks.Lights
+        let deferred =
+            SortableLight.fillLights renderer.SortedLights renderer.DeferredLights eyeCenter renderTasks.Lights
 
         // compute light shadow indices according to sorted lights
         let lightShadowIndices =
             if topLevelRender
-            then SortableLight.sortLightShadowIndices renderer.LightShadowIndices lightIds
+            then SortableLight.sortLightShadowIndices renderer.LightShadowIndices deferred.LightIds
             else Array.init Constants.Render.LightsMaxDeferred (constant -1)
 
         // transition geometry textures to writing
@@ -7275,7 +7364,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         PhysicallyBased.drawPhysicallyBasedDeferredLighting3dSurface
             eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowExponents renderer.LightingConfig.LightShadowDensity sssEnabled
             depthTexture albedoPlusTexture materialTexture normalPlusTexture subdermalPlusTexture scatterPlusTexture clearCoatPlusTexture userDefinedBufferTexture shadowTextureArray shadowMapArray shadowCascades shadowVistas
-            lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) shadowNear renderer.ShadowMatricesFlipped
+            deferred.LightOrigins deferred.LightDirections deferred.LightColors deferred.LightBrightnesses deferred.LightAttenuationLinears deferred.LightAttenuationQuadratics deferred.LightSpecularities deferred.LightCutoffs deferred.LightTypes deferred.LightRadii deferred.LightConeInners deferred.LightConeOuters deferred.LightDesireFogs lightShadowIndices (min deferred.LightIds.Length renderTasks.Lights.Count) shadowNear renderer.ShadowMatricesFlipped
             renderer.UnfilteredSampler renderer.FilteredSampler
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry lightAccumTexture renderer.PhysicallyBasedPipelines.DeferredLighting3dPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead lightAccumTexture renderer.VulkanContext.RenderCommandBuffer
@@ -7288,7 +7377,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let fogAccumTexture =
 
             // but only when desired
-            if topLevelRender && ssvfEnabled = 1 && lightDesireFogs.Length > 0 then
+            if topLevelRender && ssvfEnabled = 1 && deferred.LightDesireFogs.Length > 0 then
 
                 // deferred render quad to fogging textures
                 let fogAccumTexture = renderer.PhysicallyBasedAttachments.FoggingAttachment
@@ -7298,7 +7387,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderer.LightingConfig.FogVarianceOffset renderer.LightingConfig.FogVariance renderer.LightingConfig.FogVarianceScale renderer.LightingConfig.FogBaseHeight fogHeightFalloff
                     renderer.LightingConfig.SsvfIntensity renderer.LightingConfig.SsvfSteps renderer.LightingConfig.SsvfAsymmetry shadowNear
                     depthTexture shadowTextureArray shadowMapArray shadowCascades shadowVistas renderer.FogNoiseTexture lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
-                    lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
+                    deferred.LightOrigins deferred.LightDirections deferred.LightColors deferred.LightBrightnesses deferred.LightAttenuationLinears deferred.LightAttenuationQuadratics deferred.LightSpecularities deferred.LightCutoffs deferred.LightTypes deferred.LightRadii deferred.LightConeInners deferred.LightConeOuters deferred.LightDesireFogs lightShadowIndices (min deferred.LightIds.Length renderTasks.Lights.Count)
                     renderer.ShadowMatricesFlipped renderer.UnfilteredSampler renderer.FilteredSampler renderer.NoiseSampler fogAccumTexture
                     geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredFogging3dPipeline renderer.VulkanContext
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead fogAccumTexture renderer.VulkanContext.RenderCommandBuffer
@@ -7345,7 +7434,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let lightMappingTexture = renderer.PhysicallyBasedAttachments.LightMappingAttachment
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite lightMappingTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawPhysicallyBasedDeferredLightMappingSurface
-                    eyeCenter view geometryProjection lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses
+                    eyeCenter view geometryProjection mapBuffers.Origins mapBuffers.Mins mapBuffers.Sizes mapBuffers.AmbientColors mapBuffers.AmbientBrightnesses
                     (min lightMaps.Length Constants.Render.LightMapsMaxDeferred) renderer.LightingConfig.LightMapSingletonBlendMargin
                     renderTasks.Lights.Count depthTexture normalPlusTexture renderer.UnfilteredSampler lightMappingTexture
                     geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredLightMappingPipeline renderer.VulkanContext
@@ -7361,7 +7450,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let ambientTexture = renderer.PhysicallyBasedAttachments.AmbientAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ambientTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredAmbientSurface
-            eyeCenter view geometryProjection lightMapFallback.AmbientColor lightMapFallback.AmbientBrightness lightMapAmbientColors lightMapAmbientBrightnesses depthTexture lightMappingTexture renderer.UnfilteredSampler ambientTexture
+            eyeCenter view geometryProjection lightMapFallback.AmbientColor lightMapFallback.AmbientBrightness mapBuffers.AmbientColors mapBuffers.AmbientBrightnesses depthTexture lightMappingTexture renderer.UnfilteredSampler ambientTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredAmbientPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ambientTexture renderer.VulkanContext.RenderCommandBuffer
         VulkanRenderer3d.endTiming topLevelRender renderer
@@ -7371,7 +7460,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let irradianceTexture = renderer.PhysicallyBasedAttachments.IrradianceAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite irradianceTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredIrradianceSurface
-            eyeCenter view geometryProjection depthTexture normalPlusTexture lightMappingTexture lightMapFallback.IrradianceMap lightMapIrradianceMaps renderer.UnfilteredSampler renderer.FilteredSampler irradianceTexture
+            eyeCenter view geometryProjection depthTexture normalPlusTexture lightMappingTexture lightMapFallback.IrradianceMap mapBuffers.IrradianceMaps renderer.UnfilteredSampler renderer.FilteredSampler irradianceTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredIrradiancePipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead irradianceTexture renderer.VulkanContext.RenderCommandBuffer
         VulkanRenderer3d.endTiming topLevelRender renderer
@@ -7381,8 +7470,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let environmentFilterTexture = renderer.PhysicallyBasedAttachments.EnvironmentFilterAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite environmentFilterTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredEnvironmentFilterSurface
-            eyeCenter view geometryProjection lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses
-            depthTexture materialTexture normalPlusTexture clearCoatPlusTexture lightMappingTexture lightMapFallback.EnvironmentFilterMap lightMapEnvironmentFilterMaps renderer.UnfilteredSampler renderer.FilteredSampler environmentFilterTexture
+            eyeCenter view geometryProjection mapBuffers.Origins mapBuffers.Mins mapBuffers.Sizes mapBuffers.AmbientColors mapBuffers.AmbientBrightnesses
+            depthTexture materialTexture normalPlusTexture clearCoatPlusTexture lightMappingTexture lightMapFallback.EnvironmentFilterMap mapBuffers.EnvironmentFilterMaps renderer.UnfilteredSampler renderer.FilteredSampler environmentFilterTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredEnvironmentFilterPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead environmentFilterTexture renderer.VulkanContext.RenderCommandBuffer
         VulkanRenderer3d.endTiming topLevelRender renderer
@@ -7671,17 +7760,17 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 match renderer.PhysicallyBasedPipelines.UserDefinedWaterPipelines.TryGetValue water.Material.PipelineName with
                 | (true, pipeline) -> pipeline
                 | (false, _) -> renderer.PhysicallyBasedPipelines.ForwardWaterPipeline
-            let (lightMapOrigins, lightMapMins, lightMapSizes, lightMapAmbientColors, lightMapAmbientBrightnesses, lightMapIrradianceMaps, lightMapEnvironmentFilterMaps) =
+            let mapBuffers =
                 SortableLightMap.sortLightMaps Constants.Render.LightMapsMaxWater eyeCenter None lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap lightMaps
-            let (lightIds, lightOrigins, lightDirections, lightColors, lightBrightnesses, lightAttenuationLinears, lightAttenuationQuadratics, lightSpecularities, lightCutoffs, lightTypes, lightRadii, lightConeInners, lightConeOuters, lightDesireFogs) =
-                SortableLight.sortLights Constants.Render.LightsMaxWater eyeCenter renderTasks.Lights
+            let waterLights =
+                SortableLight.fillLights renderer.SortedLights renderer.WaterLights eyeCenter renderTasks.Lights
             let lightShadowIndices =
-                SortableLight.sortLightShadowIndices renderer.LightShadowIndices lightIds
+                SortableLight.sortLightShadowIndices renderer.LightShadowIndices waterLights.LightIds
             let (uniformsDescriptorSet, samplersDescriptorSet) = beginForwardSurfaces pipeline
             VulkanRenderer3d.renderPhysicallyBasedWater
                 eyeCenter geometryFrustum water
-                lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses (min lightMaps.Length Constants.Render.LightMapsMaxWater) renderer.LightingConfig.LightMapSingletonBlendMargin
-                lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
+                mapBuffers.IrradianceMaps mapBuffers.EnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas mapBuffers.Origins mapBuffers.Mins mapBuffers.Sizes mapBuffers.AmbientColors mapBuffers.AmbientBrightnesses (min lightMaps.Length Constants.Render.LightMapsMaxWater) renderer.LightingConfig.LightMapSingletonBlendMargin
+                waterLights.LightOrigins waterLights.LightDirections waterLights.LightColors waterLights.LightBrightnesses waterLights.LightAttenuationLinears waterLights.LightAttenuationQuadratics waterLights.LightSpecularities waterLights.LightCutoffs waterLights.LightTypes waterLights.LightRadii waterLights.LightConeInners waterLights.LightConeOuters waterLights.LightDesireFogs lightShadowIndices (min waterLights.LightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 uniformsDescriptorSet samplersDescriptorSet pipeline renderer
             VulkanRenderer3d.endPhysicallyBasedForwardSurfaces pipeline renderer.VulkanContext
         VulkanRenderer3d.endTiming topLevelRender renderer
@@ -7708,7 +7797,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     precipitation.Wind precipitation.WindOffset precipitation.Rain precipitation.RainColor precipitation.RainWidth precipitation.Snow precipitation.SnowColor precipitation.SnowSize
                     precipitation.FallOffsets precipitation.SwayOffset precipitation.SkyLight precipitation.CeilingOpt
                     (match underwaterOpt with Some water -> water.WaterLevel | None -> Single.NegativeInfinity) renderer.LightingConfig.LightCutoffMargin
-                    lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightCutoffs lightTypes lightConeInners lightConeOuters lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
+                    deferred.LightOrigins deferred.LightDirections deferred.LightColors deferred.LightBrightnesses deferred.LightAttenuationLinears deferred.LightAttenuationQuadratics deferred.LightCutoffs deferred.LightTypes deferred.LightConeInners deferred.LightConeOuters lightShadowIndices (min deferred.LightIds.Length renderTasks.Lights.Count)
                     renderer.ShadowMatricesFlipped renderer.ObstructionOpt renderer.ObstructionColorTexture shadowTextureArray shadowMapArray renderer.UnfilteredSampler
                     compositionTexture depthBufferTexture geometryResolution renderer.QuadGeometry renderer.PrecipitationPipeline renderer.VulkanContext
             | None -> ()
@@ -7738,6 +7827,25 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         forwardSurfacesSortBuffer.Clear ()
 
         // render forward (static and animated) surfaces to depth and composition attachments
+        // Each forward draw copies the current values to its own descriptor before
+        // the next surface. Only multiple lights can change order with the origin.
+        let forward = renderer.ForwardLights
+        let lightShadowIndices = renderer.ForwardLightIndices
+        let prepareLights position =
+            SortableLight.fillLights renderer.SortedLights renderer.ForwardLights position renderTasks.Lights |> ignore
+            for i in 0 .. dec forward.LightIds.Length do
+                lightShadowIndices[i] <-
+                    match renderer.LightShadowIndices.TryGetValue forward.LightIds[i] with
+                    | (true, index) -> index
+                    | (false, _) -> -1
+        if renderTasks.Lights.Count <= 1 && renderTasks.ForwardSorted.Count > 0 then
+            prepareLights eyeCenter
+        // With no probes, each surface uploads identical default maps.
+        // Keep the texture references local to this pass.
+        let sharedMaps =
+            if lightMaps.Length = 0 && renderTasks.ForwardSorted.Count > 0 then
+                ValueSome (SortableLightMap.sortLightMaps Constants.Render.LightMapsMaxForward eyeCenter None lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap lightMaps)
+            else ValueNone
         for (model, _, presence, texCoordsOffset, properties, morphTargetWeights, boneTransformsOpt, surface) in renderTasks.ForwardSorted do
             let pipeline =
                 if boneTransformsOpt.IsNone then
@@ -7749,19 +7857,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | (true, pipeline) -> pipeline
                     | (false, _) -> renderer.PhysicallyBasedPipelines.ForwardAnimatedPipeline
             checkBatch pipeline
-            let (lightMapOrigins, lightMapMins, lightMapSizes, lightMapAmbientColors, lightMapAmbientBrightnesses, lightMapIrradianceMaps, lightMapEnvironmentFilterMaps) =
-                let surfaceBounds = surface.SurfaceBounds.Transform model
-                SortableLightMap.sortLightMaps Constants.Render.LightMapsMaxForward model.Translation (Some surfaceBounds) lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap lightMaps
-            let (lightIds, lightOrigins, lightDirections, lightColors, lightBrightnesses, lightAttenuationLinears, lightAttenuationQuadratics, lightSpecularities, lightCutoffs, lightTypes, lightRadii, lightConeInners, lightConeOuters, lightDesireFogs) =
-                SortableLight.sortLights Constants.Render.LightsMaxForward model.Translation renderTasks.Lights
-            let lightShadowIndices =
-                SortableLight.sortLightShadowIndices renderer.LightShadowIndices lightIds
+            let mapBuffers =
+                match sharedMaps with
+                | ValueSome maps -> maps
+                | ValueNone ->
+                    let surfaceBounds = surface.SurfaceBounds.Transform model
+                    SortableLightMap.sortLightMaps Constants.Render.LightMapsMaxForward model.Translation (Some surfaceBounds) lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap lightMaps
+            if renderTasks.Lights.Count > 1 then prepareLights model.Translation
             let bonesArray =
                 ValueOption.defaultValue [||] boneTransformsOpt
             VulkanRenderer3d.renderPhysicallyBasedForwardSurfaces
                 morphTargetWeights bonesArray (SList.singleton (model, presence, texCoordsOffset, properties))
-                lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
-                lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
+                mapBuffers.IrradianceMaps mapBuffers.EnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas mapBuffers.Origins mapBuffers.Mins mapBuffers.Sizes mapBuffers.AmbientColors mapBuffers.AmbientBrightnesses lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
+                forward.LightOrigins forward.LightDirections forward.LightColors forward.LightBrightnesses forward.LightAttenuationLinears forward.LightAttenuationQuadratics forward.LightSpecularities forward.LightCutoffs forward.LightTypes forward.LightRadii forward.LightConeInners forward.LightConeOuters forward.LightDesireFogs lightShadowIndices (min forward.LightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 surface uniformsDescriptorSet samplersDescriptorSet pipeline renderer
 
         // end forward (static and animated) surface rendering to depth and composition attachments
@@ -8653,6 +8761,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               EnvironmentFilterPipeline = environmentFilterPipeline
               PhysicallyBasedPipelines = physicallyBasedPipelines
               ShadowMatricesFlipped = shadowMatricesFlipped
+              ShadowInstance = List (1)
+              SortedLights = List ()
+              ForwardLights = LightBuffers.make Constants.Render.LightsMaxForward
+              ForwardLightIndices = Array.zeroCreate Constants.Render.LightsMaxForward
+              DeferredLights = LightBuffers.make Constants.Render.LightsMaxDeferred
+              WaterLights = LightBuffers.make Constants.Render.LightsMaxWater
               LightShadowIndices = dictPlus HashIdentity.Structural []
               LightsDesiringShadows = dictPlus HashIdentity.Structural []
               ShadowLightIdList = List ()
@@ -8660,6 +8774,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               ShadowVistas = dictPlus HashIdentity.Structural []
               ShadowVistasUtilized = hashSetPlus HashIdentity.Structural []
               StaticShadowTasks = dictPlus HashIdentity.Structural []
+              StaticSurfaceOverrides = System.Runtime.CompilerServices.ConditionalWeakTable ()
               StaticShadowPassesSent = hashSetPlus HashIdentity.Structural []
               StaticShadowPassesKept = hashSetPlus HashIdentity.Structural []
               ShadowVistaFilePathOpts = dictPlus HashIdentity.Structural []

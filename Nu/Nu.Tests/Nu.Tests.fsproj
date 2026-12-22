@@ -16,6 +16,7 @@
 		<Compile Include="QuadtreeTests.fs" />
 		<Compile Include="OctreeTests.fs" />
 		<Compile Include="AStarTests.fs" />
+		<Compile Include="StaticGeometryTests.fs" />
 		<Compile Include="FluidEmitterTests.fs" />
 		<Compile Include="PhysicsEngineQueryTests.fs" />
 		<Compile Include="EffectTests.fs" />

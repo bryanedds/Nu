@@ -2133,22 +2133,26 @@ module PhysicallyBased =
         | Some error -> Left error
         | None -> Right materials
 
-    /// Create physically-based static mesh from an assimp mesh.
-    let createPhysicallyBasedStaticMesh indexData (mesh : Assimp.Mesh) =
+    let private fillStaticVertices (vertexData : single array) (mesh : Assimp.Mesh) =
 
         // populate vertex data and bounds
-        let vertexData = Array.zeroCreate<single> (mesh.Vertices.Count * StaticVertexFieldCount)
         let mutable positionMin = v3Zero
         let mutable positionMax = v3Zero
+        // Assimp counts populated channels by walking the slots. The
+        // channel lists can have more capacity than populated elements.
+        let uv = mesh.TextureCoordinateChannels
+        let channels = mesh.TextureCoordinateChannelCount
+        let hasColours = mesh.VertexColorChannelCount > 0
+        let zero = Assimp.Vector3D ()
         for i in 0 .. dec mesh.Vertices.Count do
             let v = i * StaticVertexFieldCount
-            let position = if i < mesh.VertexCount then mesh.Vertices[i] else Assimp.Vector3D (0.0f, 0.0f, 0.0f)
-            let texCoords = if mesh.TextureCoordinateChannelCount >= 1 && i < mesh.TextureCoordinateChannels[0].Capacity then mesh.TextureCoordinateChannels[0][i] else Assimp.Vector3D (0.0f, 0.0f, 0.0f)
-            let texCoords2 = if mesh.TextureCoordinateChannelCount >= 2 && i < mesh.TextureCoordinateChannels[1].Capacity then mesh.TextureCoordinateChannels[1][i] else Assimp.Vector3D (0.0f, 0.0f, 0.0f)
-            let texCoords3 = if mesh.TextureCoordinateChannelCount >= 3 && i < mesh.TextureCoordinateChannels[2].Capacity then mesh.TextureCoordinateChannels[2][i] else Assimp.Vector3D (0.0f, 0.0f, 0.0f)
+            let position = mesh.Vertices[i]
+            let texCoords = if channels >= 1 && i < uv[0].Count then uv[0][i] else zero
+            let texCoords2 = if channels >= 2 && i < uv[1].Count then uv[1][i] else zero
+            let texCoords3 = if channels >= 3 && i < uv[2].Count then uv[2][i] else zero
             let normal = if i < mesh.Normals.Count then mesh.Normals[i] else Assimp.Vector3D (0.5f, 0.5f, 1.0f)
             let tangent = if i < mesh.Tangents.Count then mesh.Tangents[i] else Assimp.Vector3D (0.5f, 1.0f, 0.5f)
-            let color = if mesh.VertexColorChannelCount >= 1 && i < mesh.VertexColorChannels[0].Count then mesh.VertexColorChannels[0][i] else Assimp.Color4D (0.0f, 0.0f, 0.0f, 0.0f)
+            let color = if hasColours && i < mesh.VertexColorChannels[0].Count then mesh.VertexColorChannels[0][i] else Assimp.Color4D (0.0f, 0.0f, 0.0f, 0.0f)
             vertexData[v] <- position.X
             vertexData[v+1] <- position.Y
             vertexData[v+2] <- position.Z
@@ -2174,9 +2178,12 @@ module PhysicallyBased =
             positionMax.X <- max positionMax.X position.X
             positionMax.Y <- max positionMax.Y position.Y
             positionMax.Z <- max positionMax.Z position.Z
-        let bounds = box3 positionMin (positionMax - positionMin)
+        box3 positionMin (positionMax - positionMin)
 
-        // fin
+    /// Create physically-based static mesh from an assimp mesh.
+    let createPhysicallyBasedStaticMesh indexData (mesh : Assimp.Mesh) =
+        let vertexData = Array.zeroCreate<single> (mesh.Vertices.Count * StaticVertexFieldCount)
+        let bounds = fillStaticVertices vertexData mesh
         (vertexData, indexData, bounds)
 
     /// Create the morph target offsets of an assimp mesh, by vertex and then by morph target, each offset being a
@@ -2295,7 +2302,7 @@ module PhysicallyBased =
         (vertexData, indexData, bounds)
 
     /// Create physically-based static geometry from a mesh.
-    let createPhysicallyBasedStaticGeometry primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds contextOpt =
+    let private createStaticGeometryWith upload primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds contextOpt =
 
         // make buffers
         let (vertices, indices, vertexBuffer, instanceBuffer, indexBuffer) =
@@ -2305,9 +2312,8 @@ module PhysicallyBased =
             | Some context ->
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Static Geometry Vertex Buffer" vertexData context
+                let (vertexBuffer, indexBuffer) = upload vertexData indexData context
                 let instanceBuffer = VulkanBuffer.create "Physically Based Static Geometry Instance Buffer" Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
-                let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Physically Based Static Geometry Index Buffer" indexData context
 
                 // prepare instance buffer
                 let instanceData = Array.zeroCreate Constants.Render.InstanceFieldCount
@@ -2349,6 +2355,10 @@ module PhysicallyBased =
 
         // fin
         geometry
+
+    let createPhysicallyBasedStaticGeometry primitiveTopology vertices indices bounds contextOpt =
+        use batch = new MeshUploadBatch ()
+        createStaticGeometryWith batch.Upload primitiveTopology vertices indices bounds contextOpt
 
     /// Create physically-based full screen geometry.
     let createPhysicallyBasedFullScreenGeometry contextOpt =
@@ -2415,9 +2425,20 @@ module PhysicallyBased =
         createPhysicallyBasedStaticGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
 
     /// Create physically-based static geometry from an assimp mesh.
-    let createPhysicallyBasedStaticGeometryFromMesh indexData (mesh : Assimp.Mesh) contextOpt =
-        match createPhysicallyBasedStaticMesh indexData mesh with
-        | (vertexData, indexData, bounds) -> createPhysicallyBasedStaticGeometry VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds contextOpt
+    let private createStaticGeometryFromSlice upload (indexData : int Memory) (mesh : Assimp.Mesh) contextOpt =
+        // Every field is written. Both staged uploads and CPU geometry copy
+        // the exact slice before returning. Avoid a large array per primitive.
+        let pool = System.Buffers.ArrayPool<single>.Shared
+        let length = mesh.Vertices.Count * StaticVertexFieldCount
+        let vertices = pool.Rent length
+        try
+            let bounds = fillStaticVertices vertices mesh
+            createStaticGeometryWith upload VkPrimitiveTopology.TriangleList (vertices.AsMemory (0, length)) indexData bounds contextOpt
+        finally pool.Return vertices
+
+    let createPhysicallyBasedStaticGeometryFromMesh (indexData : int array) mesh contextOpt =
+        use batch = new MeshUploadBatch ()
+        createStaticGeometryFromSlice batch.Upload (indexData.AsMemory ()) mesh contextOpt
 
     /// Create physically-based animated geometry from a mesh.
     let createPhysicallyBasedAnimatedGeometry primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds morphTargetCount (morphTargetOffsetData : single array) contextOpt =
@@ -2493,6 +2514,9 @@ module PhysicallyBased =
     /// Create physically-based static geometries from an assimp scene.
     /// OPTIMIZATION: duplicate geometry is detected and deduplicated here, which does have some run-time cost.
     let createPhysicallyBasedStaticGeometries (scene : Assimp.Scene) contextOpt =
+        // A streamed model can have dozens of surfaces. Submit their copies
+        // together and finish before any material can draw from this scene.
+        use batch = new MeshUploadBatch ()
         let meshAndGeometryLists = Dictionary<int * int * Assimp.BoundingBox, (Assimp.Mesh * PhysicallyBasedGeometry) List> HashIdentity.Structural
         let geometries = SList.make ()
         for i in 0 .. dec scene.Meshes.Count do
@@ -2513,7 +2537,7 @@ module PhysicallyBased =
                         found <- true
             | None -> ()
             if not found then
-                let geometry = createPhysicallyBasedStaticGeometryFromMesh indexData mesh contextOpt
+                let geometry = createStaticGeometryFromSlice batch.Upload (indexData.AsMemory ()) mesh contextOpt
                 match meshAndGeometryListOpt with
                 | Some meshesAndGeometries -> meshesAndGeometries.Add (mesh, geometry)
                 | None -> meshAndGeometryLists[(mesh.VertexCount, mesh.FaceCount, mesh.BoundingBox)] <- List [(mesh, geometry)]
@@ -4776,6 +4800,17 @@ module PhysicallyBased =
         // fin
         uniformsDescriptorSet
 
+    // Vulkan consumes these two binding descriptions during command recording.
+    let private bindInstancedBuffers (geometry : PhysicallyBasedGeometry) (context : VulkanContext) =
+        let buffers = NativePtr.stackalloc<VkBuffer> 2
+        let offsets = NativePtr.stackalloc<uint64> 2
+        NativePtr.set buffers 0 geometry.VertexBuffer.VkBuffer
+        NativePtr.set buffers 1 geometry.InstanceBuffer.VkBuffer
+        NativePtr.set offsets 0 0UL
+        NativePtr.set offsets 1 0UL
+        DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, buffers, offsets)
+        DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+
     /// Draw a batch of physically-based deferred shadow surfaces.
     let drawPhysicallyBasedShadowSurfaces
         (cubeMapFace : bool)
@@ -4824,12 +4859,7 @@ module PhysicallyBased =
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
 
                 // bind vertex and index buffers
-                let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-                let vertexOffsets = [|0UL; 0UL|]
-                use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-                use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-                DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+                bindInstancedBuffers geometry context
 
                 // bind descriptor sets
                 let mutable uniformDescriptorSet = uniformsDescriptorSet
@@ -4891,12 +4921,7 @@ module PhysicallyBased =
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
 
                 // bind vertex and index buffers
-                let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-                let vertexOffsets = [|0UL; 0UL|]
-                use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-                use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-                DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+                bindInstancedBuffers geometry context
 
                 // bind descriptor sets
                 let mutable uniformDescriptorSet = uniformsDescriptorSet
@@ -5145,12 +5170,7 @@ module PhysicallyBased =
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
 
                 // bind vertex and index buffers
-                let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-                let vertexOffsets = [|0UL; 0UL|]
-                use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-                use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-                DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+                bindInstancedBuffers geometry context
 
                 // bind descriptor sets
                 let mutable (eyeDescriptorSet, samplerDescriptorSet) = (eyeDescriptorSet, samplerDescriptorSet)
@@ -5585,12 +5605,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)
@@ -5810,12 +5825,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)
@@ -5960,12 +5970,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -6100,12 +6105,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -6224,12 +6224,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -6377,12 +6372,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -6502,12 +6492,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -6648,12 +6633,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -6751,12 +6731,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -6892,12 +6867,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -7066,12 +7036,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)
@@ -7217,12 +7182,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)
@@ -7383,12 +7343,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)
@@ -7554,12 +7509,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)
@@ -7691,12 +7641,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
@@ -8161,12 +8106,7 @@ module PhysicallyBased =
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
-            DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
+            bindInstancedBuffers geometry context
 
             // bind descriptor sets
             let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)

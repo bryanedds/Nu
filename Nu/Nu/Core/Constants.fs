@@ -57,6 +57,8 @@ module Vulkan =
 
     let [<Uniform>] FramesInFlight = match ConfigurationManager.AppSettings["FramesInFlight"] with null -> 2 | value -> max 1 (scvalue value)
     let [<Uniform>] MoltenVk = OperatingSystem.IsIOS () || match ConfigurationManager.AppSettings["MoltenVk"] with null -> true | value -> scvalue value // NOTE: setting this to false uses KosmicKrisp on macOS, but FPS of Metrics project drops from 50 to 2.
+    let [<Literal>] MeshStagingBytesMax = 8L * 1024L * 1024L
+    let [<Literal>] MeshStagingCopiesMax = 128
     let [<Literal>] RenderCommandBufferCountDefault = 32
     let [<Literal>] DescriptorSetCountDefault = 32
     let [<Literal>] SwapchainImageMax = 32 // NOTE: assuming this is a conservative maximum of the number of swapchain images available.
@@ -280,6 +282,8 @@ module Render =
     let [<Uniform>] SsgiClearColor = Color.Zero // NOTE: do not change this color as unwritten ssgi must add no light.
     let [<Literal>] TexturePriorityDefault = 0.5f // higher priority than (supposed) default, but not maximum. this value is arrived at through experimenting with a Windows NVidia driver.
     let [<Uniform>] mutable TextureAnisotropyMax = match ConfigurationManager.AppSettings["TextureAnisotropyMax"] with null -> 16.0f | value -> scvalue value
+    let [<Literal>] Bc3StreamDimensionMax = 16384
+    let [<Literal>] Bc3StreamMipLevelsMax = 13
     let [<Uniform>] mutable TextureMinimalMipmapIndex = match ConfigurationManager.AppSettings["TextureMinimalMipmapIndex"] with null -> 1 | value -> scvalue value
     let [<Uniform>] TextureBlockCompression = if OperatingSystem.IsMacOS () || OperatingSystem.IsAndroid () || OperatingSystem.IsIOS() then AstcCompression else BcCompression
     let [<Literal>] SpriteBatchSize = 128 // NOTE: remember to update SPRITE_BATCH_SIZE in shaders when changing this!

@@ -6,6 +6,7 @@
 
 namespace Nu.Vulkan
 open System
+open System.Collections.Generic
 open System.Numerics
 open FSharp.NativeInterop
 open Vortice.Vulkan
@@ -432,3 +433,66 @@ type VulkanBuffer =
                 for i in 0 .. dec bufferWrappers.Length do
                     let mutable bufferWrapper = &bufferWrappers[i]
                     BufferWrapper.destroy (&bufferWrapper, context)
+
+/// A staged copy into an immutable mesh buffer.
+type [<Struct; NoEquality; NoComparison>] private MeshBufferCopy =
+    { Source : VulkanBuffer
+      Target : VulkanBuffer
+      Size : int }
+
+/// A scene-local queue of immutable mesh copies. The staging allocations
+/// belong to the batch until its fence signals. No command buffer escapes.
+type internal MeshUploadBatch () =
+    let copies = List<MeshBufferCopy> ()
+    let mutable bytes = 0L
+    let mutable owner = Unchecked.defaultof<VulkanContext>
+
+    member private _.Flush () =
+        if copies.Count > 0 then
+            try
+                let commands = Hl.createTransientCommandBuffer "Mesh Upload" owner.TransientCommandPool
+                for copy in copies do
+                    let mutable region = VkBufferCopy (size = uint64 copy.Size)
+                    DeviceApi.vkCmdCopyBuffer (commands, copy.Source.VkBuffer, copy.Target.VkBuffer, 1u, &&region)
+                ConcurrentCommandQueue.runTransient commands owner.TransientCommandPool owner.TransientFence owner.RenderQueue
+            finally
+                for copy in copies do VulkanBuffer.destroy copy.Source owner
+                copies.Clear ()
+                bytes <- 0L
+
+    member this.Upload (vertices : single Memory) (indices : int Memory) (context : VulkanContext) =
+        let vertexSize = vertices.Length * sizeof<single>
+        let indexSize = indices.Length * sizeof<int>
+        let size = int64 vertexSize + int64 indexSize
+        if bytes + size > Constants.Vulkan.MeshStagingBytesMax || copies.Count >= Constants.Vulkan.MeshStagingCopiesMax then
+            this.Flush ()
+        if size > Constants.Vulkan.MeshStagingBytesMax || vertexSize <= 0 || indexSize <= 0 then
+            // Large meshes retain the original one-buffer-at-a-time staging path.
+            (VulkanBuffer.createVertexStagedFromMemory "Static Vertices" vertices context,
+             VulkanBuffer.createIndexStagedFromMemory "Static Indices" indices context)
+        else
+            owner <- context
+            use vertexPin = new ArrayPin<_> (vertices)
+            use indexPin = new ArrayPin<_> (indices)
+            // Reserve both slots before allocating resources. Transfer ownership
+            // only once the pair is complete, releasing any partial allocation.
+            copies.EnsureCapacity (copies.Count + 2) |> ignore<int>
+            let mutable queued = false
+            let vertex = VulkanBuffer.create "Static Vertices" (Vertex false) vertexSize context
+            try
+                let index = VulkanBuffer.create "Static Indices" (Index false) indexSize context
+                try
+                    let v = VulkanBuffer.stageData "Static Vertex Staging" vertexSize vertexPin.NativeInt context
+                    try
+                        let i = VulkanBuffer.stageData "Static Index Staging" indexSize indexPin.NativeInt context
+                        copies.Add { Source = v; Target = vertex; Size = vertexSize }
+                        copies.Add { Source = i; Target = index; Size = indexSize }
+                        bytes <- bytes + size
+                        queued <- true
+                        (vertex, index)
+                    finally if not queued then VulkanBuffer.destroy v context
+                finally if not queued then VulkanBuffer.destroy index context
+            finally if not queued then VulkanBuffer.destroy vertex context
+
+    interface IDisposable with
+        member this.Dispose () = this.Flush ()

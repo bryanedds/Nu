@@ -945,6 +945,76 @@ type [<CustomEquality; NoComparison>] TextureInternal =
             ConcurrentCommandQueue.runTransient commandBuffer pool fence queue
         else Log.warn "Mipmap generation attempted on texture with only one mip level."
 
+    // Both preview and full loads otherwise allocate a complete DDS plus a
+    // copy of each mip. Seek past unused levels and reuse one buffer for
+    // tightly packed BC3 colour images. Keep other layouts on the decoder.
+    static member internal tryStreamBc3 minimal (path : string) compression thread context =
+        // Nu selects ASTC on Android, iOS and macOS. Only stream DDS data when the selected format is BC3.
+        if compression <> ColorCompression || compression.ImageFormat <> Bc3 ||
+           not (path.EndsWith (".dds", StringComparison.OrdinalIgnoreCase)) ||
+           Hl.inferTexture3d path then None
+        else
+            try
+                // Read one header, seek and read directly into the pooled
+                // transfer buffer. A second per-file read buffer adds garbage.
+                use source = new FileStream (path, FileMode.Open, FileAccess.Read, FileShare.Read, 1)
+                let header = Array.zeroCreate<byte> 128 // four-byte DDS signature followed by the 124-byte legacy header
+                let field (offset : int) = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian (header.AsSpan (offset, sizeof<int>))
+                // Byte offsets in the legacy DDS header include its four-byte magic.
+                let read = source.ReadAtLeast (header.AsSpan (), header.Length, false)
+                let ddsMagic = 0x20534444 // little-endian DDS signature including the trailing space
+                let pixelFormatBytes = 32 // size of DDS_PIXELFORMAT in the header
+                let fourCcFlag = 0x4 // DDPF_FOURCC identifies a format by its four-character code
+                let dxt5 = 0x35545844 // little-endian DXT5 code for BC3
+                let w, h, levels = field 16, field 12, field 28
+                let pixelFormatSize, flags, fourCc = field 76, field 80, field 84
+                let caps2, depth = field 112, field 24
+                if read <> header.Length || field 0 <> ddsMagic || field 4 <> header.Length - sizeof<int> ||
+                   pixelFormatSize <> pixelFormatBytes || flags <> fourCcFlag ||
+                   fourCc <> dxt5 || caps2 <> 0 || depth <> 0 ||
+                   w < 1 || h < 1 || max w h > Constants.Render.Bc3StreamDimensionMax ||
+                   levels < 2 || levels > Constants.Render.Bc3StreamMipLevelsMax || min w h >>> (levels - 1) < 1 then None
+                else
+                    // BC3 stores each 4x4 block in 16 bytes, including partial edge blocks.
+                    let block = 4
+                    let blockBytes = 16
+                    let blocks n = (n + block - 1) / block
+                    let size i = blocks (w >>> i) * blocks (h >>> i) * blockBytes
+                    let mutable length = int64 header.Length
+                    for i in 0 .. levels - 1 do length <- length + int64 (size i)
+                    if length <> source.Length then None
+                    else
+                        let pool = System.Buffers.ArrayPool<byte>.Shared
+                        // Match formatCompressedPfdds, including its minimum block size.
+                        let mutable validLevels = levels
+                        while validLevels > 1 && min w h >>> (validLevels - 1) < block do
+                            validLevels <- validLevels - 1
+                        let preview = max 1 Constants.Render.TextureMinimalMipmapIndex
+                        let first = if minimal && preview < validLevels then preview else 0
+                        for i in 0 .. first - 1 do
+                            source.Seek (int64 (size i), SeekOrigin.Current) |> ignore<int64>
+                        let buffer = pool.Rent (size first)
+                        try
+                            let texture = TextureInternal.create path (MipmapManual (validLevels - first)) AttachmentNone Texture2d
+                                              VkImageUsageFlags.None Bc3 ColorCompression.PixelFormat
+                                              (TextureMetadata.make (w >>> first) (h >>> first)) context
+                            let mutable complete = false
+                            try
+                                let mutable level = first
+                                let mutable reading = true
+                                while reading && level < validLevels do
+                                    let count = size level
+                                    reading <- source.ReadAtLeast (buffer.AsSpan (0, count), count, false) = count
+                                    if reading then
+                                        let metadata = TextureMetadata.make (w >>> level) (h >>> level)
+                                        TextureInternal.uploadArray metadata (level - first) 0 buffer thread texture context
+                                        level <- inc level
+                                complete <- level = validLevels
+                                if complete then Some texture else None
+                            finally if not complete then TextureInternal.destroy texture context
+                        finally pool.Return buffer
+            with :? IOException -> None
+
     /// Represents the empty texture used in Vulkan.
     static member empty =
         match Hl.EmptyTextureOpt with
@@ -1007,9 +1077,13 @@ type LazyTexture (filePath : string, minimalTexture : TextureInternal) =
     member internal this.TryServe context =
         lock destructionLock $ fun () ->
             if not destroyed && not fullServeAttempted then
-                match TextureInternal.tryCreate false false (Hl.inferTextureCompression filePath) filePath TextureStreamingThread context with
-                | Right texture -> fullTextureOpt <- ValueSome texture
-                | Left error -> Log.info ("Could not serve lazy texture due to:" + error)
+                let compression = Hl.inferTextureCompression filePath
+                match TextureInternal.tryStreamBc3 false filePath compression TextureStreamingThread context with
+                | Some texture -> fullTextureOpt <- ValueSome texture
+                | None ->
+                    match TextureInternal.tryCreate false false compression filePath TextureStreamingThread context with
+                    | Right texture -> fullTextureOpt <- ValueSome texture
+                    | Left error -> Log.info ("Could not serve lazy texture due to:" + error)
                 fullServeAttempted <- true
 
 /// A vulkan texture.
@@ -1111,7 +1185,14 @@ type TextureClient (lazyTextureQueuesOpt : ConcurrentDictionary<_, _> option) =
         | (false, _) ->
 
             // attempt to create internal texture
-            match TextureInternal.tryCreate desireLazy mipmaps compression filePath thread context with
+            let textureOpt =
+                if desireLazy then TextureInternal.tryStreamBc3 true filePath compression thread context
+                else None
+            let result =
+                match textureOpt with
+                | Some texture -> Right texture
+                | None -> TextureInternal.tryCreate desireLazy mipmaps compression filePath thread context
+            match result with
             | Right textureInternal ->
                 let texture =
                     if  desireLazy &&
