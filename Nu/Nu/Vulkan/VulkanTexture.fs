@@ -613,7 +613,8 @@ type TextureWrapper =
         let mutable image = Unchecked.defaultof<VkImage>
         let mutable allocation = Unchecked.defaultof<VmaAllocation>
         let mutable allocationInfo = Unchecked.defaultof<VmaAllocationInfo>
-        Vma.vmaCreateImage (context.VmaAllocator, &&imageInfo, &&allocInfo, &image, &allocation, &allocationInfo) |> Hl.check
+        Vma.vmaCreateImage (context.VmaAllocator, &&imageInfo, &&allocInfo, &image, &allocation, &allocationInfo)
+        |> Hl.requireSuccess (nameof (Vma.vmaCreateImage : _ * _ * _ * nativeptr<_> * _ * _ -> _))
         Hl.reportImageMemoryChange (int64 allocationInfo.size)
         Hl.setObjectName VkObjectType.Image image.Handle name
         if Hl.DebugUtilsEnabled then Vma.vmaSetAllocationName (context.VmaAllocator, allocation, name)

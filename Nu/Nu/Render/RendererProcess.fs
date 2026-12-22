@@ -350,12 +350,9 @@ type RendererInline (windowProperties) =
                 // await the frame in flight that last used this one's resources
                 VulkanContext.awaitFrame context
 
-                // attempt to size resolve texture
-                let mutable width = Hl.WindowProperties.WidthPixels
-                let mutable height = Hl.WindowProperties.HeightPixels
-                if width <> 0 && height <> 0 then
-                    let surfaceExtent = VkExtent2D (width, height)
-                    Attachment.updateColorAttachmentSize (int surfaceExtent.width) (int surfaceExtent.height) resolveTexture context
+                // Size the resolve image to the viewport submitted with these draws.
+                let resolveSize = windowViewport.Outer.Size
+                Attachment.updateResolveAttachmentSize resolveSize.X resolveSize.Y resolveTexture context
 
                 // pre-render 3d. OPTIMIZATION: don't render geometry when no 3D messages are encountered.
                 let renderGeometry = messages3d.Count > 0
@@ -702,12 +699,9 @@ type RendererThread (windowProperties) =
                 // await the frame in flight that last used this one's resources
                 VulkanContext.awaitFrame context
 
-                // attempt to size resolve texture
-                let mutable width = Hl.WindowProperties.WidthPixels
-                let mutable height = Hl.WindowProperties.HeightPixels
-                if width <> 0 && height <> 0 then
-                    let surfaceExtent = VkExtent2D (width, height)
-                    Attachment.updateColorAttachmentSize (int surfaceExtent.width) (int surfaceExtent.height) resolveTexture context
+                // Size the resolve image to the viewport submitted with these draws.
+                let resolveSize = windowViewport.Outer.Size
+                Attachment.updateResolveAttachmentSize resolveSize.X resolveSize.Y resolveTexture context
 
                 // pre-render 3d. OPTIMIZATION: don't render geometry when no 3D messages are encountered.
                 let renderGeometry = messages3d.Count > 0

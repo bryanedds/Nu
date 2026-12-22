@@ -429,6 +429,12 @@ module Hl =
         elif int result < 0 then
             Log.warn ("Vulkan error: " + string result)
 
+    /// Uploads need a valid handle and a successful submission. Logging alone
+    /// can pass an invalid handle to the driver or wait on an unsignalled fence.
+    let internal requireSuccess operation (result : VkResult) =
+        if result <> VkResult.Success then
+            Log.fail (operation + " failed with Vulkan result " + string result)
+
     /// Generate a globally unique texture id for use in descriptor writes.
     let internal genTextureId () =
         lock TextureIdCounterLock (fun () -> TextureIdCounter <- inc TextureIdCounter; TextureIdCounter)
@@ -1064,7 +1070,8 @@ module Hl =
         info.components <- makeComponentMapping pixelFormat
         info.subresourceRange <- makeSubresourceRange mipLevel mipCount layer layerCount imageAspect
         let mutable imageView = Unchecked.defaultof<VkImageView>
-        DeviceApi.vkCreateImageView (&info, nullPtr, &imageView) |> check
+        DeviceApi.vkCreateImageView (&info, nullPtr, &imageView)
+        |> requireSuccess (nameof (DeviceApi.vkCreateImageView : nativeptr<_> * _ * nativeptr<_> -> _))
         setObjectName VkObjectType.ImageView imageView.Handle name
         imageView
 
@@ -1076,7 +1083,8 @@ module Hl =
         info.commandBufferCount <- uint count
         let commandBuffers = Array.zeroCreate<VkCommandBuffer> count
         use commandBuffersPin = new ArrayPin<_> (commandBuffers)
-        DeviceApi.vkAllocateCommandBuffers (&&info, commandBuffersPin.Pointer) |> check
+        DeviceApi.vkAllocateCommandBuffers (&&info, commandBuffersPin.Pointer)
+        |> requireSuccess (nameof DeviceApi.vkAllocateCommandBuffers)
         for commandBuffer in commandBuffers do
             setObjectName VkObjectType.CommandBuffer (uint64 commandBuffer.Handle) name
         commandBuffers
@@ -1111,7 +1119,8 @@ module Hl =
     let createTransientCommandBuffer name commandPool =
         let commandBuffer = allocateCommandBuffer name VkCommandBufferLevel.Primary commandPool
         let mutable cbInfo = VkCommandBufferBeginInfo (flags = VkCommandBufferUsageFlags.OneTimeSubmit)
-        DeviceApi.vkBeginCommandBuffer (commandBuffer, &&cbInfo) |> check
+        DeviceApi.vkBeginCommandBuffer (commandBuffer, &&cbInfo)
+        |> requireSuccess (nameof (DeviceApi.vkBeginCommandBuffer : _ * nativeptr<_> -> _))
         commandBuffer
 
     /// Find a suitable memory type for a buffer or image.

@@ -28,6 +28,13 @@ module Attachment =
         let metadata = TextureMetadata.make resolutionX resolutionY
         Texture.updateSize metadata color context
 
+    /// Resize the final resolve image before frame recording, once its previous use is complete.
+    let updateResolveAttachmentSize width height (color : Texture) (context : VulkanContext) =
+        let metadata = color.TextureMetadata
+        if width > 0 && height > 0 && (metadata.TextureWidth <> width || metadata.TextureHeight <> height) then
+            // TextureInternal.updateSize waits for the render queue before destroying the old image.
+            updateColorAttachmentSize width height color context
+
     /// Destroy color attachment.
     let destroyColorAttachment (color : Texture) context =
         Texture.destroy color context

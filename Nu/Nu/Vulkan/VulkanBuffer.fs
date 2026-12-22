@@ -64,7 +64,8 @@ type [<Struct>] BufferWrapper =
         let mutable vkBuffer = Unchecked.defaultof<VkBuffer>
         let mutable vmaAllocation = Unchecked.defaultof<VmaAllocation>
         let mutable vmaAllocationInfo = Unchecked.defaultof<VmaAllocationInfo>
-        Vma.vmaCreateBuffer (context.VmaAllocator, &&bufferInfo, &&allocInfo, &vkBuffer, &vmaAllocation, &vmaAllocationInfo) |> Hl.check
+        Vma.vmaCreateBuffer (context.VmaAllocator, &&bufferInfo, &&allocInfo, &vkBuffer, &vmaAllocation, &vmaAllocationInfo)
+        |> Hl.requireSuccess (nameof (Vma.vmaCreateBuffer : _ * _ * _ * nativeptr<_> * _ * _ -> _))
 
         // report buffer memory added
         Hl.reportBufferMemoryChange (int64 bufferInfo.size)

@@ -2168,6 +2168,10 @@ module PhysicallyBased =
             vertexData[v+16] <- color.G
             vertexData[v+17] <- color.B
             vertexData[v+18] <- color.A
+            // Seed with a real vertex so off-origin meshes do not include the origin.
+            if i = 0 then
+                positionMin <- v3 position.X position.Y position.Z
+                positionMax <- positionMin
             positionMin.X <- min positionMin.X position.X
             positionMin.Y <- min positionMin.Y position.Y
             positionMin.Z <- min positionMin.Z position.Z
@@ -8839,6 +8843,7 @@ type PhysicallyBasedSceneClient () =
                 let lights = SList.make ()
                 let surfaces = SList.make ()
                 let mutable bounds = box3Zero
+                let mutable haveBounds = false
                 let hierarchy =
                     scene.RootNode.Map ([||], m4Identity, fun node names transform ->
 
@@ -8902,7 +8907,9 @@ type PhysicallyBasedSceneClient () =
                             let (material, properties) = materials[materialIndex]
                             let geometry = geometries[meshIndex]
                             let surface = PhysicallyBasedSurface.make names transform geometry.Bounds material properties materialIndex node geometry
-                            bounds <- bounds.Combine (geometry.Bounds.Transform transform)
+                            let surfaceBounds = geometry.Bounds.Transform transform
+                            bounds <- if haveBounds || animated then bounds.Combine surfaceBounds else surfaceBounds
+                            haveBounds <- true
                             surfaces.Add surface
                             yield PhysicallyBasedSurface surface|]
                         |> TreeNode)
