@@ -960,7 +960,7 @@ module internal AmbientState =
 
     let internal getUnscaledDelta (state : 'w AmbientState) =
         match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ -> UpdateTime (if state.TimeAdvancing then 1L else 0L)
+        | StaticFrameRate _ -> UpdateTime (getUpdateDelta state)
         | DynamicFrameRate _ -> TickTime (getTickDelta state)
 
     let internal getUnscaledTime state =

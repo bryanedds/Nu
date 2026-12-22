@@ -61,7 +61,7 @@ type GameplayDispatcher () =
     override this.Definitions (_, _) =
         [Screen.SelectEvent => StartPlaying
          Screen.DeselectingEvent => FinishQuitting
-         Game.TimeAdvanceEvent => AdvanceTime]
+         Screen.PreUpdateEvent => AdvanceTime]
 
     // here we handle the above messages
     override this.Message (gameplay, message, _, world) =

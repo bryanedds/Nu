@@ -174,9 +174,8 @@ type AnimatedSpriteFacet () =
          define Entity.Emission Color.Zero
          define Entity.Flip Unflipped]
 
-    override this.Update (entity, world) =
-        if entity.GetEnabled world then
-            entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
+    override this.PreUpdate (entity, world) =
+        entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
 
     override this.Render (_, entity, world) =
         let mutable transform = entity.GetTransform world
@@ -434,9 +433,11 @@ type BasicStaticSpriteEmitterFacet () =
         let particleSystem = { particleSystem with Emitters = Map.remove typeof<Particles.BasicStaticSpriteEmitter>.Name particleSystem.Emitters }
         entity.SetParticleSystem particleSystem world
 
+    override this.PreUpdate (entity, world) =
+        entity.SetEmitterTime (entity.GetEmitterTime world + entity.GetEmitterDelta world) world
+
     override this.Update (entity, world) =
         if entity.GetEnabled world then
-            entity.SetEmitterTime (entity.GetEmitterTime world + entity.GetEmitterDelta world) world
             let emitterTime = entity.GetEmitterTime world
             let emitterDelta = entity.GetEmitterDelta world
             let particleSystem = entity.GetParticleSystem world
@@ -1370,19 +1371,16 @@ type EffectFacet () =
         World.sense (nameof handleAssetsReload) Nu.Game.Handle.AssetsReloadEvent entity (nameof EffectFacet) world
 
     override this.PreUpdate (entity, world) =
+        entity.SetEffectTime (entity.GetEffectTime world + entity.GetEffectDelta world) world
         if entity.GetEnabled world then
             match entity.GetRunMode world with
-            | RunEarly ->
-                entity.SetEffectTime (entity.GetEffectTime world + entity.GetEffectDelta world) world
-                run entity world
+            | RunEarly -> run entity world
             | _ -> ()
 
     override this.PostUpdate (entity, world) =
         if entity.GetEnabled world then
             match entity.GetRunMode world with
-            | RunLate ->
-                entity.SetEffectTime (entity.GetEffectTime world + entity.GetEffectDelta world) world
-                run entity world
+            | RunLate -> run entity world
             | _ -> ()
 
     override this.Render (renderPass, entity, world) =
@@ -1971,7 +1969,7 @@ type TileMapFacet () =
         then World.destroyBody2d (entity.GetBodyId world) world
         else World.destroyBody3d (entity.GetBodyId world) world
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
         entity.SetTileMapTime (entity.GetTileMapTime world + entity.GetTileMapDelta world) world
 
     override this.Render (_, entity, world) =
@@ -2108,7 +2106,7 @@ type TmxMapFacet () =
         then World.destroyBody2d (entity.GetBodyId world) world
         else World.destroyBody3d (entity.GetBodyId world) world
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
         entity.SetTmxMapTime (entity.GetTmxMapTime world + entity.GetTmxMapDelta world) world
 
     override this.Render (_, entity, world) =
@@ -3058,12 +3056,14 @@ type AtmosphereFacet () =
         // drive lights once the frame's entities have registered since the lights may register after this entity
         World.defer (fun world -> if entity.GetExists world then driveLights entity world) entity world
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
 
         // drift the clouds by their velocity
         if entity.GetEnabled world then
             let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
             entity.SetCloudOffset (entity.GetCloudOffset world + entity.GetCloudVelocity world * gameDelta.SecondsF) world
+
+    override this.Update (entity, world) =
 
         // drive lights since their relations may resolve to lights created later
         driveLights entity world
@@ -3737,9 +3737,8 @@ type AnimatedBillboardFacet () =
          define Entity.OrientUp true
          define Entity.Planar true]
 
-    override this.Update (entity, world) =
-        if entity.GetEnabled world then
-            entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
+    override this.PreUpdate (entity, world) =
+        entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
 
     override this.Render (renderPass, entity, world) =
         let mutable transform = entity.GetTransform world
@@ -3976,9 +3975,11 @@ type BasicStaticBillboardEmitterFacet () =
         let particleSystem = { particleSystem with Emitters = Map.remove typeof<Particles.BasicStaticBillboardEmitter>.Name particleSystem.Emitters }
         entity.SetParticleSystem particleSystem world
 
+    override this.PreUpdate (entity, world) =
+        entity.SetEmitterTime (entity.GetEmitterTime world + entity.GetEmitterDelta world) world
+
     override this.Update (entity, world) =
         if entity.GetEnabled world then
-            entity.SetEmitterTime (entity.GetEmitterTime world + entity.GetEmitterDelta world) world
             let emitterTime = entity.GetEmitterTime world
             let emitterDelta = entity.GetEmitterDelta world
             let particleSystem = entity.GetParticleSystem world
@@ -4486,10 +4487,12 @@ type AnimatedModelFacet () =
         World.sense (nameof handleAnimatedModelChange) (entity.ChangeEvent (nameof entity.AnimatedModel)) entity (nameof AnimatedModelFacet) world
         World.sense (nameof handleAssetsReload) Game.AssetsReloadEvent entity (nameof AnimatedModelFacet) world
 
+    override this.PreUpdate (entity, world) =
+        entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
+
     override this.Update (entity, world) =
         if entity.GetEnabled world then
-            entity.SetAnimationTime (entity.GetAnimationTime world + entity.GetAnimationDelta world) world
-            
+
             // submit a job to compute the animation when the entity is using the job graph, otherwise compute it immediately
             let animationTime = entity.GetAnimationTime world
             let animationDelta = entity.GetAnimationDelta world
@@ -5808,7 +5811,7 @@ type FoliageFacet () =
         | Some field -> destroyCellBodies entity field world
         | None -> ()
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
         if entity.GetEnabled world then
             let foliageDelta = entity.GetFoliageDelta world
             let windDirection = entity.GetWindDirection world
@@ -6336,9 +6339,8 @@ type WaterFacet () =
     override this.Unregister (entity, world) =
         unsubscribeTerrain (entity.GetTerrain world) entity world
 
-    override this.Update (entity, world) =
-        if entity.GetEnabled world then
-            entity.SetWaterTime (entity.GetWaterTime world + entity.GetWaterDelta world) world
+    override this.PreUpdate (entity, world) =
+        entity.SetWaterTime (entity.GetWaterTime world + entity.GetWaterDelta world) world
 
     override this.Render (renderPass, entity, world) =
         match renderPass with
@@ -6599,7 +6601,7 @@ type WeatherFacet () =
         // start accumulations at their targets rather than accumulating from nothing
         WeatherFacet.settleAccumulations entity world
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
 
         // advance the weather's time, carry precipitation with the wind, and accumulate wetness and snow cover toward
         // their targets
@@ -6611,14 +6613,21 @@ type WeatherFacet () =
         entity.SetAccumulatedWetness (advanceAccumulation accumulatedWetness (entity.GetWetness world) (entity.GetWettingTime world) (entity.GetDryingTime world) weatherDelta) world
         entity.SetAccumulatedSnowCover (advanceAccumulation accumulatedSnowCover (entity.GetSnowCover world) (entity.GetSnowingTime world) (entity.GetMeltingTime world) weatherDelta) world
 
+        // advance the current strike's time
+        match entity.GetLightningStrikeOpt world with
+        | Some _ -> entity.SetLightningStrikeTime (entity.GetLightningStrikeTime world + weatherDelta) world
+        | None -> ()
+
+    override this.Update (entity, world) =
+
         // end the current strike once it's flickered out, then strike at random as often as its frequency in strikes
         // per minute
         match entity.GetLightningStrikeOpt world with
         | Some _ ->
-            let lightningStrikeTime = entity.GetLightningStrikeTime world + weatherDelta
-            entity.SetLightningStrikeTime lightningStrikeTime world
+            let lightningStrikeTime = entity.GetLightningStrikeTime world
             if lightningStrikeTime.Seconds >= Constants.Environment.LightningDurationSeconds then entity.SetLightningStrikeOpt None world
         | None -> ()
+        let weatherDelta = entity.GetWeatherDelta world
         let delta = weatherDelta.SecondsF
         let strikeChance = 1.0f - exp (-entity.GetLightningFrequency world / 60.0f * delta)
         if delta > 0.0f && Gen.randomf < strikeChance then strikeLightning entity world

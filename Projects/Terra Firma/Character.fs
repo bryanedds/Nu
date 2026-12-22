@@ -263,10 +263,10 @@ type CharacterDispatcher () =
          define Entity.WeaponCollisions Set.empty
          define Entity.WeaponModel Assets.Gameplay.GreatSwordModel]
 
-    override this.Process (entity, world) =
-
-        // advance character time
+    override this.PreUpdate (entity, world) =
         entity.SetCharacterTime (entity.GetCharacterTime world + entity.GetCharacterDelta world) world
+
+    override this.Process (entity, world) =
 
         // process last time on ground
         let bodyId = entity.GetBodyId world

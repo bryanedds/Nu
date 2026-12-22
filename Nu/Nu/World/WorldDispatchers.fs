@@ -265,7 +265,7 @@ type CursorDispatcher () =
 
 /// Gives an entity the base behavior of basic static sprite emitter.
 type BasicStaticSpriteEmitterDispatcher () =
-    inherit Entity2dDispatcher (true)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<BasicStaticSpriteEmitterFacet>]
@@ -275,7 +275,7 @@ type BasicStaticSpriteEmitterDispatcher () =
 
 /// Gives an entity the base behavior of a 2d effect.
 type Effect2dDispatcher () =
-    inherit Entity2dDispatcher (true)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<EffectFacet>]
@@ -396,10 +396,10 @@ type Character2dDispatcher () =
          define Entity.Character2dFacingLeft false
          define Entity.Character2dTime GameTime.zero]
 
-    override this.Update (entity, world) =
-        
-        // update time
+    override this.PreUpdate (entity, world) =
         entity.SetCharacter2dTime (entity.GetCharacter2dTime world + entity.GetCharacter2dDelta world) world
+
+    override this.Update (entity, world) =
 
         // we have to use a bit of hackery to remember whether the character is facing left or
         // right when there is no velocity
@@ -981,9 +981,9 @@ type EnvironmentDispatcher () =
                 | None -> ())
             entity world
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
 
-        // advance time of day along with the day of the year and the phase of the moon, then drive it
+        // advance time of day along with the day of the year and the phase of the moon
         let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
         match entity.GetDayLengthOpt world with
         | Some dayLength when dayLength > GameTime.zero ->
@@ -995,14 +995,20 @@ type EnvironmentDispatcher () =
             entity.SetDayOfYear dayOfYear world
             entity.SetMoonPhase moonPhase world
         | Some _ | None -> ()
-        driveTimeOfDay entity world
 
         // drift fog's variance with the wind while it evolves
         let fogVarianceVelocity = computeFogVarianceVelocity (entity.GetWeatherState world)
         entity.SetFogVarianceOffset (entity.GetFogVarianceOffset world + fogVarianceVelocity * gameDelta.SecondsF) world
 
-        // advance the weather state's transition toward the target
+        // advance the weather state's transition time
         entity.SetWeatherTransitionTime (entity.GetWeatherTransitionTime world + gameDelta) world
+
+    override this.Update (entity, world) =
+
+        // drive time of day
+        driveTimeOfDay entity world
+
+        // transition the weather state toward the target
         let state = entity.GetWeatherState world
         let target = entity.GetWeatherTarget world
         if state <> target then

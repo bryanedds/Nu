@@ -279,10 +279,6 @@ module WorldModule =
         static member getScaledTime world =
             AmbientState.getScaledTime world.AmbientState
 
-        /// Get the scaled game time that has transpired since a previous time.
-        static member getLocalTime previousTime world =
-            World.getScaledTime world - previousTime
-
         /// Get the amount of date time that has transpired between this and the previous frame. This value is independent
         /// of whether the world was or is advancing.
         static member getDateDelta world =
