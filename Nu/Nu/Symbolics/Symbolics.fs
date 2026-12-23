@@ -6,7 +6,6 @@
 
 namespace Nu
 open System
-open System.Collections.Generic
 open System.IO
 open Prime
 
@@ -93,23 +92,20 @@ module Symbolics =
 
     /// Try to find the symbols with the given asset tags.
     let tryGetSymbols assetTags metadata symbolics =
-        List.foldBack
-            (fun assetTag symbols ->
-                match tryGetSymbol assetTag metadata symbolics with
-                | Some symbol -> symbol :: symbols
-                | None -> symbols)
-            assetTags
-            []
+        List.foldBack (fun assetTag symbols ->
+            match tryGetSymbol assetTag metadata symbolics with
+            | Some symbol -> symbol :: symbols
+            | None -> symbols)
+            assetTags []
 
     /// Reload all the symbols in symbolics.
+    /// NOTE: the symbols of a package are all loaded with the same metadata, so any one of them provides it.
     let reloadSymbols symbolics =
-        let symbolPackages = Dictionary<_, _> symbolics.SymbolPackages
-        for packageEntry in symbolPackages do
-            let packageName = packageEntry.Key
-            let packageValue = packageEntry.Value
-            for entry in packageValue.Assets do
-                let metadata = fst (__c entry.Value)
-                tryLoadSymbolPackage packageName metadata symbolics
+        let packageNames = Array.ofSeq symbolics.SymbolPackages.Keys // eager copy to allow modification during enumeration
+        for packageName in packageNames do
+            match Seq.tryHead symbolics.SymbolPackages[packageName].Assets.Values with
+            | Some (_, _, (metadata, _)) -> tryLoadSymbolPackage packageName metadata symbolics
+            | None -> ()
 
     /// Empty symbolics.
     let makeEmpty () =
