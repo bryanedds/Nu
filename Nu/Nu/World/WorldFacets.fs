@@ -1271,8 +1271,8 @@ module EffectFacetExtensions =
         member this.GetEffectRenderType world : RenderType = this.Get (nameof this.EffectRenderType) world
         member this.SetEffectRenderType (value : RenderType) world = this.Set (nameof this.EffectRenderType) value world
         member this.EffectRenderType = lens (nameof this.EffectRenderType) this this.GetEffectRenderType this.SetEffectRenderType
-        member this.GetEffectHistoryMax world : int = this.Get (nameof this.EffectHistoryMax) world
-        member this.SetEffectHistoryMax (value : int) world = this.Set (nameof this.EffectHistoryMax) value world
+        member this.GetEffectHistoryMax world : GameTime = this.Get (nameof this.EffectHistoryMax) world
+        member this.SetEffectHistoryMax (value : GameTime) world = this.Set (nameof this.EffectHistoryMax) value world
         member this.EffectHistoryMax = lens (nameof this.EffectHistoryMax) this this.GetEffectHistoryMax this.SetEffectHistoryMax
         member this.GetEffectHistory world : Effects.Slice Deque = this.Get (nameof this.EffectHistory) world
         member this.EffectHistory = lensReadOnly (nameof this.EffectHistory) this this.GetEffectHistory
@@ -1360,8 +1360,8 @@ type EffectFacet () =
          define Entity.EffectClipOpt None
          define Entity.EffectShadowOffset Constants.Engine.ParticleShadowOffsetDefault
          define Entity.EffectRenderType (ForwardRenderType (0.0f, 0.0f))
-         define Entity.EffectHistoryMax Constants.Effects.EffectHistoryMaxDefault
-         variable Entity.EffectHistory (fun _ -> Deque<Effects.Slice> (inc Constants.Effects.EffectHistoryMaxDefault))
+         define Entity.EffectHistoryMax (GameTime.ofSeconds Constants.Effects.EffectHistoryMaxSecondsDefault)
+         variable Entity.EffectHistory (fun _ -> Deque<Effects.Slice> ())
          nonPersistent Entity.EffectTagTokens Map.empty
          nonPersistent Entity.EffectDataToken DataToken.empty]
 
