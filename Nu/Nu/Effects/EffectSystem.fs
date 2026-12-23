@@ -727,9 +727,10 @@ module EffectSystem =
         Seq.fold (fun effectSystem (slice : Slice) ->
 
             // OPTIMIZATION: count the slice's emissions first so that a slice that emits nothing costs nothing.
+            // NOTE: nothing is emitted for time from before the emitter's own began, such as before a delay elapsed.
             let effectTime = effectSystem.EffectTimeOriginal - slice.SliceTime
-            let emitCountLastFrame = double (effectSystem.EffectTime - effectTime - slice.SliceDelta) * double rate
-            let emitCountThisFrame = double (effectSystem.EffectTime - effectTime) * double rate
+            let emitCountLastFrame = max 0.0 (double (effectSystem.EffectTime - effectTime - slice.SliceDelta)) * double rate
+            let emitCountThisFrame = max 0.0 (double (effectSystem.EffectTime - effectTime)) * double rate
             let emitCount = int emitCountThisFrame - int emitCountLastFrame
             if emitCount > 0 then
 
@@ -835,7 +836,7 @@ module EffectSystem =
     let eval descriptor slice history effectSystem =
         let alive =
             match descriptor.LifeTimeOpt with
-            | Some lifetime -> lifetime <= GameTime.zero || effectSystem.EffectTime <= lifetime
+            | Some lifetime -> effectSystem.EffectTime <= lifetime
             | None -> true
         if alive then
             let effectSystem = { effectSystem with EffectEnv = Map.concat effectSystem.EffectEnv descriptor.Definitions }

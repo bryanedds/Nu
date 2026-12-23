@@ -150,6 +150,17 @@ module EffectTests =
         Assert.That (historyTimes, Is.Ordered.Descending)
 
     [<Test>]
+    let ``A delayed emitter emits nothing from before its delay elapses.`` () =
+        Nu.init ()
+        let descriptor =
+            let content = Emit (Shift 0.0f, Rate 11.0, [||], [||], Tag ("Emission", [||], Nil)) // emits between updates
+            EffectDescriptor.make "DelayedEmit" None Map.empty (Delay (GameTime.ofUpdates 60L, content))
+        let (tagsAtDelay, _) = run 61L descriptor
+        let (tagsAfterDelay, _) = run 85L descriptor
+        Assert.That (positionsOf "Emission" tagsAtDelay, Is.Empty)
+        Assert.Equal (2, (positionsOf "Emission" tagsAfterDelay).Length)
+
+    [<Test>]
     let ``Evaluating an effect leaves its history unchanged.`` () =
         Nu.init ()
         let (_, history) = run 90L (nestedEmitDescriptor [|Degrees (v3 0.0f 0.0f 45.0f)|])
