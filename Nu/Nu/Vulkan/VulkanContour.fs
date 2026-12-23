@@ -53,7 +53,7 @@ module Contour =
 
     /// Create a Vulkan pipeline for drawing contours.
     let createPipeline resolveTextureFormat context =
-        let quadVertexBuffer = VulkanBuffer.create "Quad Vertex Buffer" (Vertex true) (sizeof<Vector2> * ContourQuad.Vertices.Length) context
+        let quadVertexBuffer = VulkanBuffer.create "Quad Vertex Buffer" (Vertex (true, false)) (sizeof<Vector2> * ContourQuad.Vertices.Length) context
         let quadIndexBuffer = VulkanBuffer.create "Quad Index Buffer" (BufferType.Index true) (sizeof<uint32> * ContourQuad.Indices.Length) context
         VulkanBuffer.uploadArray ContourQuad.Vertices quadVertexBuffer context
         VulkanBuffer.uploadArray ContourQuad.Indices quadIndexBuffer context
