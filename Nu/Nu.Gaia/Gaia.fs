@@ -6760,7 +6760,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         if busy then
                             ImGui.PushStyleColor (ImGuiCol.Text, Color.Gray.V4)
                             if GaiaChat.getAgentStarting ()
-                            then ImGui.TextWrapped ("Starting Claude Code. " + Constants.Gaia.ChatAgentInstallNote)
+                            then ImGui.Text "Starting Claude Code..."
                             else ImGui.Text "Claude is working..."
                             ImGui.PopStyleColor ()
                         if entries.Length <> ChatEntryCount then
