@@ -216,6 +216,7 @@ module GaiaChat =
     let mutable private AgentProcessOpt = Option<Diagnostics.Process>.None
     let mutable private AgentSessionIdOpt = Option<string>.None
     let mutable private AgentSessionServers : ChatServer list = [] // the services attached to the agent's session
+    let mutable private AgentSessionEffort = "" // the effort level last set on the agent's session, empty when none was
     let mutable private AgentSessionLoadable = false // whether the agent can load a session from an earlier run
     let mutable private AgentReplaySuppressed = false // whether a loading session's replay is left out of the transcript
     let mutable private AgentRequestId = 0
@@ -529,11 +530,21 @@ module GaiaChat =
                     AgentSessionIdOpt <- Some sessionId
                     setSessionIdSaved cwd (Some sessionId)
                 AgentSessionServers <- List.ofSeq sessionServers
+                AgentSessionEffort <- ""
                 AgentAuthRequired <- false
 
-            // prompt, the agent's updates arriving meanwhile
+            // prompt, the agent's updates arriving meanwhile, first setting the session's effort level when it's changed
             match promptOpt with
             | Some prompt ->
+                let effort = (GaiaMcp.getSettings ()).ChatAgentEffort
+                if effort <> AgentSessionEffort then
+                    AgentSessionEffort <- effort // NOTE: set even if refused so that it isn't tried again each message.
+                    let parameters = JsonObject ()
+                    parameters["sessionId"] <- AgentSessionIdOpt.Value
+                    parameters["configId"] <- "effort"
+                    parameters["value"] <- if effort = "" then "default" else effort
+                    try let! _ = requestAgentAsync "session/set_config_option" parameters cancellationToken in ()
+                    with AgentError (_, message) -> addEntry ChatError ("Couldn't set the effort level, so continuing without: " + message)
                 let parameters = JsonObject ()
                 parameters["sessionId"] <- AgentSessionIdOpt.Value
                 parameters["prompt"] <- prompt
@@ -648,6 +659,12 @@ module GaiaChat =
         match Environment.GetEnvironmentVariable "ANTHROPIC_API_KEY" with
         | null | "" -> None
         | apiKey -> Some apiKey
+
+    /// Attempt to get the agent's effort level from the environment, which overrides any other.
+    let tryGetAgentEffortFromEnvironment () =
+        match Environment.GetEnvironmentVariable "CLAUDE_CODE_EFFORT_LEVEL" with
+        | null | "" -> None
+        | effort -> Some effort
 
     /// Attempt to get the API key, from the environment or else as entered in Gaia.
     let tryGetApiKey (settings : McpSettings) =

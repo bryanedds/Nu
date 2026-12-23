@@ -6640,6 +6640,21 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                 else ImGui.Text "Saved in plain text beside Gaia; ANTHROPIC_API_KEY takes precedence when it's set."
                                 ImGui.EndTooltip ()
                     else
+                        match GaiaChat.tryGetAgentEffortFromEnvironment () with
+                        | Some effort -> ImGui.Text ("Effort: " + effort + ", from CLAUDE_CODE_EFFORT_LEVEL")
+                        | None ->
+                            let efforts = Constants.Gaia.ChatAgentEfforts
+                            let effortName = match Array.tryFind (fst >> (=) settings.ChatAgentEffort) efforts with Some (_, name) -> name | None -> settings.ChatAgentEffort
+                            ImGui.SetNextItemWidth (getComboWidth (Array.add effortName (Array.map snd efforts)))
+                            if ImGui.BeginCombo ("##chatAgentEffort", effortName) then
+                                for (effort, name) in efforts do
+                                    if ImGui.Selectable (name, (effort = settings.ChatAgentEffort)) then GaiaMcp.setSettings { settings with ChatAgentEffort = effort }
+                                    if effort = settings.ChatAgentEffort then ImGui.SetItemDefaultFocus ()
+                                ImGui.EndCombo ()
+                            if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                                ImGui.Text "How much effort Claude Code puts into each reply, from the next message on. More is slower and uses more of your plan."
+                                ImGui.EndTooltip ()
+                        ImGui.SameLine ()
                         if ImGui.Button "Sign In" then GaiaChat.signInAgent settings.ChatAgentCommand
                         if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                             ImGui.Text "Open a terminal to sign in to Claude Code with your Claude subscription."
