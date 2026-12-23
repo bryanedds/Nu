@@ -6641,18 +6641,22 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                 ImGui.EndTooltip ()
                     else
                         match GaiaChat.tryGetAgentEffortFromEnvironment () with
-                        | Some effort -> ImGui.Text ("Effort: " + effort + ", from CLAUDE_CODE_EFFORT_LEVEL")
+                        | Some effort ->
+                            ImGui.Text effort
+                            if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                                ImGui.Text "Claude Code's effort level, set by CLAUDE_CODE_EFFORT_LEVEL."
+                                ImGui.EndTooltip ()
                         | None ->
                             let efforts = Constants.Gaia.ChatAgentEfforts
-                            let effortName = match Array.tryFind (fst >> (=) settings.ChatAgentEffort) efforts with Some (_, name) -> name | None -> settings.ChatAgentEffort
+                            let effortName = match Array.tryFind (fst >> (=) settings.ChatAgentEffortOpt) efforts with Some (_, name) -> name | None -> scstring settings.ChatAgentEffortOpt
                             ImGui.SetNextItemWidth (getComboWidth (Array.add effortName (Array.map snd efforts)))
                             if ImGui.BeginCombo ("##chatAgentEffort", effortName) then
-                                for (effort, name) in efforts do
-                                    if ImGui.Selectable (name, (effort = settings.ChatAgentEffort)) then GaiaMcp.setSettings { settings with ChatAgentEffort = effort }
-                                    if effort = settings.ChatAgentEffort then ImGui.SetItemDefaultFocus ()
+                                for (effortOpt, name) in efforts do
+                                    if ImGui.Selectable (name, (effortOpt = settings.ChatAgentEffortOpt)) then GaiaMcp.setSettings { settings with ChatAgentEffortOpt = effortOpt }
+                                    if effortOpt = settings.ChatAgentEffortOpt then ImGui.SetItemDefaultFocus ()
                                 ImGui.EndCombo ()
                             if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
-                                ImGui.Text "How much effort Claude Code puts into each reply, from the next message on. More is slower and uses more of your plan."
+                                ImGui.Text "Claude Code's effort level, how much it puts into each reply, from the next message on. More is slower and uses more of your plan."
                                 ImGui.EndTooltip ()
                         ImGui.SameLine ()
                         if ImGui.Button "Sign In" then GaiaChat.signInAgent settings.ChatAgentCommand

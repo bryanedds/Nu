@@ -74,8 +74,8 @@ module Constants =
         let [<Literal>] ChatAgentInstallNote = // NOTE: no characters special to cmd since its sign-in terminal echoes it.
             "If this version of the agent isn't installed yet, npx first downloads it, about 300 MB, " +
             "which can take a few minutes without any output."
-        let [<Uniform>] ChatAgentEfforts = // the effort levels chat offers for Claude Code and their names, with empty for its own default.
-            [|("", "Default Effort"); ("low", "Low Effort"); ("medium", "Medium Effort"); ("high", "High Effort"); ("xhigh", "Extra High Effort"); ("max", "Max Effort")|]
+        let [<Uniform>] ChatAgentEfforts = // the effort levels chat offers for Claude Code and their names, with None for its own default.
+            [|(None, "Default"); (Some "low", "Low"); (Some "medium", "Medium"); (Some "high", "High"); (Some "xhigh", "X-High"); (Some "max", "Max")|]
         let [<Literal>] ChatAgentErrorLinesMax = 20 // how many of the agent's last error lines a failure shows.
         let [<Literal>] ChatMcpServerName = "gaia" // the name the agent knows Gaia's mcp server by.
         let [<Uniform>] ChatServerPresets = [("Meshy", "https://mcp.meshy.ai/mcp")] // servers chat offers to add by name.
