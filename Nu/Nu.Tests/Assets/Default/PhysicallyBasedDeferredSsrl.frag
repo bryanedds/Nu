@@ -2,19 +2,8 @@
 
 const float SSRL_STEP_COUNT_MAX = 256;
 const float SSRL_JITTER_RADIUS = 1.5;
-const float SSRL_BLUR_SCALAR = 32.0;
 const float SSRL_DEPTH_CUTOFF = 256.0;
 const float SSRL_DEPTH_CUTOFF_MARGIN = 0.2;
-const vec2 SSRL_BLUR_KERNEL[] = vec2[9](
-    vec2(0.0, 0.0),     // center
-    vec2(-1.0, 1.0),    // adj
-    vec2(1.0, 1.0),     // adj
-    vec2(-1.0, -1.0),   // adj
-    vec2(1.0, -1.0),    // adj
-    vec2(-1.0, -1.0),   // diag
-    vec2(1.0, -1.0),    // diag
-    vec2(-1.0, 1.0),    // diag
-    vec2(1.0, 1.0));    // diag
 
 struct Eye3dStruct
 {
@@ -261,31 +250,11 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
     // shade hit
     if (hit)
     {
-        // multi-sample inputs
-        vec3 albedo = vec3(0.0);
-        vec3 lightAccum = vec3(0.0);
-        vec3 irradiance = vec3(0.0);
-        vec4 ambientColorAndBrightness = vec4(0.0);
-        vec2 texelSize = 1.0 / texSize;
-        float weight = 0.0;
-        for (int i = 0; i < 9; ++i)
-        {
-            float importance = i < 1 ? 12.0 : i < 5 ? 2.0 : 1.0;
-            vec2 offset = roughness * texelSize * SSRL_BLUR_SCALAR * SSRL_BLUR_KERNEL[i];
-            if (i == 0 || texture(sampler2D(depthTexture, unfilteredSampler), currentTexCoords + offset).r > 0.0)
-            {
-                albedo += texture(sampler2D(albedoPlusTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
-                lightAccum += texture(sampler2D(lightAccumTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
-                irradiance += texture(sampler2D(irradianceTexture, unfilteredSampler), currentTexCoords + offset).rgb * importance;
-                ambientColorAndBrightness += texture(sampler2D(ambientTexture, unfilteredSampler), currentTexCoords + offset) * importance;
-                weight += importance;
-            }
-        }
-        float weightInverse = 1.0 / weight;
-        albedo *= weightInverse;
-        lightAccum *= weightInverse;
-        irradiance *= weightInverse;
-        ambientColorAndBrightness *= weightInverse;
+        // sample inputs
+        vec3 albedo = texture(sampler2D(albedoPlusTexture, unfilteredSampler), currentTexCoords).rgb;
+        vec3 lightAccum = texture(sampler2D(lightAccumTexture, unfilteredSampler), currentTexCoords).rgb;
+        vec3 irradiance = texture(sampler2D(irradianceTexture, unfilteredSampler), currentTexCoords).rgb;
+        vec4 ambientColorAndBrightness = texture(sampler2D(ambientTexture, unfilteredSampler), currentTexCoords);
 
         // compute diffuse
         vec3 ambientColor = ambientColorAndBrightness.rgb;
