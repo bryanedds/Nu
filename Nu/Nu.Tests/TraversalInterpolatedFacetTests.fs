@@ -18,6 +18,12 @@ module TraversalInterpolatedFacetTests =
 
     let private tickDeltaOverride = Stopwatch.Frequency / 120L + 1L // an update per frame, rounded up
 
+    // Use the same rounded tick delta as the world so that seeded and recorded samples share a clock.
+    let private timeAtUpdate updates =
+        match Constants.GameTime.DesiredFrameRate with
+        | DynamicFrameRate _ -> TickTime (updates * tickDeltaOverride)
+        | StaticFrameRate _ -> UpdateTime updates
+
     [<TestCase
         ([|0.0f; 1.0f; 2.0f; 3.0f; 4.0f; 5.0f; 6.0f|],
          [|0.0f; 0.5f; 1.0f; 1.5f; 2.0f; 3.0f; 4.0f|]);
@@ -102,7 +108,7 @@ module TraversalInterpolatedFacetTests =
             World.beginGroup "B" [] world
             World.doEntity "C"
                 [Entity.FacetNames .= Set.ofList [nameof RigidBodyFacet; nameof TraversalInterpolatedFacet]
-                 Entity.TraversalHistoryMax .= GameTime.ofUpdates 10L
+                 Entity.TraversalHistoryMax .= timeAtUpdate 10L
                  Entity.Position @= v3 30.0f 0.0f 0.0f
                  Entity.LinearVelocity @= v3 30.0f 0.0f 0.0f
                  Entity.AngularVelocity @= v3 30.0f 0.0f 0.0f
@@ -113,10 +119,10 @@ module TraversalInterpolatedFacetTests =
                 let input =
                     [if testOutOfRangeHistory then (9L, 999999.0f) // should be filtered away by history max
                      (10L, 99.0f)]
-                c.SetPositionHistory (Prime.FQueue.ofList [for (t, x) in input do GameTime.ofUpdates t, v3 x 0.0f 0.0f]) world
-                c.SetLinearVelocityHistory (Prime.FQueue.ofList [for (t, x) in input do GameTime.ofUpdates t, v3 x 0.0f 0.0f]) world
-                c.SetAngularVelocityHistory (Prime.FQueue.ofList [for (t, x) in input do GameTime.ofUpdates t, v3 x 0.0f 0.0f]) world
-                c.SetRotationHistory (Prime.FQueue.ofList [for (t, x) in input do GameTime.ofUpdates t, Quaternion.CreateFromAngle2d (x / 100f)]) world
+                c.SetPositionHistory (Prime.FQueue.ofList [for (t, x) in input do timeAtUpdate t, v3 x 0.0f 0.0f]) world
+                c.SetLinearVelocityHistory (Prime.FQueue.ofList [for (t, x) in input do timeAtUpdate t, v3 x 0.0f 0.0f]) world
+                c.SetAngularVelocityHistory (Prime.FQueue.ofList [for (t, x) in input do timeAtUpdate t, v3 x 0.0f 0.0f]) world
+                c.SetRotationHistory (Prime.FQueue.ofList [for (t, x) in input do timeAtUpdate t, Quaternion.CreateFromAngle2d (x / 100f)]) world
             elif world.UpdateTime = 20L then
 
                 (*
@@ -186,7 +192,7 @@ module TraversalInterpolatedFacetTests =
             World.beginGroup "B" [] world
             World.doEntity "C"
                 [Entity.FacetNames .= Set.ofList [nameof RigidBodyFacet; nameof TraversalInterpolatedFacet]
-                 Entity.TraversalHistoryMax .= GameTime.ofUpdates 20L
+                 Entity.TraversalHistoryMax .= timeAtUpdate 20L
                  Entity.Position @= value
                  Entity.LinearVelocity @= value
                  Entity.AngularVelocity @= value
@@ -197,10 +203,10 @@ module TraversalInterpolatedFacetTests =
 
                 // a history of the same value at uneven times
                 let times = [1L; 2L; 5L; 6L; 11L]
-                c.SetPositionHistory (Prime.FQueue.ofList [for t in times do GameTime.ofUpdates t, value]) world
-                c.SetLinearVelocityHistory (Prime.FQueue.ofList [for t in times do GameTime.ofUpdates t, value]) world
-                c.SetAngularVelocityHistory (Prime.FQueue.ofList [for t in times do GameTime.ofUpdates t, value]) world
-                c.SetRotationHistory (Prime.FQueue.ofList [for t in times do GameTime.ofUpdates t, rotation]) world
+                c.SetPositionHistory (Prime.FQueue.ofList [for t in times do timeAtUpdate t, value]) world
+                c.SetLinearVelocityHistory (Prime.FQueue.ofList [for t in times do timeAtUpdate t, value]) world
+                c.SetAngularVelocityHistory (Prime.FQueue.ofList [for t in times do timeAtUpdate t, value]) world
+                c.SetRotationHistory (Prime.FQueue.ofList [for t in times do timeAtUpdate t, rotation]) world
 
                 // exact comparisons, which the default floating point tolerance doesn't apply to
                 Assert.True ((c.GetPositionInterpolated world = value))
