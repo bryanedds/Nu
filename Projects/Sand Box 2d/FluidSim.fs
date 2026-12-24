@@ -321,17 +321,20 @@ type FluidSimDispatcher () =
                 let tool = fluidSim.GetSelectedTool world
                 match (tool, World.doFeeler "Feeler" [Entity.Position @= mousePosition.V3] world) with // a feeler is a touch and mouse left button detector respecting elevation such that buttons with higher elevation prevent this interaction.
                 | ((Water | Sand | Oil | Smoke), (true, _)) -> // doFeeler returns (isDown, justPressed) detecting touch and mouse left button.
-                    // create particles
-                    let particles =
-                        SArray.init 4 (fun _ ->
-                            let jitter = v2 (Gen.randomf * 2f - 1f) (Gen.randomf - 0.5f) * 16.0f
-                            { FluidParticlePosition = (mousePosition + jitter).V3; FluidParticleVelocity = v3Zero; FluidParticleConfig = string tool })
+                    // emit particles 60 times a second
+                    if world.ScaledTime % GameTime.ofSeconds (1.0 / 60.0) < world.ScaledDelta then
 
-                    // emit particles
-                    World.emitFluidParticles particles fluidEmitterId world
+                        // create particles
+                        let particles =
+                            SArray.init 4 (fun _ ->
+                                let jitter = v2 (Gen.randomf * 2f - 1f) (Gen.randomf - 0.5f) * 16.0f
+                                { FluidParticlePosition = (mousePosition + jitter).V3; FluidParticleVelocity = v3Zero; FluidParticleConfig = string tool })
+
+                        // emit particles
+                        World.emitFluidParticles particles fluidEmitterId world
                 | (Bubble, (true, _)) ->
                     // MouseBubbleSize is the radius in pixels; Entity.Size is a diameter.
-                    fluidSim.MouseBubbleSize.Map inc world
+                    fluidSim.MouseBubbleSize.Map (fun size -> max 1f (size + 60f * world.ClockDelta)) world
                     World.doOrbBody2d "Bubble"
                         [Entity.Position @= mousePosition.V3
                          Entity.Size @= v3Dup (Geometrics.bubbleDiameter (fluidSim.GetMouseBubbleSize world))

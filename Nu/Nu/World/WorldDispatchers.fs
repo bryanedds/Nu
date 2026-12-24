@@ -1102,8 +1102,8 @@ type StaticBillboardDispatcher () =
     static member Facets =
         [typeof<StaticBillboardFacet>]
 
-/// Gives an entity the base behavior of a decal.
-type DecalDispatcher () =
+/// Gives an entity the base behavior of a static decal.
+type StaticDecalDispatcher () =
     inherit Entity3dDispatcher (false)
 
     static member Properties =
@@ -1111,7 +1111,18 @@ type DecalDispatcher () =
          define Entity.ShadowObstructs false]
 
     static member Facets =
-        [typeof<DecalFacet>]
+        [typeof<StaticDecalFacet>]
+
+/// Gives an entity the base behavior of an animated decal.
+type AnimatedDecalDispatcher () =
+    inherit Entity3dDispatcher (false)
+
+    static member Properties =
+        [define Entity.CastShadow false
+         define Entity.ShadowObstructs false]
+
+    static member Facets =
+        [typeof<AnimatedDecalFacet>]
 
 /// Gives an entity the base behavior of an animated billboard.
 type AnimatedBillboardDispatcher () =

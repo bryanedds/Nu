@@ -121,7 +121,7 @@ type VulkanRendererImGui
             fonts.ClearTexData ()
 
             // create vertex and index buffers
-            vertexBuffer <- VulkanBuffer.create "ImGui Vertex Buffer" (Vertex true) vertexBufferSize context
+            vertexBuffer <- VulkanBuffer.create "ImGui Vertex Buffer" (Vertex (true, false)) vertexBufferSize context
             indexBuffer <- VulkanBuffer.create "ImGui Index Buffer" (Index true) indexBufferSize context
 
             // create pipeline

@@ -203,7 +203,7 @@ module CubeMap =
             if renderable then
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Cube Map Geometry From Mesh Vertex Buffer" vertexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Cube Map Geometry From Mesh Vertex Buffer" false vertexData context
                 let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Cube Map Geometry From Mesh Index Buffer" indexData context
 
                 // fin

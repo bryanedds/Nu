@@ -153,6 +153,45 @@ bool clipRayToReach(vec3 origin, vec3 direction, float rayLength, vec3 center, f
     return exit > enter;
 }
 
+bool clipRayToCone(vec3 origin, vec3 direction, vec3 apex, vec3 axis, float halfAngle, inout float enter, inout float exit)
+{
+    // narrow where a ray enters and leaves a light's reach to the part inside its cone, failing where it misses it,
+    // leaving cones that open to a half-space or more as they are since what's inside those may not be a single span
+    if (halfAngle >= PI * 0.5) return true;
+    vec3 toOrigin = origin - apex;
+    float cosine = cos(halfAngle);
+    float cosineSquared = cosine * cosine;
+    float directionAxial = dot(direction, axis);
+    float originAxial = dot(toOrigin, axis);
+
+    // solve for where the ray crosses the cone and its mirror image behind the apex, in a form that stays precise when
+    // the ray runs nearly along the cone's side
+    float a = directionAxial * directionAxial - cosineSquared;
+    if (abs(a) < 0.00001) a = a < 0.0 ? -0.00001 : 0.00001;
+    float b = originAxial * directionAxial - cosineSquared * dot(toOrigin, direction);
+    float c = originAxial * originAxial - cosineSquared * dot(toOrigin, toOrigin);
+    float discriminant = b * b - a * c;
+    if (a < 0.0 && discriminant <= 0.0) return false;
+    float q = -(b + (b < 0.0 ? -1.0 : 1.0) * sqrt(max(discriminant, 0.0)));
+    if (q == 0.0) return true; // the ray runs through the apex
+    float crossingA = q / a;
+    float crossingB = c / q;
+    float crossingMin = min(crossingA, crossingB);
+    float crossingMax = max(crossingA, crossingB);
+
+    // a ray steeper than the cone's side is inside between its crossings, when that's not in the mirror image, while a
+    // shallower one stays inside past its last crossing or until its first, going by which way it runs
+    if (a < 0.0)
+    {
+        if (originAxial + directionAxial * (crossingMin + crossingMax) * 0.5 <= 0.0) return false;
+        enter = max(enter, crossingMin);
+        exit = min(exit, crossingMax);
+    }
+    else if (directionAxial > 0.0) enter = max(enter, crossingMax);
+    else exit = min(exit, crossingMin);
+    return exit > enter;
+}
+
 float computeFogLodBias()
 {
     // compute log2 of how many of the noise's texels a pixel covers per meter of distance from the eye
@@ -302,10 +341,11 @@ vec3 computeFogAccumSpot(vec4 position, Light3dStruct light, float fogLodBias)
     float rayLength = length(rayVector);
     vec3 rayDirection = rayVector / rayLength;
 
-    // march only where the ray passes within the light's reach so that a small light isn't missed between steps or
-    // diluted by the rest of the ray
+    // march only where the ray passes within the light's reach and cone so that a small or narrow light isn't missed
+    // between steps or diluted by the rest of the ray
     float reachEnter, reachExit;
     if (!clipRayToReach(startPosition, rayDirection, rayLength, light.origin, light.cutoff, reachEnter, reachExit)) return vec3(0.0);
+    if (!clipRayToCone(startPosition, rayDirection, light.origin, light.direction, light.coneOuter * 0.5, reachEnter, reachExit)) return vec3(0.0);
     startPosition += rayDirection * reachEnter;
     rayLength = reachExit - reachEnter;
 

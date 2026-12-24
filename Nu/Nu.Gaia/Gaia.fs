@@ -11,6 +11,7 @@ open System.Diagnostics
 open System.IO
 open System.Numerics
 open System.Reflection
+open System.Runtime.InteropServices
 open System.Text
 open FSharp.Compiler.Interactive
 open FSharp.Reflection
@@ -45,9 +46,10 @@ module Gaia =
     let mutable private Stepping = false
     let mutable private SelectedWindowOpt = Some "Viewport" // restored as gaia starts so the viewport has focus
     let mutable private SelectedWindowRestoreRequested = 1 // NOTE: restoring takes some frames, outlasting windows appearing.
-    let mutable private EntityPropertiesFocusRequested = false
+    let mutable private EntityPropertiesShowRequested = false
     let mutable private ViewportFocusRequested = false
     let mutable private ImGuiIniResetRequested = false
+    let mutable private ViewportModal = false
     let mutable private TimelineChanged = false
     let mutable private ManipulationActive = false
     let mutable private ManipulationScalePrevious = v3One // the selection's scale as last manipulated, starting at one
@@ -58,7 +60,6 @@ module Gaia =
     let mutable private ShowSelectedEntity = false
     let mutable private RightClickPosition = v2Zero
     let mutable private PropertyFocusedOpt = Option<PropertyDescriptor * Simulant>.None
-    let mutable private PropertyEditorFocusRequested = false
     let mutable private PropertyValueSearchStr = ""
     let mutable private PropertyValueSearchIndex = -1
     let mutable private PropertyValueSearchRequested = false
@@ -113,6 +114,10 @@ module Gaia =
     let mutable private McpFrameEnded = false // whether tool calls are done for this frame, as when time was changed
     let private McpFrameTimes = Queue<DateTimeOffset> ()
     let mutable private ChatInputStr = ""
+    let mutable private ChatInputWrapped = (0.0f, "", "") // width, text and wrapped text as last shown
+    let mutable private ChatInputWrapRequested = false // whether the text being edited needs wrapping to a new width
+    let mutable private ChatInputSelected = "" // the wrapped text last selected
+    let mutable private ChatKeepGoing = false // whether Claude is told to keep going each time it stops
     let mutable private ChatServersShown = false
     let mutable private ChatResumeAttempted = false
     let mutable private ChatEntryCount = 0 // the transcript entries last shown, for scrolling to new ones
@@ -120,6 +125,7 @@ module Gaia =
     let private EntityHierarchyIndexed = List<Entity> () // indexed lookup of hierarchy's displayed entities
     let private PropagationSourcesIndexed = List<Entity> () // indexed lookup of the propagation sources displayed
     let private FsiSessionLateBindingTypes = HashSet<Type> HashIdentity.Reference
+    let private ReadOnlyTexts = Dictionary<string, string * bool> () // text last shown and whether by its alternate id, by name
 
     (* Configuration States *)
 
@@ -566,6 +572,130 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 """
 
     (* ImGui Callbacks *)
+
+    /// Wrap text to the given width, breaking lines after spaces where possible.
+    /// NOTE: the breaks that wrap are told apart from the text's own by a carriage return, which imgui doesn't show.
+    let private wrapText width (text : string) =
+        let font = ImGui.GetFont ()
+        let fontScale = ImGui.GetFontSize () / font.FontSize
+        let wrapped = StringBuilder ()
+        let mutable lineStart = 0
+        let mutable lineWidth = 0.0f
+        let mutable wordStart = 0
+        let mutable wordWidth = 0.0f
+        for i in 0 .. dec text.Length do
+            let chr = text[i]
+            if chr = '\n' then
+                lineWidth <- 0.0f
+                wordStart <- inc i
+                wordWidth <- 0.0f
+                wrapped.Append(text, lineStart, inc i - lineStart) |> ignore<StringBuilder>
+                lineStart <- inc i
+            else
+                let chrWidth = font.GetCharAdvance (uint16 chr) * fontScale
+                if chr = ' ' then
+                    lineWidth <- lineWidth + chrWidth // NOTE: spaces may run past the width rather than start a line.
+                    wordStart <- inc i
+                    wordWidth <- 0.0f
+                else
+                    if lineWidth + chrWidth > width && i > lineStart && not (Char.IsLowSurrogate chr) then
+                        if wordStart = lineStart then // break a word too long for a line
+                            wordStart <- i
+                            wordWidth <- 0.0f
+                        wrapped.Append(text, lineStart, wordStart - lineStart).Append "\r\n" |> ignore<StringBuilder>
+                        lineStart <- wordStart
+                        lineWidth <- wordWidth
+                    lineWidth <- lineWidth + chrWidth
+                    wordWidth <- wordWidth + chrWidth
+        wrapped.Append(text, lineStart, text.Length - lineStart).ToString ()
+
+    let private unwrapText (wrapped : string) =
+        wrapped.Replace ("\r\n", "")
+
+    let private chatInputCallback =
+        ImGuiInputTextCallback (fun data ->
+
+            // get the text along with where the cursor and selection are in it
+            let data = ImGuiInputTextCallbackDataPtr data
+            let (width, textOld, wrappedOld) = ChatInputWrapped
+            let buffer = Marshal.PtrToStringUTF8 (data.Buf, data.BufTextLen)
+            let getIndex position = (Marshal.PtrToStringUTF8 (data.Buf, position)).Length
+            let mutable wrapped = buffer
+            let mutable cursor = getIndex data.CursorPos
+            let mutable selectionStart = getIndex data.SelectionStart
+            let mutable selectionEnd = getIndex data.SelectionEnd
+
+            // erasing toward a break that wraps only erases half of it, so finish by erasing the character beyond it
+            if wrapped <> wrappedOld then
+                let brokenIndex = Seq.tryFindIndex (fun i -> wrapped[i] = '\r' && (inc i = wrapped.Length || wrapped[inc i] <> '\n')) (seq { 0 .. dec wrapped.Length })
+                match brokenIndex with
+                | Some index -> // backspace took the line feed
+                    let count = if index > 1 && Char.IsLowSurrogate wrapped[dec index] then 2 else min index 1
+                    wrapped <- wrapped.Remove (index - count, inc count)
+                    cursor <- index - count
+                    selectionStart <- cursor
+                    selectionEnd <- cursor
+                | None ->
+                    if  wrapped.Length = dec wrappedOld.Length && cursor < wrapped.Length &&
+                        wrapped[cursor] = '\n' && wrappedOld[cursor] = '\r' then // delete took the carriage return
+                        let count = if cursor + 2 < wrapped.Length && Char.IsHighSurrogate wrapped[inc cursor] then 2 else 1
+                        wrapped <- wrapped.Remove (cursor, min (inc count) (wrapped.Length - cursor))
+
+            // keep out of the middle of breaks that wrap
+            let clampIndex index =
+                if index > 0 && index < wrapped.Length && wrapped[dec index] = '\r' && wrapped[index] = '\n'
+                then (if ImGui.IsKeyPressed ImGuiKey.RightArrow then inc index else dec index)
+                else index
+            cursor <- clampIndex cursor
+            selectionStart <- clampIndex selectionStart
+            selectionEnd <- clampIndex selectionEnd
+
+            // wrap anew when the text or width changed
+            // NOTE: this excludes undo and redo since they step through the wrapping as well, and wrapping then would
+            // count as an edit, losing what there is to redo.
+            let text = unwrapText wrapped
+            let io = ImGui.GetIO ()
+            let undoing = (io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.Z || ImGui.IsKeyPressed ImGuiKey.Y)
+            if text <> textOld && not undoing || ChatInputWrapRequested then
+                let rewrapped = wrapText width text
+                let moveIndex index =
+                    let textIndex = (unwrapText (wrapped.Substring (0, index))).Length
+                    let atBreak = index < wrapped.Length && wrapped[index] = '\r'
+                    let mutable index = 0
+                    let mutable count = 0
+                    while count < textIndex do
+                        if rewrapped[index] = '\r' then index <- index + 2
+                        index <- inc index
+                        count <- inc count
+                    if index < rewrapped.Length && rewrapped[index] = '\r' && not atBreak then index + 2 else index
+                cursor <- moveIndex cursor
+                selectionStart <- moveIndex selectionStart
+                selectionEnd <- moveIndex selectionEnd
+                wrapped <- rewrapped
+                ChatInputWrapRequested <- false
+
+            // update just the part that's different
+            if wrapped <> buffer then
+                let mutable prefix = 0
+                while prefix < min wrapped.Length buffer.Length && wrapped[prefix] = buffer[prefix] do prefix <- inc prefix
+                if prefix > 0 && Char.IsHighSurrogate wrapped[dec prefix] then prefix <- dec prefix
+                let mutable suffix = 0
+                while suffix < min wrapped.Length buffer.Length - prefix && wrapped[dec wrapped.Length - suffix] = buffer[dec buffer.Length - suffix] do suffix <- inc suffix
+                if suffix > 0 && Char.IsLowSurrogate wrapped[wrapped.Length - suffix] then suffix <- dec suffix
+                let position = Encoding.UTF8.GetByteCount (buffer.Substring (0, prefix))
+                let removed = buffer.Substring (prefix, buffer.Length - prefix - suffix)
+                let inserted = wrapped.Substring (prefix, wrapped.Length - prefix - suffix)
+                if removed.Length > 0 then data.DeleteChars (position, Encoding.UTF8.GetByteCount removed)
+                if inserted.Length > 0 then data.InsertChars (position, inserted)
+            let getPosition index = Encoding.UTF8.GetByteCount (wrapped.Substring (0, index))
+            data.CursorPos <- getPosition cursor
+            data.SelectionStart <- getPosition selectionStart
+            data.SelectionEnd <- getPosition selectionEnd
+
+            // remember what's shown
+            ChatInputWrapped <- (width, text, wrapped)
+            ChatInputSelected <- wrapped.Substring (min selectionStart selectionEnd, abs (selectionEnd - selectionStart))
+            0)
     
     let private propertyValueTextCallback =
         ImGuiInputTextCallback (fun data ->
@@ -688,7 +818,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         | Some _ | None -> ()
         PropertyFocusedOpt <- targetOpt
 
-    and private selectEntities focusEntityProperties (entities : Entity Set) world =
+    and private selectEntities focusViewport (entities : Entity Set) world =
 
         // adjust editing state as needed when what's inspected changes
         let entityOpt = Seq.tryExactlyOne entities
@@ -707,7 +837,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | None -> ()
 
             // adjust focus accordingly
-            if entityOpt.IsSome && focusEntityProperties then EntityPropertiesFocusRequested <- true
+            if entityOpt.IsSome && focusViewport then ViewportFocusRequested <- true
+
+        // make sure entity properties are showing for a lone entity, even when it was already selected
+        EntityPropertiesShowRequested <- entityOpt.IsSome
 
         // adjust drag state and set the selection
         if entities.IsEmpty then DragEntityState <- DragEntityInactive
@@ -718,8 +851,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         then selectEntities false (Set.remove entity SelectedEntities) world
         else selectEntities true (Set.add entity SelectedEntities) world
 
-    let private selectEntityUnlessSelected focusEntityProperties (entity : Entity) world =
-        if not (SelectedEntities.Contains entity) then selectEntities focusEntityProperties (Set.singleton entity) world
+    let private selectEntityUnlessSelected focusViewport (entity : Entity) world =
+        if not (SelectedEntities.Contains entity) then selectEntities focusViewport (Set.singleton entity) world
 
     let private pruneEntitySelection world =
         let entities = Set.filter (fun (entity : Entity) -> entity.GetExists world && entity.Group = SelectedGroup) SelectedEntities
@@ -952,6 +1085,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let popupOpen = ImGui.IsPopupOpen ("", ImGuiPopupFlags.AnyPopupId)
         if ImGui.IsAltUp () then // alt+up and alt+down reorder entities instead
             let mutable entities = SelectedEntities
+            let mutable selecting = false
             let requests = multiSelectIo.Requests
             for i in 0 .. dec requests.Size do
                 let request = requests[i]
@@ -960,13 +1094,14 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if request.Selected then entities <- Set.ofSeq EntityHierarchyIndexed
                     elif not popupOpen then entities <- Set.empty // NOTE: imgui clears as focus leaves for a popup.
                 | ImGuiSelectionRequestType.SetRange ->
+                    if request.Selected then selecting <- true
                     let (first, last) = (int request.RangeFirstItem, int request.RangeLastItem)
                     for index in min first last .. max first last do
                         if index >= 0 && index < EntityHierarchyIndexed.Count then
                             let entity = EntityHierarchyIndexed[index]
                             entities <- if request.Selected then Set.add entity entities else Set.remove entity entities
                 | _ -> ()
-            if entities <> SelectedEntities then selectEntities false entities world
+            if selecting || entities <> SelectedEntities then selectEntities false entities world
 
     let private applyPropagationSourcesSelectionRequests (multiSelectIo : ImGuiMultiSelectIOPtr) world =
         let requests = multiSelectIo.Requests
@@ -1540,7 +1675,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         snapshot LoadEntity world
                         let entity = World.readEntity false true entityDescriptor (Some entity.Name) entity.Parent world
                         inductEntity false entity world
-                    SelectedEntities <- Set.singleton entity
+                    selectEntities false (Set.singleton entity) world
                     EntityFilePaths <- Map.add entity EntityFileDialogState.FilePath EntityFilePaths
                     EntityFileDialogState.FileName <- ""
                     true
@@ -3868,6 +4003,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | ChatToolCall -> "Tool call"
                         | ChatToolResult -> "Tool result"
                         | ChatNote clientName -> "Note from " + clientName
+                        | ChatLimit -> "Limit"
                         | ChatError -> "Error"
                     entry.ChatEntryTime.ToString "HH:mm:ss" + " " + speaker + ": " + entry.ChatEntryText]
             let cursor = match Array.tryLast entries with Some entry -> inc entry.ChatEntryIndex | None -> Option.defaultValue 0 args.Cursor
@@ -4160,7 +4296,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ()
             let scroll = ImGui.GetIO().MouseWheel
             match DragEyeState with
-            | DragEyeInactive when scroll <> 0.0f ->
+            | DragEyeInactive when scroll <> 0.0f && not ViewportModal ->
                 let travel =
                     if ImGui.IsEnterDown () || ImGui.IsCtrlDown () then Constants.Gaia.Eye3dScrollTravelFast
                     elif ImGui.IsShiftDown () then Constants.Gaia.Eye3dScrollTravelSlow
@@ -4227,7 +4363,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 | DragEye3dOrbit (time, _, _, _, _, _)
                 | DragEye3dFreeLook (time, _, _, _) -> (world.DateTime - time).TotalSeconds >= Constants.Gaia.DragMinimumSeconds
                 | _ -> false
-            if ImGui.IsMouseReleased ImGuiMouseButton.Right && not eyeDragged then
+            if ImGui.IsMouseReleased ImGuiMouseButton.Right && not eyeDragged && not ViewportModal then
                 let mousePosition = World.getMousePosition world
                 match tryMousePick mousePosition world with
                 | Some (_, entity) -> selectEntityUnlessSelected true entity world
@@ -4243,7 +4379,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             // attempt to start dragging, unless the eye's dragged, or to restart a drag as moving or rotating as alt
             // changes mid-drag, keeping its time and snapshot so it's still a single undo
             let dragStartOpt =
-                if ImGui.IsMouseClicked ImGuiMouseButton.Left then
+                if ImGui.IsMouseClicked ImGuiMouseButton.Left && not ViewportModal then
                     let mousePosition = World.getMousePosition world
                     match tryMousePick mousePosition world with
                     | Some (_, entity) when ImGui.IsShiftDown () && ImGui.IsCtrlUp () && ImGui.IsAltUp () ->
@@ -4269,6 +4405,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             match selectedIndexOpt with
                             | Some selectedIndex ->
                                 if picks.Length > 1 then SelectionCollapseRequestedOpt <- Some picks[(inc selectedIndex) % picks.Length]
+                                EntityPropertiesShowRequested <- true
                                 picks[selectedIndex]
                             | None ->
                                 // keep the selection to drag, unless just clicked
@@ -4959,6 +5096,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
     let private imGuiViewportManipulation (world : World) =
 
+        // make viewport non-modal unless indicated otherwise below
+        ViewportModal <- false
+
         // viewport
         let io = ImGui.GetIO ()
         ImGui.SetNextWindowPos v2Zero
@@ -4987,7 +5127,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let projection = projectionMatrix.ToArray ()
                 let operation =
                     ViewportOverlay
-                        { ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
+                        { IndicateModal = fun () -> ViewportModal <- true
+                          ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
                           ViewportProjection = projectionMatrix
                           ViewportBounds = box2 v2Zero io.DisplaySize
                           EditContext = makeEditContext None None }
@@ -4998,7 +5139,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 | Some entity when entity.GetExists world && entity.GetIs3d world ->
                     let operation =
                         ViewportOverlay
-                            { ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
+                            { IndicateModal = fun () -> ViewportModal <- true
+                              ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
                               ViewportProjection = projectionMatrix
                               ViewportBounds = box2 v2Zero io.DisplaySize
                               EditContext = makeEditContext None None }
@@ -5276,16 +5418,63 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         // fin
         ImGui.End ()
 
+    /// Show text for editing, returning it as edited.
+    /// NOTE: imgui stops editing upon escape, reverting the text to what it was when editing started. That'd lose what
+    /// was written, so we keep the text from before the escape instead.
+    let private imGuiEditableText (name : string) (text : string) (textLengthMax : uint) size flags callback =
+        let mutable textEdited = text
+        ImGui.InputTextMultiline (name, &textEdited, textLengthMax, size, flags, callback) |> ignore<bool>
+        if ImGui.IsKeyPressed ImGuiKey.Escape then text else textEdited
+
+    /// Show the chat input for editing, wrapped to its width.
+    /// TODO: P1: use ImGuiInputTextFlags.WordWrap and get rid of this, chatInputCallback, wrapText, and unwrapText once ImGui is updated.
+    let private imGuiChatInput (size : Vector2) =
+
+        // wrap text when it or the width changed other than by editing
+        let style = ImGui.GetStyle ()
+        let width = size.X - style.FramePadding.X * 2.0f - style.ScrollbarSize
+        let (widthOld, textOld, _) = ChatInputWrapped
+        if width <> widthOld || ChatInputStr <> textOld then
+            if width <> widthOld then ChatInputWrapRequested <- true
+            ChatInputWrapped <- (width, ChatInputStr, wrapText width ChatInputStr)
+
+        // edit the wrapped text
+        let selected = ChatInputSelected
+        let flags = ImGuiInputTextFlags.NoHorizontalScroll ||| ImGuiInputTextFlags.CallbackAlways
+        let wrapped = imGuiEditableText "##chatInput" (__c ChatInputWrapped) 65536u size flags chatInputCallback
+        ChatInputStr <- unwrapText wrapped
+
+        // copy the selection without the breaks that wrap
+        let io = ImGui.GetIO ()
+        if  ImGui.IsItemActive () && selected.Contains "\r\n" &&
+            ((io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) ||
+             io.KeyShift && ImGui.IsKeyPressed ImGuiKey.Delete) then
+            ImGui.SetClipboardText (unwrapText selected)
+
+    /// Show selectable, read-only text.
+    /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
+    /// past the end of the text when it gets shorter (ocornut/imgui#8242). So we switch between two ids whenever the text
+    /// changes, dropping its activation and selection. Only two are used because ImGui never frees the child window it
+    /// makes for each.
+    /// TODO: P1: get rid of this workaround along with ReadOnlyTexts once ImGui is updated.
+    let private imGuiReadOnlyText (name : string) (text : string) size flags =
+        let alternate =
+            match ReadOnlyTexts.TryGetValue name with
+            | (true, (textShown, alternate)) -> if text = textShown then alternate else not alternate
+            | (false, _) -> false
+        ReadOnlyTexts[name] <- (text, alternate)
+        let mutable text = text
+        ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
+        ImGui.PushStyleColor (ImGuiCol.Border, 0u)
+        ImGui.InputTextMultiline ((if alternate then name + "Alternate" else name), &text, uint text.Length + 1u, size, ImGuiInputTextFlags.ReadOnly ||| flags) |> ignore<bool>
+        ImGui.PopStyleColor 2
+
     let private imGuiOutputText (name : string) (text : string) toBottom =
         ImGui.BeginChild (name, v2Zero, ImGuiChildFlags.None, ImGuiWindowFlags.AlwaysHorizontalScrollbar ||| ImGuiWindowFlags.AlwaysVerticalScrollbar ||| ImGuiWindowFlags.NoNavInputs) |> ignore<bool>
-        let mutable text = text
         let framePadding = ImGui.GetStyle().FramePadding
         let textSize = ImGui.CalcTextSize text + framePadding * 2.0f + v2 (ImGui.GetFontSize ()) (ImGui.GetTextLineHeight ()) // NOTE: room for the cursor.
         let available = ImGui.GetContentRegionAvail ()
-        ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
-        ImGui.PushStyleColor (ImGuiCol.Border, 0u)
-        ImGui.InputTextMultiline (name + "Text", &text, uint text.Length + 1u, v2 (max textSize.X available.X) (max textSize.Y available.Y), ImGuiInputTextFlags.ReadOnly) |> ignore<bool>
-        ImGui.PopStyleColor 2
+        imGuiReadOnlyText (name + "Text") text (v2 (max textSize.X available.X) (max textSize.Y available.Y)) ImGuiInputTextFlags.None
         if toBottom then ImGui.SetScrollHereY 1.0f
         ImGui.EndChild ()
 
@@ -5767,7 +5956,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         ImGui.End ()
         focused
 
-    let private imGuiEntityPropertiesWindow world =
+    let private imGuiEntityPropertiesWindow otherPropertiesFocused world =
         let windowName = "Entity Properties"
         let focused =
             if ImGui.Begin windowName then
@@ -5777,6 +5966,17 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 | Some _ | None -> () // nothing for none, nor for several since they're not edited together
                 ImGui.IsWindowFocused ImGuiFocusedFlags.RootAndChildWindows
             else false
+
+        // show this window's tab as requested. While another properties window has focus, imgui keeps that one shown,
+        // so first focus the viewport instead, though not until whatever's being edited there is finished with.
+        if EntityPropertiesShowRequested then
+            if not otherPropertiesFocused then
+                ImGuiInternal.showWindowTab ()
+                EntityPropertiesShowRequested <- false
+            elif ImGuiInternal.getActiveId () = 0u then
+                ViewportFocusRequested <- true
+
+        // fin
         ImGui.End ()
         focused
 
@@ -5911,9 +6111,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         ImGui.End ()
 
     let private imGuiEditPropertyWindow world =
-        if PropertyEditorFocusRequested then
-            ImGui.SetNextWindowFocus ()
-            PropertyEditorFocusRequested <- false
         let windowName = "Edit Property"
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
             if ImGui.IsWindowFocused ImGuiFocusedFlags.RootAndChildWindows && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
@@ -6183,7 +6380,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ImGui.EndTooltip ()
             if InteractiveInputFocusRequested then ImGui.SetKeyboardFocusHere (); InteractiveInputFocusRequested <- false
             let inputTextHeight = ImGui.GetContentRegionAvail().Y * 0.65f
-            ImGui.InputTextMultiline ("##interactiveInputStr", &InteractiveInputStr, 131072u, v2 -1.0f inputTextHeight, if eval then ImGuiInputTextFlags.ReadOnly else ImGuiInputTextFlags.None) |> ignore<bool>
+            let inputTextFlags = if eval then ImGuiInputTextFlags.ReadOnly else ImGuiInputTextFlags.None
+            InteractiveInputStr <- imGuiEditableText "##interactiveInputStr" InteractiveInputStr 131072u (v2 -1.0f inputTextHeight) inputTextFlags null
             if enter then InteractiveInputStr <- ""
             if eval || enter then InteractiveInputFocusRequested <- true
             ImGui.Separator ()
@@ -6456,6 +6654,40 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
     let private getChatCwd () =
         if File.Exists ProjectDllPath then Path.GetFullPath (TargetDir + "/../../..") else Directory.GetCurrentDirectory ()
 
+    /// Attempt to send the user's message to Claude the way the settings choose, noting in the chat when it can't be.
+    let private trySendChat text world =
+        let settings = GaiaMcp.getSettings ()
+        if settings.ChatViaApi then
+            match GaiaChat.tryGetApiKey settings with
+            | Some apiKey ->
+                let tools = getMcpToolsEnabled world |> List.filter (fun tool -> tool.McpToolName <> "read_chat" && tool.McpToolName <> "post_message")
+                GaiaChat.sendViaApi text settings.ChatModel apiKey tools
+                true
+            | None ->
+                GaiaChat.noteError "No API key; set ANTHROPIC_API_KEY or enter one above."
+                false
+        else
+            if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
+                GaiaMcp.tryStart ()
+                publishMcpTools world
+            if GaiaMcp.getRunning () then
+                GaiaChat.sendViaAgent text settings.ChatAgentCommand (getChatCwd ()) (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
+                true
+            else
+                GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")
+                false
+
+    /// Tell Claude to keep going when it has stopped, unless the user is writing a message, there's no conversation to
+    /// continue, or it stopped on an error, which would only repeat.
+    let private updateChatKeepGoing world =
+        if  ChatKeepGoing &&
+            World.getAllowChat world &&
+            not (GaiaChat.getBusy ()) &&
+            String.IsNullOrWhiteSpace ChatInputStr then
+            match Array.tryLast (GaiaChat.getEntries ()) with
+            | Some entry when entry.ChatEntryKind <> ChatError -> trySendChat Constants.Gaia.ChatKeepGoingMessage world |> ignore<bool>
+            | Some _ | None -> ()
+
     let private imGuiChatServers () =
         let settings = GaiaMcp.getSettings ()
         let setServers servers = GaiaMcp.setSettings { settings with ChatServers = servers }
@@ -6589,6 +6821,25 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                 else ImGui.Text "Saved in plain text beside Gaia; ANTHROPIC_API_KEY takes precedence when it's set."
                                 ImGui.EndTooltip ()
                     else
+                        match GaiaChat.tryGetAgentEffortFromEnvironment () with
+                        | Some effort ->
+                            ImGui.Text effort
+                            if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                                ImGui.Text "Claude Code's effort level, set by CLAUDE_CODE_EFFORT_LEVEL."
+                                ImGui.EndTooltip ()
+                        | None ->
+                            let efforts = Constants.Gaia.ChatAgentEfforts
+                            let effortName = match Array.tryFind (fst >> (=) settings.ChatAgentEffortOpt) efforts with Some (_, name) -> name | None -> scstring settings.ChatAgentEffortOpt
+                            ImGui.SetNextItemWidth (getComboWidth (Array.add effortName (Array.map snd efforts)))
+                            if ImGui.BeginCombo ("##chatAgentEffort", effortName) then
+                                for (effortOpt, name) in efforts do
+                                    if ImGui.Selectable (name, (effortOpt = settings.ChatAgentEffortOpt)) then GaiaMcp.setSettings { settings with ChatAgentEffortOpt = effortOpt }
+                                    if effortOpt = settings.ChatAgentEffortOpt then ImGui.SetItemDefaultFocus ()
+                                ImGui.EndCombo ()
+                            if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                                ImGui.Text "Claude Code's effort level, how much it puts into each reply, from the next message on. More is slower and uses more of your plan."
+                                ImGui.EndTooltip ()
+                        ImGui.SameLine ()
                         if ImGui.Button "Sign In" then GaiaChat.signInAgent settings.ChatAgentCommand
                         if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                             ImGui.Text "Open a terminal to sign in to Claude Code with your Claude subscription."
@@ -6611,6 +6862,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | ChatToolCall -> "Tool call"
                         | ChatToolResult -> "Tool result"
                         | ChatNote clientName -> "Note from " + clientName
+                        | ChatLimit -> "Limit"
                         | ChatError -> "Error"
 
                     // transcript
@@ -6665,14 +6917,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                     ChatEntriesWrapped[entry.ChatEntryIndex] <- (width, entryText, wrapped, unwrapped)
                                     (wrapped, unwrapped)|]
                         if entriesWrapped.Length > 0 then
-                            let mutable text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
+                            let text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
                             let lineCount = text |> Seq.filter (fun chr -> chr = '\n') |> Seq.length |> inc
                             let height = single lineCount * ImGui.GetTextLineHeight () + style.FramePadding.Y * 2.0f
-                            ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
-                            ImGui.PushStyleColor (ImGuiCol.Border, 0u)
-                            ImGui.InputTextMultiline ("##chatTranscriptText", &text, uint text.Length + 1u, v2 -1.0f height, ImGuiInputTextFlags.ReadOnly ||| ImGuiInputTextFlags.NoHorizontalScroll) |> ignore<bool>
-                            ImGui.PopStyleColor 2
-
+                            imGuiReadOnlyText "##chatTranscriptText" text (v2 -1.0f height) ImGuiInputTextFlags.NoHorizontalScroll
                             // copy the selection without the line breaks of wrapping, putting back what they replaced
                             let io = ImGui.GetIO ()
                             if  ImGui.IsItemActive () &&
@@ -6693,7 +6941,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         if busy then
                             ImGui.PushStyleColor (ImGuiCol.Text, Color.Gray.V4)
                             if GaiaChat.getAgentStarting ()
-                            then ImGui.TextWrapped ("Starting Claude Code. " + Constants.Gaia.ChatAgentInstallNote)
+                            then ImGui.Text "Starting Claude Code..."
                             else ImGui.Text "Claude is working..."
                             ImGui.PopStyleColor ()
                         if entries.Length <> ChatEntryCount then
@@ -6703,31 +6951,32 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
                     // input
                     let sendRequested = ImGui.IsAnyItemActive () && ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown ()
-                    ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 (ImGui.GetContentRegionAvail().X - 60.0f) inputHeight) |> ignore<bool>
+                    let keepGoingWidth = ImGui.GetFrameHeight () + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize("Keep Going").X
+                    let inputWidth = ImGui.GetContentRegionAvail().X - keepGoingWidth - ImGui.GetStyle().ItemSpacing.X
+                    imGuiChatInput (v2 inputWidth inputHeight)
                     ImGui.SameLine ()
+
+                    // send or stop, with keep going below, together as tall as the input
+                    ImGui.BeginGroup ()
+                    let sendHeight = inputHeight - ImGui.GetFrameHeight () - ImGui.GetStyle().ItemSpacing.Y
                     if busy then
-                        if ImGui.Button ("Stop", v2 -1.0f inputHeight) then GaiaChat.stop ()
-                    elif (ImGui.Button ("Send", v2 -1.0f inputHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
-                        if settings.ChatViaApi then
-                            match GaiaChat.tryGetApiKey settings with
-                            | Some apiKey ->
-                                let tools = getMcpToolsEnabled world |> List.filter (fun tool -> tool.McpToolName <> "read_chat" && tool.McpToolName <> "post_message")
-                                GaiaChat.sendViaApi (ChatInputStr.Trim ()) settings.ChatModel apiKey tools
-                                ChatInputStr <- ""
-                            | None -> GaiaChat.noteError "No API key; set ANTHROPIC_API_KEY or enter one above."
-                        else
-                            if not (GaiaMcp.getRunning ()) then // NOTE: the agent reaches Gaia's tools through its mcp server.
-                                GaiaMcp.tryStart ()
-                                publishMcpTools world
-                            if GaiaMcp.getRunning () then
-                                let cwd = getChatCwd ()
-                                GaiaChat.sendViaAgent (ChatInputStr.Trim ()) settings.ChatAgentCommand cwd (GaiaMcp.getUrl ()) (GaiaMcp.getChatToken ()) settings.ChatServers
-                                ChatInputStr <- ""
-                            else GaiaChat.noteError ("Claude Code needs Gaia's MCP server, which " + GaiaMcp.getStatus () + ".")
+                        if ImGui.Button ("Stop", v2 -1.0f sendHeight) then
+                            ChatKeepGoing <- false
+                            GaiaChat.stop ()
+                    elif (ImGui.Button ("Send", v2 -1.0f sendHeight) || sendRequested) && not (String.IsNullOrWhiteSpace ChatInputStr) then
+                        if trySendChat (ChatInputStr.Trim ()) world then ChatInputStr <- ""
                     if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
                         ImGui.Text (if busy then "Stop Claude's reply." else "Send the message (Ctrl+Enter).")
                         ImGui.EndTooltip ()
+                    ImGui.Checkbox ("Keep Going", &ChatKeepGoing) |> ignore<bool>
+                    if ImGui.IsItemHovered ImGuiHoveredFlags.DelayNormal && ImGui.BeginTooltip () then
+                        ImGui.Text ("Send \"" + Constants.Gaia.ChatKeepGoingMessage + "\" each time Claude stops, until unchecked or stopped. Waits while you're writing a message or after an error.")
+                        ImGui.EndTooltip ()
+                    ImGui.EndGroup ()
         ImGui.End ()
+
+        // keep going even while the window is hidden behind another tab
+        updateChatKeepGoing world
 
     let private imGuiEditorConfigWindow () =
         let windowName = "Editor"
@@ -7373,7 +7622,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if not (ImGui.IsPopupOpen title) then ImGui.OpenPopup title
         if ImGui.BeginPopupModal (title, ImGuiWindowFlags.AlwaysAutoResize) then
             ImGui.Text "Gaia will apply your configuration changes and exit. Restart Gaia after exiting."
-            if ImGui.Button "Okay" || ImGui.IsKeyPressed ImGuiKey.Enter then // HACK: checking key pressed event so that previous gui's key release won't bypass this.
+            if  ImGui.Button "Okay" ||
+                not (ImGui.IsWindowAppearing ()) && // HACK: avoid activation if from the same frame as previous enter press.
+                ImGui.IsKeyPressed ImGuiKey.Enter then
                 World.exit world
             ImGui.EndPopup ()
 
@@ -7652,7 +7903,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         let gamePropertiesFocused = imGuiGamePropertiesWindow world
                         let screenPropertiesFocused = imGuiScreenPropertiesWindow world
                         let groupPropertiesFocused = imGuiGroupPropertiesWindow world
-                        let entityPropertiesFocused = imGuiEntityPropertiesWindow world
+                        let otherPropertiesFocused = gamePropertiesFocused || screenPropertiesFocused || groupPropertiesFocused
+                        let entityPropertiesFocused = imGuiEntityPropertiesWindow otherPropertiesFocused world
                         imGuiEditPropertyWindow world
                         imGuiAssetGraphWindow ()
                         imGuiOverlayerWindow ()
@@ -7669,7 +7921,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         imGuiChatWindow world
                         imGuiAssetViewerWindow world // HACK: for some reason, this window must be processed last in order for it to be selected by default.
                         imGuiDebugWindow ()
-                        let simulantPropertiesFocused = gamePropertiesFocused || screenPropertiesFocused || groupPropertiesFocused || entityPropertiesFocused
+                        let simulantPropertiesFocused = otherPropertiesFocused || entityPropertiesFocused
                         (entityHierarchyFocused, simulantPropertiesFocused)
 
                 // HACK: keep the arrow keys from navigating a focused property window while tab still navigates,
@@ -7785,17 +8037,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         // augmentative rendering while not in capture mode
         if not ViewMode.IsCaptureMode then
 
-            // HACK: in order to successfully focus entity properties when clicking in the viewport in the current version
-            // of Dear ImGui, we seem to have to the the window focus command AFTER normal processing.
-            // NOTE: the keyboard's handed back to the viewport the frame after, so selecting brings entity properties
-            // forward without its keyboard nav taking the keys gaia uses (#603).
+            // HACK: in order to successfully change focus when clicking in the viewport in the current version of Dear
+            // ImGui, we seem to have to do the window focus command AFTER normal processing.
+            // NOTE: selecting in the viewport gives it the keyboard so that another window's keyboard nav doesn't take
+            // the keys gaia uses (#603).
             if ViewportFocusRequested then
                 ImGui.SetWindowFocus "Viewport"
                 ViewportFocusRequested <- false
-            if EntityPropertiesFocusRequested then
-                ImGui.SetWindowFocus "Entity Properties"
-                EntityPropertiesFocusRequested <- false
-                ViewportFocusRequested <- true
 
             // render light probes of the selected group in view
             let eyeFrustum = world.Eye3dFrustumView

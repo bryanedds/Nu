@@ -613,10 +613,16 @@ module Content =
     let staticBillboard entityName definitions = entity<StaticBillboardDispatcher> entityName definitions
 
     /// <summary>
-    /// Describe a decal with the given definitions.
-    /// See <see cref="DecalDispatcher"/>.
+    /// Describe a static decal with the given definitions.
+    /// See <see cref="StaticDecalDispatcher"/>.
     /// </summary>
-    let decal entityName definitions = entity<DecalDispatcher> entityName definitions
+    let staticDecal entityName definitions = entity<StaticDecalDispatcher> entityName definitions
+
+    /// <summary>
+    /// Describe an animated decal with the given definitions.
+    /// See <see cref="AnimatedDecalDispatcher"/>.
+    /// </summary>
+    let animatedDecal entityName definitions = entity<AnimatedDecalDispatcher> entityName definitions
 
     /// <summary>
     /// Describe an animated billboard with the given definitions.

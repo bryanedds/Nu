@@ -125,6 +125,10 @@ module internal Octnode =
     let inline internal isIntersectingFrustum (frustum : Frustum) (node : 'e Octnode) =
         frustum.Intersects node.Bounds_
 
+    let internal isIntersectingRay (ray : Ray3) (node : 'e Octnode) =
+        let intersectionOpt = ray.Intersects node.Bounds_
+        intersectionOpt.HasValue
+
     let inline internal containsBoxExclusive (bounds : Box3) (node : 'e Octnode) =
         node.Bounds_.ContainsExclusive bounds = ContainmentType.Contains
 
@@ -257,6 +261,22 @@ module internal Octnode =
                     if frustum.Intersects bounds then
                         set.Add element |> ignore<bool>
 
+    let rec internal getElementsInRay (predicate : 'e Octelement -> bool) ray (set : 'e Octelement HashSet) (node : 'e Octnode) =
+        match node.Children_ with
+        | NoChildren ->
+            ()
+        | NodeChildren nodes ->
+            for i in 0 .. dec nodes.Length do
+                let node = nodes[i]
+                if node.ElementsCount_ > 0 && isIntersectingRay ray node then
+                    getElementsInRay predicate ray set node
+        | ElementChildren elements ->
+            for element in elements do
+                if predicate element then
+                    let intersectionOpt = ray.Intersects element.Bounds
+                    if intersectionOpt.HasValue then
+                        set.Add element |> ignore<bool>
+
     let rec internal getElements (predicate : 'e Octelement -> bool) (set : 'e Octelement HashSet) (node : 'e Octnode) =
         match node.Children_ with
         | NoChildren ->
@@ -330,27 +350,28 @@ module Octree =
     /// Add an element with the given presence and bounds to the tree.
     let addElement (presence : Presence) bounds (element : 'e Octelement) tree =
 
-        // add to node tree or ubiquitous fallback
+        // add to node tree, ubiquitous fallback, or both when crossing the bounds of the tree
         let outOfBounds = not (Octnode.isIntersectingBox bounds tree.Node)
         let tooLargeForNode = bounds.Size.Magnitude >= Constants.Engine.OctreeElementMagnitudeMax
         let inNode = not outOfBounds && not tooLargeForNode && not presence.IsOmnipresent
+        let inFallback = not inNode || not (Octnode.containsBoxExclusive bounds tree.Node)
         if inNode then
             Octnode.addElement bounds &element tree.Node |> ignore<int>
-        else
+        if inFallback then
             tree.UbiquitousFallback.Remove element |> ignore<bool>
             tree.UbiquitousFallback.Add element |> ignore<bool>
 
     /// Remove an element with the given presence and bounds from the tree.
     let removeElement (presence : Presence) bounds (element : 'e Octelement) tree =
 
-        // remove from node tree or ubiquitous fallback
+        // remove from node tree, ubiquitous fallback, or both when crossing the bounds of the tree
         let inNode =
             Octnode.isIntersectingBox bounds tree.Node &&
             bounds.Size.Magnitude < Constants.Engine.OctreeElementMagnitudeMax &&
             not presence.IsOmnipresent
-        if inNode
-        then Octnode.removeElement bounds &element tree.Node |> ignore<int>
-        else tree.UbiquitousFallback.Remove element |> ignore<bool>
+        let inFallback = not inNode || not (Octnode.containsBoxExclusive bounds tree.Node)
+        if inNode then Octnode.removeElement bounds &element tree.Node |> ignore<int>
+        if inFallback then tree.UbiquitousFallback.Remove element |> ignore<bool>
 
         // HACK: because the above logic maintains that a fallback'd element can't also be in a tree node doesn't
         // hold (likely due to a subtle bug), we unconditionally remove the element from the tree here.
@@ -362,13 +383,17 @@ module Octree =
     /// Update an existing element in the tree.
     let updateElement (presenceOld : Presence) boundsOld (presenceNew : Presence) boundsNew element tree =
 
-        // update in node tree or ubiquitous fallback
+        // compute where the element was and where it is now, which is both when crossing the bounds of the tree
         let wasOutOfBounds = not (Octnode.isIntersectingBox boundsOld tree.Node)
         let wasTooLargeForNode = boundsOld.Size.Magnitude >= Constants.Engine.OctreeElementMagnitudeMax
         let wasInNode = not wasOutOfBounds && not wasTooLargeForNode && not presenceOld.IsOmnipresent
+        let wasInFallback = not wasInNode || not (Octnode.containsBoxExclusive boundsOld tree.Node)
         let isOutOfBounds = not (Octnode.isIntersectingBox boundsNew tree.Node)
         let isTooLargeForNode = boundsNew.Size.Magnitude >= Constants.Engine.OctreeElementMagnitudeMax
         let isInNode = not isOutOfBounds && not isTooLargeForNode && not presenceNew.IsOmnipresent
+        let isInFallback = not isInNode || not (Octnode.containsBoxExclusive boundsNew tree.Node)
+
+        // update in node tree
         if wasInNode then
             if isInNode then
                 match tryFindLeafFast boundsOld tree with
@@ -380,19 +405,13 @@ module Octree =
                         else Octnode.updateElement boundsOld boundsNew &element tree.Node |> ignore<int>
                     | None -> Octnode.updateElement boundsOld boundsNew &element tree.Node |> ignore<int>
                 | None -> Octnode.updateElement boundsOld boundsNew &element tree.Node |> ignore<int>
-            else
-                tree.UbiquitousFallback.Remove element |> ignore<bool>
-                tree.UbiquitousFallback.Add element |> ignore<bool>
-                Octnode.removeElement boundsOld &element tree.Node |> ignore<int>
-                if isOutOfBounds then logOutOfBounds element tree
-        else
-            if isInNode then
-                tree.UbiquitousFallback.Remove element |> ignore<bool>
-                Octnode.addElement boundsNew &element tree.Node |> ignore<int>
-            else
-                tree.UbiquitousFallback.Remove element |> ignore<bool>
-                tree.UbiquitousFallback.Add element |> ignore<bool>
-                if isOutOfBounds then logOutOfBounds element tree
+            else Octnode.removeElement boundsOld &element tree.Node |> ignore<int>
+        elif isInNode then Octnode.addElement boundsNew &element tree.Node |> ignore<int>
+
+        // update in ubiquitous fallback
+        if wasInFallback || isInFallback then tree.UbiquitousFallback.Remove element |> ignore<bool>
+        if isInFallback then tree.UbiquitousFallback.Add element |> ignore<bool>
+        if isOutOfBounds then logOutOfBounds element tree
 
     /// Clear the contents of the tree.
     let clear tree =
@@ -400,8 +419,9 @@ module Octree =
         Octnode.clearElements tree.Node
 
     /// Get the ubiquitous fallback elements that satisfy the predicate and are either omnipresent or intersected by a
-    /// query. The fallback holds every omnipresent element as well as those out of bounds or too large for a node, the
-    /// latter two of which are found only where the query intersects their bounds.
+    /// query. The fallback holds every omnipresent element as well as those too large for a node or not fully in
+    /// bounds, the latter two of which are found only where the query intersects their bounds. Elements partly in
+    /// bounds are also held by the nodes they intersect, with the set keeping them from being found twice.
     let inline private getUbiquitousElements predicate ([<InlineIfLambda>] intersects : Box3 -> bool) (set : _ HashSet) tree =
         for ubiquitous in tree.UbiquitousFallback do
             let presence = ubiquitous.Presence
@@ -422,6 +442,12 @@ module Octree =
     let getElementsInFrustum predicate (frustum : Frustum) (set : _ HashSet) tree =
         getUbiquitousElements predicate (fun bounds -> frustum.Intersects bounds) set tree
         Octnode.getElementsInFrustum predicate frustum set tree.Node
+
+    /// Get all of the elements in a tree intersected by the given ray that satisfy the predicate.
+    /// NOTE: the ray extends without limit from its origin, no matter the length of its direction.
+    let getElementsInRay predicate (ray : Ray3) (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun bounds -> (ray.Intersects bounds).HasValue) set tree
+        Octnode.getElementsInRay predicate ray set tree.Node
 
     /// Get all of the elements in a tree that satisfy the predicate.
     let getElements predicate (set : _ HashSet) tree =

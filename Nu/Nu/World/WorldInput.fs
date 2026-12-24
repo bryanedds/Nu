@@ -274,27 +274,32 @@ module WorldInputModule =
             ignore (world : World)
             not (GamepadState.isButtonDown index button)
 
-        /// Simulate the given mouse button changing as if by the user, through SDL's event queue, taking effect on the
-        /// next frame's input processing.
+        /// Check that the given gamepad's button was just pressed.
+        static member isButtonPressed index button world =
+            ignore (world : World)
+            GamepadState.isButtonPressed index button
+
+        /// Simulate the given mouse button changing as if by the user, through the event queue, taking effect on the next
+        /// frame's input processing. Works without a window, such as in a stub world.
         static member simulateMouseButtonChange mouseButton down (world : World) =
-            AmbientState.trySimulateMouseButtonChange mouseButton down world.AmbientState
+            AmbientState.simulateMouseButtonChange mouseButton down world.AmbientState
 
-        /// Simulate the mouse scrolling by the given travel as if by the user, through SDL's event queue, taking effect
-        /// on the next frame's input processing.
+        /// Simulate the mouse scrolling by the given travel as if by the user, through the event queue, taking effect on
+        /// the next frame's input processing. Works without a window, such as in a stub world.
         static member simulateMouseScroll travel (world : World) =
-            AmbientState.trySimulateMouseScroll travel world.AmbientState
+            AmbientState.simulateMouseScroll travel world.AmbientState
 
-        /// Simulate the given keyboard key changing as if by the user, through SDL's event queue, taking effect on the
-        /// next frame's input processing.
+        /// Simulate the given keyboard key changing as if by the user, through the event queue, taking effect on the next
+        /// frame's input processing. Works without a window, such as in a stub world.
         static member simulateKeyboardKeyChange key down (world : World) =
-            AmbientState.trySimulateKeyboardKeyChange key down world.AmbientState
+            AmbientState.simulateKeyboardKeyChange key down world.AmbientState
 
-        /// Simulate the given text being input as if by the user, through SDL's event queue, taking effect on the next
-        /// frame's input processing.
+        /// Simulate the given text being input as if by the user, through the event queue, taking effect on the next
+        /// frame's input processing. Works without a window, such as in a stub world.
         static member simulateTextInput text (world : World) =
-            AmbientState.trySimulateTextInput text world.AmbientState
+            AmbientState.simulateTextInput text world.AmbientState
 
-        /// Release every mouse button and keyboard key held in simulation as if by the user, through SDL's event
-        /// queue, taking effect on the next frame's input processing.
+        /// Release every mouse button and keyboard key held in simulation as if by the user, through the event
+        /// queue, taking effect on the next frame's input processing. Works without a window, such as in a stub world.
         static member releaseSimulatedInput (world : World) =
-            AmbientState.tryReleaseSimulatedInput world.AmbientState
+            AmbientState.releaseSimulatedInput world.AmbientState

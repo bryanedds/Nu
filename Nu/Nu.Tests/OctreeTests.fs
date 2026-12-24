@@ -174,6 +174,31 @@ module OctreeTests =
         Assert.Equal (3, elements[1].Entry.Id)
 
     [<Test>]
+    let ``Query in ray returns intersecting elements`` () =
+
+        // create elements in relation to a ray going right from the origin
+        let tree = makeTestTree 4 32.0f
+        let boundsNear = box3 (v3 2.0f -1.0f -1.0f) (v3Dup 2.0f)
+        let boundsFar = box3 (v3 10.0f -1.0f -1.0f) (v3Dup 2.0f)
+        let boundsBehind = box3 (v3 -6.0f -1.0f -1.0f) (v3Dup 2.0f)
+        let boundsBeside = box3 (v3 6.0f 4.0f 4.0f) (v3Dup 2.0f)
+        let boundsOutside = box3 (v3 100.0f -1.0f -1.0f) (v3Dup 2.0f) // held by the ubiquitous fallback
+        let boundsOutsideBeside = box3 (v3 100.0f 4.0f 4.0f) (v3Dup 2.0f) // held by the ubiquitous fallback
+        Octree.addElement Presence.Exterior boundsNear (makeTestOctelement 1 "near" false true true Presence.Exterior boundsNear) tree
+        Octree.addElement Presence.Exterior boundsFar (makeTestOctelement 2 "far" false true true Presence.Exterior boundsFar) tree
+        Octree.addElement Presence.Exterior boundsBehind (makeTestOctelement 3 "behind" false true true Presence.Exterior boundsBehind) tree
+        Octree.addElement Presence.Exterior boundsBeside (makeTestOctelement 4 "beside" false true true Presence.Exterior boundsBeside) tree
+        Octree.addElement Presence.Exterior boundsOutside (makeTestOctelement 5 "outside" false true true Presence.Exterior boundsOutside) tree
+        Octree.addElement Presence.Exterior boundsOutsideBeside (makeTestOctelement 6 "outside-beside" false true true Presence.Exterior boundsOutsideBeside) tree
+        Octree.addElement Presence.Omnipresent boundsBeside (makeTestOctelement 7 "omnipresent" false true true Presence.Omnipresent boundsBeside) tree
+
+        // query ray that should intersect elements 1, 2, and 5, with element 7 being found everywhere
+        let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
+        Octree.getElementsInRay tautology (ray3 v3Zero v3Right) results tree
+        let ids = collectElements results |> List.map (fun element -> element.Entry.Id)
+        Assert.Equal<int list> ([1; 2; 5; 7], ids)
+
+    [<Test>]
     let ``Query in frustum returns intersecting elements`` () =
         
         let tree = makeTestTree 5 64.0f
@@ -279,6 +304,56 @@ module OctreeTests =
         let elements = collectElements results
         Assert.Equal (1, elements.Length)
         Assert.Equal (1, elements[0].Entry.Id)
+
+    [<Test>]
+    let ``Elements crossing tree bounds are found on both sides`` () =
+
+        // create an element that crosses the right side of the tree, which is at 17
+        let tree = makeTestTree 4 32.0f
+        let boundsCrossing = box3 (v3 14.0f -1.0f -1.0f) (v3Dup 6.0f)
+        let boundsInside = box3 (v3 2.0f -1.0f -1.0f) (v3Dup 6.0f)
+        let boundsOutside = box3 (v3 24.0f -1.0f -1.0f) (v3Dup 6.0f)
+        let pointInside = v3 15.0f 1.0f 1.0f
+        let pointOutside = v3 19.0f 1.0f 1.0f
+        let element = makeTestOctelement 1 "crossing" false true true Presence.Exterior boundsCrossing
+        Octree.addElement Presence.Exterior boundsCrossing element tree
+
+        // query each side of the element
+        let results = HashSet<TestElement Octelement> (OctelementEqualityComparer<TestElement> ())
+        Octree.getElementsAtPoint tautology pointInside results tree
+        Assert.Equal (1, results.Count)
+        results.Clear ()
+        Octree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (1, results.Count)
+        results.Clear ()
+        Octree.getElementsInBounds tautology (box3 pointOutside (v3Dup 0.5f)) results tree
+        Assert.Equal (1, results.Count)
+        results.Clear ()
+        Octree.getElementsInRay tautology (ray3 pointOutside v3Up) results tree
+        Assert.Equal (1, results.Count)
+
+        // move element inside, back across, and then outside, making sure it's only ever found where it is
+        let elementInside = makeTestOctelement 1 "crossing" false true true Presence.Exterior boundsInside
+        Octree.updateElement Presence.Exterior boundsCrossing Presence.Exterior boundsInside elementInside tree
+        results.Clear ()
+        Octree.getElementsAtPoint tautology pointInside results tree
+        Octree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (0, results.Count)
+        Octree.updateElement Presence.Exterior boundsInside Presence.Exterior boundsCrossing element tree
+        Octree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (1, results.Count)
+        let elementOutside = makeTestOctelement 1 "crossing" false true true Presence.Exterior boundsOutside
+        Octree.updateElement Presence.Exterior boundsCrossing Presence.Exterior boundsOutside elementOutside tree
+        results.Clear ()
+        Octree.getElementsAtPoint tautology pointInside results tree
+        Octree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (0, results.Count)
+
+        // move element back across and then remove it, making sure it's gone from everywhere
+        Octree.updateElement Presence.Exterior boundsOutside Presence.Exterior boundsCrossing element tree
+        Octree.removeElement Presence.Exterior boundsCrossing element tree
+        Octree.getElements tautology results tree
+        Assert.Equal (0, results.Count)
 
     [<Test>]
     let ``Clear removes all elements`` () =

@@ -50,7 +50,7 @@ module Effect =
               ShadowOffset_ : single
               RenderType_ : RenderType
               ParticleSystem_ : ParticleSystem
-              HistoryMax_ : int
+              HistoryMax_ : GameTime
               History_ : Effects.Slice System.Collections.Generic.Deque
               Definitions_ : Definitions
               TagTokens_ : Map<string, Slice>
@@ -93,6 +93,14 @@ module Effect =
 
         // run when alive
         if getAlive time effect then
+        
+            // forget slices from further back than the history max, as well as any from after the delta began, such as
+            // those left by undoing in Gaia, since history is updated in-place
+            let history = effect.History_
+            while history.Count > 0 && time - history[dec history.Count].SliceTime > effect.HistoryMax_ do
+                history.RemoveFromBack () |> ignore
+            while history.Count > 0 && history[0].SliceTime > time - delta do
+                history.RemoveFromFront () |> ignore
 
             // set up effect system to evaluate effect
             let mutable transform = effect.Transform_
@@ -122,7 +130,7 @@ module Effect =
             let effectSystem = EffectSystem.make time transform.Absolute transform.CastShadow transform.Presence effect.ClipOpt_ effect.ShadowOffset_ effect.RenderType_ effect.Definitions_
 
             // evaluate effect with effect system
-            let (dataToken, _) = EffectSystem.eval effect.Descriptor_ effectSlice effect.History_ effectSystem
+            let (dataToken, _) = EffectSystem.eval effect.Descriptor_ effectSlice history effectSystem
 
             // convert token to sequence for storing tag tokens and spawning emitters
             let dataTokens = DataToken.toSeq dataToken
@@ -168,10 +176,9 @@ module Effect =
                     ParticleSystem.add name emitter particleSystem)
                     effect.ParticleSystem_
 
-            // update effect history in-place
-            effect.History_.AddToFront effectSlice
-            if  effect.History_.Count > effect.HistoryMax_ then
-                effect.History_.RemoveFromBack () |> ignore
+            // update effect history in-place, skipping slices over which no time has passed since they emit nothing
+            if delta.NotZero then
+                history.AddToFront effectSlice
 
             // update tag tokens
             let effect = { effect with TagTokens_ = tagTokens }
@@ -204,7 +211,7 @@ module Effect =
 
     /// Make an effect.
     let make offset transform clipOpt shadowOffset renderType descriptor =
-        makePlus true offset transform clipOpt shadowOffset renderType ParticleSystem.empty Constants.Effects.EffectHistoryMaxDefault (System.Collections.Generic.Deque ()) Map.empty descriptor
+        makePlus true offset transform clipOpt shadowOffset renderType ParticleSystem.empty (GameTime.ofSeconds Constants.Effects.EffectHistoryMaxSecondsDefault) (System.Collections.Generic.Deque ()) Map.empty descriptor
 
     /// The empty effect.
     let empty =

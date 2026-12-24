@@ -2117,17 +2117,18 @@ module WorldModule2 =
         static member private processInput (world : World) =
             if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_EVENTS <> LanguagePrimitives.EnumOfValue 0u then
                 SdlEvents.poll ()
-                MouseState.update ()
-                KeyboardState.update ()
-                let mutable alive = world.Alive
-                let mutable polledEvent = SDL.SDL_Event ()
-                while
-                    alive &&
-                    SdlEvents.tryConsume &polledEvent do
-                    World.processInput2 polledEvent world
-                    alive <- world.Alive
-                if not alive then
-                    World.exit world
+            MouseState.update ()
+            KeyboardState.update ()
+            GamepadState.update ()
+            let mutable alive = world.Alive
+            let mutable polledEvent = SDL.SDL_Event ()
+            while
+                alive &&
+                SdlEvents.tryConsume &polledEvent do
+                World.processInput2 polledEvent world
+                alive <- world.Alive
+            if not alive then
+                World.exit world
 
         static member private processPhysics2d world =
             let physicsEngine = World.getPhysicsEngine2d world
