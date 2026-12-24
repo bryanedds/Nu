@@ -8807,7 +8807,7 @@
     [PropagationSourceOpt [Some Game/Gameplay/Scene/Enemy-0001]]
     [Rotation [0 0.38268346 0 0.9238795]]]
    []]
-  [MovingPlatformDispatcher
+  [PlatformDispatcher
    [[MountOpt [Some ^]]
     [Name Elevator]
     [PlatformPeriod 10]
