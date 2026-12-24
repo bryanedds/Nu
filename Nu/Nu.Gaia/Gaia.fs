@@ -7616,7 +7616,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if not (ImGui.IsPopupOpen title) then ImGui.OpenPopup title
         if ImGui.BeginPopupModal (title, ImGuiWindowFlags.AlwaysAutoResize) then
             ImGui.Text "Gaia will apply your configuration changes and exit. Restart Gaia after exiting."
-            if ImGui.Button "Okay" || ImGui.IsKeyPressed ImGuiKey.Enter then // HACK: checking key pressed event so that previous gui's key release won't bypass this.
+            if  ImGui.Button "Okay" ||
+                not (ImGui.IsWindowAppearing ()) && // HACK: avoid activation if from the same frame as previous enter press.
+                ImGui.IsKeyPressed ImGuiKey.Enter then
                 World.exit world
             ImGui.EndPopup ()
 
