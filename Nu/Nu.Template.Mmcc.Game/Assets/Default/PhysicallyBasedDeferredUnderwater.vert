@@ -30,7 +30,7 @@ const float WAVE_SHARPNESS_MAX = 1.0; // most that a wave's crest sharpens, keep
 const float WAVE_GREEN_MAX = 1.6; // most that a wave grows as it shoals
 const float WAVE_BREAKING = 0.78; // ratio of height to depth at which waves break
 const float WAVE_RUN_UP = 0.32; // how high waves a meter high raise the water's edge, by the root of their height
-const float WAVE_RUN_UP_SKEW = 0.576; // power of a wave's progress that peaks its run-up 0.3 of the way through it
+const float WAVE_RUN_UP_SKEW = 0.576; // power of a wave's phase that peaks its run-up 0.3 of the way through it
 const float GRID_WAVE_CELLS_MIN = 4.0; // cells across a wavelength beneath which the grid can't carry a wave
 const float SHORE_DEPTH_DEEP = 1000.0; // depth assumed where there's no shore map
 const float SHORE_DEEP_DEPTH = 20.0; // depth beyond which the shore doesn't slow waves (Constants.Water.ShoreDeepDepth)
@@ -117,7 +117,7 @@ float computeShorePeriod(float arrivalTime, vec4 shoreWave)
 // periods have passed since the wave arriving there left, before its period's change and after it. As the shorter
 // waves have broken further out, it comes ashore alone, one crest at a time at a regular interval, since the foam and
 // run-up of others would arrive over its own.
-float computeShoreWaveProgress(float arrivalTime, vec4 shoreWave)
+float computeShoreWavePhase(float arrivalTime, vec4 shoreWave)
 {
     float leaving = -arrivalTime;
     float before = max(min(0.0, shoreWave.x) - leaving, 0.0) / shoreWave.y;
@@ -129,11 +129,11 @@ float computeShoreWaveProgress(float arrivalTime, vec4 shoreWave)
 // of the wave's period after its crest passes
 float computeBoreFoam(float arrivalTime, vec4 shoreWave, float trail)
 {
-    return exp(-computeShoreWaveProgress(arrivalTime, shoreWave) / trail);
+    return exp(-computeShoreWavePhase(arrivalTime, shoreWave) / trail);
 }
 
 // compute the water's surface at a horizontal position of the grid, whose cells there are of the given size, where the
-// wave that comes ashore is given by its change of period, its periods, and its phase (see computeShoreWaveProgress)
+// wave that comes ashore is given by its change of period, its periods, and its phase (see computeShoreWavePhase)
 WaterPoint computeWater(
     texture2D shoreTexture, sampler shoreSampler, vec4 shoreBounds,
     vec2 positionHorizontal, float cellSize, vec4 waveSettings, vec4 shoreWave)
@@ -235,8 +235,8 @@ WaterPoint computeWater(
     }
 
     // add the wave that comes ashore, its phase from when it arrives there, traveling shoreward
-    float progress = max(computeShoreWaveProgress(arrivalTime, shoreWave), 1.0e-4);
-    float thetaShore = PI * 0.5 - TAU * progress;
+    float phase = max(computeShoreWavePhase(arrivalTime, shoreWave), 1.0e-4);
+    float thetaShore = PI * 0.5 - TAU * phase;
     float weightShore = amplitudeShore * carryingShore * holding * shoring;
     float sinThetaShore = sin(thetaShore);
     float cosThetaShore = cos(thetaShore);
@@ -251,9 +251,9 @@ WaterPoint computeWater(
 
     // raise the water behind the crest of the wave that comes ashore where it's broken, quickly as its foam arrives and
     // then slowly falling back to rest as the next crest nears
-    float runUpAngle = TAU * pow(progress, WAVE_RUN_UP_SKEW);
+    float runUpAngle = TAU * pow(phase, WAVE_RUN_UP_SKEW);
     float runUp = runUpHeight * breaking;
-    float runUpRate = runUp * 0.5 * sin(runUpAngle) * runUpAngle * WAVE_RUN_UP_SKEW / progress;
+    float runUpRate = runUp * 0.5 * sin(runUpAngle) * runUpAngle * WAVE_RUN_UP_SKEW / phase;
     point.displacement.y += runUp * (0.5 - 0.5 * cos(runUpAngle));
     point.normal.xz += arrivalSlope * runUpRate / periodShore;
     point.breaking = breaking;
@@ -282,7 +282,7 @@ struct UnderwaterStruct
     float ambientBrightness;
     vec3 lightDownward; // light from global lights, weighted by how directly it heads down
     vec4 waveSettings; // wave angle, height, choppiness, and phase
-    vec4 shoreWave; // the shore wave's change of period, its periods, and its phase (see computeShoreWaveProgress)
+    vec4 shoreWave; // the shore wave's change of period, its periods, and its phase (see computeShoreWavePhase)
     vec4 shoreBounds;
 };
 

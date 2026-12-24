@@ -31,7 +31,7 @@ type GameplayState =
 
 // this is our MMCC model type representing gameplay.
 type Gameplay =
-    { GameplayTime : int64
+    { GameplayTime : GameTime
       GameplayState : GameplayState
       BoardSize : Vector2i
       Tiles : Tile list
@@ -159,7 +159,7 @@ type Gameplay =
 
     // this represents the gameplay model in an unutilized state, such as when the gameplay screen is not selected.
     static member val empty =
-        { GameplayTime = 0L
+        { GameplayTime = GameTime.zero
           GameplayState = Quit
           BoardSize = v2iDup 4
           Tiles = []

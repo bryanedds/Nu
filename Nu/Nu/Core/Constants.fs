@@ -10,7 +10,6 @@ open System.Collections.Frozen
 open System.Configuration
 open System.Diagnostics
 open System.Numerics
-open SDL
 open Prime
 open Nu
 
@@ -685,12 +684,12 @@ module Water =
     let [<Literal>] ShoreFacingSecondsMax = 10.0f // seconds from shore beyond which waves don't yet turn to face it
     let [<Literal>] ShoreFacingLandHeight = 3.0f // greatest height of land that takes part in evening waves out
     let [<Literal>] ShoreFacingDistance = 16.0f // distance along shore over which waves are evened to land together
-    let [<Uniform>] ShorePeriodMin = GameTime.ofSeconds 4.0 // least time between the waves that come ashore
+    let [<Literal>] ShorePeriodSecondsMin = 4.0 // least seconds between the waves that come ashore
 
 [<RequireQualifiedAccess>]
 module Effects =
 
-    let [<Literal>] EffectHistoryMaxDefault = 60 // 1 second of effect history @ 60 fps
+    let [<Literal>] EffectHistoryMaxSecondsDefault = 1.0 // how far back an effect's history goes
 
 [<RequireQualifiedAccess>]
 module Paths =

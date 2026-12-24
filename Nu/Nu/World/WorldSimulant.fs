@@ -343,7 +343,13 @@ module PropertyDescriptor =
             let propertyDefinitions = World.getReflectivePropertyDefinitionAndContainingTypes simulant world
             let xtension = World.getXtension simulant world
             for (propertyName, _) in xtension.Properties do
-                let (lateBindings, property) = propertyDefinitions[propertyName]
-                if property.PropertyType <> typeof<ComputedProperty> &&
-                    not (Reflection.isPropertyNonPersistentByName propertyName) then
-                    (ValueSome lateBindings, { PropertyName = propertyName; PropertyType = property.PropertyType })}
+                match Map.tryFind propertyName propertyDefinitions with
+                | Some (lateBindings, property) ->
+                    if property.PropertyType <> typeof<ComputedProperty> &&
+                        not (Reflection.isPropertyNonPersistentByName propertyName) then
+                        (ValueSome lateBindings, { PropertyName = propertyName; PropertyType = property.PropertyType })
+                | None ->
+                    // lingering property no longer defined by a code reload. We could define and use a function like
+                    // 'World.detachUndefinedProperties' to get rid of lingering properties insted of having a special
+                    // case for them here.
+                    () }

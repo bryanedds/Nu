@@ -154,22 +154,22 @@ module WorldModule2 =
                 | Outgoing -> selectedScreen.GetOutgoing world
             let transitionTime = (selectedScreen.GetTransitionState world).TransitionTime
             match (transitionTime, transition.TransitionLifeTime) with
-            | (UpdateTime time, UpdateTime lifeTime) ->
-                let localTime = world.UpdateTime - time
-                localTime - 2L >= lifeTime
             | (TickTime time, TickTime lifeTime) ->
                 let localTime = world.TickTime - time
                 localTime - world.TickDelta * 2L >= lifeTime
+            | (UpdateTime time, UpdateTime lifeTime) ->
+                let localTime = world.UpdateTime - time
+                localTime - 2L >= lifeTime
             | (_, _) -> failwithumf ()
 
         static member private updateScreenIdling3 transitionTime slide (_ : Screen) (world : World) =
             match (transitionTime, slide.IdlingTime) with
-            | (UpdateTime time, UpdateTime lifeTime) ->
-                let localTime = world.UpdateTime - time
-                localTime - 2L >= lifeTime
             | (TickTime time, TickTime lifeTime) ->
                 let localTime = world.TickTime - time
                 localTime - world.TickDelta * 2L >= lifeTime
+            | (UpdateTime time, UpdateTime lifeTime) ->
+                let localTime = world.UpdateTime - time
+                localTime - 2L >= lifeTime
             | (_, _) -> failwithumf ()
 
         static member private updateScreenIncoming transitionTime (selectedScreen : Screen) (world : World) =
@@ -1595,11 +1595,11 @@ module WorldModule2 =
                 | Some dissolveImage ->
                     let progress =
                         match (transitionTime, transition.TransitionLifeTime) with
-                        | (UpdateTime time, UpdateTime lifeTime) ->
-                            let localTime = world.UpdateTime - time
-                            single localTime / single lifeTime
                         | (TickTime time, TickTime lifeTime) ->
                             let localTime = world.TickTime - time
+                            single localTime / single lifeTime
+                        | (UpdateTime time, UpdateTime lifeTime) ->
+                            let localTime = world.UpdateTime - time
                             single localTime / single lifeTime
                         | (_, _) -> failwithumf ()
                     let alpha = match transition.TransitionType with Incoming -> 1.0f - progress | Outgoing -> progress
@@ -2107,17 +2107,18 @@ module WorldModule2 =
         static member private processInput (world : World) =
             if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_EVENTS <> LanguagePrimitives.EnumOfValue 0u then
                 SdlEvents.poll ()
-                MouseState.update ()
-                KeyboardState.update ()
-                let mutable alive = world.Alive
-                let mutable polledEvent = SDL.SDL_Event ()
-                while
-                    alive &&
-                    SdlEvents.tryConsume &polledEvent do
-                    World.processInput2 polledEvent world
-                    alive <- world.Alive
-                if not alive then
-                    World.exit world
+            MouseState.update ()
+            KeyboardState.update ()
+            GamepadState.update ()
+            let mutable alive = world.Alive
+            let mutable polledEvent = SDL.SDL_Event ()
+            while
+                alive &&
+                SdlEvents.tryConsume &polledEvent do
+                World.processInput2 polledEvent world
+                alive <- world.Alive
+            if not alive then
+                World.exit world
 
         static member private processPhysics2d world =
             let physicsEngine = World.getPhysicsEngine2d world

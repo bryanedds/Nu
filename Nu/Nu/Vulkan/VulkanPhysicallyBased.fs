@@ -2305,7 +2305,7 @@ module PhysicallyBased =
             | Some context ->
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Static Geometry Vertex Buffer" vertexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Static Geometry Vertex Buffer" false vertexData context
                 let instanceBuffer = VulkanBuffer.create "Physically Based Static Geometry Instance Buffer" Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
                 let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Physically Based Static Geometry Index Buffer" indexData context
 
@@ -2430,7 +2430,7 @@ module PhysicallyBased =
             | Some context ->
 
                 // create buffers
-                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Animated Geometry Vertex Buffer" vertexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Animated Geometry Vertex Buffer" false vertexData context
                 let instanceBuffer = VulkanBuffer.create "Physically Based Animated Geometry Instance Buffer" Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
                 let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Physically Based Animated Geometry Index Buffer" indexData context
 
@@ -2543,7 +2543,7 @@ module PhysicallyBased =
             | Some context ->
 
                 // create buffers, the vertex buffer read by shaders as storage at the points of the patches' grids
-                let vertexBuffer = VulkanBuffer.createVertexStorageStagedFromMemory "Physically Based Terrain Geometry Vertex Buffer" vertexData context
+                let vertexBuffer = VulkanBuffer.createVertexStagedFromMemory "Physically Based Terrain Geometry Vertex Buffer" true vertexData context
                 let instanceBuffer = VulkanBuffer.create "Physically Based Terrain Geometry Instance Buffer" Instance (Constants.Render.InstanceFieldCount * sizeof<single>) context
                 let indexBuffer = VulkanBuffer.createIndexStagedFromMemory "Physically Based Terrain Geometry Index Buffer" indexData context
 

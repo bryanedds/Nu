@@ -31,7 +31,7 @@ struct UnderwaterStruct
     float ambientBrightness;
     vec3 lightDownward; // light from global lights, weighted by how directly it heads down
     vec4 waveSettings; // wave angle, height, choppiness, and phase
-    vec4 shoreWave; // the shore wave's change of period, its periods, and its phase (see computeShoreWaveProgress)
+    vec4 shoreWave; // the shore wave's change of period, its periods, and its phase (see computeShoreWavePhase)
     vec4 shoreBounds;
 };
 

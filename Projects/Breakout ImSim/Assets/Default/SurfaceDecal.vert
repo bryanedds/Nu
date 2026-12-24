@@ -14,6 +14,7 @@ struct SurfaceDecalStruct
 {
     mat4 model;
     mat4 modelInverse;
+    vec4 texCoordsOffset;
     vec4 albedo;
     float roughness;
     float metallic;

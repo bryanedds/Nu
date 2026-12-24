@@ -6,6 +6,7 @@
 
 namespace Nu.Tests
 open System
+open System.Diagnostics
 open System.Numerics
 open NUnit.Framework
 open Prime
@@ -47,9 +48,12 @@ module EffectTests =
     /// Effect.run does, and return the tags the last update produced, by name, along with the history.
     let private run updates descriptor =
         let history = System.Collections.Generic.Deque<Slice> ()
+        let historyMax = GameTime.ofSeconds Constants.Effects.EffectHistoryMaxSecondsDefault
         let mutable tags = [||]
         for time in 1L .. updates do
             let slice = makeSlice time
+            while history.Count > 0 && slice.SliceTime - history[dec history.Count].SliceTime > historyMax do
+                history.RemoveFromBack () |> ignore
             let effectSystem =
                 EffectSystem.make (GameTime.ofUpdates time) false false Exterior None 0.0f DeferredRenderType Map.empty
             let (dataToken, _) = EffectSystem.eval descriptor slice history effectSystem
@@ -59,16 +63,15 @@ module EffectTests =
                 |> Seq.choose (function TagToken (name, slice) -> Some (name, (slice :?> Slice).Position) | _ -> None)
                 |> Array.ofSeq
             history.AddToFront slice
-            if history.Count > Constants.Effects.EffectHistoryMaxDefault then history.RemoveFromBack () |> ignore
         (tags, history)
 
-    /// Parents emitted upward that each emit children drifting rightward, as in issue #141.
+    /// Parents emitted upward that each emit children drifting rightward, as in issue #141. Rates are per second.
     let private nestedEmitDescriptor childEmitterAspects =
         let child =
-            Emit (Shift 0.0f, Rate 0.2, childEmitterAspects, [|line (v3 100.0f 0.0f 0.0f)|], Tag ("Child", [||], Nil))
+            Emit (Shift 0.0f, Rate 24.0, childEmitterAspects, [|line (v3 100.0f 0.0f 0.0f)|], Tag ("Child", [||], Nil))
         let parent =
             let content = Contents (Shift 0.0f, [|Tag ("Parent", [||], Nil); child|])
-            Emit (Shift 0.0f, Rate 0.1, [||], [|line (v3 0.0f 100.0f 0.0f)|], content)
+            Emit (Shift 0.0f, Rate 12.0, [||], [|line (v3 0.0f 100.0f 0.0f)|], content)
         EffectDescriptor.make "NestedEmit" None Map.empty parent
 
     let private positionsOf name tags =
@@ -93,6 +96,69 @@ module EffectTests =
         let (plainTags, _) = run 90L (nestedEmitDescriptor [||])
         let (identityTags, _) = run 90L (nestedEmitDescriptor [|Degrees v3Zero|])
         Assert.Equal (plainTags, identityTags)
+
+    /// Run an effect entity for the given number of updates, each taking the given fraction of a second, preparing it
+    /// before each and returning its effect time and the times in its history, latest first.
+    let private runEntity updates updatesPerSecond prepare =
+        let mutable effectTime = GameTime.zero
+        let mutable historyTimes = [||]
+        let tickDeltaOverride = Some (Stopwatch.Frequency / updatesPerSecond)
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true; TickDeltaOverride = tickDeltaOverride } (TestPlugin ())
+        let runWhile (world : World) = world.UpdateTime < updates
+        let preProcess (world : World) =
+            World.beginGame [] world
+            World.beginScreen "Screen" true Vanilla [] world |> ignore
+            World.beginGroup "Group" [] world
+            World.doEntity<Effect2dDispatcher> "Effect" [Entity.AlwaysUpdate .= true; Entity.TimeScaled .= true] world
+            let entity = world.DeclaredEntity
+            prepare entity world
+            effectTime <- entity.GetEffectTime world
+            historyTimes <- entity.GetEffectHistory world |> Seq.map (fun slice -> slice.SliceTime) |> Array.ofSeq
+            World.endGroup world
+            World.endScreen world
+            World.endGame world
+        let result = World.runWithCleanUp runWhile preProcess ignore ignore ignore ignore (Some ignore) world
+        Assert.Equal (Constants.Engine.ExitCodeSuccess, result)
+        (effectTime, historyTimes)
+
+    [<TestCase 30L; TestCase 60L; TestCase 120L>]
+    let ``An effect's history goes as far back in time whatever the frame rate.`` updatesPerSecond =
+        Nu.init ()
+        let (effectTime, historyTimes) = runEntity (updatesPerSecond * 2L) updatesPerSecond (fun _ _ -> ())
+        Assert.Equal (effectTime, historyTimes[0])
+        Assert.That ((effectTime - Array.last historyTimes).Seconds, Is.EqualTo(1.0).Within (1.5 / double updatesPerSecond))
+        Assert.That (historyTimes.Length, Is.EqualTo(int updatesPerSecond).Within 1)
+
+    [<Test>]
+    let ``An effect's history is kept while its time is held still.`` () =
+        Nu.init ()
+        let (effectTime, historyTimes) =
+            runEntity 300L 120L (fun _ world -> if world.UpdateTime = 60L then World.setTimeScalar 0.0f world)
+        Assert.That (effectTime.Seconds, Is.EqualTo(0.5).Within 0.01)
+        Assert.Equal (effectTime, historyTimes[0])
+        Assert.That (historyTimes, Is.Unique)
+        Assert.That (historyTimes.Length, Is.EqualTo(60).Within 1)
+
+    [<Test>]
+    let ``An effect's history forgets what its time has been rewound past.`` () =
+        Nu.init ()
+        let (effectTime, historyTimes) =
+            runEntity 70L 120L (fun entity world -> if world.UpdateTime = 60L then entity.SetEffectTime GameTime.zero world)
+        Assert.That (effectTime.Seconds, Is.LessThan 0.1)
+        Assert.Equal (effectTime, historyTimes[0])
+        Assert.That (historyTimes, Is.Unique)
+        Assert.That (historyTimes, Is.Ordered.Descending)
+
+    [<Test>]
+    let ``A delayed emitter emits nothing from before its delay elapses.`` () =
+        Nu.init ()
+        let descriptor =
+            let content = Emit (Shift 0.0f, Rate 11.0, [||], [||], Tag ("Emission", [||], Nil)) // emits between updates
+            EffectDescriptor.make "DelayedEmit" None Map.empty (Delay (GameTime.ofUpdates 60L, content))
+        let (tagsAtDelay, _) = run 61L descriptor
+        let (tagsAfterDelay, _) = run 85L descriptor
+        Assert.That (positionsOf "Emission" tagsAtDelay, Is.Empty)
+        Assert.Equal (2, (positionsOf "Emission" tagsAfterDelay).Length)
 
     [<Test>]
     let ``Evaluating an effect leaves its history unchanged.`` () =

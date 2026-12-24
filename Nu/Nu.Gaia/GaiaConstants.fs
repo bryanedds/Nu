@@ -74,16 +74,19 @@ module Constants =
         let [<Literal>] ChatAgentInstallNote = // NOTE: no characters special to cmd since its sign-in terminal echoes it.
             "If this version of the agent isn't installed yet, npx first downloads it, about 300 MB, " +
             "which can take a few minutes without any output."
+        let [<Uniform>] ChatAgentEfforts = // the effort levels chat offers for Claude Code and their names, with None for its own default.
+            [|(None, "Default"); (Some "low", "Low"); (Some "medium", "Medium"); (Some "high", "High"); (Some "xhigh", "X-High"); (Some "max", "Max")|]
         let [<Literal>] ChatAgentErrorLinesMax = 20 // how many of the agent's last error lines a failure shows.
         let [<Literal>] ChatMcpServerName = "gaia" // the name the agent knows Gaia's mcp server by.
         let [<Uniform>] ChatServerPresets = [("Meshy", "https://mcp.meshy.ai/mcp")] // servers chat offers to add by name.
         let [<Literal>] SecretProtectedPrefix = "protected:" // marks a secret protected for the user where the os allows.
-        let [<Literal>] ChatModelDefault = "claude-opus-5-5"
-        let [<Uniform>] ChatModels = [|"claude-opus-5-5"; "claude-sonnet-5-5"; "claude-haiku-5-5"|]
+        let [<Literal>] ChatModelDefault = "claude-opus-5-6"
+        let [<Uniform>] ChatModels = [|"claude-opus-5-6"; "claude-sonnet-5-6"; "claude-haiku-5-5"|]
         let [<Literal>] ChatApiUrlDefault = "https://api.anthropic.com" // ANTHROPIC_BASE_URL overrides it, as in the SDKs.
         let [<Literal>] ChatApiVersion = "2023-06-01"
         let [<Literal>] ChatTokensMax = 16000 // the most tokens a reply in the chat may take.
         let [<Literal>] ChatRoundsMax = 50 // the most rounds of tool calls one message in the chat may lead to.
+        let [<Literal>] ChatKeepGoingMessage = "Keep going..." // what's sent for the user each time Claude stops while Keep Going is checked.
         let [<Literal>] ChatClientName = "Gaia Chat" // the name the chat's tool calls show under in the Mcp window.
         let [<Literal>] ChatToolResultCharactersMax = 400 // how much of a tool result the chat's transcript shows.
         let [<Literal>] McpInstructions =

@@ -194,14 +194,15 @@ type [<ReferenceEquality>] SdlAudioPlayer =
                         Log.info ("Asset file write time read error due to: " + scstring exn)
                         DateTimeOffset.MinValue.DateTime
                 if lastWriteTime < lastWriteTime'
-                then assetsToFree.Add (asset, audioAsset)
+                then assetsToFree.Add (assetName, audioAsset)
                 else assetsToKeep.Add (assetName, (lastWriteTime, asset, audioAsset))
 
-            // free assets
+            // free assets, removing them from the package since loading their replacements may fail
             // NOTE: audio assets are reference counted. If a track is still using it, the actual deallocation will
             // happen when the track stops using it.
-            for asset in assetsToFree do
-                SDL3_mixer.MIX_DestroyAudio asset.Value
+            for assetEntry in assetsToFree do
+                SDL3_mixer.MIX_DestroyAudio assetEntry.Value
+                audioPackage.Assets.Remove assetEntry.Key |> ignore<bool>
 
             // categorize assets to load
             let assetsToLoad = HashSet ()

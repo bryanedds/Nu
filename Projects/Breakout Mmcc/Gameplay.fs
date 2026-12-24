@@ -13,11 +13,13 @@ type GameplayState =
 // the user-controlled paddle.
 type Paddle =
     { Position : Vector3
-      Size : Vector3 }
+      Size : Vector3
+      Speed : single }
 
     static member val initial =
         { Position = v3 0.0f -160.0f 0.0f
-          Size = v3 64.0f 16.0f 0.0f }
+          Size = v3 64.0f 16.0f 0.0f
+          Speed = 240.0f }
 
 // the brick-breaking ball.
 type Ball =
@@ -29,13 +31,13 @@ type Ball =
     member this.Velocity =
         this.Speed * this.Direction
 
-    member this.PositionNext =
-        this.Position + this.Velocity
+    member this.GetPositionNext (delta : GameTime) =
+        this.Position + this.Velocity * delta.SecondsF
 
     static member initial =
         { Position = v3 0.0f 48.0f 0.0f
           Size = v3 8.0f 8.0f 0.0f
-          Speed = 3.0f
+          Speed = 180.0f
           Direction = (v3 (0.5f - Gen.randomf) -1.0f 0.0f).Normalized }
 
 // the bricks to break out of.
@@ -50,9 +52,8 @@ type Brick =
           Color = color (Gen.randomf1 0.5f + 0.5f) (Gen.randomf1 0.5f + 0.5f) (Gen.randomf1 0.5f + 0.5f) 1.0f }
 
 // this is our MMCC model type representing gameplay.
-// this model representation uses update time, that is, time based on number of engine updates.
 type [<SymbolicExpansion>] Gameplay =
-    { GameplayTime : int64
+    { GameplayTime : GameTime
       GameplayState : GameplayState
       Paddle : Paddle
       Ball : Ball
@@ -62,7 +63,7 @@ type [<SymbolicExpansion>] Gameplay =
 
     // this represents the gameplay model in a vacant state, such as when the gameplay screen is not selected.
     static member empty =
-        { GameplayTime = 0L
+        { GameplayTime = GameTime.zero
           GameplayState = Quit
           Paddle = Paddle.initial
           Ball = Ball.initial
@@ -83,40 +84,43 @@ type [<SymbolicExpansion>] Gameplay =
             Lives = 5 }
 
     // this updates the gameplay model every frame
-    static member update gameplay world =
+    static member update gameplay (world : World) =
 
         // update only while gameplay is active.
+        let delta = world.ScaledDelta
         match gameplay.GameplayState with
         | Playing when gameplay.Lives > 0 && gameplay.Bricks.Count > 0 ->
 
             // update paddle
             let gameplay =
                 let paddle = gameplay.Paddle
+                let paddleDistance = paddle.Speed * delta.SecondsF
                 let paddle =
                     if World.isKeyboardKeyDown KeyboardKey.Left world then
-                        { paddle with Position = paddle.Position.MapX (fun x -> max -128.0f (x - 4.0f)) }
+                        { paddle with Position = paddle.Position.MapX (fun x -> max -128.0f (x - paddleDistance)) }
                     elif World.isKeyboardKeyDown KeyboardKey.Right world then
-                        { paddle with Position = paddle.Position.MapX (fun x -> min 128.0f (x + 4.0f)) }
+                        { paddle with Position = paddle.Position.MapX (fun x -> min 128.0f (x + paddleDistance)) }
                     else paddle
                 { gameplay with Paddle = paddle }
 
             // update ball motion
             let gameplay =
                 let ball = gameplay.Ball
-                let ball = { ball with Position = ball.PositionNext }
+                let ball = { ball with Position = ball.GetPositionNext delta }
                 { gameplay with Ball = ball }
 
             // update ball interaction with walls
             let gameplay =
                 let ball = gameplay.Ball
                 let ball =
-                    if  ball.PositionNext.X <= -160.0f ||
-                        ball.PositionNext.X >= 160.0f then 
+                    let positionNext = ball.GetPositionNext delta
+                    if  positionNext.X <= -160.0f && ball.Direction.X < 0.0f ||
+                        positionNext.X >= 160.0f && ball.Direction.X > 0.0f then
                         World.playSound 0.0f 0.0f 1.0f Assets.Default.Sound world
                         { ball with Direction = ball.Direction.MapX negate }
                     else ball
                 let ball =
-                    if ball.PositionNext.Y >= 172.0f then
+                    if (ball.GetPositionNext delta).Y >= 172.0f && ball.Direction.Y > 0.0f then
                         World.playSound 0.0f 0.0f 1.0f Assets.Default.Sound world
                         { ball with Direction = ball.Direction.MapY negate }
                     else ball
@@ -128,7 +132,7 @@ type [<SymbolicExpansion>] Gameplay =
                 let ball = gameplay.Ball
                 let ball =
                     let perimeter = box3 (paddle.Position - paddle.Size * 0.5f) paddle.Size
-                    if perimeter.Intersects ball.PositionNext then
+                    if perimeter.Intersects (ball.GetPositionNext delta) then
                         World.playSound 0.0f 0.0f 1.0f Assets.Default.Sound world
                         { ball with Direction = (ball.Position - paddle.Position).Normalized }
                     else ball
@@ -140,7 +144,7 @@ type [<SymbolicExpansion>] Gameplay =
                 let bricksIntersected =
                     Map.filter (fun _ (brick : Brick) ->
                         let perimeter = box3 (brick.Position - brick.Size * 0.5f) brick.Size
-                        perimeter.Intersects ball.PositionNext)
+                        perimeter.Intersects (ball.GetPositionNext delta))
                         gameplay.Bricks
                 let ball =
                     if Map.notEmpty bricksIntersected then
@@ -155,7 +159,7 @@ type [<SymbolicExpansion>] Gameplay =
 
             // update ball death
             let gameplay =
-                if gameplay.Ball.PositionNext.Y < -180.0f then
+                if (gameplay.Ball.GetPositionNext delta).Y < -180.0f then
                     let gameplay = { gameplay with Lives = dec gameplay.Lives }
                     let gameplay = if gameplay.Lives > 0 then { gameplay with Ball = Ball.initial } else gameplay
                     gameplay
@@ -219,8 +223,7 @@ type GameplayDispatcher () =
             just gameplay
 
         | AdvanceTime ->
-            let gameDelta = world.ScaledDelta
-            let gameplay = { gameplay with GameplayTime = gameplay.GameplayTime + gameDelta.Updates }
+            let gameplay = { gameplay with GameplayTime = gameplay.GameplayTime + world.ScaledDelta }
             just gameplay
 
         | Update ->

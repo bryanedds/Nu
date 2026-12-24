@@ -1719,7 +1719,7 @@ module WorldImGui =
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Fog Variance Scale", &fogVarianceScale, 1.0f, 512.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Lightning Frequency", &lightningFrequency, 0.0f, 20.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Rain", &rain, 0.0f, 1.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Shore Period", &shorePeriodSeconds, Constants.Water.ShorePeriodMin.SecondsF, 16.0f, "%.1f") || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Shore Period", &shorePeriodSeconds, single Constants.Water.ShorePeriodSecondsMin, 16.0f, "%.1f") || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Ambient Brightness", &skyBoxAmbientBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Sky Box Ambient Color", &skyBoxAmbientColor) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     weatherEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Sky Box Brightness", &skyBoxBrightness, 0.0f, 2.0f) || weatherEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -1750,7 +1750,7 @@ module WorldImGui =
                           Rain = rain
                           ShorePeriod =
                             if shorePeriodSeconds <> weatherState.ShorePeriod.SecondsF
-                            then max (GameTime.ofSeconds (double shorePeriodSeconds)) Constants.Water.ShorePeriodMin
+                            then max (GameTime.ofSeconds (double shorePeriodSeconds)) (GameTime.ofSeconds Constants.Water.ShorePeriodSecondsMin)
                             else weatherState.ShorePeriod
                           SkyBoxAmbientBrightness = skyBoxAmbientBrightness
                           SkyBoxAmbientColor = Color skyBoxAmbientColor
@@ -1989,7 +1989,7 @@ module WorldImGui =
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Auto Exposure Strength", &autoExposureStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     ImGui.LabelLeftText "Auto Exposure Reference"
                     ImGui.SetNextItemWidth (-19.0f - ImGui.GetStyle().ItemSpacing.X) // NOTE: leaves room for the capture button.
-                    lighting3dEdited <- ImGui.SliderFloat ("##autoExposureReference", &autoExposureReference, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat ("##autoExposureReference", &autoExposureReference, 0.0f, 2.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     ImGui.SameLine ()
                     ImGui.PushID "##captureAutoExposureReference"
                     let luminance3dAdaptedOpt = World.getLuminance3dAdaptedOpt world // NOTE: some only when adapting.

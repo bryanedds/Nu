@@ -387,8 +387,8 @@ module TmxMap =
                                     | ValueSome xTileAnimationDescriptor ->
                                         let compressedTime =
                                             match (time, xTileAnimationDescriptor.TileAnimationDelay) with
-                                            | (UpdateTime time, UpdateTime delay) -> time / delay
                                             | (TickTime time, TickTime delay) -> time / delay
+                                            | (UpdateTime time, UpdateTime delay) -> time / delay
                                             | (_, _) -> failwith "Cannot operate on incompatible GameTime values."
                                         let xTileOffset = int compressedTime % xTileAnimationDescriptor.TileAnimationRun * xTileAnimationDescriptor.TileAnimationStride
                                         makeLayerTile (tileGid + xTileOffset) tile.HorizontalFlip tile.VerticalFlip tile.DiagonalFlip

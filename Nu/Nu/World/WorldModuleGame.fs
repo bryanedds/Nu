@@ -432,6 +432,11 @@ module WorldModuleGame =
             Quadtree.getElementsAtPoint tautology point set world.Quadtree
             Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
 
+        /// Get all 2d entities in the given ray, including all uncullable entities.
+        static member getEntities2dInRay ray set (world : World) =
+            Quadtree.getElementsInRay tautology ray set world.Quadtree
+            Seq.map (fun (element : Entity Quadelement) -> element.Entry) set
+
         /// Get all 2d entities in the current selected screen, including all uncullable entities.
         static member getEntities2d set (world : World) =
             Quadtree.getElements tautology set world.Quadtree
@@ -460,6 +465,11 @@ module WorldModuleGame =
         /// Get all 3d entities at the given point, including all uncullable entities.
         static member getEntities3dAtPoint point set (world : World) =
             Octree.getElementsAtPoint tautology point set world.Octree
+            Seq.map (fun (element : Entity Octelement) -> element.Entry) set
+
+        /// Get all 3d entities in the given ray, including all uncullable entities.
+        static member getEntities3dInRay ray set (world : World) =
+            Octree.getElementsInRay tautology ray set world.Octree
             Seq.map (fun (element : Entity Octelement) -> element.Entry) set
 
         /// Get all 3d entities in the current selected screen, including all uncullable entities.
