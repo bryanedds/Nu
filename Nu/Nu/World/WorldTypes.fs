@@ -339,9 +339,11 @@ and ViewportContext =
     { RightClickPosition : Vector2
       EditContext : EditContext }
 
-/// Details the additional editing behavior for a simulant in a viewport.
+/// Details the additional editing behavior for a simulant in a viewport, allowing the user to indicate a modal viewport,
+/// wherein clicking doesn't select entities or open the context menu and scrolling doesn't move the eye.
 and [<ReferenceEquality>] ViewportOverlay =
-    { ViewportView : Matrix4x4
+    { IndicateModal : unit -> unit
+      ViewportView : Matrix4x4
       ViewportProjection : Matrix4x4
       ViewportBounds : Box2
       EditContext : EditContext }

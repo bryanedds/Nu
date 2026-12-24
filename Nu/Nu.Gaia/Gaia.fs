@@ -49,6 +49,7 @@ module Gaia =
     let mutable private EntityPropertiesShowRequested = false
     let mutable private ViewportFocusRequested = false
     let mutable private ImGuiIniResetRequested = false
+    let mutable private ViewportModal = false
     let mutable private TimelineChanged = false
     let mutable private ManipulationActive = false
     let mutable private ManipulationScalePrevious = v3One // the selection's scale as last manipulated, starting at one
@@ -4295,7 +4296,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ()
             let scroll = ImGui.GetIO().MouseWheel
             match DragEyeState with
-            | DragEyeInactive when scroll <> 0.0f ->
+            | DragEyeInactive when scroll <> 0.0f && not ViewportModal ->
                 let travel =
                     if ImGui.IsEnterDown () || ImGui.IsCtrlDown () then Constants.Gaia.Eye3dScrollTravelFast
                     elif ImGui.IsShiftDown () then Constants.Gaia.Eye3dScrollTravelSlow
@@ -4362,7 +4363,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 | DragEye3dOrbit (time, _, _, _, _, _)
                 | DragEye3dFreeLook (time, _, _, _) -> (world.DateTime - time).TotalSeconds >= Constants.Gaia.DragMinimumSeconds
                 | _ -> false
-            if ImGui.IsMouseReleased ImGuiMouseButton.Right && not eyeDragged then
+            if ImGui.IsMouseReleased ImGuiMouseButton.Right && not eyeDragged && not ViewportModal then
                 let mousePosition = World.getMousePosition world
                 match tryMousePick mousePosition world with
                 | Some (_, entity) -> selectEntityUnlessSelected true entity world
@@ -4378,7 +4379,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             // attempt to start dragging, unless the eye's dragged, or to restart a drag as moving or rotating as alt
             // changes mid-drag, keeping its time and snapshot so it's still a single undo
             let dragStartOpt =
-                if ImGui.IsMouseClicked ImGuiMouseButton.Left then
+                if ImGui.IsMouseClicked ImGuiMouseButton.Left && not ViewportModal then
                     let mousePosition = World.getMousePosition world
                     match tryMousePick mousePosition world with
                     | Some (_, entity) when ImGui.IsShiftDown () && ImGui.IsCtrlUp () && ImGui.IsAltUp () ->
@@ -5095,6 +5096,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
     let private imGuiViewportManipulation (world : World) =
 
+        // make viewport non-modal unless indicated otherwise below
+        ViewportModal <- false
+
         // viewport
         let io = ImGui.GetIO ()
         ImGui.SetNextWindowPos v2Zero
@@ -5123,7 +5127,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let projection = projectionMatrix.ToArray ()
                 let operation =
                     ViewportOverlay
-                        { ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
+                        { IndicateModal = fun () -> ViewportModal <- true
+                          ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
                           ViewportProjection = projectionMatrix
                           ViewportBounds = box2 v2Zero io.DisplaySize
                           EditContext = makeEditContext None None }
@@ -5134,7 +5139,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 | Some entity when entity.GetExists world && entity.GetIs3d world ->
                     let operation =
                         ViewportOverlay
-                            { ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
+                            { IndicateModal = fun () -> ViewportModal <- true
+                              ViewportView = Viewport.getView3d world.Eye3dCenter world.Eye3dRotation
                               ViewportProjection = projectionMatrix
                               ViewportBounds = box2 v2Zero io.DisplaySize
                               EditContext = makeEditContext None None }
