@@ -10,7 +10,6 @@ open System.Collections.Frozen
 open System.Configuration
 open System.Diagnostics
 open System.Numerics
-open SDL
 open Prime
 open Nu
 
