@@ -11,6 +11,7 @@ open System.Diagnostics
 open System.IO
 open System.Numerics
 open System.Reflection
+open System.Runtime.InteropServices
 open System.Text
 open FSharp.Compiler.Interactive
 open FSharp.Reflection
@@ -112,6 +113,9 @@ module Gaia =
     let mutable private McpFrameEnded = false // whether tool calls are done for this frame, as when time was changed
     let private McpFrameTimes = Queue<DateTimeOffset> ()
     let mutable private ChatInputStr = ""
+    let mutable private ChatInputWrapped = (0.0f, "", "") // width, text and wrapped text as last shown
+    let mutable private ChatInputWrapRequested = false // whether the text being edited needs wrapping to a new width
+    let mutable private ChatInputSelected = "" // the wrapped text last selected
     let mutable private ChatKeepGoing = false // whether Claude is told to keep going each time it stops
     let mutable private ChatServersShown = false
     let mutable private ChatResumeAttempted = false
@@ -567,6 +571,130 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 """
 
     (* ImGui Callbacks *)
+
+    /// Wrap text to the given width, breaking lines after spaces where possible.
+    /// NOTE: the breaks that wrap are told apart from the text's own by a carriage return, which imgui doesn't show.
+    let private wrapText width (text : string) =
+        let font = ImGui.GetFont ()
+        let fontScale = ImGui.GetFontSize () / font.FontSize
+        let wrapped = StringBuilder ()
+        let mutable lineStart = 0
+        let mutable lineWidth = 0.0f
+        let mutable wordStart = 0
+        let mutable wordWidth = 0.0f
+        for i in 0 .. dec text.Length do
+            let chr = text[i]
+            if chr = '\n' then
+                lineWidth <- 0.0f
+                wordStart <- inc i
+                wordWidth <- 0.0f
+                wrapped.Append(text, lineStart, inc i - lineStart) |> ignore<StringBuilder>
+                lineStart <- inc i
+            else
+                let chrWidth = font.GetCharAdvance (uint16 chr) * fontScale
+                if chr = ' ' then
+                    lineWidth <- lineWidth + chrWidth // NOTE: spaces may run past the width rather than start a line.
+                    wordStart <- inc i
+                    wordWidth <- 0.0f
+                else
+                    if lineWidth + chrWidth > width && i > lineStart && not (Char.IsLowSurrogate chr) then
+                        if wordStart = lineStart then // break a word too long for a line
+                            wordStart <- i
+                            wordWidth <- 0.0f
+                        wrapped.Append(text, lineStart, wordStart - lineStart).Append "\r\n" |> ignore<StringBuilder>
+                        lineStart <- wordStart
+                        lineWidth <- wordWidth
+                    lineWidth <- lineWidth + chrWidth
+                    wordWidth <- wordWidth + chrWidth
+        wrapped.Append(text, lineStart, text.Length - lineStart).ToString ()
+
+    let private unwrapText (wrapped : string) =
+        wrapped.Replace ("\r\n", "")
+
+    let private chatInputCallback =
+        ImGuiInputTextCallback (fun data ->
+
+            // get the text along with where the cursor and selection are in it
+            let data = ImGuiInputTextCallbackDataPtr data
+            let (width, textOld, wrappedOld) = ChatInputWrapped
+            let buffer = Marshal.PtrToStringUTF8 (data.Buf, data.BufTextLen)
+            let getIndex position = (Marshal.PtrToStringUTF8 (data.Buf, position)).Length
+            let mutable wrapped = buffer
+            let mutable cursor = getIndex data.CursorPos
+            let mutable selectionStart = getIndex data.SelectionStart
+            let mutable selectionEnd = getIndex data.SelectionEnd
+
+            // erasing toward a break that wraps only erases half of it, so finish by erasing the character beyond it
+            if wrapped <> wrappedOld then
+                let brokenIndex = Seq.tryFindIndex (fun i -> wrapped[i] = '\r' && (inc i = wrapped.Length || wrapped[inc i] <> '\n')) (seq { 0 .. dec wrapped.Length })
+                match brokenIndex with
+                | Some index -> // backspace took the line feed
+                    let count = if index > 1 && Char.IsLowSurrogate wrapped[dec index] then 2 else min index 1
+                    wrapped <- wrapped.Remove (index - count, inc count)
+                    cursor <- index - count
+                    selectionStart <- cursor
+                    selectionEnd <- cursor
+                | None ->
+                    if  wrapped.Length = dec wrappedOld.Length && cursor < wrapped.Length &&
+                        wrapped[cursor] = '\n' && wrappedOld[cursor] = '\r' then // delete took the carriage return
+                        let count = if cursor + 2 < wrapped.Length && Char.IsHighSurrogate wrapped[inc cursor] then 2 else 1
+                        wrapped <- wrapped.Remove (cursor, min (inc count) (wrapped.Length - cursor))
+
+            // keep out of the middle of breaks that wrap
+            let clampIndex index =
+                if index > 0 && index < wrapped.Length && wrapped[dec index] = '\r' && wrapped[index] = '\n'
+                then (if ImGui.IsKeyPressed ImGuiKey.RightArrow then inc index else dec index)
+                else index
+            cursor <- clampIndex cursor
+            selectionStart <- clampIndex selectionStart
+            selectionEnd <- clampIndex selectionEnd
+
+            // wrap anew when the text or width changed
+            // NOTE: this excludes undo and redo since they step through the wrapping as well, and wrapping then would
+            // count as an edit, losing what there is to redo.
+            let text = unwrapText wrapped
+            let io = ImGui.GetIO ()
+            let undoing = (io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.Z || ImGui.IsKeyPressed ImGuiKey.Y)
+            if text <> textOld && not undoing || ChatInputWrapRequested then
+                let rewrapped = wrapText width text
+                let moveIndex index =
+                    let textIndex = (unwrapText (wrapped.Substring (0, index))).Length
+                    let atBreak = index < wrapped.Length && wrapped[index] = '\r'
+                    let mutable index = 0
+                    let mutable count = 0
+                    while count < textIndex do
+                        if rewrapped[index] = '\r' then index <- index + 2
+                        index <- inc index
+                        count <- inc count
+                    if index < rewrapped.Length && rewrapped[index] = '\r' && not atBreak then index + 2 else index
+                cursor <- moveIndex cursor
+                selectionStart <- moveIndex selectionStart
+                selectionEnd <- moveIndex selectionEnd
+                wrapped <- rewrapped
+                ChatInputWrapRequested <- false
+
+            // update just the part that's different
+            if wrapped <> buffer then
+                let mutable prefix = 0
+                while prefix < min wrapped.Length buffer.Length && wrapped[prefix] = buffer[prefix] do prefix <- inc prefix
+                if prefix > 0 && Char.IsHighSurrogate wrapped[dec prefix] then prefix <- dec prefix
+                let mutable suffix = 0
+                while suffix < min wrapped.Length buffer.Length - prefix && wrapped[dec wrapped.Length - suffix] = buffer[dec buffer.Length - suffix] do suffix <- inc suffix
+                if suffix > 0 && Char.IsLowSurrogate wrapped[wrapped.Length - suffix] then suffix <- dec suffix
+                let position = Encoding.UTF8.GetByteCount (buffer.Substring (0, prefix))
+                let removed = buffer.Substring (prefix, buffer.Length - prefix - suffix)
+                let inserted = wrapped.Substring (prefix, wrapped.Length - prefix - suffix)
+                if removed.Length > 0 then data.DeleteChars (position, Encoding.UTF8.GetByteCount removed)
+                if inserted.Length > 0 then data.InsertChars (position, inserted)
+            let getPosition index = Encoding.UTF8.GetByteCount (wrapped.Substring (0, index))
+            data.CursorPos <- getPosition cursor
+            data.SelectionStart <- getPosition selectionStart
+            data.SelectionEnd <- getPosition selectionEnd
+
+            // remember what's shown
+            ChatInputWrapped <- (width, text, wrapped)
+            ChatInputSelected <- wrapped.Substring (min selectionStart selectionEnd, abs (selectionEnd - selectionStart))
+            0)
     
     let private propertyValueTextCallback =
         ImGuiInputTextCallback (fun data ->
@@ -5287,17 +5415,42 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
     /// Show text for editing, returning it as edited.
     /// NOTE: imgui stops editing upon escape, reverting the text to what it was when editing started. That'd lose what
     /// was written, so we keep the text from before the escape instead.
-    let private imGuiEditableText (name : string) (text : string) (textLengthMax : uint) size flags =
+    let private imGuiEditableText (name : string) (text : string) (textLengthMax : uint) size flags callback =
         let mutable textEdited = text
-        ImGui.InputTextMultiline (name, &textEdited, textLengthMax, size, flags) |> ignore<bool>
+        ImGui.InputTextMultiline (name, &textEdited, textLengthMax, size, flags, callback) |> ignore<bool>
         if ImGui.IsKeyPressed ImGuiKey.Escape then text else textEdited
+
+    /// Show the chat input for editing, wrapped to its width.
+    /// TODO: P1: use ImGuiInputTextFlags.WordWrap and get rid of this, chatInputCallback, wrapText, and unwrapText once ImGui is updated.
+    let private imGuiChatInput (size : Vector2) =
+
+        // wrap text when it or the width changed other than by editing
+        let style = ImGui.GetStyle ()
+        let width = size.X - style.FramePadding.X * 2.0f - style.ScrollbarSize
+        let (widthOld, textOld, _) = ChatInputWrapped
+        if width <> widthOld || ChatInputStr <> textOld then
+            if width <> widthOld then ChatInputWrapRequested <- true
+            ChatInputWrapped <- (width, ChatInputStr, wrapText width ChatInputStr)
+
+        // edit the wrapped text
+        let selected = ChatInputSelected
+        let flags = ImGuiInputTextFlags.NoHorizontalScroll ||| ImGuiInputTextFlags.CallbackAlways
+        let wrapped = imGuiEditableText "##chatInput" (__c ChatInputWrapped) 65536u size flags chatInputCallback
+        ChatInputStr <- unwrapText wrapped
+
+        // copy the selection without the breaks that wrap
+        let io = ImGui.GetIO ()
+        if  ImGui.IsItemActive () && selected.Contains "\r\n" &&
+            ((io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) ||
+             io.KeyShift && ImGui.IsKeyPressed ImGuiKey.Delete) then
+            ImGui.SetClipboardText (unwrapText selected)
 
     /// Show selectable, read-only text.
     /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
     /// past the end of the text when it gets shorter (ocornut/imgui#8242). So we switch between two ids whenever the text
     /// changes, dropping its activation and selection. Only two are used because ImGui never frees the child window it
     /// makes for each.
-    /// TODO: P0: update ImGui to 1.91.7 or later and get rid of this workaround along with ReadOnlyTexts.
+    /// TODO: P1: get rid of this workaround along with ReadOnlyTexts once ImGui is updated.
     let private imGuiReadOnlyText (name : string) (text : string) size flags =
         let alternate =
             match ReadOnlyTexts.TryGetValue name with
@@ -6222,7 +6375,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             if InteractiveInputFocusRequested then ImGui.SetKeyboardFocusHere (); InteractiveInputFocusRequested <- false
             let inputTextHeight = ImGui.GetContentRegionAvail().Y * 0.65f
             let inputTextFlags = if eval then ImGuiInputTextFlags.ReadOnly else ImGuiInputTextFlags.None
-            InteractiveInputStr <- imGuiEditableText "##interactiveInputStr" InteractiveInputStr 131072u (v2 -1.0f inputTextHeight) inputTextFlags
+            InteractiveInputStr <- imGuiEditableText "##interactiveInputStr" InteractiveInputStr 131072u (v2 -1.0f inputTextHeight) inputTextFlags null
             if enter then InteractiveInputStr <- ""
             if eval || enter then InteractiveInputFocusRequested <- true
             ImGui.Separator ()
@@ -6794,7 +6947,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     let sendRequested = ImGui.IsAnyItemActive () && ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown ()
                     let keepGoingWidth = ImGui.GetFrameHeight () + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize("Keep Going").X
                     let inputWidth = ImGui.GetContentRegionAvail().X - keepGoingWidth - ImGui.GetStyle().ItemSpacing.X
-                    ChatInputStr <- imGuiEditableText "##chatInput" ChatInputStr 65536u (v2 inputWidth inputHeight) ImGuiInputTextFlags.None
+                    imGuiChatInput (v2 inputWidth inputHeight)
                     ImGui.SameLine ()
 
                     // send or stop, with keep going below, together as tall as the input
