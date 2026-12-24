@@ -470,3 +470,10 @@ module GamepadState =
         match (Array.tryItem index GamepadButtonStatesPrevious, Array.tryItem index GamepadButtonStatesCurrent) with
         | (Some previous, Some current) -> previous &&& buttonFlag = 0u && current &&& buttonFlag <> 0u
         | (_, _) -> false
+
+    /// Check that the given gamepad's button was just released.
+    let internal isButtonReleased index button =
+        let buttonFlag = 1u <<< int (toSdlButton button)
+        match (Array.tryItem index GamepadButtonStatesPrevious, Array.tryItem index GamepadButtonStatesCurrent) with
+        | (Some previous, Some current) -> previous &&& buttonFlag <> 0u && current &&& buttonFlag = 0u
+        | (_, _) -> false

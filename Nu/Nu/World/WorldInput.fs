@@ -279,6 +279,11 @@ module WorldInputModule =
             ignore (world : World)
             GamepadState.isButtonPressed index button
 
+        /// Check that the given gamepad's button was just released.
+        static member isButtonReleased index button world =
+            ignore (world : World)
+            GamepadState.isButtonReleased index button
+
         /// Simulate the given mouse button changing as if by the user, through the event queue, taking effect on the next
         /// frame's input processing. Works without a window, such as in a stub world.
         static member simulateMouseButtonChange mouseButton down (world : World) =
