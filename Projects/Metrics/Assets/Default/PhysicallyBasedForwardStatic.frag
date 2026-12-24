@@ -227,19 +227,6 @@ float distanceToOutside(vec3 point, vec3 boxMin, vec3 boxSize)
     return min(dx, min(dy, dz));
 }
 
-vec2 rayBoxIntersectionRatios(vec3 rayOrigin, vec3 rayDirection, vec3 boxMin, vec3 boxSize)
-{
-    vec3 rayDirectionInv = vec3(1.0) / rayDirection;
-    vec3 boxMax = boxMin + boxSize;
-    vec3 t1 = (boxMin - rayOrigin) * rayDirectionInv;
-    vec3 t2 = (boxMax - rayOrigin) * rayDirectionInv;
-    vec3 tMin = min(t1, t2);
-    vec3 tMax = max(t1, t2);
-    float tEnter = max(max(tMin.x / boxSize.x, tMin.y / boxSize.y), tMin.z / boxSize.z);
-    float tExit = min(min(tMax.x / boxSize.x, tMax.y / boxSize.y), tMax.z / boxSize.z);
-    return tEnter < tExit ? vec2(tEnter, tExit) : vec2(0.0);
-}
-
 float distributionGGXAnisotropic(vec3 normal, vec3 tangent, vec3 binormal, vec3 h, float roughness, float anisotropy)
 {
     float a = roughness * roughness;
@@ -280,15 +267,14 @@ vec3 fresnelSchlickRoughness(float cosTheta, vec3 f0, float roughness)
     return f0 + (max(vec3(1.0 - roughness), f0) - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
-float computeDepthRatio(vec3 minA, vec3 sizeA, vec3 minB, vec3 sizeB, vec3 position, vec3 normal)
+// The ratio at which light map A blends to light map B at a position within both, reaching either at the sides of the other.
+float computeDepthRatio(vec3 minA, vec3 sizeA, vec3 minB, vec3 sizeB, vec3 position)
 {
-    vec3 centerA = minA + sizeA * 0.5;
-    vec3 centerB = minB + sizeB * 0.5;
-    vec3 direction = normalize(cross(cross(centerB - centerA, normal), normal));
-    vec3 intersectionMin = max(minA, minB);
-    vec3 intersectionSize = min(minA + sizeA, minB + sizeB) - intersectionMin;
-    vec2 intersectionRatios = rayBoxIntersectionRatios(position, direction, intersectionMin, intersectionSize);
-    return intersectionRatios != vec2(0.0) ? intersectionRatios.y / (intersectionRatios.y - intersectionRatios.x) : 0.5;
+    vec3 depthsA = clamp(min(position - minA, minA + sizeA - position), 0.0, 1.0);
+    vec3 depthsB = clamp(min(position - minB, minB + sizeB - position), 0.0, 1.0);
+    float depthA = depthsA.x * depthsA.y * depthsA.z;
+    float depthB = depthsB.x * depthsB.y * depthsB.z;
+    return depthA + depthB > 0.0 ? smoothstep(0.0, 1.0, depthB / (depthA + depthB)) : 0.5;
 }
 
 // The irradiance (divided by pi) in a direction from an irradiance map, the spherical harmonic coefficients (bands 0
@@ -1239,7 +1225,7 @@ void main()
         float ambientBrightness1 = lightMap1.ambientBrightness;
         float ambientBrightness2 = lighting.lightAmbientBrightness;
         ambientColor = mix(ambientColor1, ambientColor2, ratio);
-        ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), ratio));
+        ambientBrightness = 1.0 / mix(1.0 / max(ambientBrightness1, 0.0001), 1.0 / max(ambientBrightness2, 0.0001), ratio); // NOTE: harmonic so that its product with linearly-blended irradiance can't overshoot.
 
         // compute blended irradiance
         vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], n);
@@ -1268,7 +1254,7 @@ void main()
         // compute blending
         LightMapStruct lightMap1 = lightMaps[lm1];
         LightMapStruct lightMap2 = lightMaps[lm2];
-        float ratio = computeDepthRatio(lightMap1.min, lightMap1.size, lightMap2.min, lightMap2.size, position.xyz, n);
+        float ratio = computeDepthRatio(lightMap1.min, lightMap1.size, lightMap2.min, lightMap2.size, position.xyz);
 
         // compute blended ambient values
         vec3 ambientColor1 = lightMap1.ambientColor;
@@ -1276,7 +1262,7 @@ void main()
         float ambientBrightness1 = lightMap1.ambientBrightness;
         float ambientBrightness2 = lightMap2.ambientBrightness;
         ambientColor = mix(ambientColor1, ambientColor2, ratio);
-        ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), ratio));
+        ambientBrightness = 1.0 / mix(1.0 / max(ambientBrightness1, 0.0001), 1.0 / max(ambientBrightness2, 0.0001), ratio); // NOTE: harmonic so that its product with linearly-blended irradiance can't overshoot.
 
         // compute blended irradiance
         vec3 irradiance1 = computeIrradiance(irradianceMaps[lm1], n);
