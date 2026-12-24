@@ -45,8 +45,26 @@ module ImGuiInternal =
     [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igGetActiveID")>]
     extern uint32 ImGui_GetActiveID ()
 
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igGetCurrentTabBar")>]
+    extern nativeint ImGui_GetCurrentTabBar ()
+
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igTabBarFindTabByID")>]
+    extern nativeint TabBar_FindTabByID (nativeint tabBar, uint32 tabId)
+
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igTabBarQueueFocus_TabItemPtr")>]
+    extern void TabBar_QueueFocus (nativeint tabBar, nativeint tabItem)
+
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igDockBuilderGetNode")>]
+    extern nativeint DockBuilder_GetNode (uint32 nodeId)
+
     [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igDockBuilderGetCentralNode")>]
     extern nativeint DockBuilder_GetCentralNode (uint32 dockSpaceId)
+
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igDockNodeBeginAmendTabBar")>]
+    extern byte DockNode_BeginAmendTabBar (nativeint node)
+
+    [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "igDockNodeEndAmendTabBar")>]
+    extern void DockNode_EndAmendTabBar ()
 
     [<DllImport("cimgui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "ImGuiDockNode_Rect")>]
     extern void DockNode_GetRect (nativeint rect, nativeint node)
@@ -73,6 +91,19 @@ module ImGuiInternal =
         if ImGui_GetDragDropPayload () <> 0n then
             ImGui_ClearActiveID ()
             ImGui_ClearDragDrop ()
+
+    /// Show the tab of the current window when it's docked, without giving the window focus. That way what's being done
+    /// elsewhere, such as dragging or typing, isn't interrupted.
+    /// NOTE: this doesn't last while another window in the same dock has focus, since imgui keeps that one shown.
+    let showWindowTab () =
+        let node = DockBuilder_GetNode (ImGui.GetWindowDockID ())
+        if node <> 0n then
+            let tabId = ImGui.GetID "#TAB" // the id imgui gives the current window's tab
+            if DockNode_BeginAmendTabBar node <> 0uy then
+                let tabBar = ImGui_GetCurrentTabBar ()
+                let tabItem = TabBar_FindTabByID (tabBar, tabId)
+                if tabItem <> 0n then TabBar_QueueFocus (tabBar, tabItem)
+                DockNode_EndAmendTabBar ()
 
     /// Try to get the bounds of the central dock node in the given dock space.
     let tryGetCentralDockNodeBounds dockSpaceId =

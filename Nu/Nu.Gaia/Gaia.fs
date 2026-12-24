@@ -45,7 +45,7 @@ module Gaia =
     let mutable private Stepping = false
     let mutable private SelectedWindowOpt = Some "Viewport" // restored as gaia starts so the viewport has focus
     let mutable private SelectedWindowRestoreRequested = 1 // NOTE: restoring takes some frames, outlasting windows appearing.
-    let mutable private EntityPropertiesFocusRequested = false
+    let mutable private EntityPropertiesShowRequested = false
     let mutable private ViewportFocusRequested = false
     let mutable private ImGuiIniResetRequested = false
     let mutable private TimelineChanged = false
@@ -58,7 +58,6 @@ module Gaia =
     let mutable private ShowSelectedEntity = false
     let mutable private RightClickPosition = v2Zero
     let mutable private PropertyFocusedOpt = Option<PropertyDescriptor * Simulant>.None
-    let mutable private PropertyEditorFocusRequested = false
     let mutable private PropertyValueSearchStr = ""
     let mutable private PropertyValueSearchIndex = -1
     let mutable private PropertyValueSearchRequested = false
@@ -690,7 +689,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         | Some _ | None -> ()
         PropertyFocusedOpt <- targetOpt
 
-    and private selectEntities focusEntityProperties (entities : Entity Set) world =
+    and private selectEntities focusViewport (entities : Entity Set) world =
 
         // adjust editing state as needed when what's inspected changes
         let entityOpt = Seq.tryExactlyOne entities
@@ -709,7 +708,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | None -> ()
 
             // adjust focus accordingly
-            if entityOpt.IsSome && focusEntityProperties then EntityPropertiesFocusRequested <- true
+            if entityOpt.IsSome && focusViewport then ViewportFocusRequested <- true
+
+        // make sure entity properties are showing for a lone entity, even when it was already selected
+        EntityPropertiesShowRequested <- entityOpt.IsSome
 
         // adjust drag state and set the selection
         if entities.IsEmpty then DragEntityState <- DragEntityInactive
@@ -720,8 +722,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         then selectEntities false (Set.remove entity SelectedEntities) world
         else selectEntities true (Set.add entity SelectedEntities) world
 
-    let private selectEntityUnlessSelected focusEntityProperties (entity : Entity) world =
-        if not (SelectedEntities.Contains entity) then selectEntities focusEntityProperties (Set.singleton entity) world
+    let private selectEntityUnlessSelected focusViewport (entity : Entity) world =
+        if not (SelectedEntities.Contains entity) then selectEntities focusViewport (Set.singleton entity) world
 
     let private pruneEntitySelection world =
         let entities = Set.filter (fun (entity : Entity) -> entity.GetExists world && entity.Group = SelectedGroup) SelectedEntities
@@ -954,6 +956,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let popupOpen = ImGui.IsPopupOpen ("", ImGuiPopupFlags.AnyPopupId)
         if ImGui.IsAltUp () then // alt+up and alt+down reorder entities instead
             let mutable entities = SelectedEntities
+            let mutable selecting = false
             let requests = multiSelectIo.Requests
             for i in 0 .. dec requests.Size do
                 let request = requests[i]
@@ -962,13 +965,14 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     if request.Selected then entities <- Set.ofSeq EntityHierarchyIndexed
                     elif not popupOpen then entities <- Set.empty // NOTE: imgui clears as focus leaves for a popup.
                 | ImGuiSelectionRequestType.SetRange ->
+                    if request.Selected then selecting <- true
                     let (first, last) = (int request.RangeFirstItem, int request.RangeLastItem)
                     for index in min first last .. max first last do
                         if index >= 0 && index < EntityHierarchyIndexed.Count then
                             let entity = EntityHierarchyIndexed[index]
                             entities <- if request.Selected then Set.add entity entities else Set.remove entity entities
                 | _ -> ()
-            if entities <> SelectedEntities then selectEntities false entities world
+            if selecting || entities <> SelectedEntities then selectEntities false entities world
 
     let private applyPropagationSourcesSelectionRequests (multiSelectIo : ImGuiMultiSelectIOPtr) world =
         let requests = multiSelectIo.Requests
@@ -1542,7 +1546,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         snapshot LoadEntity world
                         let entity = World.readEntity false true entityDescriptor (Some entity.Name) entity.Parent world
                         inductEntity false entity world
-                    SelectedEntities <- Set.singleton entity
+                    selectEntities false (Set.singleton entity) world
                     EntityFilePaths <- Map.add entity EntityFileDialogState.FilePath EntityFilePaths
                     EntityFileDialogState.FileName <- ""
                     true
@@ -4272,6 +4276,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             match selectedIndexOpt with
                             | Some selectedIndex ->
                                 if picks.Length > 1 then SelectionCollapseRequestedOpt <- Some picks[(inc selectedIndex) % picks.Length]
+                                EntityPropertiesShowRequested <- true
                                 picks[selectedIndex]
                             | None ->
                                 // keep the selection to drag, unless just clicked
@@ -5784,7 +5789,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         ImGui.End ()
         focused
 
-    let private imGuiEntityPropertiesWindow world =
+    let private imGuiEntityPropertiesWindow otherPropertiesFocused world =
         let windowName = "Entity Properties"
         let focused =
             if ImGui.Begin windowName then
@@ -5794,6 +5799,17 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 | Some _ | None -> () // nothing for none, nor for several since they're not edited together
                 ImGui.IsWindowFocused ImGuiFocusedFlags.RootAndChildWindows
             else false
+
+        // show this window's tab as requested. While another properties window has focus, imgui keeps that one shown,
+        // so first focus the viewport instead, though not until whatever's being edited there is finished with.
+        if EntityPropertiesShowRequested then
+            if not otherPropertiesFocused then
+                ImGuiInternal.showWindowTab ()
+                EntityPropertiesShowRequested <- false
+            elif ImGuiInternal.getActiveId () = 0u then
+                ViewportFocusRequested <- true
+
+        // fin
         ImGui.End ()
         focused
 
@@ -5928,9 +5944,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         ImGui.End ()
 
     let private imGuiEditPropertyWindow world =
-        if PropertyEditorFocusRequested then
-            ImGui.SetNextWindowFocus ()
-            PropertyEditorFocusRequested <- false
         let windowName = "Edit Property"
         if ImGui.Begin (windowName, ImGuiWindowFlags.NoNavInputs) then
             if ImGui.IsWindowFocused ImGuiFocusedFlags.RootAndChildWindows && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
@@ -7720,7 +7733,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         let gamePropertiesFocused = imGuiGamePropertiesWindow world
                         let screenPropertiesFocused = imGuiScreenPropertiesWindow world
                         let groupPropertiesFocused = imGuiGroupPropertiesWindow world
-                        let entityPropertiesFocused = imGuiEntityPropertiesWindow world
+                        let otherPropertiesFocused = gamePropertiesFocused || screenPropertiesFocused || groupPropertiesFocused
+                        let entityPropertiesFocused = imGuiEntityPropertiesWindow otherPropertiesFocused world
                         imGuiEditPropertyWindow world
                         imGuiAssetGraphWindow ()
                         imGuiOverlayerWindow ()
@@ -7737,7 +7751,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         imGuiChatWindow world
                         imGuiAssetViewerWindow world // HACK: for some reason, this window must be processed last in order for it to be selected by default.
                         imGuiDebugWindow ()
-                        let simulantPropertiesFocused = gamePropertiesFocused || screenPropertiesFocused || groupPropertiesFocused || entityPropertiesFocused
+                        let simulantPropertiesFocused = otherPropertiesFocused || entityPropertiesFocused
                         (entityHierarchyFocused, simulantPropertiesFocused)
 
                 // HACK: keep the arrow keys from navigating a focused property window while tab still navigates,
@@ -7853,17 +7867,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         // augmentative rendering while not in capture mode
         if not ViewMode.IsCaptureMode then
 
-            // HACK: in order to successfully focus entity properties when clicking in the viewport in the current version
-            // of Dear ImGui, we seem to have to the the window focus command AFTER normal processing.
-            // NOTE: the keyboard's handed back to the viewport the frame after, so selecting brings entity properties
-            // forward without its keyboard nav taking the keys gaia uses (#603).
+            // HACK: in order to successfully change focus when clicking in the viewport in the current version of Dear
+            // ImGui, we seem to have to do the window focus command AFTER normal processing.
+            // NOTE: selecting in the viewport gives it the keyboard so that another window's keyboard nav doesn't take
+            // the keys gaia uses (#603).
             if ViewportFocusRequested then
                 ImGui.SetWindowFocus "Viewport"
                 ViewportFocusRequested <- false
-            if EntityPropertiesFocusRequested then
-                ImGui.SetWindowFocus "Entity Properties"
-                EntityPropertiesFocusRequested <- false
-                ViewportFocusRequested <- true
 
             // render light probes of the selected group in view
             let eyeFrustum = world.Eye3dFrustumView
