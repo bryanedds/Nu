@@ -5284,6 +5284,14 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         // fin
         ImGui.End ()
 
+    /// Show text for editing, returning it as edited.
+    /// NOTE: imgui stops editing upon escape, reverting the text to what it was when editing started. That'd lose what
+    /// was written, so we keep the text from before the escape instead.
+    let private imGuiEditableText (name : string) (text : string) (textLengthMax : uint) size flags =
+        let mutable textEdited = text
+        ImGui.InputTextMultiline (name, &textEdited, textLengthMax, size, flags) |> ignore<bool>
+        if ImGui.IsKeyPressed ImGuiKey.Escape then text else textEdited
+
     /// Show selectable, read-only text.
     /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
     /// past the end of the text when it gets shorter (ocornut/imgui#8242). So we switch between two ids whenever the text
@@ -6213,7 +6221,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 ImGui.EndTooltip ()
             if InteractiveInputFocusRequested then ImGui.SetKeyboardFocusHere (); InteractiveInputFocusRequested <- false
             let inputTextHeight = ImGui.GetContentRegionAvail().Y * 0.65f
-            ImGui.InputTextMultiline ("##interactiveInputStr", &InteractiveInputStr, 131072u, v2 -1.0f inputTextHeight, if eval then ImGuiInputTextFlags.ReadOnly else ImGuiInputTextFlags.None) |> ignore<bool>
+            let inputTextFlags = if eval then ImGuiInputTextFlags.ReadOnly else ImGuiInputTextFlags.None
+            InteractiveInputStr <- imGuiEditableText "##interactiveInputStr" InteractiveInputStr 131072u (v2 -1.0f inputTextHeight) inputTextFlags
             if enter then InteractiveInputStr <- ""
             if eval || enter then InteractiveInputFocusRequested <- true
             ImGui.Separator ()
@@ -6785,7 +6794,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     let sendRequested = ImGui.IsAnyItemActive () && ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown ()
                     let keepGoingWidth = ImGui.GetFrameHeight () + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize("Keep Going").X
                     let inputWidth = ImGui.GetContentRegionAvail().X - keepGoingWidth - ImGui.GetStyle().ItemSpacing.X
-                    ImGui.InputTextMultiline ("##chatInput", &ChatInputStr, 65536u, v2 inputWidth inputHeight) |> ignore<bool>
+                    ChatInputStr <- imGuiEditableText "##chatInput" ChatInputStr 65536u (v2 inputWidth inputHeight) ImGuiInputTextFlags.None
                     ImGui.SameLine ()
 
                     // send or stop, with keep going below, together as tall as the input

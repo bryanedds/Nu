@@ -270,7 +270,8 @@
       [Name Lighting3dConfig]]
      []]
     [WeatherDispatcher
-     [[CelestialLight [1.4111756 1.2892159 1.1153302 1]]
+     [[AccumulatedSnowCover 1]
+      [CelestialLight [1.4111756 1.2892159 1.1153302 1]]
       [MountOpt [Some ^]]
       [Name Weather]
       [PrecipitationCeilingOpt
@@ -306,7 +307,8 @@
         [UserDefinedSetting6Opt [Some 0]]
         [UserDefinedSetting7Opt [Some 0]]]]]
      [[FoliageDispatcher
-       [[BrightnessVariation 0.5]
+       [[AlwaysUpdate True]
+        [BrightnessVariation 0.5]
         [CastShadow True]
         [ControlImageOpt
          [Some [Gameplay FoliageControlUncompressed]]]
@@ -353,7 +355,8 @@
         [WindStrength 0.01]]
        []]
       [FoliageDispatcher
-       [[BrightnessVariation 0.5]
+       [[AlwaysUpdate True]
+        [BrightnessVariation 0.5]
         [ControlImageOpt
          [Some [Gameplay FoliageControlUncompressed]]]
         [Density 0.25]
