@@ -64,7 +64,7 @@ type GameplayDispatcher () =
             just Gameplay.empty
 
         | AdvanceTime ->
-            just { gameplay with GameplayTime = gameplay.GameplayTime + world.ScaledDelta.Updates }
+            just { gameplay with GameplayTime = gameplay.GameplayTime + world.ScaledDelta }
 
         | TryShift direction ->
             if world.TimeAdvancing && gameplay.GameplayState = Playing false then

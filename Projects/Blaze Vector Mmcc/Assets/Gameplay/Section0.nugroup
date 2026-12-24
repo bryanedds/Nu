@@ -25,7 +25,7 @@
    []]
   [EnemyDispatcher
    [[AngularFactor [0 0 0]]
-    [AnimationDelay 8]
+    [AnimationDelay 0.133]
     [AnimationSheet [Gameplay Enemy]]
     [BodyShape
      [CapsuleShape [0.5 0.25 None None]]]
@@ -45,7 +45,7 @@
    []]
   [EnemyDispatcher
    [[AngularFactor [0 0 0]]
-    [AnimationDelay 8]
+    [AnimationDelay 0.133]
     [AnimationSheet [Gameplay Enemy]]
     [BodyShape
      [CapsuleShape [0.5 0.25 None None]]]
@@ -65,7 +65,7 @@
    []]
   [EnemyDispatcher
    [[AngularFactor [0 0 0]]
-    [AnimationDelay 8]
+    [AnimationDelay 0.133]
     [AnimationSheet [Gameplay Enemy]]
     [BodyShape
      [CapsuleShape [0.5 0.25 None None]]]
@@ -85,7 +85,7 @@
    []]
   [EnemyDispatcher
    [[AngularFactor [0 0 0]]
-    [AnimationDelay 8]
+    [AnimationDelay 0.133]
     [AnimationSheet [Gameplay Enemy]]
     [BodyShape
      [CapsuleShape [0.5 0.25 None None]]]
@@ -105,7 +105,7 @@
    []]
   [EnemyDispatcher
    [[AngularFactor [0 0 0]]
-    [AnimationDelay 8]
+    [AnimationDelay 0.133]
     [AnimationSheet [Gameplay Enemy]]
     [BodyShape
      [CapsuleShape [0.5 0.25 None None]]]

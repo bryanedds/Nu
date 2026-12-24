@@ -32,7 +32,7 @@ type EnemyDispatcher () =
          define Entity.CelCount 6
          define Entity.CelRun 4
          define Entity.CelSize (v2 48.0f 96.0f)
-         define Entity.AnimationDelay (UpdateTime 8L)
+         define Entity.AnimationDelay (GameTime.ofSeconds 0.133)
          define Entity.AnimationSheet Assets.Gameplay.EnemyImage
          define Entity.Health 7]
 

@@ -26,8 +26,8 @@ type CharacterType =
 
     member this.InjuryTime =
         match this with
-        | Enemy -> UpdateTime 40L
-        | Player -> UpdateTime 30L
+        | Enemy -> GameTime.ofSeconds 0.667
+        | Player -> GameTime.ofSeconds 0.5
 
     member this.JumpSpeed =
         5.0f
@@ -105,13 +105,13 @@ type CharacterDispatcher () =
             let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
             let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
             Animation.makeMix
-                [|(1.0f, Animation.loop "Idle" 0L None)
-                  if forwardness >= 0.01f then (forwardness, Animation.loop "WalkForward" 0L None)
-                  elif backness >= 0.01f then (backness, Animation.loop "WalkBack" 0L None)
-                  if rightness >= 0.01f then (rightness, Animation.loop "WalkRight" 0L None)
-                  elif leftness >= 0.01f then (leftness, Animation.loop "WalkLeft" 0L None)
-                  if turnRightness >= 0.01f then (turnRightness, Animation.loop "TurnRight" 0L None)
-                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop "TurnLeft" 0L None)|]
+                [|(1.0f, Animation.loop "Idle" GameTime.zero None)
+                  if forwardness >= 0.01f then (forwardness, Animation.loop "WalkForward" GameTime.zero None)
+                  elif backness >= 0.01f then (backness, Animation.loop "WalkBack" GameTime.zero None)
+                  if rightness >= 0.01f then (rightness, Animation.loop "WalkRight" GameTime.zero None)
+                  elif leftness >= 0.01f then (leftness, Animation.loop "WalkLeft" GameTime.zero None)
+                  if turnRightness >= 0.01f then (turnRightness, Animation.loop "TurnRight" GameTime.zero None)
+                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop "TurnLeft" GameTime.zero None)|]
         | _ -> Animation.defaultAnimation
 
     static let tryComputeActionAnimation animation (entity : Entity) world =
@@ -120,21 +120,21 @@ type CharacterDispatcher () =
             (true, animation)
         | AttackState attack ->
             let localTime = entity.GetCharacterTime world - attack.AttackTime
-            if passed (UpdateTime 7L) localTime (entity.GetCharacterDelta world) then
+            if passed (GameTime.ofSeconds 0.117) localTime (entity.GetCharacterDelta world) then
                 World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.SlashSound world
-            if passed (UpdateTime 67L) localTime (entity.GetCharacterDelta world) then
+            if passed (GameTime.ofSeconds 1.117) localTime (entity.GetCharacterDelta world) then
                 World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.Slash2Sound world
             let animation =
-                if localTime <= UpdateTime 55L
+                if localTime <= GameTime.ofSeconds 0.917
                 then Animation.once "AttackVertical" attack.AttackTime None
-                else Animation.once "AttackHorizontal" (attack.AttackTime + UpdateTime 55L) None
+                else Animation.once "AttackHorizontal" (attack.AttackTime + GameTime.ofSeconds 0.917) None
             (true, animation)
         | InjuryState injury ->
             let animation = Animation.once "WalkBack" injury.InjuryTime None
             (true, animation)
         | WoundState wound ->
             let localTime = entity.GetCharacterTime world - wound.WoundTime
-            let visible = localTime.Updates / 5L % 2L <> 0L
+            let visible = int (localTime.Seconds * 12.0) % 2 <> 0 // toggle 12 times a second
             let animation = Animation.loop "WalkBack" wound.WoundTime None
             (visible, animation)
 
@@ -192,7 +192,7 @@ type CharacterDispatcher () =
             let actionState = entity.GetActionState world
             let sinceGrounded = entity.GetCharacterTime world - entity.GetLastTimeGrounded world
             let sinceJump = entity.GetCharacterTime world - entity.GetLastTimeJump world
-            if sinceJump >= UpdateTime 12L && sinceGrounded < UpdateTime 10L && actionState = NormalState then
+            if sinceJump >= GameTime.ofSeconds 0.2 && sinceGrounded < GameTime.ofSeconds 0.167 && actionState = NormalState then
                 entity.SetLinearVelocity (entity.GetLinearVelocity world + v3Up * Player.JumpSpeed) world
                 entity.SetLastTimeJump (entity.GetCharacterTime world) world
 
@@ -204,7 +204,7 @@ type CharacterDispatcher () =
                 entity.SetLinearVelocity (entity.GetLinearVelocity world * v3Up) world
             | AttackState attack ->
                 let localTime = entity.GetCharacterTime world - attack.AttackTime
-                if localTime > UpdateTime 10L && not attack.FollowUpBuffered then
+                if localTime > GameTime.ofSeconds 0.167 && not attack.FollowUpBuffered then
                     entity.SetActionState (AttackState { attack with FollowUpBuffered = true }) world
             | InjuryState _ | WoundState _ -> ()
 
@@ -286,7 +286,7 @@ type CharacterDispatcher () =
         | AttackState attack ->
             let localTime = entity.GetCharacterTime world - attack.AttackTime
             let actionState =
-                if localTime < UpdateTime 55L || localTime < UpdateTime 130L && attack.FollowUpBuffered
+                if localTime < GameTime.ofSeconds 0.917 || localTime < GameTime.ofSeconds 2.167 && attack.FollowUpBuffered
                 then AttackState attack
                 else NormalState
             entity.SetActionState actionState world
@@ -373,10 +373,10 @@ type CharacterDispatcher () =
         | AttackState attack ->
             let localTime = entity.GetCharacterTime world - attack.AttackTime
             let attack =
-                if passed (UpdateTime 55L) localTime (entity.GetCharacterDelta world)
+                if passed (GameTime.ofSeconds 0.917) localTime (entity.GetCharacterDelta world)
                 then { attack with AttackedCharacters = Set.empty } // reset attack tracking at start of buffered attack
                 else attack
-            if localTime >= UpdateTime 20L && localTime < UpdateTime 30L || localTime >= UpdateTime 78L && localTime < UpdateTime 88L then
+            if localTime >= GameTime.ofSeconds 0.333 && localTime < GameTime.ofSeconds 0.5 || localTime >= GameTime.ofSeconds 1.3 && localTime < GameTime.ofSeconds 1.467 then
                 let weaponCollisions = entity.GetWeaponCollisions world
                 let attackedCharacters = Set.difference weaponCollisions attack.AttackedCharacters
                 entity.SetActionState (AttackState { attack with AttackedCharacters = Set.union attack.AttackedCharacters weaponCollisions }) world
@@ -402,7 +402,7 @@ type CharacterDispatcher () =
         match entity.GetActionState world with
         | WoundState wound ->
             let localTime = entity.GetCharacterTime world - wound.WoundTime
-            if passed (UpdateTime 60L) localTime (entity.GetCharacterDelta world) then
+            if passed (GameTime.ofSeconds 1.0) localTime (entity.GetCharacterDelta world) then
                 World.publish () entity.DeathEvent entity world
         | _ -> ()
 
