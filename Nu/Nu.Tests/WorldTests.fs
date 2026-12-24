@@ -46,6 +46,29 @@ module WorldTests =
         Assert.IsTrue (stopwatch.Elapsed.TotalSeconds < 10.0)
         World.cleanUp world
 
+    let [<Test>] ``Simulated keyboard keys are pressed, held and released without a window.`` () =
+        Nu.init ()
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true } (TestPlugin ())
+        let changes = Collections.Generic.List ()
+        World.monitorLambda (fun event _ -> changes.Add (event.Data.KeyboardKey, event.Data.Down); Cascade) Game.KeyboardKeyChangeEvent Game world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 1L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        World.simulateKeyboardKeyChange KeyboardKey.W true world
+        World.simulateKeyboardKeyChange KeyboardKey.LShift true world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 2L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.IsTrue (World.isKeyboardKeyPressed KeyboardKey.W world)
+        Assert.IsTrue (World.isKeyboardShiftDown world)
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 3L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.IsTrue (World.isKeyboardKeyDown KeyboardKey.W world)
+        Assert.IsFalse (World.isKeyboardKeyPressed KeyboardKey.W world)
+        World.releaseSimulatedInput world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 4L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.IsTrue (World.isKeyboardKeyReleased KeyboardKey.W world)
+        Assert.IsFalse (World.isKeyboardShiftDown world)
+        Assert.AreEqual (4, changes.Count)
+        Assert.AreEqual ([(KeyboardKey.W, true); (KeyboardKey.LShift, true)], changes |> Seq.take 2 |> List.ofSeq)
+        Assert.AreEqual (set [(KeyboardKey.W, false); (KeyboardKey.LShift, false)], changes |> Seq.skip 2 |> Set.ofSeq)
+        World.cleanUp world
+
     let [<Test; Category "Integration">] ``Run integration frame then clean up.`` () =
         Nu.init ()
         let worldConfig = { WorldConfig.defaultConfig with Accompanied = true }

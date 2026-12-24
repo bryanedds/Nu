@@ -335,11 +335,25 @@ module internal KeyboardState =
 module GamepadState =
 
     let mutable private Gamepads : SDL_Gamepad nativeptr array = [||]
+    let mutable private GamepadButtonStatesPrevious : uint array = [||] // a bit for each SDL button of each gamepad
+    let mutable private GamepadButtonStatesCurrent : uint array = [||]
 
     /// Initialize gamepad state.
     let internal init () =
         use joystickIds = SDL3.SDL_GetGamepads ()
         Gamepads <- Array.init joystickIds.Count (fun i -> SDL3.SDL_OpenGamepad joystickIds[i])
+        GamepadButtonStatesPrevious <- Array.zeroCreate Gamepads.Length
+        GamepadButtonStatesCurrent <- Array.zeroCreate Gamepads.Length
+
+    /// Update the current gamepad button states from SDL.
+    let internal update () =
+        for i in 0 .. dec Gamepads.Length do
+            let mutable buttonState = 0u
+            for j in 0 .. dec (int SDL_GamepadButton.SDL_GAMEPAD_BUTTON_COUNT) do
+                if SDL3.SDL_GetGamepadButton (Gamepads[i], enum<SDL_GamepadButton> j) |> SDLBool.op_Implicit then
+                    buttonState <- buttonState ||| (1u <<< j)
+            GamepadButtonStatesPrevious[i] <- GamepadButtonStatesCurrent[i]
+            GamepadButtonStatesCurrent[i] <- buttonState
 
     /// Get the number of open gamepads.
     let internal getGamepadCount () =
@@ -449,3 +463,10 @@ module GamepadState =
         match Array.tryItem index Gamepads with
         | Some gamepad -> SDL3.SDL_GetGamepadButton (gamepad, sdlButton)
         | None -> false
+
+    /// Check that the given gamepad's button was just pressed.
+    let internal isButtonPressed index button =
+        let buttonFlag = 1u <<< int (toSdlButton button)
+        match (Array.tryItem index GamepadButtonStatesPrevious, Array.tryItem index GamepadButtonStatesCurrent) with
+        | (Some previous, Some current) -> previous &&& buttonFlag = 0u && current &&& buttonFlag <> 0u
+        | (_, _) -> false
