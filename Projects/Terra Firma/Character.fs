@@ -104,14 +104,15 @@ type CharacterDispatcher () =
             let leftness = linearVelocity.Dot -rotation.Right
             let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
             let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
+            let characterTime = entity.GetCharacterTime world
             Animation.makeMix
-                [|(1.0f, Animation.loop "Idle" GameTime.zero None)
-                  if forwardness >= 0.01f then (forwardness, Animation.loop "WalkForward" GameTime.zero None)
-                  elif backness >= 0.01f then (backness, Animation.loop "WalkBack" GameTime.zero None)
-                  if rightness >= 0.01f then (rightness, Animation.loop "WalkRight" GameTime.zero None)
-                  elif leftness >= 0.01f then (leftness, Animation.loop "WalkLeft" GameTime.zero None)
-                  if turnRightness >= 0.01f then (turnRightness, Animation.loop "TurnRight" GameTime.zero None)
-                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.loop "TurnLeft" GameTime.zero None)|]
+                [|(1.0f, Animation.makeFrame "Idle" characterTime Loop)
+                  if forwardness >= 0.01f then (forwardness, Animation.makeFrame "WalkForward" characterTime Loop)
+                  elif backness >= 0.01f then (backness, Animation.makeFrame "WalkBack" characterTime Loop)
+                  if rightness >= 0.01f then (rightness, Animation.makeFrame "WalkRight" characterTime Loop)
+                  elif leftness >= 0.01f then (leftness, Animation.makeFrame "WalkLeft" characterTime Loop)
+                  if turnRightness >= 0.01f then (turnRightness, Animation.makeFrame "TurnRight" characterTime Loop)
+                  elif turnLeftness >= 0.01f then (turnLeftness, Animation.makeFrame "TurnLeft" characterTime Loop)|]
         | _ -> Animation.defaultAnimation
 
     static let tryComputeActionAnimation animation (entity : Entity) world =
@@ -126,16 +127,17 @@ type CharacterDispatcher () =
                 World.playSound 0.0f 0.0f 1.0f Assets.Gameplay.Slash2Sound world
             let animation =
                 if localTime <= GameTime.ofSeconds 0.917
-                then Animation.once "AttackVertical" attack.AttackTime None
-                else Animation.once "AttackHorizontal" (attack.AttackTime + GameTime.ofSeconds 0.917) None
+                then Animation.makeFrame "AttackVertical" localTime Once
+                else Animation.makeFrame "AttackHorizontal" (localTime - GameTime.ofSeconds 0.917) Once
             (true, animation)
         | InjuryState injury ->
-            let animation = Animation.once "WalkBack" injury.InjuryTime None
+            let localTime = entity.GetCharacterTime world - injury.InjuryTime
+            let animation = Animation.makeFrame "WalkBack" localTime Once
             (true, animation)
         | WoundState wound ->
             let localTime = entity.GetCharacterTime world - wound.WoundTime
             let visible = int (localTime.Seconds * 12.0) % 2 <> 0 // toggle 12 times a second
-            let animation = Animation.loop "WalkBack" wound.WoundTime None
+            let animation = Animation.makeFrame "WalkBack" localTime Loop
             (visible, animation)
 
     static let processEnemyInput (playerPosition : Vector3) (entity : Entity) world =
