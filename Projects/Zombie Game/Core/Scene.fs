@@ -20,11 +20,11 @@ type PartShapeType =
     /// The primitive model for a shape.
     static member getModel shape =
         match shape with
-        | PartBox -> Assets.Gameplay.BoxModel
-        | PartBall -> Assets.Gameplay.BallModel
-        | PartCylinder -> Assets.Gameplay.CylinderModel
-        | PartCone -> Assets.Gameplay.ConeModel
-        | PartQuad -> Assets.Gameplay.QuadModel
+        | PartBox -> Assets.Default.BoxModel
+        | PartBall -> Assets.Default.BallModel
+        | PartCylinder -> Assets.Default.CylinderModel
+        | PartCone -> Assets.Default.ConeModel
+        | PartQuad -> Assets.Default.QuadModel
 
 /// A slow swell and fade, as of a glow breathing - how far it swells either way, as a share of its strength, and the
 /// seconds a swell and fade take.

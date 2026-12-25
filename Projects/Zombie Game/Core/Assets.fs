@@ -30,17 +30,11 @@ module Assets =
         let EndingSong = { SongDescriptor.defaultDescriptor with FadeInTime = GameTime.ofSeconds 1.5; FadeOutTime = GameTime.ofSeconds 1.5; RepeatLimitOpt = Some 0u; Volume = 0.8f; Song = asset<Song> PackageName "EndingSong" } // played through once
         let GameOverSong = { SongDescriptor.defaultDescriptor with FadeOutTime = GameTime.ofSeconds 1.5; RepeatLimitOpt = Some 0u; Volume = 0.85f; Song = asset<Song> PackageName "GameOverSong" } // a sting, at once, played through once
 
-    /// The gameplay package's assets - models, maps and sounds - and the folders the scene and puppet files are read
-    /// from.
+    /// The gameplay package's assets - maps and sounds - and the folders the scene and puppet files are read from.
     [<RequireQualifiedAccess>]
     module Gameplay =
 
         let PackageName = "Gameplay"
-        let BoxModel = asset<StaticModel> PackageName "Box"
-        let BallModel = asset<StaticModel> PackageName "Ball"
-        let CylinderModel = asset<StaticModel> PackageName "Cylinder"
-        let ConeModel = asset<StaticModel> PackageName "Cone"
-        let QuadModel = asset<StaticModel> PackageName "Quad" // a single unit square facing +z
         let InteriorSkyBoxMap = asset<CubeMap> PackageName "InteriorSkyBoxMap" // a dim all-round surround, so no daylight lights the areas
         let WhiteImage = asset<Image> PackageName "White" // a solid white map, so material properties alone decide each surface
         let FootstepSound = asset<Sound> PackageName "Footstep"

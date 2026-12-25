@@ -16,6 +16,6 @@ type BlockDispatcher () =
         [typeof<StaticModelFacet>]
 
     static member Properties =
-        [define Entity.StaticModel Assets.Gameplay.BoxModel
+        [define Entity.StaticModel Assets.Default.BoxModel
          define Entity.Material SurfaceType.BasicMaterial
          define Entity.Static true]
