@@ -85,21 +85,22 @@ void main()
     vec4 position = depthToPosition(depth, texCoordsSnapped);
     historyDistanceOut = length(position.xyz - eye.center);
 
-    // compute the bounds that history is clipped to from the mean and deviation of the current neighborhood
+    // compute the bounds that history is clipped to from the mean and deviation of the current neighborhood, one wide
+    // enough that its rays seldom all miss, which would reset history
     vec2 texelSize = 1.0 / vec2(textureSize(sampler2D(ssgiTexture, unfilteredSampler), 0).xy);
     vec3 moment1 = vec3(0.0);
     vec3 moment2 = vec3(0.0);
-    for (int i = -1; i <= 1; ++i)
+    for (int i = -2; i <= 2; ++i)
     {
-        for (int j = -1; j <= 1; ++j)
+        for (int j = -2; j <= 2; ++j)
         {
             vec3 neighbor = texture(sampler2D(ssgiTexture, unfilteredSampler), texCoords + vec2(i, j) * texelSize).rgb;
             moment1 += neighbor;
             moment2 += neighbor * neighbor;
         }
     }
-    moment1 /= 9.0;
-    moment2 /= 9.0;
+    moment1 /= 25.0;
+    moment2 /= 25.0;
     vec3 deviation = sqrt(max(moment2 - moment1 * moment1, 0.0));
     vec3 neighborhoodMin = min(moment1 - ssgiTemporal.clipGamma * deviation, current.rgb);
     vec3 neighborhoodMax = max(moment1 + ssgiTemporal.clipGamma * deviation, current.rgb);
@@ -111,9 +112,10 @@ void main()
         return;
     }
 
-    // reproject the surface, which diffuse light sticks to, rejecting history that's off screen or whose surface was a
-    // different one last frame
-    vec2 texCoordsPrevious = positionToTexCoordsPrevious(position.xyz);
+    // reproject the surface, which diffuse light sticks to, by how far it moved on screen so that the snap's offset
+    // doesn't make history drift each frame, rejecting history that's off screen or whose surface was a different one
+    // last frame
+    vec2 texCoordsPrevious = texCoords + positionToTexCoordsPrevious(position.xyz) - texCoordsSnapped;
     bool historyAccepted = isInBounds(texCoordsPrevious);
     if (historyAccepted)
     {
@@ -122,8 +124,8 @@ void main()
         historyAccepted = abs(distancePrevious - distanceExpected) <= ssgiTemporal.depthTolerance * distanceExpected;
     }
 
-    // accumulate clamped history with current ssgi, averaging the first frames evenly until the blend takes over so that
-    // the noise of newly seen surfaces doesn't linger
+    // accumulate clamped history with current ssgi, averaging the first frames evenly until the blend takes over so
+    // that the noise of newly seen surfaces doesn't linger
     if (historyAccepted)
     {
         vec4 history = texture(sampler2D(historyTexture, filteredSampler), texCoordsPrevious);
