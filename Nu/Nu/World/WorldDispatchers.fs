@@ -767,7 +767,8 @@ type EnvironmentDispatcher () =
 
     // drive the environment's time of day, the color and brightness of its sun, and the brightness of its moon into
     // its atmosphere and sky box, along with the brightness of its sky, the brightness and density of its stars, the
-    // ground height, and the ambient lighting into its atmosphere, which keep their own for when they stand alone
+    // ground height, and the ambient lighting into its atmosphere, and its night brightness into its sky box, which keep
+    // their own for when they stand alone
     static let driveTimeOfDay (entity : Entity) world =
         let timeOfDay = entity.GetTimeOfDay world
         let dayOfYear = entity.GetDayOfYear world
@@ -814,6 +815,7 @@ type EnvironmentDispatcher () =
             skyBox.SetSunColor sunColor world
             skyBox.SetSunBrightness sunBrightness world
             skyBox.SetMoonBrightness moonBrightness world
+            skyBox.SetNightBrightness (entity.GetNightBrightness world) world
         | None -> ()
 
     // drive from the weather state the weather's precipitation, wind, surfaces, and lightning along with the light that
@@ -918,6 +920,7 @@ type EnvironmentDispatcher () =
          define Entity.MoonBrightness Constants.Environment.MoonBrightnessDefault
          define Entity.StarBrightness Constants.Environment.StarBrightnessDefault
          define Entity.StarDensity Constants.Environment.StarDensityDefault
+         define Entity.NightBrightness Constants.Environment.NightBrightnessDefault
          define Entity.GroundHeight 0.0f // the ground's scene height for fog, sky, and clouds
          define Entity.WeatherState WeatherState.cloudy
          define Entity.WeatherTarget WeatherState.cloudy
@@ -953,6 +956,7 @@ type EnvironmentDispatcher () =
         World.monitor (nameof handleTimeOfDayDriveChange) entity.MoonBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarDensity.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.NightBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.GroundHeight.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.Atmosphere.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientColor.ChangeEvent entity world

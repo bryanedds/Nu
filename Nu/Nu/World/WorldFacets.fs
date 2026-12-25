@@ -2939,7 +2939,7 @@ type SkyBoxFacet () =
          define Entity.SunBrightness Constants.Environment.SunBrightnessDefault
          define Entity.MoonBrightness Constants.Environment.MoonBrightnessDefault
          define Entity.NightColor (Color (0.35f, 0.45f, 0.75f, 1.0f)) // tints the sky box at night
-         define Entity.NightBrightness 0.05f // portion of its brightness that the sky box keeps at night
+         define Entity.NightBrightness Constants.Environment.NightBrightnessDefault
          define Entity.DuskColor (Color (1.0f, 0.55f, 0.35f, 1.0f)) // tints the sky box at dusk and dawn
          define Entity.Sun (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Sun"|])
          define Entity.Moon (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Moon"|])]

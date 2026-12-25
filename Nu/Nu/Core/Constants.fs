@@ -537,6 +537,7 @@ module Environment =
     let [<Literal>] MoonBrightnessDefault = 0.025f // a full moon's, 1/120 of the sun's, so nights are dark but visible
     let [<Literal>] StarDensityDefault = 0.005f // the portion of the sky's cells that hold a star
     let [<Literal>] StarBrightnessDefault = 0.075f // faint enough that stars don't overwhelm a moonlit sky
+    let [<Literal>] NightBrightnessDefault = 0.05f // portion of its brightness that a sky box keeps at night
 
 [<RequireQualifiedAccess>]
 module Audio =
