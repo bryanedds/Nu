@@ -1962,12 +1962,17 @@ module WorldImGui =
                 let mutable bloomKarisAverageEnabled = lighting3dConfig.BloomKarisAverageEnabled
                 let mutable bloomFilterRadius = lighting3dConfig.BloomFilterRadius
                 let mutable depthOfFieldEnabled = lighting3dConfig.DepthOfFieldEnabled
+                let mutable depthOfFieldFocalType = lighting3dConfig.DepthOfFieldFocalType.Enumerate
+                let mutable depthOfFieldBlurRadius = lighting3dConfig.DepthOfFieldBlurRadius
+                let mutable depthOfFieldNearStrength = lighting3dConfig.DepthOfFieldNearStrength
+                let mutable depthOfFieldFarStrength = lighting3dConfig.DepthOfFieldFarStrength
                 let mutable depthOfFieldNearDistance = lighting3dConfig.DepthOfFieldNearDistance
                 let mutable depthOfFieldFarDistance = lighting3dConfig.DepthOfFieldFarDistance
-                let mutable depthOfFieldRadius = lighting3dConfig.DepthOfFieldRadius
-                let mutable depthOfFieldFocalType = lighting3dConfig.DepthOfFieldFocalType.Enumerate
                 let mutable depthOfFieldFocalDistance = lighting3dConfig.DepthOfFieldFocalDistance
+                let mutable depthOfFieldAperture = lighting3dConfig.DepthOfFieldAperture
                 let mutable depthOfFieldFocalPoint = lighting3dConfig.DepthOfFieldFocalPoint
+                let mutable depthOfFieldFocalRadius = lighting3dConfig.DepthOfFieldFocalRadius
+                let mutable depthOfFieldFocalAdaptationSpeed = lighting3dConfig.DepthOfFieldFocalAdaptationSpeed
                 let mutable chromaticAberrationEnabled = lighting3dConfig.ChromaticAberrationEnabled
                 let mutable chromaticAberrationChannelOffsets = lighting3dConfig.ChromaticAberrationChannelOffsets
                 let mutable chromaticAberrationFocalPoint = lighting3dConfig.ChromaticAberrationFocalPoint
@@ -2100,14 +2105,19 @@ module WorldImGui =
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Bloom Filter Radius", &bloomFilterRadius, 0.0f, 0.01f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Depth of Field" then
                     lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Depth of Field Enabled", &depthOfFieldEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Near Distance", &depthOfFieldNearDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Far Distance", &depthOfFieldFarDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
-                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Radius", &depthOfFieldRadius, 0.0f, 20.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.Combo (ImGui.LabelLeft "Depth of Field Focal Type", &depthOfFieldFocalType, FocalType.Names, FocalType.Names.Length) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Blur Radius", &depthOfFieldBlurRadius, 0.0f, 20.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     if depthOfFieldFocalType = StaticFocalDistance.Enumerate then
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Near Strength", &depthOfFieldNearStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Far Strength", &depthOfFieldFarStrength, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Near Distance", &depthOfFieldNearDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Far Distance", &depthOfFieldFarDistance, 0.0f, 128.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                         lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Focal Distance", &depthOfFieldFocalDistance, 0.0f, 64.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     elif depthOfFieldFocalType = DynamicFocalDistance.Enumerate then
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Aperture", &depthOfFieldAperture, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                         lighting3dEdited <- ImGui.SliderFloat2 (ImGui.LabelLeft "Depth of Field Focal Point", &depthOfFieldFocalPoint, -0.5f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Focal Radius", &depthOfFieldFocalRadius, 0.0f, 0.5f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                        lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Depth of Field Focal Adaptation Speed", &depthOfFieldFocalAdaptationSpeed, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Chromatic Aberration" then
                     lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Chromatic Aberration Enabled", &chromaticAberrationEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat3 (ImGui.LabelLeft "Chromatic Aberration Channel Offsets", &chromaticAberrationChannelOffsets, -0.02f, 0.02f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2207,12 +2217,17 @@ module WorldImGui =
                           BloomKarisAverageEnabled = bloomKarisAverageEnabled
                           BloomFilterRadius = bloomFilterRadius
                           DepthOfFieldEnabled = depthOfFieldEnabled
+                          DepthOfFieldFocalType = FocalType.makeFromEnumeration depthOfFieldFocalType
+                          DepthOfFieldBlurRadius = depthOfFieldBlurRadius
+                          DepthOfFieldNearStrength = depthOfFieldNearStrength
+                          DepthOfFieldFarStrength = depthOfFieldFarStrength
                           DepthOfFieldNearDistance = depthOfFieldNearDistance
                           DepthOfFieldFarDistance = depthOfFieldFarDistance
-                          DepthOfFieldRadius = depthOfFieldRadius
-                          DepthOfFieldFocalType = FocalType.makeFromEnumeration depthOfFieldFocalType
                           DepthOfFieldFocalDistance = depthOfFieldFocalDistance
+                          DepthOfFieldAperture = depthOfFieldAperture
                           DepthOfFieldFocalPoint = depthOfFieldFocalPoint
+                          DepthOfFieldFocalRadius = depthOfFieldFocalRadius
+                          DepthOfFieldFocalAdaptationSpeed = depthOfFieldFocalAdaptationSpeed
                           ChromaticAberrationEnabled = chromaticAberrationEnabled
                           ChromaticAberrationChannelOffsets = chromaticAberrationChannelOffsets
                           ChromaticAberrationFocalPoint = chromaticAberrationFocalPoint }

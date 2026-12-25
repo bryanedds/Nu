@@ -1,29 +1,19 @@
 #version 450 core
 
-const float DOF_FOCAL_FAR_SCALAR = 0.5; // HACK: until we do #1452, we scale down blur effect on distant surfaces.
-
-struct Eye3dStruct
-{
-    vec3 center;
-    mat4 view;
-    mat4 viewInverse;
-    mat4 projection;
-    mat4 projectionInverse;
-    mat4 viewProjection;
-};
-
 struct DepthOfFieldStruct
 {
+    int focalType;
+    float nearStrength;
+    float farStrength;
     float nearDistance;
     float farDistance;
-    int focalType;
     float focalDistance;
-    vec2 focalPoint;
+    float aperture;
 };
 
-layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
-layout(set = 0, binding = 1) uniform DepthOfFieldUniform { DepthOfFieldStruct depthOfField; };
-layout(set = 0, binding = 2) uniform texture2D depthTexture;
+layout(set = 0, binding = 0) uniform DepthOfFieldUniform { DepthOfFieldStruct depthOfField; };
+layout(set = 0, binding = 1) uniform texture2D depthTexture;
+layout(set = 0, binding = 2) uniform texture2D focalDepthTexture;
 layout(set = 0, binding = 3) uniform texture2D blurredTexture;
 layout(set = 0, binding = 4) uniform texture2D unblurredTexture;
 
@@ -33,15 +23,6 @@ layout(set = 1, binding = 1) uniform sampler filteredSampler;
 layout(location = 0) in vec2 texCoords;
 
 layout(location = 0) out vec4 frag;
-
-vec4 depthToPosition(float depth, vec2 texCoords)
-{
-    vec4 clip = vec4(texCoords * 2.0 - 1.0, 1.0, 1.0);
-    vec4 rayView = eye.projectionInverse * clip;
-    rayView /= rayView.w;
-    vec3 positionView = rayView.xyz * (depth / -rayView.z);
-    return eye.viewInverse * vec4(positionView, 1.0);
-}
 
 void main()
 {
@@ -79,18 +60,15 @@ void main()
         {
             float blur =
                 depth <= depthOfField.focalDistance ?
-                1.0 - smoothstep(depthOfField.nearDistance, depthOfField.focalDistance, depth) :
-                smoothstep(depthOfField.focalDistance, depthOfField.farDistance, depth) * DOF_FOCAL_FAR_SCALAR;
+                (1.0 - smoothstep(depthOfField.nearDistance, depthOfField.focalDistance, depth)) * depthOfField.nearStrength :
+                smoothstep(depthOfField.focalDistance, depthOfField.farDistance, depth) * depthOfField.farStrength;
             frag = mix(unblurredColor, blurredColor, blur);
         }
         else
         {
-            vec2 focalTexCoords = depthOfField.focalPoint + vec2(0.5);
-            float focalDepth = texture(sampler2D(depthTexture, unfilteredSampler), focalTexCoords).r;
-            float distance = length(depthToPosition(depth, texCoords).xyz - depthToPosition(focalDepth, focalTexCoords).xyz);
-            float midDistance = (depthOfField.nearDistance + depthOfField.farDistance) * 0.5;
-            float scalar = distance < midDistance ? 1.0 : DOF_FOCAL_FAR_SCALAR;
-            float blur = smoothstep(depthOfField.nearDistance, depthOfField.farDistance, distance) * scalar;
+            // blur by difference of inverse depths as a lens does, or not at all when only sky has been in focus so far
+            float focalDepth = texelFetch(sampler2D(focalDepthTexture, unfilteredSampler), ivec2(0), 0).r;
+            float blur = focalDepth != 0.0 ? clamp(depthOfField.aperture * abs(1.0 / focalDepth - 1.0 / depth), 0.0, 1.0) : 0.0;
             frag = mix(unblurredColor, blurredColor, blur);
         }
     }

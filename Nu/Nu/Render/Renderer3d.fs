@@ -1206,12 +1206,17 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       BloomKarisAverageEnabled : bool
       BloomFilterRadius : single
       DepthOfFieldEnabled : bool
+      DepthOfFieldFocalType : FocalType
+      DepthOfFieldBlurRadius : single
+      DepthOfFieldNearStrength : single
+      DepthOfFieldFarStrength : single
       DepthOfFieldNearDistance : single
       DepthOfFieldFarDistance : single
-      DepthOfFieldRadius : single
-      DepthOfFieldFocalType : FocalType
       DepthOfFieldFocalDistance : single
+      DepthOfFieldAperture : single
       DepthOfFieldFocalPoint : Vector2
+      DepthOfFieldFocalRadius : single
+      DepthOfFieldFocalAdaptationSpeed : single
       ChromaticAberrationEnabled : bool
       ChromaticAberrationChannelOffsets : Vector3
       ChromaticAberrationFocalPoint : Vector2 }
@@ -1310,12 +1315,17 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           BloomKarisAverageEnabled = Constants.Render.BloomKarisAverageEnabledDefault
           BloomFilterRadius = Constants.Render.BloomFilterRadiusDefault
           DepthOfFieldEnabled = Constants.Render.DepthOfFieldEnabledLocalDefault
+          DepthOfFieldFocalType = Constants.Render.DepthOfFieldFocalTypeDefault
+          DepthOfFieldBlurRadius = Constants.Render.DepthOfFieldBlurRadiusDefault
+          DepthOfFieldNearStrength = Constants.Render.DepthOfFieldNearStrengthDefault
+          DepthOfFieldFarStrength = Constants.Render.DepthOfFieldFarStrengthDefault
           DepthOfFieldNearDistance = Constants.Render.DepthOfFieldNearDistanceDefault
           DepthOfFieldFarDistance = Constants.Render.DepthOfFieldFarDistanceDefault
-          DepthOfFieldRadius = Constants.Render.DepthOfFieldRadiusDefault
-          DepthOfFieldFocalType = Constants.Render.DepthOfFieldFocalTypeDefault
           DepthOfFieldFocalDistance = Constants.Render.DepthOfFieldFocalDistanceDefault
+          DepthOfFieldAperture = Constants.Render.DepthOfFieldApertureDefault
           DepthOfFieldFocalPoint = Constants.Render.DepthOfFieldFocalPointDefault
+          DepthOfFieldFocalRadius = Constants.Render.DepthOfFieldFocalRadiusDefault
+          DepthOfFieldFocalAdaptationSpeed = Constants.Render.DepthOfFieldFocalAdaptationSpeedDefault
           ChromaticAberrationEnabled = Constants.Render.ChromaticAberrationEnabledLocalDefault
           ChromaticAberrationChannelOffsets = Constants.Render.ChromaticAberrationChannelOffsetsDefault
           ChromaticAberrationFocalPoint = Constants.Render.ChromaticAberrationFocalPointDefault }
@@ -2233,6 +2243,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable LightShadowConfigChanged : bool
           mutable RendererConfig : Renderer3dConfig
           mutable RendererConfigChanged : bool
+          mutable DepthOfFieldAdaptedTimeOpt : DateTimeOffset option
           AutoExposureReadbackBuffer : VulkanBuffer
           mutable AutoExposureAdaptedTimeOpt : DateTimeOffset option
           mutable AutoExposureLuminanceAdaptedOpt : single option
@@ -7422,7 +7433,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // run ssgi pass
         VulkanRenderer3d.beginTiming "Ssgi" topLevelRender renderer
         let ssgiEnabled = renderer.RendererConfig.SsgiEnabled && renderer.LightingConfig.SsgiEnabled
-        let ssgiTemporal = topLevelRender && ssgiEnabled && renderer.LightingConfig.SsgiTemporal
         let ssgiTexture =
 
             // but only when desired
@@ -7431,7 +7441,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 // render deferred ssgi, varying its noise by frame when it's to be accumulated over time
                 let ssgiResolution = renderer.GeometryViewport.SsgiResolution
                 let ssgiUnfilteredTexture = renderer.PhysicallyBasedAttachments.SsgiUnfilteredAttachment
-                let frameIndex = if ssgiTemporal then renderer.SsgiFrameIndex else 0
+                let frameIndex = if topLevelRender && renderer.LightingConfig.SsgiTemporal then renderer.SsgiFrameIndex else 0
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssgiUnfilteredTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawPhysicallyBasedDeferredSsgiSurface
                     eyeCenter view geometryProjection
@@ -7445,7 +7455,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // accumulate unfiltered ssgi over time when desired so that history holds only traced samples
                 let ssgiAccumulatedTexture =
-                    if ssgiTemporal then
+                    if topLevelRender && renderer.LightingConfig.SsgiTemporal then
 
                         // discard history when the eye cuts to somewhere else since nothing in it would be reusable
                         let eyeForward = v3 view.M13 view.M23 view.M33
@@ -7507,13 +7517,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             else renderer.BlackTexture
 
         // discard ssgi history while it's not being accumulated so that stale history isn't used when it resumes
-        if topLevelRender && not ssgiTemporal then renderer.SsgiHistoryValid <- false
+        if topLevelRender && not (ssgiEnabled && renderer.LightingConfig.SsgiTemporal) then renderer.SsgiHistoryValid <- false
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // run ssrl pass
         VulkanRenderer3d.beginTiming "Ssrl" topLevelRender renderer
         let ssrlEnabled = renderer.RendererConfig.SsrlEnabled && renderer.LightingConfig.SsrlEnabled
-        let ssrlTemporal = topLevelRender && ssrlEnabled && renderer.LightingConfig.SsrlTemporal
         let ssrlTexture =
 
             // but only when desired
@@ -7521,7 +7530,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                 // render deferred ssrl, jittering its march when it's to be accumulated over time
                 let (ssrlColorTexture, ssrlDistanceTexture) = renderer.PhysicallyBasedAttachments.SsrlAttachments
-                let jitterEnabled = if ssrlTemporal then 1 else 0
+                let jitterEnabled = if topLevelRender && renderer.LightingConfig.SsrlTemporal then 1 else 0
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssrlColorTexture renderer.VulkanContext.RenderCommandBuffer
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssrlDistanceTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawPhysicallyBasedDeferredSsrlSurface
@@ -7537,7 +7546,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead ssrlDistanceTexture renderer.VulkanContext.RenderCommandBuffer
 
                 // accumulate deferred ssrl over time when desired
-                if ssrlTemporal then
+                if topLevelRender && renderer.LightingConfig.SsrlTemporal then
 
                     // discard history when the eye cuts to somewhere else since nothing in it would be reusable
                     let eyeForward = v3 view.M13 view.M23 view.M33
@@ -7579,7 +7588,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             else renderer.BlackTexture
 
         // discard ssrl history while it's not being accumulated so that stale history isn't used when it resumes
-        if topLevelRender && not ssrlTemporal then renderer.SsrlHistoryValid <- false
+        if topLevelRender && not (ssrlEnabled && renderer.LightingConfig.SsrlTemporal) then renderer.SsrlHistoryValid <- false
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // setup coloring attachments
@@ -7858,9 +7867,55 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // end bloom filter timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
-        // apply depth of field when desired
+        // apply depth of field adaptation to the top-level render when desired (step 1 of 2)
         VulkanRenderer3d.beginTiming "Depth Of Field" topLevelRender renderer
-        if topLevelRender && renderer.RendererConfig.DepthOfFieldEnabled && renderer.LightingConfig.DepthOfFieldEnabled then
+        let depthOfFieldEnabled = renderer.RendererConfig.DepthOfFieldEnabled && renderer.LightingConfig.DepthOfFieldEnabled
+        let depthOfFieldFocalDepthTexture = renderer.PhysicallyBasedAttachments.DepthOfFieldFocalDepthAttachment
+        if topLevelRender then
+
+            // adapt focal depth when desired
+            if depthOfFieldEnabled && renderer.LightingConfig.DepthOfFieldFocalType.IsDynamicFocalDistance then
+
+                // compute how far adaptation moves toward the sampled focal depth over the real time since it last
+                // adapted, so that focus adapts over time even while time is halted for editing
+                let (adaptedPreviously, focalAdaptation) =
+                    match renderer.DepthOfFieldAdaptedTimeOpt with
+                    | Some dateTimePrevious ->
+                        let timeDelta = renderer.DateTime - dateTimePrevious
+                        let timeDelta = max 0.0f (single timeDelta.TotalSeconds)
+                        let focalAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.DepthOfFieldFocalAdaptationSpeed)
+                        (true, focalAdaptation)
+                    | None -> (false, 1.0f)
+                renderer.DepthOfFieldAdaptedTimeOpt <- Some renderer.DateTime
+
+                // run depth-of-field adaptation pass from depth and focal depth textures to adaptation texture
+                let depthOfFieldAdaptationTexture = renderer.PhysicallyBasedAttachments.DepthOfFieldAdaptationAttachment
+                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depthOfFieldAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+                PhysicallyBased.drawFilterDepthOfFieldAdaptationSurface
+                    renderer.LightingConfig.DepthOfFieldFocalPoint renderer.LightingConfig.DepthOfFieldFocalRadius
+                    (single geometryResolution.X / single (max geometryResolution.Y 1))
+                    adaptedPreviously focalAdaptation
+                    depthTexture depthOfFieldFocalDepthTexture renderer.UnfilteredSampler depthOfFieldAdaptationTexture v2iOne
+                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterDepthOfFieldAdaptationPipeline renderer.VulkanContext
+
+                // blit depth-of-field adaptation texture to focal depth texture
+                Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc depthOfFieldAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout ColorAttachmentRead TransferDst depthOfFieldFocalDepthTexture renderer.VulkanContext.RenderCommandBuffer
+                let bounds = VkRect2D (0, 0, 1u, 1u)
+                let mutable region = Hl.makeBlit false 0 0 0 0 bounds bounds
+                DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, depthOfFieldAdaptationTexture.Image, TransferSrc.VkImageLayout, depthOfFieldFocalDepthTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
+                Texture.recordTransitionLayout TransferSrc ColorAttachmentRead depthOfFieldAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout TransferDst ColorAttachmentRead depthOfFieldFocalDepthTexture renderer.VulkanContext.RenderCommandBuffer
+
+            // otherwise, forget adaptation so it starts afresh when next enabled
+            else renderer.DepthOfFieldAdaptedTimeOpt <- None
+
+        // end depth of field timing
+        VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // apply depth of field when desired (step 2 of 2)
+        VulkanRenderer3d.beginTiming "Depth Of Field" topLevelRender renderer
+        if topLevelRender && depthOfFieldEnabled then
 
             // blit composition texture to color half filter 0 texture
             let colorHalf0Texture = renderer.PhysicallyBasedAttachments.ColorHalf0Attachment
@@ -7877,7 +7932,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let colorHalf1Texture = renderer.PhysicallyBasedAttachments.ColorHalf1Attachment
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorHalf1Texture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterGaussianDofSurface
-                (v2 (1.0f / single geometryResolution.X / 2.0f) 0.0f) renderer.LightingConfig.DepthOfFieldRadius
+                (v2 (1.0f / single geometryResolution.X / 2.0f) 0.0f) renderer.LightingConfig.DepthOfFieldBlurRadius
                 colorHalf0Texture.ImageView renderer.FilteredSampler colorHalf1Texture.ImageView (geometryResolution / 2)
                 renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianDofPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorHalf1Texture renderer.VulkanContext.RenderCommandBuffer
@@ -7885,7 +7940,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // render color half filter 1 on the y
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorHalf0Texture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterGaussianDofSurface
-                (v2 0.0f (1.0f / single geometryResolution.Y / 2.0f)) renderer.LightingConfig.DepthOfFieldRadius
+                (v2 0.0f (1.0f / single geometryResolution.Y / 2.0f)) renderer.LightingConfig.DepthOfFieldBlurRadius
                 colorHalf1Texture.ImageView renderer.FilteredSampler colorHalf0Texture.ImageView (geometryResolution / 2)
                 renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterGaussianDofPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorHalf0Texture renderer.VulkanContext.RenderCommandBuffer
@@ -7894,9 +7949,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let colorFull0Texture = renderer.PhysicallyBasedAttachments.ColorFull0Attachment
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
             PhysicallyBased.drawFilterDepthOfFieldSurface
-                eyeCenter view geometryProjection
-                renderer.LightingConfig.DepthOfFieldNearDistance renderer.LightingConfig.DepthOfFieldFarDistance renderer.LightingConfig.DepthOfFieldFocalType.Enumerate renderer.LightingConfig.DepthOfFieldFocalDistance renderer.LightingConfig.DepthOfFieldFocalPoint
-                depthTexture colorHalf0Texture compositionTexture renderer.UnfilteredSampler renderer.FilteredSampler colorFull0Texture geometryResolution
+                renderer.LightingConfig.DepthOfFieldFocalType.Enumerate
+                renderer.LightingConfig.DepthOfFieldNearStrength renderer.LightingConfig.DepthOfFieldFarStrength
+                renderer.LightingConfig.DepthOfFieldNearDistance renderer.LightingConfig.DepthOfFieldFarDistance renderer.LightingConfig.DepthOfFieldFocalDistance
+                renderer.LightingConfig.DepthOfFieldAperture
+                depthTexture depthOfFieldFocalDepthTexture colorHalf0Texture compositionTexture renderer.UnfilteredSampler renderer.FilteredSampler colorFull0Texture geometryResolution
                 renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterDepthOfFieldPipeline renderer.VulkanContext
             Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorFull0Texture renderer.VulkanContext.RenderCommandBuffer
 
@@ -7912,70 +7969,75 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // end depth of field timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
-        // apply auto-exposure adaptation when desired
+        // apply auto-exposure adaptation to the top-level render when desired
         VulkanRenderer3d.beginTiming "Auto Exposure" topLevelRender renderer
-        let autoExposureEnabled = topLevelRender && renderer.RendererConfig.AutoExposureEnabled && renderer.LightingConfig.AutoExposureEnabled
+        let autoExposureEnabled = renderer.RendererConfig.AutoExposureEnabled && renderer.LightingConfig.AutoExposureEnabled
         let autoExposureLuminanceTexture = renderer.PhysicallyBasedAttachments.AutoExposureLuminanceAttachment
-        if autoExposureEnabled then
+        if topLevelRender then
 
-            // run auto-exposure metering pass from composition texture to auto-exposure metering texture
-            let autoExposureMeteringTexture = renderer.PhysicallyBasedAttachments.AutoExposureMeteringAttachment
-            let autoExposureMeteringResolution = v2iDup Constants.Render.AutoExposureMeteringResolution
-            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
-            PhysicallyBased.drawFilterAutoExposureMeteringSurface
-                compositionTexture renderer.FilteredSampler autoExposureMeteringTexture autoExposureMeteringResolution
-                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureMeteringPipeline renderer.VulkanContext
-            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
+            // adapt luminance when desired
+            if autoExposureEnabled then
 
-            // read back the adapted and metered luminances copied when this frame in flight was last rendered, which the
-            // device has finished writing since this frame began by awaiting it
-            if renderer.AutoExposureAdaptedTimeOpt.IsSome then
-                let logLuminances = VulkanBuffer.downloadValue<Vector2> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
-                renderer.AutoExposureLuminanceAdaptedOpt <- Some (MathF.Pow (2.0f, logLuminances.X))
-                renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminances.Y))
+                // run auto-exposure metering pass from composition texture to auto-exposure metering texture
+                let autoExposureMeteringTexture = renderer.PhysicallyBasedAttachments.AutoExposureMeteringAttachment
+                let autoExposureMeteringResolution = v2iDup Constants.Render.AutoExposureMeteringResolution
+                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
+                PhysicallyBased.drawFilterAutoExposureMeteringSurface
+                    compositionTexture renderer.FilteredSampler autoExposureMeteringTexture autoExposureMeteringResolution
+                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureMeteringPipeline renderer.VulkanContext
+                Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead autoExposureMeteringTexture renderer.VulkanContext.RenderCommandBuffer
 
-            // compute how far adaptation moves toward the metered luminance over the real time since it last adapted,
-            // so that what's shown adapts over time even while time is halted for editing
-            let (adaptedPreviously, lightAdaptation, darkAdaptation) =
-                match renderer.AutoExposureAdaptedTimeOpt with
-                | Some dateTimePrevious ->
-                    let timeDelta = renderer.DateTime - dateTimePrevious
-                    let timeDelta = max 0.0f (single timeDelta.TotalSeconds)
-                    let lightAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureLightAdaptationSpeed)
-                    let darkAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureDarkAdaptationSpeed)
-                    (true, lightAdaptation, darkAdaptation)
-                | None -> (false, 1.0f, 1.0f)
-            renderer.AutoExposureAdaptedTimeOpt <- Some renderer.DateTime
+                // read back the adapted and metered luminances copied when this frame in flight was last rendered,
+                // which the device has finished writing since this frame began by awaiting it
+                if renderer.AutoExposureAdaptedTimeOpt.IsSome then
+                    let logLuminances = VulkanBuffer.downloadValue<Vector2> renderer.AutoExposureReadbackBuffer renderer.VulkanContext
+                    renderer.AutoExposureLuminanceAdaptedOpt <- Some (MathF.Pow (2.0f, logLuminances.X))
+                    renderer.AutoExposureLuminanceOpt <- Some (MathF.Pow (2.0f, logLuminances.Y))
 
-            // run auto-exposure adaptation pass from metering and luminance textures to adaptation texture
-            let autoExposureAdaptationTexture = renderer.PhysicallyBasedAttachments.AutoExposureAdaptationAttachment
-            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
-            PhysicallyBased.drawFilterAutoExposureAdaptationSurface
-                renderer.LightingConfig.AutoExposureCenterWeighted (single geometryResolution.X / single (max geometryResolution.Y 1))
-                renderer.LightingConfig.AutoExposurePercentileMin renderer.LightingConfig.AutoExposurePercentileMax
-                adaptedPreviously lightAdaptation darkAdaptation
-                autoExposureMeteringTexture autoExposureLuminanceTexture renderer.UnfilteredSampler autoExposureAdaptationTexture v2iOne
-                renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureAdaptationPipeline renderer.VulkanContext
+                // compute how far adaptation moves toward the metered luminance over the real time since it last
+                // adapted, so that what's shown adapts over time even while time is halted for editing
+                let (adaptedPreviously, lightAdaptation, darkAdaptation) =
+                    match renderer.AutoExposureAdaptedTimeOpt with
+                    | Some dateTimePrevious ->
+                        let timeDelta = renderer.DateTime - dateTimePrevious
+                        let timeDelta = max 0.0f (single timeDelta.TotalSeconds)
+                        let lightAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureLightAdaptationSpeed)
+                        let darkAdaptation = 1.0f - exp (-timeDelta * max 0.0f renderer.LightingConfig.AutoExposureDarkAdaptationSpeed)
+                        (true, lightAdaptation, darkAdaptation)
+                    | None -> (false, 1.0f, 1.0f)
+                renderer.AutoExposureAdaptedTimeOpt <- Some renderer.DateTime
 
-            // blit auto-exposure adaptation texture to luminance texture
-            Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
-            Texture.recordTransitionLayout ColorAttachmentRead TransferDst autoExposureLuminanceTexture renderer.VulkanContext.RenderCommandBuffer
-            let bounds = VkRect2D (0, 0, 1u, 1u)
-            let mutable region = Hl.makeBlit false 0 0 0 0 bounds bounds
-            DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, autoExposureAdaptationTexture.Image, TransferSrc.VkImageLayout, autoExposureLuminanceTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
+                // run auto-exposure adaptation pass from metering and luminance textures to adaptation texture
+                let autoExposureAdaptationTexture = renderer.PhysicallyBasedAttachments.AutoExposureAdaptationAttachment
+                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+                PhysicallyBased.drawFilterAutoExposureAdaptationSurface
+                    renderer.LightingConfig.AutoExposureCenterWeighted (single geometryResolution.X / single (max geometryResolution.Y 1))
+                    renderer.LightingConfig.AutoExposurePercentileMin renderer.LightingConfig.AutoExposurePercentileMax
+                    adaptedPreviously lightAdaptation darkAdaptation
+                    autoExposureMeteringTexture autoExposureLuminanceTexture renderer.UnfilteredSampler autoExposureAdaptationTexture v2iOne
+                    renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterAutoExposureAdaptationPipeline renderer.VulkanContext
 
-            // copy auto-exposure adaptation texture to readback buffer for reading back next frame
-            Hl.recordCopyImageToBuffer
-                renderer.VulkanContext.RenderCommandBuffer 1 1 0 0
-                autoExposureAdaptationTexture.Image 0UL renderer.AutoExposureReadbackBuffer.VkBuffer
-            Texture.recordTransitionLayout TransferSrc ColorAttachmentRead autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
-            Texture.recordTransitionLayout TransferDst ColorAttachmentRead autoExposureLuminanceTexture renderer.VulkanContext.RenderCommandBuffer
+                // blit auto-exposure adaptation texture to luminance texture
+                Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout ColorAttachmentRead TransferDst autoExposureLuminanceTexture renderer.VulkanContext.RenderCommandBuffer
+                let bounds = VkRect2D (0, 0, 1u, 1u)
+                let mutable region = Hl.makeBlit false 0 0 0 0 bounds bounds
+                DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, autoExposureAdaptationTexture.Image, TransferSrc.VkImageLayout, autoExposureLuminanceTexture.Image, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
 
-        // otherwise, forget adaptation in the top-level render so it starts afresh when next enabled
-        elif topLevelRender then
-            renderer.AutoExposureAdaptedTimeOpt <- None
-            renderer.AutoExposureLuminanceAdaptedOpt <- None
-            renderer.AutoExposureLuminanceOpt <- None
+                // copy auto-exposure adaptation texture to readback buffer for reading back next frame
+                Hl.recordCopyImageToBuffer
+                    renderer.VulkanContext.RenderCommandBuffer 1 1 0 0
+                    autoExposureAdaptationTexture.Image 0UL renderer.AutoExposureReadbackBuffer.VkBuffer
+                Texture.recordTransitionLayout TransferSrc ColorAttachmentRead autoExposureAdaptationTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout TransferDst ColorAttachmentRead autoExposureLuminanceTexture renderer.VulkanContext.RenderCommandBuffer
+
+            // otherwise, forget adaptation so it starts afresh when next enabled
+            else
+                renderer.AutoExposureAdaptedTimeOpt <- None
+                renderer.AutoExposureLuminanceAdaptedOpt <- None
+                renderer.AutoExposureLuminanceOpt <- None
+
+        // end auto-exposure adaptation timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // run tone-mapping pass
@@ -7984,7 +8046,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawFilterToneMappingSurface
             renderer.LightingConfig.LightExposure
-            autoExposureEnabled renderer.LightingConfig.AutoExposureStrength renderer.LightingConfig.AutoExposureReference
+            (topLevelRender && autoExposureEnabled) renderer.LightingConfig.AutoExposureStrength renderer.LightingConfig.AutoExposureReference
             renderer.LightingConfig.AutoExposureScalarMin renderer.LightingConfig.AutoExposureScalarMax
             renderer.LightingConfig.ToneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
             renderer.LightingConfig.ToneMapPower renderer.LightingConfig.ToneMapSaturation renderer.LightingConfig.ToneMapWhitePoint
@@ -8700,6 +8762,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               LightShadowConfigChanged = false
               RendererConfig = Renderer3dConfig.defaultConfig
               RendererConfigChanged = false
+              DepthOfFieldAdaptedTimeOpt = None
               AutoExposureReadbackBuffer = autoExposureReadbackBuffer
               AutoExposureAdaptedTimeOpt = None
               AutoExposureLuminanceAdaptedOpt = None
