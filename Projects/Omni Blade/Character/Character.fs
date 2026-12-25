@@ -438,7 +438,7 @@ module Character =
 
     let getActionTypeOpt character =
         match character.CharacterInputState_ with
-        | AimReticles (actionStr, _) ->
+        | AimReticles (actionStr, _, _) ->
             let actionType =
                 if typeof<ConsumableType> |> FSharpType.GetUnionCases |> Array.exists (fun case -> case.Name = actionStr) then Consume (scvalue actionStr)
                 elif typeof<TechType> |> FSharpType.GetUnionCases |> Array.exists (fun case -> case.Name = actionStr) then Tech (scvalue actionStr)

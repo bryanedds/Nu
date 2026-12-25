@@ -15,14 +15,16 @@ type ShopConfirm =
       ShopConfirmPrice : int
       ShopConfirmOffer : string
       ShopConfirmLine1 : string
-      ShopConfirmLine2 : string }
+      ShopConfirmLine2 : string
+      ShopConfirmDeclineSelected : bool }
 
     static member make selection price offer line1 line2 =
         { ShopConfirmSelection = selection
           ShopConfirmPrice = price
           ShopConfirmOffer = offer
           ShopConfirmLine1 = line1
-          ShopConfirmLine2 = line2 }
+          ShopConfirmLine2 = line2
+          ShopConfirmDeclineSelected = false }
 
     static member makeFromConsumableData buying inventory selection cd =
         let itemType : ItemType = snd selection
@@ -82,8 +84,21 @@ type ShopConfirm =
                 | None -> None
         | KeyItem _ | Stash _ -> None
 
+/// What can be selected in a shop.
+type ShopSelection =
+    | ShopItem of int
+    | ShopTrade
+    | ShopExit
+
 type [<SymbolicExpansion>] Shop =
     { ShopType : ShopType
       ShopState : ShopState
       ShopPage : int
+      ShopSelection : ShopSelection
       ShopConfirmOpt : ShopConfirm option }
+
+    /// How many items a page of the shop holds.
+    static member getPageSize shop =
+        match (shop.ShopType, shop.ShopState) with
+        | (Chemist, ShopBuying) -> 6
+        | (_, _) -> 8

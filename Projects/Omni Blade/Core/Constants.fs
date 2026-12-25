@@ -34,8 +34,7 @@ module Constants =
     module Input =
 
         let StickDeadZone = 0.25f // how far the left stick must lean before an axis counts
-        let StepRepeatDelay = 20L // frames a step is held before it repeats
-        let StepRepeatPeriod = 6L // frames between repeated steps
+        let GamepadsMax = 4u
 
     [<RequireQualifiedAccess>]
     module Intro =

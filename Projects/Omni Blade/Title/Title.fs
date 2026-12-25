@@ -9,24 +9,22 @@ open Nu
 
 type Title =
     { TitleTime : int64
-      TitleSelection : int // play, credits or exit, as chosen with a gamepad or the keyboard
-      TitlePointerShown : bool
-      TitleIntent : Intent }
+      TitleSelection : int }
 
     static member val empty =
-        { TitleTime = 0L; TitleSelection = 0; TitlePointerShown = true; TitleIntent = Intent.empty }
+        { TitleTime = 0L; TitleSelection = 0 }
 
     static member val initial =
-        { TitleTime = 0L; TitleSelection = 0; TitlePointerShown = true; TitleIntent = Intent.empty }
+        { TitleTime = 0L; TitleSelection = 0 }
 
 type TitleMessage =
     | Scroll
-    | ProcessInput
+    | MoveCursor of Direction
     | ResetSelection
     interface Message
 
 type TitleCommand =
-    | Choose of int
+    | Click of Entity
     interface Command
 
 [<AutoOpen>]
@@ -35,15 +33,15 @@ module TitleExtensions =
         member this.GetTitle world = this.GetModelGeneric<Title> world
         member this.SetTitle value world = this.SetModelGeneric<Title> value world
         member this.Title = this.ModelGeneric<Title> ()
-        member this.TitlePlayEvent = Events.TitlePlayEvent --> this
-        member this.TitleCreditsEvent = Events.TitleCreditsEvent --> this
-        member this.TitleExitEvent = Events.TitleExitEvent --> this
 
 type TitleDispatcher () =
     inherit ScreenDispatcher<Title, TitleMessage, TitleCommand> (Title.empty)
 
-    static let getChoices () =
-        [|Simulants.TitlePlay; Simulants.TitleCredits; Simulants.TitleExit|]
+    static let getTitleButton selection =
+        match selection with
+        | 0 -> Simulants.TitlePlay
+        | 1 -> Simulants.TitleCredits
+        | _ -> Simulants.TitleExit
 
     let scroll speed which title =
         let offsetX = single Constants.Render.DisplayVirtualResolution.X * 0.5f * if which then -1.0f else 1.0f
@@ -57,47 +55,30 @@ type TitleDispatcher () =
         then Title.initial
         else Title.empty
 
-    override this.Definitions (_, _) =
+    override this.Definitions (title, _) =
         [Screen.SelectEvent => ResetSelection
          Screen.UpdateEvent => Scroll
-         Screen.UpdateEvent => ProcessInput]
+         Screen.DirectionEvent =|> fun evt -> MoveCursor evt.Data
+         Screen.ConfirmEvent => Click (getTitleButton title.TitleSelection)]
 
-    override this.Message (title, message, screen, world) =
+    override this.Message (title, message, _, _) =
         match message with
         | Scroll ->
             let title = { title with TitleTime = inc title.TitleTime }
             just title
         | ResetSelection ->
             just { title with TitleSelection = 0 }
-        | ProcessInput ->
-            // read input whenever selected, acting on it only once the screen's idling
-            let (pointerShown, intent) = Intent.read title.TitlePointerShown title.TitleIntent world
-            let title = { title with TitlePointerShown = pointerShown; TitleIntent = intent }
-            if screen.GetIdling world then
-                let choices = getChoices ()
-                let title =
-                    match intent.Step with
-                    | Some direction -> { title with TitleSelection = Selection.wrap (Selection.rowDelta direction) choices.Length title.TitleSelection }
-                    | None -> title
-                if intent.Confirm
-                then withSignal (Choose title.TitleSelection) title
-                else just title
-            else just title
+        | MoveCursor direction ->
+            just { title with TitleSelection = Selection.wrap (Selection.rowDelta direction) 3 title.TitleSelection }
 
-    override this.Command (_, command, screen, world) =
+    override this.Command (_, command, _, world) =
         match command with
-        | Choose selection ->
-            Selection.playAffirm world
-            match selection with
-            | 0 -> World.publish () screen.TitlePlayEvent screen world
-            | 1 -> World.publish () screen.TitleCreditsEvent screen world
-            | _ -> World.publish () screen.TitleExitEvent screen world
+        | Click button -> Selection.click button world
 
     override this.Render (title, renderPass, screen, world) =
         match renderPass with
         | NormalPass when screen.GetIdling world ->
-            let choices = getChoices ()
-            Pointer.render title.TitlePointerShown choices[title.TitleSelection] title.TitleTime world
+            Pointer.render (Game.GetPointerShown world) (getTitleButton title.TitleSelection) title.TitleTime world
         | _ -> ()
 
     override this.Content (title, _) =

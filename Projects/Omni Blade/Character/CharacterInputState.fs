@@ -6,14 +6,20 @@ open System
 open Prime
 open Nu
 
+/// A ring menu's selected item, which the ring turns to bring to the top.
+type RingSelection =
+    { RingItemOpt : string option
+      RingSpin : single // which way it last turned, 1 clockwise, -1 counterclockwise, for breaking the tie of a half turn
+      RingRotation : single }
+
 type CharacterInputState =
     | NoInput
-    | RegularMenu
-    | TechMenu
-    | ItemMenu
-    | AimReticles of string * AimType
+    | RegularMenu of RingSelection
+    | TechMenu of RingSelection
+    | ItemMenu of RingSelection
+    | AimReticles of string * AimType * CharacterIndex option
 
     member this.AimType =
         match this with
-        | NoInput | RegularMenu | TechMenu | ItemMenu -> NoAim
-        | AimReticles (_, aimType) -> aimType
+        | NoInput | RegularMenu _ | TechMenu _ | ItemMenu _ -> NoAim
+        | AimReticles (_, aimType, _) -> aimType

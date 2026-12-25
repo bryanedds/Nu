@@ -11,13 +11,15 @@ type MenuUse =
     { MenuUseSelection : int * ItemType
       MenuUseLine1 : string
       MenuUseLine2 : string
-      MenuUseLine3 : string }
+      MenuUseLine3 : string
+      MenuUseTeammateOpt : int option }
 
     static member make selection line1 line2 line3 =
         { MenuUseSelection = selection
           MenuUseLine1 = line1
           MenuUseLine2 = line2
-          MenuUseLine3 = line3 }
+          MenuUseLine3 = line3
+          MenuUseTeammateOpt = match snd selection with Consumable _ -> Some 0 | _ -> None }
 
     static member makeFromConsumableData selection (cd : ConsumableData) =
         let prompt = "Use " + cd.ConsumableType.Name + " on whom?"
@@ -85,16 +87,55 @@ type EquipType =
         | EquipArmor armorTypeOpt -> armorTypeOpt |> Option.map _.Name |> Option.defaultValue "None"
         | EquipAccessory accessoryTypeOpt -> accessoryTypeOpt |> Option.map _.Name |> Option.defaultValue "None"
 
+/// What can be selected when equipping.
+type EquipSelection =
+    | EquipItem of int
+    | EquipCurrent
+    | EquipClose
+
 type Equip =
     { EquipType : EquipType
       EquipPage : int
+      EquipSelection : EquipSelection
       EquipMenuUseOpt : MenuUse option }
+
+    /// Whether an item's been chosen that isn't what the teammate has equipped.
+    static member isChanging (teammate : Teammate) equip =
+        match equip.EquipType with
+        | EquipWeapon weaponTypeOpt -> teammate.WeaponOpt <> weaponTypeOpt
+        | EquipArmor armorTypeOpt -> teammate.ArmorOpt <> armorTypeOpt
+        | EquipAccessory accessoryTypeOpt -> teammate.Accessories <> Option.toList accessoryTypeOpt
+
+    /// The type of equipment being chosen, as what the teammate has equipped.
+    static member getCurrentType (teammate : Teammate) equip =
+        match equip.EquipType with
+        | EquipWeapon _ -> EquipWeapon teammate.WeaponOpt
+        | EquipArmor _ -> EquipArmor teammate.ArmorOpt
+        | EquipAccessory _ -> EquipAccessory (List.tryHead teammate.Accessories)
+
+    /// Whether there's a button for what's equipped now or for the item chosen to replace it.
+    static member hasCurrent teammate equip =
+        Equip.isChanging teammate equip || (Equip.getCurrentType teammate equip).ItemName <> "None"
+
+/// What can be selected in the team menu.
+type TeamSelection =
+    | TeamTeammate
+    | TeamAutoMap
+    | TeamWeapon
+    | TeamArmor
+    | TeamAccessory
 
 type MenuTeam =
     { TeamIndex : int
       TeamIndices : int list
-      TeamEquipOpt : Equip option
-      TeamAutoMapSelected : bool }
+      TeamSelectionOpt : TeamSelection option
+      TeamEquipOpt : Equip option }
+
+    static member make selectionOpt (team : Map<int, Teammate>) =
+        { TeamIndex = 0
+          TeamIndices = Map.toKeyList team
+          TeamSelectionOpt = selectionOpt
+          TeamEquipOpt = None }
 
     static member tryGetTeammate (team : Map<int, Teammate>) menuTeam =
         Map.tryFind menuTeam.TeamIndex team
@@ -112,30 +153,62 @@ type MenuTeam =
         Option.map snd tacdOpt
 
 type MenuInventory =
-    { InventoryPage : int }
+    { InventoryPage : int
+      InventorySelectionOpt : int option }
+
+    static member initial =
+        { InventoryPage = 0
+          InventorySelectionOpt = None }
+
+/// What can be selected in the techs menu.
+type TechsSelection =
+    | TechsTeammate
+    | TechsTech of int
 
 type MenuTechs =
     { TeamIndex : int
+      TechsSelectionOpt : TechsSelection option
       TechIndexOpt : int option }
 
+    static member initial =
+        { TeamIndex = 0
+          TechsSelectionOpt = None
+          TechIndexOpt = None }
+
 type MenuKeyItems =
-    { KeyItemsPage : int }
+    { KeyItemsPage : int
+      KeyItemsSelectionOpt : int option }
+
+    static member initial =
+        { KeyItemsPage = 0
+          KeyItemsSelectionOpt = None }
+
+/// What can be selected in the options menu.
+type OptionsSelection =
+    | OptionsBattleSpeed of BattleSpeed
+    | OptionsSongVolumeDown
+    | OptionsSongVolumeUp
+    | OptionsFullScreen
+    | OptionsHardcoreMode
+    | OptionsQuit
+
+type MenuOptions =
+    { OptionsSelectionOpt : OptionsSelection option
+      OptionsQuitPromptOpt : bool option } // when asking whether to quit, whether quitting's selected
+
+    static member initial =
+        { OptionsSelectionOpt = None
+          OptionsQuitPromptOpt = None }
 
 type MenuState =
     | MenuTeam of MenuTeam
-    | MenuAutoMap
+    | MenuAutoMap of bool // whether closing the menu's selected rather than going back to the team
     | MenuInventory of MenuInventory
     | MenuTechs of MenuTechs
     | MenuKeyItems of MenuKeyItems
-    | MenuOptions of bool
+    | MenuOptions of MenuOptions
     | MenuCloseSelected of MenuState // the sidebar's close button selected, over the menu to go back to, shown empty
     | MenuClosed
-
-    /// The menu being shown, which is the one under the sidebar's close button while that's selected.
-    member this.Shown =
-        match this with
-        | MenuCloseSelected state -> state
-        | state -> state
 
 type [<SymbolicExpansion>] Menu =
     { MenuState : MenuState

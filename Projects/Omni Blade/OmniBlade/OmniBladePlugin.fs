@@ -12,11 +12,11 @@ type [<Sealed>] OmniBladePlugin () =
 
     override this.EditModes =
         Map.ofList
-            [("Splash", fun world -> Game.SetOmniBlade (Splash (true, Intent.empty)) world)
+            [("Splash", fun world -> Game.SetOmniBlade Splash world)
              ("Title", fun world -> Game.SetOmniBlade Title world)
              ("Credits", fun world -> Game.SetOmniBlade Credits world)
-             ("Pick", fun world -> Game.SetOmniBlade (Pick (0, Algorithms.getPickSaves (), true, Intent.empty)) world)
-             ("Intro", fun world -> Game.SetOmniBlade (Intro (Slot1, true, Intent.empty)) world)
+             ("Pick", fun world -> Game.SetOmniBlade (Pick (0, Algorithms.getPickSaves ())) world)
+             ("Intro", fun world -> Game.SetOmniBlade (Intro Slot1) world)
              ("Gameplay", fun world ->
                 let field = Field.initial world.UpdateTime Slot1
                 Simulants.Field.SetField field world

@@ -15,13 +15,16 @@ type BattleOutcome =
 [<RequireQualifiedAccess>]
 module Events =
 
+    let DirectionEvent = stoa<Direction> "Direction/Event"
+    let ConfirmEvent = stoa<unit> "Confirm/Event"
     let CancelEvent = stoa<unit> "Cancel/Event"
+    let MenuEvent = stoa<unit> "Menu/Event"
+    let PartyEvent = stoa<unit> "Party/Event"
+    let PageUpEvent = stoa<unit> "Page/Up/Event"
+    let PageDownEvent = stoa<unit> "Page/Down/Event"
     let ItemSelectEvent = stoa<string> "Item/Select/Event"
     let TargetSelectEvent = stoa<CharacterIndex> "Target/Select/Event"
     let TravelEvent = stoa<Vector2> "Travel/Event"
-    let TitlePlayEvent = stoa<unit> "Title/Play/Event"
-    let TitleCreditsEvent = stoa<unit> "Title/Credits/Event"
-    let TitleExitEvent = stoa<unit> "Title/Exit/Event"
     let QuitCreditsEvent = stoa<unit> "Quit/Credits/Event"
     let QuitFieldEvent = stoa<unit> "Quit/Field/Event"
     let CommencingBattleEvent = stoa<unit> "Commencing/Battle/Event"

@@ -34,18 +34,34 @@ type BattleDispatcher () =
             entity.SetEffectDescriptor descriptor world)
             screen world
 
-    /// The entity the battle's pointer points at.
-    static member getPointedEntity pointed =
-        match pointed with
-        | RingItemPointed (allyIndex, menu, item) ->
-            let ringName = match menu with RegularRing -> "RegularMenu" | TechRing -> "TechMenu" | _ -> "ConsumableMenu"
-            Simulants.BattleScene / (CharacterIndex.toEntityName allyIndex + "+Input") / ringName / item
-        | TargetPointed targetIndex -> Simulants.BattleScene / CharacterIndex.toEntityName targetIndex
-        | RetryPointed -> Simulants.BattleScene / "Retry"
-        | DialogPointed -> Simulants.BattleScene / "DialogInteract"
+    // the ally the player's choosing for, if any
+    static let tryGetInputAlly (battle : Battle) =
+        match battle.InputAllyOpt with
+        | Some allyIndex when battle.BattleState.IsBattleRunning && battle.DialogOpt.IsNone -> Option.map (fun ally -> (allyIndex, ally)) (Battle.tryGetCharacter allyIndex battle)
+        | Some _ | None -> None
+
+    // the ring menu or reticles that an ally's input shows as
+    static let getInputEntity allyIndex (ally : Character) =
+        let inputs = Simulants.BattleScene / (CharacterIndex.toEntityName allyIndex + "+Input")
+        match ally.CharacterInputState with
+        | RegularMenu _ | NoInput -> inputs / "RegularMenu"
+        | TechMenu _ -> inputs / "TechMenu"
+        | ItemMenu _ -> inputs / "ConsumableMenu"
+        | AimReticles (_, _, _) -> inputs / "Reticles"
+
+    // the button for what a battle's end offers
+    static let getResultButton (battle : Battle) =
+        match battle.BattleState with
+        | BattleResult (_, _, true) -> Simulants.BattleScene / "Retry"
+        | _ -> Simulants.BattleScene / "DialogInteract"
 
     override this.Definitions (_, _) =
-        [Screen.UpdateEvent => ProcessInput // before the update, as gui clicks are handled
+        [Screen.DirectionEvent =|> fun evt -> BattleMessage.MoveCursor evt.Data
+         Screen.ConfirmEvent => MenuEnter
+         Screen.CancelEvent => MenuExit
+         Screen.PageUpEvent => SelectPreviousAlly
+         Screen.PageDownEvent => SelectNextAlly
+         Screen.MenuEvent => SelectNextAlly
          Screen.UpdateEvent => Update
          Screen.DeselectingEvent => Conclude
          Screen.PostUpdateEvent => UpdateEye
@@ -56,6 +72,7 @@ type BattleDispatcher () =
 
         match message with
         | Update ->
+            let battle = Battle.setBattlePointerShown (Game.GetPointerShown world) battle
             Battle.update battle world
 
         | UpdateRideTokens rideTokens ->
@@ -95,7 +112,7 @@ type BattleDispatcher () =
                 match regularStr with
                 | nameof Attack ->
                     battle |>
-                    Battle.setCharacterInputState (AimReticles (regularStr, EnemyAim true)) characterIndex |>
+                    Battle.openReticles regularStr (EnemyAim true) characterIndex |>
                     Battle.undefendCharacter characterIndex
                 | nameof Defend ->
                     let battle = Battle.setCharacterInputState NoInput characterIndex battle
@@ -104,17 +121,17 @@ type BattleDispatcher () =
                     battle
                 | nameof Tech ->
                     battle |>
-                    Battle.setCharacterInputState TechMenu characterIndex |>
+                    Battle.openTechMenu None characterIndex |>
                     Battle.undefendCharacter characterIndex
                 | nameof Consumable ->
                     battle |>
-                    Battle.setCharacterInputState ItemMenu characterIndex |>
+                    Battle.openConsumableMenu None characterIndex |>
                     Battle.undefendCharacter characterIndex
                 | _ -> failwithumf ()
             just battle
 
         | RegularItemCancel characterIndex ->
-            let battle = Battle.setCharacterInputState RegularMenu characterIndex battle
+            let battle = Battle.openRegularMenu None characterIndex battle
             just battle
 
         | ConsumableItemSelect (characterIndex, consumableStr) ->
@@ -123,11 +140,11 @@ type BattleDispatcher () =
                 match Data.Value.Consumables.TryGetValue consumableType with
                 | (true, consumableData) -> consumableData.AimType
                 | (false, _) -> NoAim
-            let battle = Battle.setCharacterInputState (AimReticles (consumableStr, aimType)) characterIndex battle
+            let battle = Battle.openReticles consumableStr aimType characterIndex battle
             just battle
 
         | ConsumableItemCancel characterIndex ->
-            let battle = Battle.setCharacterInputState RegularMenu characterIndex battle
+            let battle = Battle.openRegularMenu (Some (nameof Consumable)) characterIndex battle
             just battle
 
         | TechItemSelect (characterIndex, techStr) ->
@@ -136,11 +153,11 @@ type BattleDispatcher () =
                 match Data.Value.Techs.TryGetValue techType with
                 | (true, techData) -> techData.AimType
                 | (false, _) -> NoAim
-            let battle = Battle.setCharacterInputState (AimReticles (techStr, aimType)) characterIndex battle
+            let battle = Battle.openReticles techStr aimType characterIndex battle
             just battle
 
         | TechItemCancel characterIndex ->
-            let battle = Battle.setCharacterInputState RegularMenu characterIndex battle
+            let battle = Battle.openRegularMenu (Some (nameof Tech)) characterIndex battle
             just battle
 
         | ReticlesSelect (sourceIndex, targetIndex) ->
@@ -156,23 +173,46 @@ type BattleDispatcher () =
             let battle = Battle.cancelCharacterInput characterIndex battle
             just battle
 
-        | ProcessInput ->
+        | BattleMessage.MoveCursor direction ->
+            match tryGetInputAlly battle with
+            | Some (allyIndex, ally) ->
+                match ally.CharacterInputState with
+                | RegularMenu _ | TechMenu _ | ItemMenu _ -> just (Battle.moveRingCursor direction allyIndex battle)
+                | AimReticles (_, _, _) -> just (Battle.moveTargetCursor direction allyIndex battle)
+                | NoInput -> just battle
+            | None ->
+                match (battle.BattleState, battle.DialogOpt) with
+                | (BattleResult (_, LoseBattle, _), Some dialog) when not battle.HardcoreMode && Dialog.canAdvance id dialog ->
+                    just (Battle.moveResultCursor direction battle)
+                | (_, _) -> just battle
 
-            // read input whenever selected, acting on it only once the screen's idling, then following what that did
-            let (pointerShown, intent) = Intent.read battle.BattlePointerShown battle.BattleIntent world
-            let battle = battle |> Battle.setBattlePointerShown pointerShown |> Battle.setBattleIntent intent
-            if screen.GetIdling world then
-                let (cursor, signals, _) = Battle.updateInput intent battle battle.BattleCursor world
-                let battle = Battle.setBattleCursor cursor battle
-                withSignals (signals @ [signal FollowInput]) battle
-            else withSignal FollowInput battle
+        | MenuEnter ->
+            match tryGetInputAlly battle with
+            | Some (allyIndex, ally) ->
+                match ally.CharacterInputState with
+                | RegularMenu { RingItemOpt = Some item } | TechMenu { RingItemOpt = Some item } | ItemMenu { RingItemOpt = Some item } ->
+                    withSignal (Click (getInputEntity allyIndex ally / item)) battle
+                | AimReticles (_, _, Some targetIndex) ->
+                    Selection.playAffirm world
+                    withSignal (ReticlesSelect (allyIndex, targetIndex)) battle
+                | _ -> just battle
+            | None -> withSignal (Click (getResultButton battle)) battle
 
-        | FollowInput ->
+        | MenuExit ->
+            match tryGetInputAlly battle with
+            | Some (allyIndex, ally) ->
+                match ally.CharacterInputState with
+                | TechMenu _ -> Selection.playAffirm world; withSignal (TechItemCancel allyIndex) battle
+                | ItemMenu _ -> Selection.playAffirm world; withSignal (ConsumableItemCancel allyIndex) battle
+                | AimReticles (_, _, _) -> Selection.playAffirm world; withSignal (ReticlesCancel allyIndex) battle
+                | RegularMenu _ | NoInput -> just battle
+            | None -> just battle
 
-            // the cursor follows what the input changed, and the rings turn to it
-            let battle = Battle.setBattleCursor (Battle.followInput battle battle.BattleCursor) battle
-            let battle = Battle.updateRings battle.BattleIntent.Step battle
-            just battle
+        | SelectPreviousAlly ->
+            just (Battle.selectPreviousAlly battle)
+
+        | SelectNextAlly ->
+            just (Battle.selectNextAlly battle)
 
 #if DEV
         | Win ->
@@ -185,6 +225,9 @@ type BattleDispatcher () =
     override this.Command (battle, command, screen, world) =
 
         match command with
+        | Click button ->
+            Selection.click button world
+
         | UpdateEye ->
             World.setEye2dCenter v2Zero world
 
@@ -408,20 +451,21 @@ type BattleDispatcher () =
         | NormalPass when screen.GetIdling world ->
 
             // a ring's item has arrows either side, a target's pointed at its center offset, as its reticle would be,
-            // and other gui from its left
+            // and a result's button from its left
             let shown = battle.BattlePointerShown
-            let (_, _, pointedOpt) = Battle.updateInput Intent.empty battle battle.BattleCursor world
-            match pointedOpt with
-            | Some (RingItemPointed _ as pointed) ->
-                RingArrows.render shown (BattleDispatcher.getPointedEntity pointed) battle.BattleTime world
-            | Some (TargetPointed targetIndex as pointed) ->
-                match Battle.getCharacters battle |> Map.tryFind targetIndex with
-                | Some character ->
-                    let point = match character.Stature with BossStature -> character.Perimeter.CenterOffset2 | _ -> character.Perimeter.CenterOffset
-                    Pointer.renderAt shown point (BattleDispatcher.getPointedEntity pointed) battle.BattleTime world
-                | None -> ()
-            | Some pointed -> Pointer.render shown (BattleDispatcher.getPointedEntity pointed) battle.BattleTime world
-            | None -> ()
+            match tryGetInputAlly battle with
+            | Some (allyIndex, ally) ->
+                match ally.CharacterInputState with
+                | RegularMenu { RingItemOpt = Some item } | TechMenu { RingItemOpt = Some item } | ItemMenu { RingItemOpt = Some item } ->
+                    RingArrows.render shown (getInputEntity allyIndex ally / item) battle.BattleTime world
+                | AimReticles (_, _, Some targetIndex) ->
+                    match Battle.tryGetCharacter targetIndex battle with
+                    | Some target ->
+                        let point = match target.Stature with BossStature -> target.Perimeter.CenterOffset2 | _ -> target.Perimeter.CenterOffset
+                        Pointer.renderAt shown point (Simulants.BattleScene / CharacterIndex.toEntityName targetIndex) battle.BattleTime world
+                    | None -> ()
+                | _ -> ()
+            | None -> Pointer.render shown (getResultButton battle) battle.BattleTime world
 
         | _ -> ()
 
@@ -464,7 +508,7 @@ type BattleDispatcher () =
              // death fade
              let deathFadeOpt =
                 match battle.BattleState with
-                | BattleResult (concludeTime, outcome) when not outcome.IsWinBattle ->
+                | BattleResult (concludeTime, outcome, _) when not outcome.IsWinBattle ->
                     let localTime = battle.BattleTime - concludeTime
                     let progress =
                        if localTime < 360L then
@@ -491,7 +535,7 @@ type BattleDispatcher () =
                  Entity.UpImage == Assets.Gui.ButtonShortUpImage
                  Entity.DownImage == Assets.Gui.ButtonShortDownImage
                  Entity.Visible := match battle.DialogOpt with Some dialog -> Dialog.canAdvance id dialog | None -> false
-                 Entity.Text := match battle.BattleState with BattleResult (_, outcome) -> (if outcome.IsWinBattle then "Next" else "Quit") | _ -> ""
+                 Entity.Text := match battle.BattleState with BattleResult (_, outcome, _) -> (if outcome.IsWinBattle then "Next" else "Quit") | _ -> ""
                  Entity.ClickEvent => InteractDialog]
 
              // retry battle button
@@ -505,7 +549,7 @@ type BattleDispatcher () =
                         | Some dialog ->
                             Dialog.canAdvance id dialog &&
                             match battle.BattleState with
-                            | BattleResult (_, LoseBattle) -> true
+                            | BattleResult (_, LoseBattle, _) -> true
                             | _ -> false
                         | None -> false
                     else false
@@ -581,9 +625,9 @@ type BattleDispatcher () =
              // inputs while battle running
              if battle.BattleState.IsBattleRunning then
 
-                // while the pointing hand shows, only the rings of the ally the cursor's in are in use
+                // while the pointing hand shows, only the ring of the ally the player's choosing for is in use
                 let inUse index =
-                    match (if battle.BattlePointerShown then battle.BattleCursor.CursorAllyOpt else None) with
+                    match (if battle.BattlePointerShown then battle.InputAllyOpt else None) with
                     | Some allyIndex -> allyIndex = index
                     | None -> true
 
@@ -593,7 +637,7 @@ type BattleDispatcher () =
                    // input
                    Content.composite (CharacterIndex.toEntityName index + "+Input") []
                        [match ally.CharacterInputState with
-                        | RegularMenu ->
+                        | RegularMenu ring ->
                            Content.entity<RingMenuDispatcher> "RegularMenu"
                                [Entity.Position := ally.Perimeter.CenterOffset
                                 Entity.Elevation == Constants.Battle.GuiInputElevation
@@ -602,52 +646,30 @@ type BattleDispatcher () =
                                    inUse index &&
                                    Battle.getAllies battle |>
                                    Map.toValueList |>
-                                   Seq.notExists (fun (ally : Character) -> match ally.CharacterInputState with NoInput | RegularMenu -> false | _ -> true)
-                                Entity.RingMenu :=
-                                   { Items = Map.ofList [("Attack", (0, true)); ("Tech", (1, true)); ("Consumable", (2, true)); ("Defend", (3, true))]
-                                     Cancellable = false
-                                     Rotation = Battle.getRingRotation index RegularRing battle }
+                                   Seq.notExists (fun (ally : Character) -> match ally.CharacterInputState with NoInput | RegularMenu _ -> false | _ -> true)
+                                Entity.RingMenu := { Items = Battle.getRegularItems (); Cancellable = false; Rotation = ring.RingRotation }
                                 Entity.ItemSelectEvent =|> fun evt -> RegularItemSelect (index, evt.Data) |> signal
                                 Entity.CancelEvent => RegularItemCancel index]
 
-                        | ItemMenu ->
-                           let consumables =
-                               battle.Inventory |>
-                               Inventory.getConsumables |>
-                               Map.ofSeqBy (fun kvp -> (getCaseName kvp.Key, (getCaseTag kvp.Key, true)))
+                        | ItemMenu ring ->
                            Content.entity<RingMenuDispatcher> "ConsumableMenu"
                                [Entity.Position := ally.Perimeter.CenterOffset
                                 Entity.Elevation == Constants.Battle.GuiInputElevation
                                 Entity.Enabled := inUse index
-                                Entity.RingMenu := { Items = consumables; Cancellable = true; Rotation = Battle.getRingRotation index ConsumableRing battle }
+                                Entity.RingMenu := { Items = Battle.getConsumableItems battle; Cancellable = true; Rotation = ring.RingRotation }
                                 Entity.ItemSelectEvent =|> fun evt -> ConsumableItemSelect (index, evt.Data) |> signal
                                 Entity.CancelEvent => ConsumableItemCancel index]
 
-                        | TechMenu ->
-                           let techs =
-                               Map.ofSeqBy (fun tech ->
-                                   let affordable =
-                                       match Map.tryFind tech Data.Value.Techs with
-                                       | Some techData -> techData.TechCost <= ally.TechPoints && not (Map.containsKey Silence ally.Statuses)
-                                       | None -> false
-                                   let castable =
-                                       if tech.ConjureTech then
-                                           match ally.ConjureChargeOpt with
-                                           | Some conjureCharge -> conjureCharge >= Constants.Battle.ChargeMax
-                                           | None -> true
-                                       else true
-                                   let usable = affordable && castable
-                                   (getCaseName tech, (getCaseTag tech, usable)))
-                                   ally.Techs
+                        | TechMenu ring ->
                            Content.entity<RingMenuDispatcher> "TechMenu"
                                [Entity.Position := ally.Perimeter.CenterOffset
                                 Entity.Elevation == Constants.Battle.GuiInputElevation
                                 Entity.Enabled := inUse index
-                                Entity.RingMenu := { Items = techs; Cancellable = true; Rotation = Battle.getRingRotation index TechRing battle }
+                                Entity.RingMenu := { Items = Battle.getTechItems ally; Cancellable = true; Rotation = ring.RingRotation }
                                 Entity.ItemSelectEvent =|> fun evt -> TechItemSelect (index, evt.Data) |> signal
                                 Entity.CancelEvent => TechItemCancel index]
 
-                        | AimReticles (actionStr, aimType) ->
+                        | AimReticles (actionStr, aimType, _) ->
                            let infoText = actionStr.Spaced
                            Content.text "Info"
                                [Entity.PositionLocal := ally.Perimeter.Center + v3 -270.0f 15.0f 0.0f

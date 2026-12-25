@@ -16,6 +16,7 @@ type [<SymbolicExpansion>] Dialog =
     { DialogForm : DialogForm
       DialogTokenized : string
       DialogPromptOpt : ((string * CueSystem.Cue) * (string * CueSystem.Cue)) option
+      DialogPromptRightSelected : bool
       DialogBattleOpt : (BattleType * Advent Set) option
       DialogSkippableWhenNotTombSealed : bool
       DialogProgress : int
@@ -81,6 +82,7 @@ type [<SymbolicExpansion>] Dialog =
         { DialogForm = dialogForm
           DialogTokenized = textTokenized
           DialogPromptOpt = promptOpt
+          DialogPromptRightSelected = false
           DialogBattleOpt = battleOpt
           DialogSkippableWhenNotTombSealed = skippableWhenNotTombSealed
           DialogProgress = 0

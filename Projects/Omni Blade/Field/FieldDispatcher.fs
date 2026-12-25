@@ -74,54 +74,106 @@ type FieldDispatcher () =
             |> List.ofSeq
         else []
 
+    // the name of the panel a menu shows as, which the close button keeps while it's selected
+    static let getMenuName state =
+        match state with
+        | MenuTeam _ | MenuAutoMap _ -> "Team"
+        | MenuInventory _ -> "Inventory"
+        | MenuTechs _ -> "Techs"
+        | MenuKeyItems _ -> "KeyItems"
+        | MenuOptions _ | MenuCloseSelected _ | MenuClosed -> "Options"
+
+    // the button for what's selected in the field's menus, if any
+    static let tryGetSelectedButton (field : Field) =
+        match (field.ShopOpt, field.PartyMenu.PartyMenuState, field.Menu.MenuUseOpt, field.Menu.MenuState) with
+        | (Some { ShopConfirmOpt = Some shopConfirm }, _, _, _) -> Some (Simulants.FieldScene / "Dialog" / if shopConfirm.ShopConfirmDeclineSelected then "Decline" else "Accept")
+        | (Some shop, _, _, _) ->
+            match shop.ShopSelection with
+            | ShopItem index ->
+                match Map.tryFind index (__c (Field.pageItems (Shop.getPageSize shop) field)) with
+                | Some (_, (itemType, _)) -> Some (Simulants.FieldScene / "Shop" / itemType.Name)
+                | None -> None
+            | ShopTrade -> Some (Simulants.FieldScene / "Shop" / match shop.ShopState with ShopBuying -> "Sell" | ShopSelling -> "Buy")
+            | ShopExit -> Some (Simulants.FieldScene / "Shop" / "Leave")
+        | (None, PartyMenuOpened selection, _, _) ->
+            match selection with
+            | PartyTeammate teamIndex -> Some (Simulants.FieldScene / "PartyMenu" / ("Teammate+" + string teamIndex))
+            | PartyMember index -> Some (Simulants.FieldScene / "PartyMenu" / ("Selected+" + string field.PartyMenu.PartyMenuSelections[index]))
+            | PartyConfirm -> Some (Simulants.FieldScene / "PartyMenu" / "Confirm")
+        | (None, PartyMenuClosed, Some menuUse, _) ->
+            match menuUse.MenuUseTeammateOpt with
+            | Some teamIndex -> Some (Simulants.FieldScene / "Use" / ("Teammate+" + string teamIndex))
+            | None -> Some (Simulants.FieldScene / "Use" / "Close")
+        | (None, PartyMenuClosed, None, state) ->
+            match state with
+            | MenuTeam { TeamEquipOpt = Some { EquipMenuUseOpt = Some _ }} -> Some (Simulants.FieldScene / "Info" / "Close")
+            | MenuTeam { TeamIndex = teamIndex; TeamEquipOpt = Some equip } ->
+                match equip.EquipSelection with
+                | EquipItem index ->
+                    match Map.tryFind index (__c (Field.pageItems 3 field)) with
+                    | Some (_, (itemType, _)) -> Some (Simulants.FieldScene / "Equip" / itemType.Name)
+                    | None -> None
+                | EquipCurrent ->
+                    match Map.tryFind teamIndex field.Team with
+                    | Some teammate -> Some (Simulants.FieldScene / "Equip" / if Equip.isChanging teammate equip then "EquipButton" else "Info")
+                    | None -> None
+                | EquipClose -> Some (Simulants.FieldScene / "Equip" / "EquipCancel")
+            | MenuTeam { TeamIndex = teamIndex; TeamSelectionOpt = Some selection } ->
+                match selection with
+                | TeamTeammate -> Some (Simulants.FieldScene / "Team" / ("Teammate+" + string teamIndex))
+                | TeamAutoMap -> Some (Simulants.FieldScene / "Team" / "AutoMap")
+                | TeamWeapon -> Some (Simulants.FieldScene / "Team" / "Weapon")
+                | TeamArmor -> Some (Simulants.FieldScene / "Team" / "Armor")
+                | TeamAccessory -> Some (Simulants.FieldScene / "Team" / "Accessory")
+            | MenuAutoMap closing -> Some (Simulants.FieldScene / (if closing then "AutoClose" else "AutoBack"))
+            | MenuInventory { InventorySelectionOpt = Some index } ->
+                match Map.tryFind index (__c (Field.pageItems 10 field)) with
+                | Some (_, (itemType, _)) -> Some (Simulants.FieldScene / "Inventory" / itemType.Name)
+                | None -> None
+            | MenuTechs { TechIndexOpt = Some _ } -> Some (Simulants.FieldScene / "Tech" / "Close")
+            | MenuTechs { TeamIndex = teamIndex; TechsSelectionOpt = Some selection } ->
+                match selection with
+                | TechsTeammate -> Some (Simulants.FieldScene / "Techs" / ("Teammate+" + string teamIndex))
+                | TechsTech index -> Some (Simulants.FieldScene / "Techs" / scstringMemo (Seq.item index field.Team[teamIndex].Techs))
+            | MenuKeyItems { KeyItemsSelectionOpt = Some index } ->
+                match Map.tryFind index (__c (Field.pageItems 10 field)) with
+                | Some (_, (itemType, _)) -> Some (Simulants.FieldScene / "KeyItems" / itemType.Name)
+                | None -> None
+            | MenuOptions { OptionsQuitPromptOpt = Some quitting } -> Some (Simulants.FieldScene / "Options" / if quitting then "QuitConfirm" else "QuitCancel")
+            | MenuOptions { OptionsSelectionOpt = Some selection } ->
+                match selection with
+                | OptionsBattleSpeed WaitSpeed -> Some (Simulants.FieldScene / "Options" / "Wait")
+                | OptionsBattleSpeed PacedSpeed -> Some (Simulants.FieldScene / "Options" / "Paced")
+                | OptionsBattleSpeed SwiftSpeed -> Some (Simulants.FieldScene / "Options" / "Swift")
+                | OptionsSongVolumeDown -> Some (Simulants.FieldScene / "Options" / "SongVolumeDown")
+                | OptionsSongVolumeUp -> Some (Simulants.FieldScene / "Options" / "SongVolumeUp")
+                | OptionsFullScreen -> Some (Simulants.FieldScene / "Options" / "ToggleFullScreen")
+                | OptionsHardcoreMode -> Some (Simulants.FieldScene / "Options" / "PlayModeSelection")
+                | OptionsQuit -> Some (Simulants.FieldScene / "Options" / "Quit")
+            | MenuTeam _ -> Some (Simulants.FieldScene / "Team" / "Sidebar" / "TeamButton")
+            | MenuInventory _ -> Some (Simulants.FieldScene / "Inventory" / "Sidebar" / "InventoryButton")
+            | MenuTechs _ -> Some (Simulants.FieldScene / "Techs" / "Sidebar" / "TechButton")
+            | MenuKeyItems _ -> Some (Simulants.FieldScene / "KeyItems" / "Sidebar" / "KeyItemsButton")
+            | MenuOptions _ -> Some (Simulants.FieldScene / "Options" / "Sidebar" / "OptionsButton")
+            | MenuCloseSelected state -> Some (Simulants.FieldScene / (getMenuName state) / "Sidebar" / "CloseButton")
+            | MenuClosed ->
+                match field.DialogOpt with
+                | Some dialog when dialog.DialogPromptOpt.IsSome && Dialog.isExhausted (Field.detokenize field) dialog -> Some (Simulants.FieldScene / (if dialog.DialogPromptRightSelected then "Right" else "Left"))
+                | Some _ | None -> None
+
     override this.GetFallbackModel (_, screen, world) =
         if screen.GetSelected world || Simulants.Battle.GetSelected world
         then Field.initial world.UpdateTime Slot1
         else Field.empty
 
-    /// The entity the field's pointer points at.
-    static member getPointedEntity (field : Field) pointed =
-        let scene name = Simulants.FieldScene / name
-        let sidebarButtonNames = [|"TeamButton"; "InventoryButton"; "TechButton"; "KeyItemsButton"; "OptionsButton"; "CloseButton"|]
-        match pointed with
-        | TeamSidebarPointed row -> scene "Team" / "Sidebar" / sidebarButtonNames[row]
-        | InventorySidebarPointed row -> scene "Inventory" / "Sidebar" / sidebarButtonNames[row]
-        | TechsSidebarPointed row -> scene "Techs" / "Sidebar" / sidebarButtonNames[row]
-        | KeyItemsSidebarPointed row -> scene "KeyItems" / "Sidebar" / sidebarButtonNames[row]
-        | OptionsSidebarPointed row -> scene "Options" / "Sidebar" / sidebarButtonNames[row]
-        | TeamTeammatePointed teamIndex -> scene "Team" / ("Teammate+" + string teamIndex)
-        | TechsTeammatePointed teamIndex -> scene "Techs" / ("Teammate+" + string teamIndex)
-        | UseTeammatePointed teamIndex -> scene "Use" / ("Teammate+" + string teamIndex)
-        | PartyTeammatePointed teamIndex -> scene "PartyMenu" / ("Teammate+" + string teamIndex)
-        | EquipmentPointed slot -> scene "Team" / (match slot with 0 -> "Weapon" | 1 -> "Armor" | _ -> "Accessory")
-        | AutoMapPointed -> scene "Team" / "AutoMap"
-        | TechPointed techType -> scene "Techs" / scstringMemo techType
-        | InventoryItemPointed itemType -> scene "Inventory" / itemType.Name
-        | KeyItemPointed itemType -> scene "KeyItems" / itemType.Name
-        | EquipItemPointed itemType -> scene "Equip" / itemType.Name
-        | ShopItemPointed itemType -> scene "Shop" / itemType.Name
-        | OptionPointed index ->
-            let optionName = [|"Wait"; "Paced"; "Swift"; "SongVolumeDown"; "SongVolumeUp"; "ToggleFullScreen"; "PlayModeSelection"; "Quit"|][index]
-            scene "Options" / optionName
-        | EquipButtonPointed -> scene "Equip" / "EquipButton"
-        | EquipInfoPointed -> scene "Equip" / "Info"
-        | EquipCancelPointed -> scene "Equip" / "EquipCancel"
-        | InfoClosePointed -> scene "Info" / "Close"
-        | UseClosePointed -> scene "Use" / "Close"
-        | TechClosePointed -> scene "Tech" / "Close"
-        | PromptChoicePointed column -> scene (if column = 0 then "Left" else "Right")
-        | AutoMapChoicePointed column -> scene (if column = 0 then "AutoBack" else "AutoClose")
-        | QuitChoicePointed column -> scene "Options" / (if column = 0 then "QuitConfirm" else "QuitCancel")
-        | ShopConfirmChoicePointed column -> scene "Dialog" / (if column = 0 then "Accept" else "Decline")
-        | PartySelectedPointed teamIndex -> scene "PartyMenu" / ("Selected+" + string teamIndex)
-        | PartyConfirmPointed -> scene "PartyMenu" / "Confirm"
-        | ShopTradePointed ->
-            let trade = match field.ShopOpt with Some shop when shop.ShopState = ShopBuying -> "Sell" | _ -> "Buy"
-            scene "Shop" / trade
-        | ShopLeavePointed -> scene "Shop" / "Leave"
-
-    override this.Definitions (field, _) =
-        [Screen.UpdateEvent => ProcessMenuInput // before the update, as gui clicks are handled
+    override this.Definitions (_, _) =
+        [Screen.DirectionEvent =|> fun evt -> FieldMessage.MoveCursor evt.Data
+         Screen.ConfirmEvent => MenuEnter
+         Screen.CancelEvent => MenuExit
+         Screen.MenuEvent => MenuToggle
+         Screen.PartyEvent => PartyMenuOpen
+         Screen.PageUpEvent => MenuPageUp
+         Screen.PageDownEvent => MenuPageDown
          Screen.UpdateEvent => Update
          Screen.UpdateEvent => ProcessKeyInput
          Screen.PostUpdateEvent => UpdateFieldTransition
@@ -133,9 +185,7 @@ type FieldDispatcher () =
          Screen.IncomingFinishEvent => ScreenTransitioning false
          Screen.OutgoingStartEvent => ScreenTransitioning true
          Screen.OutgoingFinishEvent => ScreenTransitioning false
-         match field.FieldState with
-         | Playing -> Screen.DeselectingEvent => FinishQuitting
-         | Battling (battleData, prizePool) -> Screen.DeselectingEvent => CommenceBattle (battleData, prizePool) | _ -> ()
+         Screen.DeselectingEvent => ScreenDeselecting
          Simulants.FieldAvatar.BodyTransformEvent =|> fun evt -> AvatarBodyTransform evt.Data |> signal
          Simulants.FieldAvatar.BodyPenetrationEvent =|> fun evt -> AvatarBodyPenetration evt.Data |> signal
          Simulants.FieldAvatar.BodySeparationExplicitEvent =|> fun evt -> AvatarBodySeparationExplicit evt.Data |> signal
@@ -148,15 +198,6 @@ type FieldDispatcher () =
     override this.Message (field, message, screen, world) =
 
         match message with
-        | ProcessMenuInput ->
-            // read input whenever selected, acting on it only once the screen's idling
-            let (pointerShown, intent) = Intent.read field.FieldPointerShown field.FieldIntent world
-            let field = field |> Field.setFieldPointerShown pointerShown |> Field.setFieldIntent intent
-            if screen.GetIdling world then
-                let (cursor, signals, _) = Field.updateInput intent field field.FieldCursor world
-                withSignals signals (Field.setFieldCursor cursor field)
-            else just field
-
         | Update ->
 
             // update field, synchronizing the avatar intersected prop ids with what physics says intersects it now
@@ -293,6 +334,12 @@ type FieldDispatcher () =
             let field = Field.setScreenTransitioning transitioning field
             just field
 
+        | ScreenDeselecting ->
+            match field.FieldState with
+            | Playing -> withSignal FinishQuitting field
+            | Battling (battleData, prizePool) -> withSignal (CommenceBattle (battleData, prizePool)) field
+            | Quit -> just field
+
         | FinishQuitting ->
             just Field.empty
 
@@ -306,13 +353,13 @@ type FieldDispatcher () =
 
         | MenuTeamOpen ->
             // back from the auto map, its button stays selected
-            let autoMapSelected = field.Menu.MenuState = MenuAutoMap
-            let state = MenuTeam { TeamIndex = 0; TeamIndices = Map.toKeyList field.Team; TeamEquipOpt = None; TeamAutoMapSelected = autoMapSelected }
+            let selectionOpt = if field.Menu.MenuState.IsMenuAutoMap then Some TeamAutoMap else None
+            let state = MenuTeam (MenuTeam.make selectionOpt field.Team)
             let field = Field.mapMenu (fun menu -> { menu with MenuState = state }) field
             just field
 
         | MenuAutoMapOpen ->
-            let state = MenuAutoMap
+            let state = MenuAutoMap false
             let field = Field.mapMenu (fun menu -> { menu with MenuState = state }) field
             just field
 
@@ -321,18 +368,9 @@ type FieldDispatcher () =
                 Field.mapMenu (fun menu ->
                     let state =
                         match menu.MenuState with
-                        | MenuTeam menuTeam -> MenuTeam { menuTeam with TeamIndex = index; TeamAutoMapSelected = false }
-                        | state -> state
-                    { menu with MenuState = state })
-                    field
-            just field
-
-        | MenuTeamAutoMapSelect selected ->
-            let field =
-                Field.mapMenu (fun menu ->
-                    let state =
-                        match menu.MenuState with
-                        | MenuTeam menuTeam -> MenuTeam { menuTeam with TeamAutoMapSelected = selected }
+                        | MenuTeam menuTeam ->
+                            let selectionOpt = if menuTeam.TeamSelectionOpt = Some TeamAutoMap then Some TeamTeammate else menuTeam.TeamSelectionOpt
+                            MenuTeam { menuTeam with TeamIndex = index; TeamSelectionOpt = selectionOpt }
                         | state -> state
                     { menu with MenuState = state })
                     field
@@ -344,12 +382,12 @@ type FieldDispatcher () =
                     let state =
                         match menu.MenuState with
                         | MenuTeam menuTeam ->
-                            let equip = { EquipType = equipType; EquipPage = 0; EquipMenuUseOpt = None }
+                            let equip = { EquipType = equipType; EquipPage = 0; EquipSelection = EquipItem 0; EquipMenuUseOpt = None }
                             MenuTeam { menuTeam with TeamEquipOpt = Some equip }
                         | state -> state
                     { menu with MenuState = state })
                     field
-            just field
+            just (Field.boundEquipSelection field)
 
         | MenuTeamEquipMenuUseOpen ->
             let field =
@@ -435,7 +473,7 @@ type FieldDispatcher () =
                         | state -> state
                     { menu with MenuState = state })
                     field
-            just field
+            just (Field.boundEquipSelection field)
 
         | MenuTeamEquipSelect (_, (itemType, _)) ->
             let field =
@@ -450,13 +488,13 @@ type FieldDispatcher () =
                                     | EquipWeapon _ -> EquipWeapon (Some (match itemType with Equipment (WeaponType weaponType) -> weaponType | _ -> failwithumf ()))
                                     | EquipArmor _ -> EquipArmor (Some (match itemType with Equipment (ArmorType armorType) -> armorType | _ -> failwithumf ()))
                                     | EquipAccessory _ -> EquipAccessory (Some (match itemType with Equipment (AccessoryType accessoryType) -> accessoryType | _ -> failwithumf ()))
-                                let equip = { equip with EquipType = equipType }
+                                let equip = { equip with EquipType = equipType; EquipSelection = EquipCurrent }
                                 MenuTeam { menuTeam with TeamEquipOpt = Some equip }
                             | None -> MenuTeam menuTeam
                         | state -> state
                     { menu with MenuState = state })
                     field
-            just field
+            just (Field.boundEquipSelection field)
 
         | MenuTeamEquipDeselect ->
             match field.Menu.MenuState with
@@ -468,9 +506,18 @@ type FieldDispatcher () =
                         | EquipWeapon _ -> EquipWeapon teammate.WeaponOpt
                         | EquipArmor _ -> EquipArmor teammate.ArmorOpt
                         | EquipAccessory _ -> EquipAccessory (List.tryHead teammate.Accessories)
-                    let menuTeam = { menuTeam with TeamEquipOpt = Some { equip with EquipType = equipType }}
+                    let itemTypeOpt =
+                        match equip.EquipType with
+                        | EquipWeapon weaponTypeOpt -> Option.map (WeaponType >> Equipment) weaponTypeOpt
+                        | EquipArmor armorTypeOpt -> Option.map (ArmorType >> Equipment) armorTypeOpt
+                        | EquipAccessory accessoryTypeOpt -> Option.map (AccessoryType >> Equipment) accessoryTypeOpt
+                    let index =
+                        __c (Field.pageItems 3 field) |>
+                        Map.tryFindKey (fun _ (_, (itemType, _)) -> Some itemType = itemTypeOpt) |>
+                        Option.defaultValue 0
+                    let menuTeam = { menuTeam with TeamEquipOpt = Some { equip with EquipType = equipType; EquipSelection = EquipItem index }}
                     let field = Field.mapMenu (fun menu -> { menu with MenuState = MenuTeam menuTeam }) field
-                    just field
+                    just (Field.boundEquipSelection field)
                 | (_, _) -> just field
             | _ -> just field
 
@@ -519,8 +566,8 @@ type FieldDispatcher () =
                                 (teammate, inventory)
                         let field = Field.mapTeammate (constant teammate) teammate.TeamIndex field
                         let field = Field.mapInventory (constant inventory) field
-                        let field = Field.mapMenu (fun menu -> { menu with MenuState = MenuTeam { menuTeam with TeamEquipOpt = Some { equip with EquipMenuUseOpt = None }}}) field
-                        just field
+                        let field = Field.mapMenu (fun menu -> { menu with MenuState = MenuTeam { menuTeam with TeamEquipOpt = Some { equip with EquipSelection = EquipItem 0; EquipMenuUseOpt = None }}}) field
+                        just (Field.boundEquipSelection field)
                     | (false, _) -> just field
                 | None -> just field
             | _ -> just field
@@ -537,7 +584,7 @@ type FieldDispatcher () =
             just field
 
         | MenuInventoryOpen ->
-            let inventoryState = MenuInventory { InventoryPage = 0 }
+            let inventoryState = MenuInventory MenuInventory.initial
             let field = Field.mapMenu (fun menu -> { menu with MenuState = inventoryState }) field
             just field
 
@@ -545,7 +592,7 @@ type FieldDispatcher () =
             let field =
                 Field.mapMenu (fun menu ->
                     match menu.MenuState with
-                    | MenuInventory inventory -> { menu with MenuState = MenuInventory { InventoryPage = max 0 (dec inventory.InventoryPage) }}
+                    | MenuInventory inventory -> { menu with MenuState = MenuInventory { inventory with InventoryPage = max 0 (dec inventory.InventoryPage) }}
                     | _ -> menu)
                     field
             just field
@@ -554,10 +601,10 @@ type FieldDispatcher () =
             let field =
                 Field.mapMenu (fun menu ->
                     match menu.MenuState with
-                    | MenuInventory menuInventory -> { menu with MenuState = MenuInventory { InventoryPage = inc menuInventory.InventoryPage }}
+                    | MenuInventory menuInventory -> { menu with MenuState = MenuInventory { menuInventory with InventoryPage = inc menuInventory.InventoryPage }}
                     | _ -> menu)
                     field
-            just field
+            just (Field.boundInventorySelection field)
 
         | MenuInventorySelect (index, (itemType, _)) ->
             let field = Field.mapMenu (fun menu -> { menu with MenuUseOpt = MenuUse.tryMakeFromSelection (index, itemType) }) field
@@ -574,6 +621,7 @@ type FieldDispatcher () =
                     let field = match displacedOpt with Some displaced -> Field.mapInventory (Inventory.tryAddItem field.Options.HardcoreMode displaced >> snd) field | None -> field
                     let field = Field.mapTeam (Map.add index teammate) field
                     let field = Field.mapMenu (constant { field.Menu with MenuUseOpt = None }) field
+                    let field = Field.boundInventorySelection field
                     World.playSound 0.0f 0.0f Constants.Audio.SoundVolumeDefault Assets.Field.HealSound world
                     just field
                 | None -> just field
@@ -584,7 +632,7 @@ type FieldDispatcher () =
             just field
 
         | MenuTechsOpen ->
-            let state = MenuTechs { TeamIndex = 0; TechIndexOpt = None }
+            let state = MenuTechs MenuTechs.initial
             let field = Field.mapMenu (fun menu -> { menu with MenuState = state }) field
             just field
         
@@ -593,7 +641,7 @@ type FieldDispatcher () =
                 Field.mapMenu (fun menu ->
                     let state =
                         match menu.MenuState with
-                        | MenuTechs menuTech -> MenuTechs { menuTech with TeamIndex = index }
+                        | MenuTechs menuTech -> MenuTechs { menuTech with TeamIndex = index; TechsSelectionOpt = Option.map (constant TechsTeammate) menuTech.TechsSelectionOpt }
                         | state -> state
                     { menu with MenuState = state })
                     field
@@ -622,7 +670,7 @@ type FieldDispatcher () =
             just field
 
         | MenuKeyItemsOpen ->
-            let inventoryState = MenuKeyItems { KeyItemsPage = 0 }
+            let inventoryState = MenuKeyItems MenuKeyItems.initial
             let field = Field.mapMenu (fun menu -> { menu with MenuState = inventoryState }) field
             just field
 
@@ -642,7 +690,7 @@ type FieldDispatcher () =
                     | MenuKeyItems menuKeyItems -> { menu with MenuState = MenuKeyItems { menuKeyItems with KeyItemsPage = inc menuKeyItems.KeyItemsPage }}
                     | _ -> menu)
                     field
-            just field
+            just (Field.boundKeyItemsSelection field)
 
         | MenuKeyItemsSelect (index, (itemType, _)) ->
             let field =
@@ -652,7 +700,7 @@ type FieldDispatcher () =
             just field
 
         | MenuOptionsOpen ->
-            let state = MenuOptions false
+            let state = MenuOptions MenuOptions.initial
             let field = Field.mapMenu (fun menu -> { menu with MenuState = state }) field
             just field
 
@@ -686,38 +734,105 @@ type FieldDispatcher () =
             let field = Field.quitCancel field
             just field
 
-        | MenuCloseSelect ->
-            let field =
-                Field.mapMenu (fun menu ->
-                    match menu.MenuState with
-                    | MenuCloseSelected _ | MenuClosed -> menu
-                    | state -> { menu with MenuState = MenuCloseSelected state })
-                    field
-            just field
+        | MenuEnter ->
+            if Field.isInSidebar field then
+                just (Field.confirmSidebarCursor field world)
+            else
+                match (tryGetSelectedButton field, field.Menu.MenuState) with
+                | (_, MenuTeam { TeamSelectionOpt = Some (TeamTeammate | TeamAutoMap); TeamEquipOpt = None }) ->
+                    just (Field.confirmTeamCursor field world)
+                | (_, MenuTechs { TeamIndex = teamIndex; TechsSelectionOpt = Some TechsTeammate; TechIndexOpt = None }) when Seq.notEmpty field.Team[teamIndex].Techs ->
+                    just (Field.confirmTechsCursor field world)
+                | (_, MenuOptions { OptionsSelectionOpt = Some (OptionsBattleSpeed _); OptionsQuitPromptOpt = None }) ->
+                    just (Field.confirmOptionsCursor field world)
+                | (Some button, _) -> withSignal (Click button) field
+                | (None, _) ->
+                    match field.DialogOpt with
+                    | Some dialog when not (Dialog.canAdvance (Field.detokenize field) dialog) -> withSignal (Click (Simulants.FieldScene / "Skip")) field
+                    | Some _ | None -> withSignal (Click (Simulants.FieldScene / "Interact")) field
 
-        | MenuCloseDeselect ->
-            // back to the menu under the close button
-            let field =
-                Field.mapMenu (fun menu ->
-                    match menu.MenuState with
-                    | MenuCloseSelected state -> { menu with MenuState = state }
-                    | _ -> menu)
-                    field
-            just field
+        | MenuExit ->
+            if Field.isInSidebar field then
+                just (Field.cancelSidebarCursor field world)
+            else
+                match (field.ShopOpt, field.PartyMenu.PartyMenuState, field.Menu.MenuUseOpt, field.Menu.MenuState) with
+                | (Some { ShopConfirmOpt = Some _ }, _, _, _) -> Selection.playAffirm world; withSignal ShopConfirmDecline field
+                | (Some _, _, _, _) -> Selection.playAffirm world; withSignal ShopLeave field
+                | (None, PartyMenuOpened _, _, _) ->
+                    match List.tryLast field.PartyMenu.PartyMenuSelections with
+                    | Some teamIndex -> Selection.playAffirm world; withSignal (PartyMenuDeselect teamIndex) field
+                    | None -> just field
+                | (None, PartyMenuClosed, Some _, _) -> Selection.playAffirm world; withSignal MenuInventoryCancel field
+                | (None, PartyMenuClosed, None, state) ->
+                    match state with
+                    | MenuTeam { TeamEquipOpt = Some { EquipMenuUseOpt = Some _ }} -> Selection.playAffirm world; withSignal MenuTeamEquipMenuUseClose field
+                    | MenuTeam { TeamIndex = teamIndex; TeamEquipOpt = Some equip } ->
+                        Selection.playAffirm world
+                        withSignal (if Equip.isChanging field.Team[teamIndex] equip then MenuTeamEquipDeselect else MenuTeamEquipCancel) field
+                    | MenuTeam _ -> just (Field.cancelTeamCursor field world)
+                    | MenuAutoMap _ ->
+                        World.playSound 0.0f 0.0f Constants.Audio.SoundVolumeDefault Assets.Field.AutoMapSound world
+                        withSignal MenuTeamOpen field
+                    | MenuInventory _ -> just (Field.cancelInventoryCursor field world)
+                    | MenuTechs { TechIndexOpt = Some _ } -> Selection.playAffirm world; withSignal MenuTechClose field
+                    | MenuTechs _ -> just (Field.cancelTechsCursor field world)
+                    | MenuKeyItems _ -> just (Field.cancelKeyItemsCursor field world)
+                    | MenuOptions { OptionsQuitPromptOpt = Some _ } -> Selection.playAffirm world; withSignal MenuOptionsQuitCancel field
+                    | MenuOptions _ -> just (Field.cancelOptionsCursor field world)
+                    | MenuClosed when Field.canSkipDialog field -> Selection.playAffirm world; withSignal SkipDialog field
+                    | MenuCloseSelected _ | MenuClosed -> just field
+
+        | MenuToggle ->
+            match (field.Menu.MenuUseOpt, field.Menu.MenuState) with
+            | (Some { MenuUseSelection = (_, Consumable _) }, _)
+            | (None, MenuTeam { TeamEquipOpt = Some { EquipMenuUseOpt = None }})
+            | (None, MenuOptions { OptionsQuitPromptOpt = Some _ }) -> just field
+            | (Some _, _) -> Selection.playAffirm world; withSignal MenuInventoryCancel field
+            | (None, MenuTeam { TeamEquipOpt = Some _ }) -> Selection.playAffirm world; withSignal MenuTeamEquipMenuUseClose field
+            | (None, MenuTechs { TechIndexOpt = Some _ }) -> Selection.playAffirm world; withSignal MenuTechClose field
+            | (None, MenuClosed) when Field.isExploring field -> Selection.playAffirm world; withSignal MenuTeamOpen field
+            | (None, MenuClosed) -> just field
+            | (None, _) -> Selection.playAffirm world; withSignal MenuClose field
+
+        | MenuPageUp ->
+            match (field.ShopOpt, field.Menu.MenuUseOpt, field.Menu.MenuState) with
+            | (Some ({ ShopConfirmOpt = None } as shop), _, _) when Field.pageItems (Shop.getPageSize shop) field |> a__ -> withSignal ShopPageUp field
+            | (None, None, MenuTeam { TeamEquipOpt = Some { EquipMenuUseOpt = None }}) when Field.pageItems 3 field |> a__ -> withSignal MenuTeamEquipPageUp field
+            | (None, None, MenuInventory { InventorySelectionOpt = Some _ }) when Field.pageItems 10 field |> a__ -> withSignal MenuInventoryPageUp field
+            | (None, None, MenuKeyItems { KeyItemsSelectionOpt = Some _ }) when Field.pageItems 10 field |> a__ -> withSignal MenuKeyItemsPageUp field
+            | (_, _, _) -> just field
+
+        | MenuPageDown ->
+            match (field.ShopOpt, field.Menu.MenuUseOpt, field.Menu.MenuState) with
+            | (Some ({ ShopConfirmOpt = None } as shop), _, _) when Field.pageItems (Shop.getPageSize shop) field |> _b_ -> withSignal ShopPageDown field
+            | (None, None, MenuTeam { TeamEquipOpt = Some { EquipMenuUseOpt = None }}) when Field.pageItems 3 field |> _b_ -> withSignal MenuTeamEquipPageDown field
+            | (None, None, MenuInventory { InventorySelectionOpt = Some _ }) when Field.pageItems 10 field |> _b_ -> withSignal MenuInventoryPageDown field
+            | (None, None, MenuKeyItems { KeyItemsSelectionOpt = Some _ }) when Field.pageItems 10 field |> _b_ -> withSignal MenuKeyItemsPageDown field
+            | (_, _, _) -> just field
 
         | MenuClose ->
             let field = Field.mapMenu (fun menu -> { menu with MenuState = MenuClosed }) field
             just field
 
         | PartyMenuOpen ->
-            let field = Field.mapPartyMenu (fun partyMenu -> { partyMenu with PartyMenuState = PartyMenuOpened; PartyMenuSelections = [] }) field
-            just field
+            if Field.canOpenParty field then
+                Selection.playAffirm world
+                let field = Field.mapPartyMenu (fun partyMenu -> { partyMenu with PartyMenuState = PartyMenuOpened (PartyTeammate (Seq.head field.Team.Keys)); PartyMenuSelections = [] }) field
+                just field
+            else just field
 
         | PartyMenuSelect teamIndex ->
             let field =
                 Field.mapPartyMenu (fun partyMenu ->
-                    if not (List.contains teamIndex partyMenu.PartyMenuSelections)
-                    then { partyMenu with PartyMenuSelections = partyMenu.PartyMenuSelections @ [teamIndex] }
+                    if not (List.contains teamIndex partyMenu.PartyMenuSelections) then
+                        // on to the next teammate yet to be chosen, or confirming once three are
+                        let selections = partyMenu.PartyMenuSelections @ [teamIndex]
+                        let (before, after) = field.Team |> Map.toKeyList |> List.partition (fun teamIndex' -> teamIndex' < teamIndex)
+                        let selection =
+                            match List.tryFind (fun teamIndex' -> not (List.contains teamIndex' selections)) (after @ before) with
+                            | Some teamIndex' when selections.Length < 3 -> PartyTeammate teamIndex'
+                            | Some _ | None -> if selections.Length < 3 then PartyTeammate teamIndex else PartyConfirm
+                        { PartyMenuState = PartyMenuOpened selection; PartyMenuSelections = selections }
                     else partyMenu)
                     field
             just field
@@ -725,7 +840,13 @@ type FieldDispatcher () =
         | PartyMenuDeselect teamIndex ->
             let field =
                 Field.mapPartyMenu (fun partyMenu ->
-                    { partyMenu with PartyMenuSelections = List.remove ((=) teamIndex) partyMenu.PartyMenuSelections })
+                    let selections = List.remove ((=) teamIndex) partyMenu.PartyMenuSelections
+                    let state =
+                        match partyMenu.PartyMenuState with
+                        | PartyMenuOpened (PartyMember _) when selections.IsEmpty -> PartyMenuOpened (PartyTeammate (Seq.head field.Team.Keys))
+                        | PartyMenuOpened (PartyMember index) -> PartyMenuOpened (PartyMember (min index (dec selections.Length)))
+                        | state -> state
+                    { PartyMenuState = state; PartyMenuSelections = selections })
                     field
             just field
 
@@ -736,11 +857,11 @@ type FieldDispatcher () =
 
         | ShopBuy ->
             let field = Field.mapShopOpt (Option.map (fun shop -> { shop with ShopState = ShopBuying; ShopPage = 0 })) field
-            just field
+            just (Field.boundShopSelection field)
 
         | ShopSell ->
             let field = Field.mapShopOpt (Option.map (fun shop -> { shop with ShopState = ShopSelling; ShopPage = 0 })) field
-            just field
+            just (Field.boundShopSelection field)
 
         | ShopPageUp ->
             let field = Field.mapShopOpt (Option.map (fun shop -> { shop with ShopPage = max 0 (dec shop.ShopPage) })) field
@@ -748,7 +869,7 @@ type FieldDispatcher () =
 
         | ShopPageDown ->
             let field = Field.mapShopOpt (Option.map (fun shop -> { shop with ShopPage = inc shop.ShopPage })) field
-            just field
+            just (Field.boundShopSelection field)
 
         | ShopSelect (index, (itemType, _)) ->
             let field =
@@ -776,7 +897,7 @@ type FieldDispatcher () =
                         let field = Field.mapInventory (match shop.ShopState with ShopBuying -> Inventory.removeGold shopConfirm.ShopConfirmPrice | ShopSelling -> Inventory.addGold shopConfirm.ShopConfirmPrice) field
                         let field = Field.mapShopOpt (Option.map (fun shop -> { shop with ShopConfirmOpt = None })) field
                         World.playSound 0.0f 0.0f Constants.Audio.SoundVolumeDefault Assets.Field.PurchaseSound world
-                        just field
+                        just (Field.boundShopSelection field)
                     else
                         World.playSound 0.0f 0.0f Constants.Audio.SoundVolumeDefault Assets.Gui.MistakeSound world
                         just field
@@ -821,6 +942,45 @@ type FieldDispatcher () =
             then Field.setDialogOpt None field |> just
             else just field
 
+        | FieldMessage.MoveCursor direction ->
+            if Field.isInSidebar field then
+                just (Field.moveSidebarCursor direction field)
+            else
+                match (field.ShopOpt, field.PartyMenu.PartyMenuState, field.Menu.MenuUseOpt, field.Menu.MenuState) with
+                | (Some { ShopConfirmOpt = Some _ }, _, _, _) -> just (Field.moveShopConfirmCursor direction field)
+                | (Some shop, _, _, _) ->
+                    let pageSize = Shop.getPageSize shop
+                    let (pageUp, pageDown, _) = Field.pageItems pageSize field
+                    match (shop.ShopSelection, direction) with
+                    | (ShopItem index, Leftward) when pageUp && index < pageSize / 2 -> withSignal ShopPageUp field
+                    | (ShopItem index, Rightward) when pageDown && index >= pageSize / 2 -> withSignal ShopPageDown field
+                    | (_, _) -> just (Field.moveShopCursor direction field)
+                | (None, PartyMenuOpened _, _, _) -> just (Field.movePartyCursor direction field)
+                | (None, PartyMenuClosed, Some _, _) -> just (Field.moveUseCursor direction field)
+                | (None, PartyMenuClosed, None, state) ->
+                    match (state, direction) with
+                    | (MenuTeam { TeamIndex = teamIndex; TeamEquipOpt = Some ({ EquipMenuUseOpt = None } as equip) }, _) ->
+                        let (pageUp, pageDown, _) = Field.pageItems 3 field
+                        match (equip.EquipSelection, direction) with
+                        | (EquipItem _, Leftward) when not (Equip.hasCurrent field.Team[teamIndex] equip) -> if pageUp then withSignal MenuTeamEquipPageUp field else just field
+                        | (EquipItem index, Rightward) when pageDown && index > 0 -> withSignal MenuTeamEquipPageDown field
+                        | (_, _) -> just (Field.moveEquipCursor direction field)
+                    | (MenuTeam { TeamSelectionOpt = Some TeamAutoMap; TeamEquipOpt = None }, Rightward) -> withSignal MenuAutoMapOpen field
+                    | (MenuTeam { TeamEquipOpt = None }, _) -> just (Field.moveTeamCursor direction field)
+                    | (MenuAutoMap _, _) -> just (Field.moveAutoMapCursor direction field)
+                    | (MenuInventory { InventorySelectionOpt = Some index }, Leftward) when index < 5 && Field.pageItems 10 field |> a__ -> withSignal MenuInventoryPageUp field
+                    | (MenuInventory { InventorySelectionOpt = Some index }, Rightward) when index >= 5 && Field.pageItems 10 field |> _b_ -> withSignal MenuInventoryPageDown field
+                    | (MenuInventory _, _) -> just (Field.moveInventoryCursor direction field)
+                    | (MenuKeyItems { KeyItemsSelectionOpt = Some index }, Leftward) when index < 5 && Field.pageItems 10 field |> a__ -> withSignal MenuKeyItemsPageUp field
+                    | (MenuKeyItems { KeyItemsSelectionOpt = Some index }, Rightward) when index >= 5 && Field.pageItems 10 field |> _b_ -> withSignal MenuKeyItemsPageDown field
+                    | (MenuKeyItems _, _) -> just (Field.moveKeyItemsCursor direction field)
+                    | (MenuTechs { TeamIndex = teamIndex; TechsSelectionOpt = Some TechsTeammate; TechIndexOpt = None }, Rightward) when Seq.isEmpty field.Team[teamIndex].Techs -> just field
+                    | (MenuTechs { TechIndexOpt = None }, _) -> just (Field.moveTechsCursor direction field)
+                    | (MenuOptions { OptionsQuitPromptOpt = Some _ }, _) -> just (Field.moveQuitCursor direction field)
+                    | (MenuOptions _, _) -> just (Field.moveOptionsCursor direction field)
+                    | (MenuClosed, _) when (tryGetSelectedButton field).IsSome -> just (Field.movePromptCursor direction field)
+                    | (_, _) -> just field
+
 #if DEV
         | ReloadProps ->
             let field = Field.reloadProps field
@@ -830,36 +990,22 @@ type FieldDispatcher () =
     override this.Command (field, command, screen, world) =
 
         match command with
+        | Click button ->
+            Selection.click button world
+
         | ProcessKeyInput ->
-            if  field.FieldState = Playing &&
-                field.Menu.MenuState = MenuClosed &&
-                field.PartyMenu.PartyMenuState = PartyMenuClosed &&
-                not field.ScreenTransitioning &&
-                CueSystem.Cue.notInterrupting field.Inventory field.Advents field.Cue &&
-                Option.isNone field.DialogOpt &&
-                Option.isNone field.ShopOpt &&
-                Option.isNone field.FieldTransitionOpt &&
-                not (Simulants.FieldFeeler.GetTouched world) then
-                // walk as the player means to - from the keyboard, a gamepad, or a test in their place
-                let intent = field.FieldIntent
-                let velocity = intent.Move * Constants.Field.AvatarWalkSpeed
+            if Field.isExploring field && not (Simulants.FieldFeeler.GetTouched world) then
+                let move = Input.getMove world
+                let velocity = move * Constants.Field.AvatarWalkSpeed
                 World.setBodyLinearVelocity velocity (Simulants.FieldAvatar.GetBodyId world) world
-                match Intent.tryGetDirection intent.Move with
+                match Input.tryGetDirection move with
                 | Some direction ->
                     let field = Field.mapAvatar (Avatar.setDirection direction) field
                     screen.SetField field world
                 | None -> ()
 
         | ProcessTouchInput position ->
-            if  field.FieldState = Playing &&
-                field.Menu.MenuState = MenuClosed &&
-                field.PartyMenu.PartyMenuState = PartyMenuClosed &&
-                not field.ScreenTransitioning &&
-                CueSystem.Cue.notInterrupting field.Inventory field.Advents field.Cue &&
-                Option.isNone field.DialogOpt &&
-                Option.isNone field.ShopOpt &&
-                Option.isNone field.FieldTransitionOpt &&
-                field.FieldIntent.Move = v3Zero then
+            if Field.isExploring field && Input.getMove world = v3Zero then
                 let lowerCenter = field.Avatar.Perimeter.LowerCenter
                 let viewport = World.getWindowViewport world
                 let eyeCenter = World.getEye2dCenter world
@@ -946,9 +1092,8 @@ type FieldDispatcher () =
     override this.Render (field, renderPass, screen, world) =
         match renderPass with
         | NormalPass when screen.GetIdling world ->
-            let (_, _, pointedOpt) = Field.updateInput Intent.empty field field.FieldCursor world
-            match pointedOpt with
-            | Some pointed -> Pointer.render field.FieldPointerShown (FieldDispatcher.getPointedEntity field pointed) field.FieldTime world
+            match tryGetSelectedButton field with
+            | Some button -> Pointer.render (Game.GetPointerShown world) button field.FieldTime world
             | None -> ()
         | _ -> ()
 
@@ -1077,15 +1222,7 @@ type FieldDispatcher () =
                  Entity.UpImage == Assets.Gui.ButtonShortUpImage
                  Entity.DownImage == Assets.Gui.ButtonShortDownImage
                  Entity.Text == "Menu"
-                 Entity.Visible :=
-                    field.FieldState = Playing &&
-                    field.Menu.MenuState = MenuClosed &&
-                    field.PartyMenu.PartyMenuState = PartyMenuClosed &&
-                    not field.ScreenTransitioning &&
-                    CueSystem.Cue.notInterrupting field.Inventory field.Advents field.Cue &&
-                    Option.isNone field.DialogOpt &&
-                    Option.isNone field.ShopOpt &&
-                    Option.isNone field.FieldTransitionOpt
+                 Entity.Visible := Field.isExploring field
                  Entity.ClickEvent => MenuTeamOpen]
 
              // party button
@@ -1093,18 +1230,9 @@ type FieldDispatcher () =
                 [Entity.Position == v3 -72.0f -246.0f 0.0f; Entity.Elevation == Constants.Field.GuiElevation; Entity.Size == v3 144.0f 48.0f 0.0f
                  Entity.UpImage == Assets.Gui.ButtonShortUpImage
                  Entity.DownImage == Assets.Gui.ButtonShortDownImage
-                 Entity.Visible :=
-                    field.FieldState = Playing &&
-                    field.Menu.MenuState = MenuClosed &&
-                    field.PartyMenu.PartyMenuState = PartyMenuClosed &&
-                    not field.ScreenTransitioning &&
-                    (CueSystem.Cue.notInterrupting field.Inventory field.Advents field.Cue || Option.isSome field.DialogOpt) &&
-                    Option.isNone field.DialogOpt &&
-                    Option.isNone field.ShopOpt &&
-                    Option.isNone field.FieldTransitionOpt &&
-                    Field.touchingSavePoint field &&
-                    field.Team.Count >= 3
+                 Entity.Visible := Field.canOpenParty field
                  Entity.Text == "(P)arty"
+                 Entity.ClickSoundOpt == None
                  Entity.ClickEvent => PartyMenuOpen]
 
              // interact button
@@ -1133,13 +1261,7 @@ type FieldDispatcher () =
                 [Entity.Position == v3 306.0f -246.0f 0.0f; Entity.Elevation == Constants.Field.GuiElevation; Entity.Size == v3 144.0f 48.0f 0.0f
                  Entity.UpImage == Assets.Gui.ButtonShortUpImage
                  Entity.DownImage == Assets.Gui.ButtonShortDownImage
-                 Entity.Visible :=
-                    match field.DialogOpt with
-                    | Some dialog ->
-                        not (Dialog.canAdvance (Field.detokenize field) dialog) &&
-                        dialog.DialogSkippableWhenNotTombSealed &&
-                        not (field.Advents.Contains TombSealed)
-                    | None -> false
+                 Entity.Visible := Field.canSkipDialog field
                  Entity.Text := "Skip"
                  Entity.ClickEvent => SkipDialog]
 
@@ -1154,8 +1276,7 @@ type FieldDispatcher () =
 
                 // an empty menu while the sidebar's close button is selected, named as the menu under it so the sidebar
                 // stays where it is
-                let name = match state with MenuTeam _ | MenuAutoMap -> "Team" | MenuInventory _ -> "Inventory" | MenuTechs _ -> "Techs" | MenuKeyItems _ -> "KeyItems" | _ -> "Options"
-                Content.panel name
+                Content.panel (getMenuName state)
                     [Entity.Position == v3 -450.0f -255.0f 0.0f; Entity.Elevation == Constants.Field.GuiElevation; Entity.Size == v3 900.0f 510.0f 0.0f
                      Entity.BackdropImageOpt == Some Assets.Gui.DialogXXLImage]
                     [Content.sidebar "Sidebar" (v3 24.0f 417.0f 0.0f) field (fun () -> MenuTeamOpen) (fun () -> MenuInventoryOpen) (fun () -> MenuTechsOpen) (fun () -> MenuKeyItemsOpen) (fun () -> MenuOptionsOpen) (fun () -> MenuClose)]
@@ -1170,12 +1291,12 @@ type FieldDispatcher () =
                     [Content.sidebar "Sidebar" (v3 24.0f 417.0f 0.0f) field (fun () -> MenuTeamOpen) (fun () -> MenuInventoryOpen) (fun () -> MenuTechsOpen) (fun () -> MenuKeyItemsOpen) (fun () -> MenuOptionsOpen) (fun () -> MenuClose)
                      yield! Content.team (v3 138.0f 417.0f 0.0f) Int32.MaxValue field (fun teammate menu ->
                         match menu.MenuState with
-                        | MenuTeam team -> team.TeamIndex <> teammate.TeamIndex || team.TeamAutoMapSelected
+                        | MenuTeam team -> team.TeamIndex <> teammate.TeamIndex || team.TeamSelectionOpt = Some TeamAutoMap
                         | _ -> true)
                         MenuTeamAlly
                      Content.button "AutoMap"
                        [Entity.PositionLocal == v3 138.0f 12.0f 0.0f; Entity.ElevationLocal == 1.0f; Entity.Size == v3 252.0f 72.0f 0.0f
-                        Entity.EnabledLocal := Field.hasAutoMap field && not menuTeam.TeamAutoMapSelected
+                        Entity.EnabledLocal := Field.hasAutoMap field && menuTeam.TeamSelectionOpt <> Some TeamAutoMap
                         Entity.UpImage == Assets.Field.ButtonAutoMapUpImage
                         Entity.DownImage == Assets.Field.ButtonAutoMapDownImage
                         Entity.TextColor == Color 0x93544CFFu
@@ -1385,7 +1506,7 @@ type FieldDispatcher () =
                 | Some _ | None -> ()
 
              // auto map
-             | MenuAutoMap ->
+             | MenuAutoMap _ ->
                 match Data.Value.Fields.TryGetValue field.FieldType with
                 | (true, fieldData) ->
                     match FieldData.tryGetTileMap field.OmniSeedState fieldData with
@@ -1531,12 +1652,12 @@ type FieldDispatcher () =
                          Entity.ClickEvent => MenuKeyItemsPageDown]]
 
              // options
-             | MenuOptions quitPrompt ->
+             | MenuOptions options ->
                 Content.panel "Options"
                     [Entity.Position == v3 -450.0f -255.0f 0.0f; Entity.Elevation == Constants.Field.GuiElevation; Entity.Size == v3 900.0f 510.0f 0.0f
                      Entity.BackdropImageOpt == Some Assets.Gui.DialogXXLImage]
                     [Content.sidebar "Sidebar" (v3 24.0f 417.0f 0.0f) field (fun () -> MenuTeamOpen) (fun () -> MenuInventoryOpen) (fun () -> MenuTechsOpen) (fun () -> MenuKeyItemsOpen) (fun () -> MenuOptionsOpen) (fun () -> MenuClose)
-                     if not quitPrompt then
+                     if options.OptionsQuitPromptOpt.IsNone then
                         Content.text "BattleSpeed"
                             [Entity.PositionLocal == v3 336.0f 447.0f 0.0f; Entity.ElevationLocal == 1.0f; Entity.Size == v3 288.0f 48.0f 0.0f
                              Entity.Justification == Justified (JustifyCenter, JustifyMiddle)
@@ -1641,7 +1762,7 @@ type FieldDispatcher () =
 
              // party menu
              match field.PartyMenu.PartyMenuState with
-             | PartyMenuOpened ->
+             | PartyMenuOpened _ ->
                 Content.panel "PartyMenu"
                     [Entity.Position == v3 -450.0f -255.0f 0.0f; Entity.Elevation == Constants.Field.GuiElevation; Entity.Size == v3 900.0f 510.0f 0.0f
                      Entity.BackdropImageOpt == Some Assets.Gui.DialogXXLImage]
@@ -1790,16 +1911,13 @@ type FieldDispatcher () =
              // shop
              match field.ShopOpt with
              | Some shop ->
-                let (pageSize, rows) =
-                    match (shop.ShopType, shop.ShopState) with
-                    | (Chemist, ShopBuying) -> (6, 3)
-                    | _ -> (8, 4)
+                let pageSize = Shop.getPageSize shop
                 let items = Field.pageItems 8 field
                 Content.panel "Shop"
                     [Entity.Position == v3 -450.0f -255.0f 0.0f; Entity.Elevation == Constants.Field.GuiElevation; Entity.Size == v3 900.0f 510.0f 0.0f
                      Entity.BackdropImageOpt == Some Assets.Gui.DialogXXLImage
                      Entity.Enabled := Option.isNone shop.ShopConfirmOpt]
-                    [yield! Content.items (v3 96.0f 347.0f 0.0f) pageSize rows field ShopSelect
+                    [yield! Content.items (v3 96.0f 347.0f 0.0f) pageSize (pageSize / 2) field ShopSelect
                      Content.button "Buy"
                         [Entity.PositionLocal == v3 24.0f 438.0f 0.0f; Entity.ElevationLocal == 1.0f; Entity.Size == v3 192.0f 48.0f 0.0f
                          Entity.Text == "Buy"

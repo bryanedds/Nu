@@ -9,15 +9,11 @@ open Nu
 
 type Credits =
     { ScrollPosition : Vector3
-      QuitVisible : bool
-      CreditsPointerShown : bool
-      CreditsIntent : Intent }
+      QuitVisible : bool }
 
     static member val empty =
         { ScrollPosition = v3Zero
-          QuitVisible = true
-          CreditsPointerShown = true
-          CreditsIntent = Intent.empty }
+          QuitVisible = true }
 
     static member make quitVisible =
         { Credits.empty with
@@ -27,10 +23,10 @@ type Credits =
 type CreditsMessage =
     | StartScrolling
     | Scroll
-    | ProcessInput
     interface Message
 
 type CreditsCommand =
+    | Click of Entity
     | StartQuitting
     interface Command
 
@@ -53,9 +49,10 @@ type CreditsDispatcher () =
     override this.Definitions (_, _) =
         [Screen.SelectEvent => StartScrolling
          Screen.UpdateEvent => Scroll
-         Screen.UpdateEvent => ProcessInput]
+         Screen.ConfirmEvent => Click (Simulants.CreditsGui / "Quit")
+         Screen.CancelEvent => Click (Simulants.CreditsGui / "Quit")]
 
-    override this.Message (credits, message, screen, world) =
+    override this.Message (credits, message, _, world) =
 
         match message with
         | StartScrolling ->
@@ -76,23 +73,18 @@ type CreditsDispatcher () =
             then withSignal (signal StartQuitting) credits
             else just credits
 
-        | ProcessInput ->
-            // read input whenever selected, confirm or cancel quitting once it's offered and the screen's idling
-            let (pointerShown, intent) = Intent.read credits.CreditsPointerShown credits.CreditsIntent world
-            let credits = { credits with CreditsPointerShown = pointerShown; CreditsIntent = intent }
-            if credits.QuitVisible && screen.GetIdling world && (intent.Confirm || intent.Cancel) then
-                Selection.playAffirm world
-                withSignal (signal StartQuitting) credits
-            else just credits
-
-    override this.Command (_, StartQuitting, screen, world) =
-        World.fadeOutSong 60L world
-        World.publish () screen.QuitCreditsEvent screen world
+    override this.Command (_, command, screen, world) =
+        match command with
+        | Click button ->
+            Selection.click button world
+        | StartQuitting ->
+            World.fadeOutSong 60L world
+            World.publish () screen.QuitCreditsEvent screen world
 
     override this.Render (credits, renderPass, screen, world) =
         match renderPass with
         | NormalPass when credits.QuitVisible && screen.GetIdling world ->
-            Pointer.render credits.CreditsPointerShown (Simulants.CreditsGui / "Quit") world.UpdateTime world
+            Pointer.render (Game.GetPointerShown world) (Simulants.CreditsGui / "Quit") world.UpdateTime world
         | _ -> ()
 
     override this.Content (credits, _) =

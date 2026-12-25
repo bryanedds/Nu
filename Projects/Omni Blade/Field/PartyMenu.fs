@@ -6,8 +6,14 @@ open System
 open Prime
 open Nu
 
+/// What can be selected in the party menu.
+type PartySelection =
+    | PartyTeammate of int
+    | PartyMember of int
+    | PartyConfirm
+
 type PartyMenuState =
-    | PartyMenuOpened
+    | PartyMenuOpened of PartySelection
     | PartyMenuClosed
 
 type [<SymbolicExpansion>] PartyMenu =

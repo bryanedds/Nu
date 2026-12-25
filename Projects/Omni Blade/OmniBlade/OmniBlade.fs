@@ -6,14 +6,12 @@ open System
 open Prime
 open Nu
 
-/// What the game shows. The screens without models of their own - the splash, the pick and the intro - keep the
-/// whether the pointer's shown and the player's intent here, the others in their own models.
 type OmniBlade =
-    | Splash of bool * Intent
+    | Splash
     | Title
     | Credits
-    | Pick of int * SaveSlot Set * bool * Intent
-    | Intro of SaveSlot * bool * Intent
+    | Pick of int * SaveSlot Set
+    | Intro of SaveSlot
     | Field
     | Battle
 
@@ -28,14 +26,17 @@ type OmniBladeMessage =
     | CommenceBattle of BattleData * PrizePool
     | ConcludingBattle of BattleOutcome
     | ConcludeBattle
-    | ProcessInput
+    | MovePickCursor of Direction
     interface Message
 
 type OmniBladeCommand =
-    | UpdateFullScreen of KeyboardKeyData
+    | ProcessKey of KeyboardKeyData
+    | ProcessButton of GamepadButton
+    | ProcessStick
+    | HidePointer
+    | Click of Entity
     | UpdatePicks
     | SetField of Field
-    | SetIntent of Screen * bool * Intent
     | FromFieldToBattle of BattleData * PrizePool
     | FromBattleToField of PrizePool
     | ConcludeCredits
@@ -52,48 +53,42 @@ module OmniBladeExtensions =
         member this.OmniBlade = this.ModelGeneric<OmniBlade> ()
 
 type OmniBladeDispatcher () =
-    inherit GameDispatcher<OmniBlade, OmniBladeMessage, OmniBladeCommand> (Splash (true, Intent.empty))
+    inherit GameDispatcher<OmniBlade, OmniBladeMessage, OmniBladeCommand> (Splash)
 
-    static let IntroScreens =
-        [Simulants.Intro; Simulants.Intro2; Simulants.Intro3; Simulants.Intro4; Simulants.Intro5]
-
-    /// Whether the pointer's shown as whatever holds it for the game's model keeps it - the case itself, or the screen
-    /// with a model of its own.
-    static let getPointerShown omniBlade world =
-        match omniBlade with
-        | Splash (pointerShown, _) | Pick (_, _, pointerShown, _) | Intro (_, pointerShown, _) -> pointerShown
-        | Title -> (Simulants.Title.GetTitle world).TitlePointerShown
-        | Credits -> (Simulants.Credits.GetCredits world).CreditsPointerShown
-        | Field -> (Simulants.Field.GetField world).FieldPointerShown
-        | Battle -> (Simulants.Battle.GetBattle world).BattlePointerShown
-
-    /// Hand whether the pointer's shown over to whatever holds it for the game's model, its intent starting anew - the
-    /// case itself, or a command to give it to the screen with a model of its own.
-    static let handover omniBlade pointerShown : OmniBlade * Signal list =
-        match omniBlade with
-        | Splash _ -> (Splash (pointerShown, Intent.empty), [])
-        | Pick (selection, saves, _, _) -> (Pick (selection, saves, pointerShown, Intent.empty), [])
-        | Intro (slot, _, _) -> (Intro (slot, pointerShown, Intent.empty), [])
-        | Title -> (omniBlade, [SetIntent (Simulants.Title, pointerShown, Intent.empty) :> Signal])
-        | Credits -> (omniBlade, [SetIntent (Simulants.Credits, pointerShown, Intent.empty) :> Signal])
-        | Field -> (omniBlade, [SetIntent (Simulants.Field, pointerShown, Intent.empty) :> Signal])
-        | Battle -> (omniBlade, [SetIntent (Simulants.Battle, pointerShown, Intent.empty) :> Signal])
+    static let getPickButton selection (saves : SaveSlot Set) =
+        match selection with
+        | 0 -> if saves.Contains Slot1 then Simulants.PickLoadGame1 else Simulants.PickNewGame1
+        | 1 -> if saves.Contains Slot2 then Simulants.PickLoadGame2 else Simulants.PickNewGame2
+        | 2 -> if saves.Contains Slot3 then Simulants.PickLoadGame3 else Simulants.PickNewGame3
+        | _ -> Simulants.PickBack
 
     static member Properties =
-        [nonPersistent Game.IntentOverrideOpt None]
+        [nonPersistent Game.PointerShown true
+         nonPersistent Game.StickDirectionOpt None]
 
     override this.Register (game, world) =
         base.Register (game, world)
         World.setMasterSongVolume Constants.Gameplay.SongVolumeDefault world
 
     override this.Definitions (omniBlade, _) =
-        [Game.KeyboardKeyDownEvent =|> fun evt -> UpdateFullScreen evt.Data
-         Game.UpdateEvent => ProcessInput
-         Simulants.Title.TitlePlayEvent => ShowPick
-         Simulants.Title.TitleCreditsEvent => ShowCredits
-         Simulants.Title.TitleExitEvent => Exit
+        [Game.KeyboardKeyDownEvent =|> fun evt -> ProcessKey evt.Data
+         for index in 0u .. dec Constants.Input.GamepadsMax do
+            Game.GamepadButtonDownEvent index =|> fun evt -> ProcessButton evt.Data.GamepadButton
+            Game.GamepadAxisChangeEvent StickLeftX index => ProcessStick
+            Game.GamepadAxisChangeEvent StickLeftY index => ProcessStick
+         Game.MouseLeftDownEvent => HidePointer
+         Game.MouseMiddleDownEvent => HidePointer
+         Game.MouseRightDownEvent => HidePointer
+         Game.MouseX1DownEvent => HidePointer
+         Game.MouseX2DownEvent => HidePointer
          if omniBlade.IsSplash then Simulants.Splash.DeselectingEvent => ShowTitle
          Simulants.Pick.UpdateEvent => UpdatePicks
+         match omniBlade with
+         | Pick (selection, saves) ->
+            Simulants.Pick.DirectionEvent =|> fun evt -> MovePickCursor evt.Data
+            Simulants.Pick.ConfirmEvent => Click (getPickButton selection saves)
+            Simulants.Pick.CancelEvent => Click Simulants.PickBack
+         | _ -> ()
          Simulants.TitlePlay.ClickEvent => ShowPick
          Simulants.TitleCredits.ClickEvent => ShowCredits
          Simulants.TitleExit.ClickEvent => Exit
@@ -118,100 +113,85 @@ type OmniBladeDispatcher () =
     override this.Message (omniBlade, message, _, world) =
 
         // handle message
-        let (signals, omniBlade') =
-            match message with
-            | ShowTitle ->
-                just Title
+        match message with
+        | ShowTitle ->
+            just Title
 
-            | ShowCredits ->
-                just Credits
+        | ShowCredits ->
+            just Credits
 
-            | ShowPick ->
-                just (Pick (0, Algorithms.getPickSaves (), getPointerShown omniBlade world, Intent.empty))
+        | ShowPick ->
+            just (Pick (0, Algorithms.getPickSaves ()))
 
-            | ShowIntro slot ->
-                just (Intro (slot, getPointerShown omniBlade world, Intent.empty))
+        | ShowIntro slot ->
+            just (Intro slot)
 
-            | ShowFieldInitial ->
-                let slot = match omniBlade with Intro (slot, _, _) -> slot | _ -> Slot1
-                let field = Field.initial world.UpdateTime slot
-                withSignals [SetField field; SynchronizeSongVolume] Field
+        | ShowFieldInitial ->
+            let slot = match omniBlade with Intro slot -> slot | _ -> Slot1
+            let field = Field.initial world.UpdateTime slot
+            withSignals [SetField field; SynchronizeSongVolume] Field
 
-            | TryLoad saveSlot ->
-                match Field.tryLoad world.UpdateTime saveSlot with
-                | Some field -> withSignals [SetField field; SynchronizeSongVolume] Field
-                | None -> just omniBlade
+        | TryLoad saveSlot ->
+            match Field.tryLoad world.UpdateTime saveSlot with
+            | Some field -> withSignals [SetField field; SynchronizeSongVolume] Field
+            | None -> just omniBlade
 
-            | CommencingBattle ->
-                just Battle
+        | CommencingBattle ->
+            just Battle
 
-            | CommenceBattle (battleData, prizePool) ->
-                withSignal (FromFieldToBattle (battleData, prizePool)) Battle
+        | CommenceBattle (battleData, prizePool) ->
+            withSignal (FromFieldToBattle (battleData, prizePool)) Battle
 
-            | ConcludingBattle outcome ->
+        | ConcludingBattle outcome ->
+            match outcome with
+            | WinBattle -> just Field
+            | LoseBattle -> just Title
+            | RetryBattle (battleData, prizePool) -> withSignal (FromFieldToBattle (battleData, prizePool)) Battle
+
+        | ConcludeBattle ->
+            let battle = Simulants.Battle.GetBattle world
+            match battle.BattleState with
+            | BattleConcluding (_, outcome) ->
                 match outcome with
-                | WinBattle -> just Field
+                | WinBattle -> withSignal (FromBattleToField battle.PrizePool) Field
                 | LoseBattle -> just Title
-                | RetryBattle (battleData, prizePool) -> withSignal (FromFieldToBattle (battleData, prizePool)) Battle
+                | RetryBattle (_, _) -> just Battle
+            | _ -> just omniBlade
 
-            | ConcludeBattle ->
-                let battle = Simulants.Battle.GetBattle world
-                match battle.BattleState with
-                | BattleConcluding (_, outcome) ->
-                    match outcome with
-                    | WinBattle -> withSignal (FromBattleToField battle.PrizePool) Field
-                    | LoseBattle -> just Title
-                    | RetryBattle (_, _) -> just Battle
-                | _ -> just omniBlade
-
-            | ProcessInput ->
-                match (World.getSelectedScreenOpt world, omniBlade) with
-                | (Some screen, Splash (pointerShown, intent)) when screen = Simulants.Splash ->
-                    just (Splash (Intent.read pointerShown intent world))
-                | (Some screen, Intro (slot, pointerShown, intent)) when List.contains screen IntroScreens ->
-                    let (pointerShown, intent) = Intent.read pointerShown intent world
-                    just (Intro (slot, pointerShown, intent))
-                | (Some screen, Pick (selection, saves, pointerShown, intent)) when screen = Simulants.Pick ->
-                    let (pointerShown, intent) = Intent.read pointerShown intent world
-                    let omniBlade = Pick (selection, saves, pointerShown, intent)
-                    if screen.GetIdling world then
-                        let selection =
-                            match intent.Step with
-                            | Some direction -> Selection.wrap (Selection.rowDelta direction) 4 selection
-                            | None -> selection
-                        let omniBlade = Pick (selection, saves, pointerShown, intent)
-                        if intent.Confirm then
-                            match selection with
-                            | 0 | 1 | 2 ->
-                                let slot = match selection with 0 -> Slot1 | 1 -> Slot2 | _ -> Slot3
-                                World.playSound 0.0f 0.0f Constants.Audio.SoundVolumeDefault Assets.Gui.SlotSound world
-                                withSignal (if saves.Contains slot then TryLoad slot else ShowIntro slot) omniBlade
-                            | _ -> Selection.playAffirm world; withSignal ShowTitle omniBlade
-                        elif intent.Cancel then
-                            Selection.playAffirm world
-                            withSignal ShowTitle omniBlade
-                        else just omniBlade
-                    else just omniBlade
-                | (_, _) -> just omniBlade
-
-        // handle handovers
-        if getCaseTag omniBlade <> getCaseTag omniBlade' then
-            let (omniBlade', handing) = handover omniBlade' (getPointerShown omniBlade world)
-            (signals @ handing, omniBlade')
-        else (signals, omniBlade')
+        | MovePickCursor direction ->
+            match omniBlade with
+            | Pick (selection, saves) -> just (Pick (Selection.wrap (Selection.rowDelta direction) 4 selection, saves))
+            | _ -> just omniBlade
 
     override this.Command (omniBlade, command, _, world) =
 
         match command with
-        | UpdateFullScreen keyboardKeyData ->
+        | ProcessKey keyboardKeyData ->
+
+            // alt+enter toggles full screen
             if keyboardKeyData.KeyboardKey = KeyboardKey.Enter && World.isKeyboardAltDown world && world.Unaccompanied then
                 match World.tryGetWindowFullScreen world with
                 | Some fullScreen -> World.trySetWindowFullScreen (not fullScreen) world
                 | None -> ()
 
+            // raise what the key's for
+            Input.processKey keyboardKeyData world
+
+        | ProcessButton gamepadButton ->
+            Input.processButton gamepadButton world
+
+        | ProcessStick ->
+            Input.processStick world
+
+        | HidePointer ->
+            Game.SetPointerShown false world
+
+        | Click button ->
+            Selection.click button world
+
         | UpdatePicks ->
             match omniBlade with
-            | Pick (_, saves, _, _) when Simulants.Pick.GetSelected world ->
+            | Pick (_, saves) when Simulants.Pick.GetSelected world ->
                 Simulants.PickNewGame1.SetVisible (not (saves.Contains Slot1)) world
                 Simulants.PickNewGame2.SetVisible (not (saves.Contains Slot2)) world
                 Simulants.PickNewGame3.SetVisible (not (saves.Contains Slot3)) world
@@ -223,28 +203,12 @@ type OmniBladeDispatcher () =
         | SetField field ->
             Simulants.Field.SetField field world
 
-        | SetIntent (screen, pointerShown, intent) ->
-            if screen = Simulants.Title then
-                let title = Simulants.Title.GetTitle world
-                Simulants.Title.SetTitle { title with TitlePointerShown = pointerShown; TitleIntent = intent } world
-            elif screen = Simulants.Credits then
-                let credits = Simulants.Credits.GetCredits world
-                Simulants.Credits.SetCredits { credits with CreditsPointerShown = pointerShown; CreditsIntent = intent } world
-            elif screen = Simulants.Field then
-                let field = Simulants.Field.GetField world
-                Simulants.Field.SetField (field |> Field.setFieldPointerShown pointerShown |> Field.setFieldIntent intent) world
-            elif screen = Simulants.Battle then
-                let battle = Simulants.Battle.GetBattle world
-                Simulants.Battle.SetBattle (battle |> Battle.setBattlePointerShown pointerShown |> Battle.setBattleIntent intent) world
-
         | FromFieldToBattle (battleData, prizePool) ->
-            let battle = Simulants.Battle.GetBattle world
             let field = Simulants.Field.GetField world
             let playTime = Option.defaultValue field.FieldTime field.FieldSongTimeOpt
             let songTime = field.FieldTime - playTime
-            let (battle', field) = Field.commenceBattle songTime battleData prizePool field
-            let battle' = battle' |> Battle.setBattlePointerShown battle.BattlePointerShown |> Battle.setBattleIntent battle.BattleIntent
-            Simulants.Battle.SetBattle battle' world
+            let (battle, field) = Field.commenceBattle songTime battleData prizePool field
+            Simulants.Battle.SetBattle battle world
             Simulants.Field.SetField field world
 
         | FromBattleToField prizePool ->
@@ -272,14 +236,8 @@ type OmniBladeDispatcher () =
 
         // point at the pick screen's selection
         match (omniBlade, renderPass) with
-        | (Pick (selection, saves, pointerShown, _), NormalPass) when Simulants.Pick.GetSelected world && Simulants.Pick.GetIdling world ->
-            let entity =
-                match selection with
-                | 0 -> if saves.Contains Slot1 then Simulants.PickLoadGame1 else Simulants.PickNewGame1
-                | 1 -> if saves.Contains Slot2 then Simulants.PickLoadGame2 else Simulants.PickNewGame2
-                | 2 -> if saves.Contains Slot3 then Simulants.PickLoadGame3 else Simulants.PickNewGame3
-                | _ -> Simulants.PickBack
-            Pointer.render pointerShown entity world.UpdateTime world
+        | (Pick (selection, saves), NormalPass) when Simulants.Pick.GetSelected world && Simulants.Pick.GetIdling world ->
+            Pointer.render (Game.GetPointerShown world) (getPickButton selection saves) world.UpdateTime world
         | _ -> ()
 
     override this.Content (omniBlade, _) =

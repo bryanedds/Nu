@@ -18,7 +18,7 @@
 		<Compile Include="Core\Data.fs" />
 		<Compile Include="Core\Algorithms.fs" />
 		<Compile Include="Core\Events.fs" />
-		<Compile Include="Core\Intent.fs" />
+		<Compile Include="Core\Input.fs" />
 		<Compile Include="Core\Pointer.fs" />
 		<Compile Include="Effects\EffectAspects.fs" />
 		<Compile Include="Effects\EffectDescriptors.fs" />
