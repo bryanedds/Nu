@@ -1143,18 +1143,18 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       ToneMapWhitePoint : single
       ColorGradeStrength : single
       ColorGradeLut : Image AssetTag
-      FogEnabled : bool // TODO: P1: rename to DistanceFogEnabled and so on for others.
-      FogType : FogType
-      FogStart : single
-      FogFinish : single
-      FogDensity : single
-      FogColor : Color
-      FogVariance : single // how far the density of distance and volumetric fog varies, from 0 to 1
-      FogVarianceScale : single // the span over which fog's density varies before repeating
-      FogVarianceOffset : Vector3 // how far fog's variance has drifted
-      FogBaseHeight : single // the height at which distance fog has its full density
-      FogThickness : single // the height over which distance fog thins, 0 keeping it uniform
-      FogObstructing : bool // whether distance fog gathers only in air open to the sky, per the obstruction map
+      FoggingVariance : single // how far the density of distance and volumetric fog varies, from 0 to 1
+      FoggingVarianceScale : single // the span over which fog's density varies before repeating
+      FoggingVarianceOffset : Vector3 // how far fog's variance has drifted
+      FoggingBaseHeight : single // the height at which fog has its full density
+      FoggingThickness : single // the height over which fog thins, 0 keeping it uniform
+      DistanceFogEnabled : bool
+      DistanceFogType : DistanceFogType
+      DistanceFogStart : single
+      DistanceFogFinish : single
+      DistanceFogDensity : single
+      DistanceFogColor : Color
+      DistanceFogObstructing : bool // whether distance fog gathers only in air open to the sky, per the obstruction map
       DecalsEnabled : bool
       SssEnabled : bool
       SsaoEnabled : bool
@@ -1247,18 +1247,18 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           ToneMapWhitePoint = Constants.Render.ToneMapWhitePointDefault
           ColorGradeStrength = Constants.Render.ColorGradeStrengthDefault
           ColorGradeLut = asset<Image> Assets.Default.PackageName Assets.Default.ColorGradeLutName
-          FogEnabled = Constants.Render.FogEnabledDefault
-          FogType = Constants.Render.FogTypeDefault
-          FogStart = Constants.Render.FogStartDefault
-          FogFinish = Constants.Render.FogFinishDefault
-          FogDensity = Constants.Render.FogDensityDefault
-          FogColor = Constants.Render.FogColorDefault
-          FogVariance = Constants.Render.FogVarianceDefault
-          FogVarianceScale = Constants.Render.FogVarianceScaleDefault
-          FogVarianceOffset = Constants.Render.FogVarianceOffsetDefault
-          FogBaseHeight = Constants.Render.FogBaseHeightDefault
-          FogThickness = Constants.Render.FogThicknessDefault
-          FogObstructing = Constants.Render.FogObstructingDefault
+          FoggingVariance = Constants.Render.FoggingVarianceDefault
+          FoggingVarianceScale = Constants.Render.FoggingVarianceScaleDefault
+          FoggingVarianceOffset = Constants.Render.FoggingVarianceOffsetDefault
+          FoggingBaseHeight = Constants.Render.FoggingBaseHeightDefault
+          FoggingThickness = Constants.Render.FoggingThicknessDefault
+          DistanceFogEnabled = Constants.Render.DistanceFogEnabledDefault
+          DistanceFogType = Constants.Render.DistanceFogTypeDefault
+          DistanceFogStart = Constants.Render.DistanceFogStartDefault
+          DistanceFogFinish = Constants.Render.DistanceFogFinishDefault
+          DistanceFogDensity = Constants.Render.DistanceFogDensityDefault
+          DistanceFogColor = Constants.Render.DistanceFogColorDefault
+          DistanceFogObstructing = Constants.Render.DistanceFogObstructingDefault
           DecalsEnabled = Constants.Render.DecalsEnabledLocalDefault
           SssEnabled = Constants.Render.SssEnabledLocalDefault
           SsaoEnabled = Constants.Render.SsaoEnabledLocalDefault
@@ -3081,7 +3081,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     static member private endTiming enabled (renderer : VulkanRenderer3d) =
         if enabled then VulkanContext.endTiming renderer.VulkanContext
 
-    static member private makeAtmosphereStruct (atmosphere : RenderAtmosphere) (lightningOpt : RenderLightning option) (fogColor : Color) (fogParams : Vector4) (fogHeight : Vector4) =
+    static member private makeAtmosphereStruct (atmosphere : RenderAtmosphere) (lightningOpt : RenderLightning option) (distanceFogColor : Color) (distanceFogParams : Vector4) (foggingHeight : Vector4) =
         let (lightningPosition, lightningBrightness, lightningColor) =
             match lightningOpt with
             | Some lightning ->
@@ -3131,9 +3131,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
              lightningPosition = lightningPosition,
              lightningColor = lightningColor,
              lightningBrightness = lightningBrightness,
-             fogColor = Vector4 (fogColor.R, fogColor.G, fogColor.B, fogColor.A),
-             fogParams = fogParams,
-             fogHeight = fogHeight)
+             distanceFogColor = Vector4 (distanceFogColor.R, distanceFogColor.G, distanceFogColor.B, distanceFogColor.A),
+             distanceFogParams = distanceFogParams,
+             foggingHeight = foggingHeight)
 
     static member private createPhysicallyBasedTerrainNormals (resolution : Vector2i) (positionsAndTexCoordses : struct (Vector3 * Vector2) array) =
         [|for y in 0 .. dec resolution.Y do
@@ -5178,11 +5178,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     static member private beginPhysicallyBasedForwardSurfaces
         eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostIntensity lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
-        fogEnabled fogType fogStart fogFinish fogDensity fogColor fogBaseHeight fogHeightFalloff ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
+        foggingBaseHeight foggingHeightFalloff distanceFogEnabled distanceFogType distanceFogStart distanceFogFinish distanceFogDensity distanceFogColor ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
         depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context =
         PhysicallyBased.beginPhysicallyBasedForwardSurfaces
             eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostIntensity lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
-            fogEnabled fogType fogStart fogFinish fogDensity fogColor fogBaseHeight fogHeightFalloff ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
+            foggingBaseHeight foggingHeightFalloff distanceFogEnabled distanceFogType distanceFogStart distanceFogFinish distanceFogDensity distanceFogColor ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
             depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context
 
     static member private renderPhysicallyBasedForwardSurfaces
@@ -7285,7 +7285,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // setup fogging textures and viewport
         VulkanRenderer3d.beginTiming "Fogging" topLevelRender renderer
         let ssvfEnabled = if renderer.RendererConfig.SsvfEnabled && renderer.LightingConfig.SsvfEnabled then 1 else 0
-        let fogHeightFalloff = if renderer.LightingConfig.FogThickness > 0.0f then 1.0f / renderer.LightingConfig.FogThickness else 0.0f
+        let foggingHeightFalloff = if renderer.LightingConfig.FoggingThickness > 0.0f then 1.0f / renderer.LightingConfig.FoggingThickness else 0.0f
         let fogAccumTexture =
 
             // but only when desired
@@ -7296,7 +7296,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite fogAccumTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawPhysicallyBasedDeferredFogging3dSurface
                     eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin
-                    renderer.LightingConfig.FogVarianceOffset renderer.LightingConfig.FogVariance renderer.LightingConfig.FogVarianceScale renderer.LightingConfig.FogBaseHeight fogHeightFalloff
+                    renderer.LightingConfig.FoggingVarianceOffset renderer.LightingConfig.FoggingVariance renderer.LightingConfig.FoggingVarianceScale renderer.LightingConfig.FoggingBaseHeight foggingHeightFalloff
                     renderer.LightingConfig.SsvfIntensity renderer.LightingConfig.SsvfSteps renderer.LightingConfig.SsvfAsymmetry shadowNear
                     depthTexture shadowTextureArray shadowMapArray shadowCascades shadowVistas renderer.FogNoiseTexture lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
                     lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count)
@@ -7615,12 +7615,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // deferred render composition quad to composition attachment, without the air's distance fog while the eye is
         // beneath water level
         let beneathWaterLevel = match underwaterOpt with Some water -> eyeCenter.Y < water.WaterLevel | None -> false
-        let fogEnabled = if renderer.LightingConfig.FogEnabled && not beneathWaterLevel then 1 else 0
-        let fogType = renderer.LightingConfig.FogType.Enumerate
-        let fogObstructionOpt = if renderer.LightingConfig.FogObstructing then renderer.ObstructionOpt else ValueNone
+        let distanceFogEnabled = if renderer.LightingConfig.DistanceFogEnabled && not beneathWaterLevel then 1 else 0
+        let distanceFogType = renderer.LightingConfig.DistanceFogType.Enumerate
+        let fogObstructionOpt = if renderer.LightingConfig.DistanceFogObstructing then renderer.ObstructionOpt else ValueNone
         PhysicallyBased.drawPhysicallyBasedDeferredCompositionSurface
-            eyeCenter view geometryProjection fogEnabled fogType renderer.LightingConfig.FogStart renderer.LightingConfig.FogFinish renderer.LightingConfig.FogDensity renderer.LightingConfig.FogColor
-            renderer.LightingConfig.FogVarianceOffset renderer.LightingConfig.FogVariance renderer.LightingConfig.FogVarianceScale renderer.LightingConfig.FogBaseHeight fogHeightFalloff fogObstructionOpt
+            eyeCenter view geometryProjection renderer.LightingConfig.FoggingVarianceOffset renderer.LightingConfig.FoggingVariance renderer.LightingConfig.FoggingVarianceScale renderer.LightingConfig.FoggingBaseHeight foggingHeightFalloff
+            distanceFogEnabled distanceFogType renderer.LightingConfig.DistanceFogStart renderer.LightingConfig.DistanceFogFinish renderer.LightingConfig.DistanceFogDensity renderer.LightingConfig.DistanceFogColor fogObstructionOpt
             depth2Texture userDefinedBufferTexture colorTexture fogAccumTexture renderer.FogNoiseTexture renderer.ObstructionColorTexture renderer.UnfilteredSampler renderer.NoiseSampler compositionTexture
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredCompositionPipeline renderer.VulkanContext
         VulkanRenderer3d.endTiming topLevelRender renderer
@@ -7628,9 +7628,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // attempt to render atmosphere, otherwise sky box, to composition attachment, fogging it as distance fog fogs
         // what's infinitely far away
         VulkanRenderer3d.beginTiming "Sky / Atmosphere" topLevelRender renderer
-        let skyFogColor = if fogEnabled = 1 then renderer.LightingConfig.FogColor else Color.Zero
-        let skyFogParams = v4 renderer.LightingConfig.FogStart renderer.LightingConfig.FogFinish renderer.LightingConfig.FogDensity (single fogType)
-        let skyFogHeight = v4 renderer.LightingConfig.FogBaseHeight fogHeightFalloff eyeCenter.Y 0.0f
+        let skyFogColor = if distanceFogEnabled = 1 then renderer.LightingConfig.DistanceFogColor else Color.Zero
+        let skyFogParams = v4 renderer.LightingConfig.DistanceFogStart renderer.LightingConfig.DistanceFogFinish renderer.LightingConfig.DistanceFogDensity (single distanceFogType)
+        let skyFogHeight = v4 renderer.LightingConfig.FoggingBaseHeight foggingHeightFalloff eyeCenter.Y 0.0f
         match VulkanRenderer3d.getLastAtmosphereOpt renderPass renderer with
         | Some atmosphere ->
             let lightningOpt = if topLevelRender then Seq.tryLast renderTasks.Lightnings else None
@@ -7661,7 +7661,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanRenderer3d.beginPhysicallyBasedForwardSurfaces
                 eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin lightAmbientColor lightAmbientBrightness renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostIntensity
                 renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowExponents renderer.LightingConfig.LightShadowDensity
-                fogEnabled fogType renderer.LightingConfig.FogStart renderer.LightingConfig.FogFinish renderer.LightingConfig.FogDensity renderer.LightingConfig.FogColor renderer.LightingConfig.FogBaseHeight fogHeightFalloff ssvfEnabled renderer.LightingConfig.SsvfIntensity forwardSsvfSteps renderer.LightingConfig.SsvfAsymmetry
+                renderer.LightingConfig.FoggingBaseHeight foggingHeightFalloff distanceFogEnabled distanceFogType renderer.LightingConfig.DistanceFogStart renderer.LightingConfig.DistanceFogFinish renderer.LightingConfig.DistanceFogDensity renderer.LightingConfig.DistanceFogColor ssvfEnabled renderer.LightingConfig.SsvfIntensity forwardSsvfSteps renderer.LightingConfig.SsvfAsymmetry
                 ssrrEnabled renderer.LightingConfig.SsrrIntensity renderer.LightingConfig.SsrrDetail renderer.LightingConfig.SsrrRefinementsMax renderer.LightingConfig.SsrrRayThickness renderer.LightingConfig.SsrrDistanceCutoff renderer.LightingConfig.SsrrDistanceCutoffMargin renderer.LightingConfig.SsrrEdgeHorizontalMargin renderer.LightingConfig.SsrrEdgeVerticalMargin shadowNear
                 depth2Texture colorTexture renderer.BrdfTexture lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap renderer.MaterialSamplers [|depthTexture.ImageView; compositionTexture.ImageView|] depthBufferTexture.ImageView geometryResolution renderer.RenderPassIndex pipeline renderer.VulkanContext
 

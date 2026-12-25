@@ -157,47 +157,47 @@ type Lighting3dStruct =
     [<FieldOffset(48)>] val mutable lightShadowSampleScalar : single
     [<FieldOffset(52)>] val mutable lightShadowExponent : single
     [<FieldOffset(56)>] val mutable lightShadowDensity : single
-    [<FieldOffset(60)>] val mutable fogEnabled : int
-    [<FieldOffset(64)>] val mutable fogType : int
-    [<FieldOffset(68)>] val mutable fogStart : single
-    [<FieldOffset(72)>] val mutable fogFinish : single
-    [<FieldOffset(76)>] val mutable fogDensity : single
-    [<FieldOffset(80)>] val mutable fogColor : Vector4
-    [<FieldOffset(96)>] val mutable fogVarianceOffset : Vector3
-    [<FieldOffset(108)>] val mutable fogVariance : single
-    [<FieldOffset(112)>] val mutable fogVarianceScale : single
-    [<FieldOffset(116)>] val mutable fogBaseHeight : single
-    [<FieldOffset(120)>] val mutable fogHeightFalloff : single
-    [<FieldOffset(124)>] val mutable ssvfEnabled : int
-    [<FieldOffset(128)>] val mutable ssvfIntensity : single
-    [<FieldOffset(132)>] val mutable ssvfSteps : int
-    [<FieldOffset(136)>] val mutable ssvfAsymmetry : single
-    [<FieldOffset(140)>] val mutable ssrrEnabled : int
-    [<FieldOffset(144)>] val mutable ssrrIntensity : single
-    [<FieldOffset(148)>] val mutable ssrrDetail : single
-    [<FieldOffset(152)>] val mutable ssrrRefinementsMax : int
-    [<FieldOffset(156)>] val mutable ssrrRayThickness : single
-    [<FieldOffset(160)>] val mutable ssrrDistanceCutoff : single
-    [<FieldOffset(164)>] val mutable ssrrDistanceCutoffMargin : single
-    [<FieldOffset(168)>] val mutable ssrrEdgeHorizontalMargin : single
-    [<FieldOffset(172)>] val mutable ssrrEdgeVerticalMargin : single
-    [<FieldOffset(176)>] val mutable ssrlEnabled : int
-    [<FieldOffset(180)>] val mutable ssrlIntensity : single
-    [<FieldOffset(184)>] val mutable ssrlDetail : single
-    [<FieldOffset(188)>] val mutable ssrlRefinementsMax : int
-    [<FieldOffset(192)>] val mutable ssrlRayThickness : single
-    [<FieldOffset(196)>] val mutable ssrlTowardEyeCutoff : single
-    [<FieldOffset(200)>] val mutable ssrlDistanceCutoff : single
-    [<FieldOffset(204)>] val mutable ssrlDistanceCutoffMargin : single
-    [<FieldOffset(208)>] val mutable ssrlRoughnessCutoff : single
-    [<FieldOffset(212)>] val mutable ssrlRoughnessCutoffMargin : single
-    [<FieldOffset(216)>] val mutable ssrlSlopeCutoff : single
-    [<FieldOffset(220)>] val mutable ssrlSlopeCutoffMargin : single
-    [<FieldOffset(224)>] val mutable ssrlEdgeHorizontalMargin : single
-    [<FieldOffset(228)>] val mutable ssrlEdgeVerticalMargin : single
-    [<FieldOffset(232)>] val mutable shadowNear : single
-    [<FieldOffset(236)>] val mutable shadowCascadeSplitLambda : single
-    [<FieldOffset(240)>] val mutable lightShadowExponents : Vector4
+    [<FieldOffset(64)>] val mutable foggingVarianceOffset : Vector3
+    [<FieldOffset(76)>] val mutable foggingVariance : single
+    [<FieldOffset(80)>] val mutable foggingVarianceScale : single
+    [<FieldOffset(84)>] val mutable foggingBaseHeight : single
+    [<FieldOffset(88)>] val mutable foggingHeightFalloff : single
+    [<FieldOffset(92)>] val mutable distanceFogEnabled : int
+    [<FieldOffset(96)>] val mutable distanceFogType : int
+    [<FieldOffset(100)>] val mutable distanceFogStart : single
+    [<FieldOffset(104)>] val mutable distanceFogFinish : single
+    [<FieldOffset(108)>] val mutable distanceFogDensity : single
+    [<FieldOffset(112)>] val mutable distanceFogColor : Vector4
+    [<FieldOffset(128)>] val mutable ssvfEnabled : int
+    [<FieldOffset(132)>] val mutable ssvfIntensity : single
+    [<FieldOffset(136)>] val mutable ssvfSteps : int
+    [<FieldOffset(140)>] val mutable ssvfAsymmetry : single
+    [<FieldOffset(144)>] val mutable ssrrEnabled : int
+    [<FieldOffset(148)>] val mutable ssrrIntensity : single
+    [<FieldOffset(152)>] val mutable ssrrDetail : single
+    [<FieldOffset(156)>] val mutable ssrrRefinementsMax : int
+    [<FieldOffset(160)>] val mutable ssrrRayThickness : single
+    [<FieldOffset(164)>] val mutable ssrrDistanceCutoff : single
+    [<FieldOffset(168)>] val mutable ssrrDistanceCutoffMargin : single
+    [<FieldOffset(172)>] val mutable ssrrEdgeHorizontalMargin : single
+    [<FieldOffset(176)>] val mutable ssrrEdgeVerticalMargin : single
+    [<FieldOffset(180)>] val mutable ssrlEnabled : int
+    [<FieldOffset(184)>] val mutable ssrlIntensity : single
+    [<FieldOffset(188)>] val mutable ssrlDetail : single
+    [<FieldOffset(192)>] val mutable ssrlRefinementsMax : int
+    [<FieldOffset(196)>] val mutable ssrlRayThickness : single
+    [<FieldOffset(200)>] val mutable ssrlTowardEyeCutoff : single
+    [<FieldOffset(204)>] val mutable ssrlDistanceCutoff : single
+    [<FieldOffset(208)>] val mutable ssrlDistanceCutoffMargin : single
+    [<FieldOffset(212)>] val mutable ssrlRoughnessCutoff : single
+    [<FieldOffset(216)>] val mutable ssrlRoughnessCutoffMargin : single
+    [<FieldOffset(220)>] val mutable ssrlSlopeCutoff : single
+    [<FieldOffset(224)>] val mutable ssrlSlopeCutoffMargin : single
+    [<FieldOffset(228)>] val mutable ssrlEdgeHorizontalMargin : single
+    [<FieldOffset(232)>] val mutable ssrlEdgeVerticalMargin : single
+    [<FieldOffset(236)>] val mutable shadowNear : single
+    [<FieldOffset(240)>] val mutable shadowCascadeSplitLambda : single
+    [<FieldOffset(256)>] val mutable lightShadowExponents : Vector4
 
 /// The fog obstruction's uniform values, laid out as the deferred composition shader's FogObstructionStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
@@ -346,9 +346,9 @@ type AtmosphereStruct =
     [<FieldOffset(288)>] val mutable lightningPosition : Vector3
     [<FieldOffset(304)>] val mutable lightningColor : Vector3
     [<FieldOffset(316)>] val mutable lightningBrightness : single
-    [<FieldOffset(320)>] val mutable fogColor : Vector4
-    [<FieldOffset(336)>] val mutable fogParams : Vector4
-    [<FieldOffset(352)>] val mutable fogHeight : Vector4
+    [<FieldOffset(320)>] val mutable distanceFogColor : Vector4
+    [<FieldOffset(336)>] val mutable distanceFogParams : Vector4
+    [<FieldOffset(352)>] val mutable foggingHeight : Vector4
 
 [<Struct; StructLayout (LayoutKind.Explicit, Size = 96)>]
 type UnderwaterStruct =
@@ -5668,11 +5668,11 @@ module PhysicallyBased =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (lightCutoffMargin : single)
-        (fogVarianceOffset : Vector3)
-        (fogVariance : single)
-        (fogVarianceScale : single)
-        (fogBaseHeight : single)
-        (fogHeightFalloff : single)
+        (foggingVarianceOffset : Vector3)
+        (foggingVariance : single)
+        (foggingVarianceScale : single)
+        (foggingBaseHeight : single)
+        (foggingHeightFalloff : single)
         (ssvfIntensity : single)
         (ssvfSteps : int)
         (ssvfAsymmetry : single)
@@ -5732,11 +5732,11 @@ module PhysicallyBased =
                 // specify lighting
                 let mutable lighting = Lighting3dStruct ()
                 lighting.lightCutoffMargin <- lightCutoffMargin
-                lighting.fogVarianceOffset <- fogVarianceOffset
-                lighting.fogVariance <- fogVariance
-                lighting.fogVarianceScale <- fogVarianceScale
-                lighting.fogBaseHeight <- fogBaseHeight
-                lighting.fogHeightFalloff <- fogHeightFalloff
+                lighting.foggingVarianceOffset <- foggingVarianceOffset
+                lighting.foggingVariance <- foggingVariance
+                lighting.foggingVarianceScale <- foggingVarianceScale
+                lighting.foggingBaseHeight <- foggingBaseHeight
+                lighting.foggingHeightFalloff <- foggingHeightFalloff
                 lighting.ssvfIntensity <- ssvfIntensity
                 lighting.ssvfSteps <- ssvfSteps
                 lighting.ssvfAsymmetry <- ssvfAsymmetry
@@ -7458,17 +7458,17 @@ module PhysicallyBased =
         (eyeCenter : Vector3)
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
-        (fogEnabled : int)
-        (fogType : int)
-        (fogStart : single)
-        (fogFinish : single)
-        (fogDensity : single)
-        (fogColor : Color)
-        (fogVarianceOffset : Vector3)
-        (fogVariance : single)
-        (fogVarianceScale : single)
-        (fogBaseHeight : single)
-        (fogHeightFalloff : single)
+        (foggingVarianceOffset : Vector3)
+        (foggingVariance : single)
+        (foggingVarianceScale : single)
+        (foggingBaseHeight : single)
+        (foggingHeightFalloff : single)
+        (distanceFogEnabled : int)
+        (distanceFogType : int)
+        (distanceFogStart : single)
+        (distanceFogFinish : single)
+        (distanceFogDensity : single)
+        (distanceFogColor : Color)
         (fogObstructionOpt : struct (Matrix4x4 * single) voption)
         (depthTexture : Texture)
         (userDefinedBufferTexture : Texture)
@@ -7505,17 +7505,17 @@ module PhysicallyBased =
 
                 // specify lighting
                 let mutable lighting = Lighting3dStruct ()
-                lighting.fogEnabled <- fogEnabled
-                lighting.fogType <- fogType
-                lighting.fogStart <- fogStart
-                lighting.fogFinish <- fogFinish
-                lighting.fogDensity <- fogDensity
-                lighting.fogColor <- fogColor.V4
-                lighting.fogVarianceOffset <- fogVarianceOffset
-                lighting.fogVariance <- fogVariance
-                lighting.fogVarianceScale <- fogVarianceScale
-                lighting.fogBaseHeight <- fogBaseHeight
-                lighting.fogHeightFalloff <- fogHeightFalloff
+                lighting.foggingVarianceOffset <- foggingVarianceOffset
+                lighting.foggingVariance <- foggingVariance
+                lighting.foggingVarianceScale <- foggingVarianceScale
+                lighting.foggingBaseHeight <- foggingBaseHeight
+                lighting.foggingHeightFalloff <- foggingHeightFalloff
+                lighting.distanceFogEnabled <- distanceFogEnabled
+                lighting.distanceFogType <- distanceFogType
+                lighting.distanceFogStart <- distanceFogStart
+                lighting.distanceFogFinish <- distanceFogFinish
+                lighting.distanceFogDensity <- distanceFogDensity
+                lighting.distanceFogColor <- distanceFogColor.V4
                 VulkanBuffer.uploadValue lighting pipeline.Lighting3dUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting3dUniform vkSet
 
@@ -7885,14 +7885,14 @@ module PhysicallyBased =
         (lightShadowExponent : single)
         (lightShadowExponents : Vector4)
         (lightShadowDensity : single)
-        (fogEnabled : int)
-        (fogType : int)
-        (fogStart : single)
-        (fogFinish : single)
-        (fogDensity : single)
-        (fogColor : Color)
-        (fogBaseHeight : single)
-        (fogHeightFalloff : single)
+        (foggingBaseHeight : single)
+        (foggingHeightFalloff : single)
+        (distanceFogEnabled : int)
+        (distanceFogType : int)
+        (distanceFogStart : single)
+        (distanceFogFinish : single)
+        (distanceFogDensity : single)
+        (distanceFogColor : Color)
         (ssvfEnabled : int)
         (ssvfIntensity : single)
         (ssvfSteps : int)
@@ -7946,14 +7946,14 @@ module PhysicallyBased =
             lighting.lightShadowSampleScalar <- lightShadowSampleScalar
             lighting.lightShadowExponent <- lightShadowExponent
             lighting.lightShadowDensity <- lightShadowDensity
-            lighting.fogEnabled <- fogEnabled
-            lighting.fogType <- fogType
-            lighting.fogStart <- fogStart
-            lighting.fogFinish <- fogFinish
-            lighting.fogDensity <- fogDensity
-            lighting.fogColor <- fogColor.V4
-            lighting.fogBaseHeight <- fogBaseHeight
-            lighting.fogHeightFalloff <- fogHeightFalloff
+            lighting.foggingBaseHeight <- foggingBaseHeight
+            lighting.foggingHeightFalloff <- foggingHeightFalloff
+            lighting.distanceFogEnabled <- distanceFogEnabled
+            lighting.distanceFogType <- distanceFogType
+            lighting.distanceFogStart <- distanceFogStart
+            lighting.distanceFogFinish <- distanceFogFinish
+            lighting.distanceFogDensity <- distanceFogDensity
+            lighting.distanceFogColor <- distanceFogColor.V4
             lighting.ssvfEnabled <- ssvfEnabled
             lighting.ssvfIntensity <- ssvfIntensity
             lighting.ssvfSteps <- ssvfSteps

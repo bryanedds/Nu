@@ -73,9 +73,9 @@ struct AtmosphereStruct
     vec3 lightningPosition;
     vec3 lightningColor;
     float lightningBrightness;
-    vec4 fogColor;
-    vec4 fogParams; // distance fog's start and finish in meters, density, and type
-    vec4 fogHeight; // distance fog's base height in meters, falloff, and eye height in meters
+    vec4 distanceFogColor;
+    vec4 distanceFogParams; // distance fog's start and finish in meters, density, and type
+    vec4 foggingHeight; // fog's base height in meters, falloff, and eye height in meters
 };
 
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
@@ -247,51 +247,51 @@ vec3 computeMoonDisc(vec3 direction)
 }
 
 
-float computeSkyFogFactor(vec3 direction, vec4 fogColor, vec4 fogParams, vec4 fogHeight)
+float computeSkyFogFactor(vec3 direction, vec4 distanceFogColor, vec4 distanceFogParams, vec4 foggingHeight)
 {
     // fog the sky as distance fog fogs something far away, which uniform fog does by its full opacity, but which fog
     // that thins with height does by as much as lies along a ray out to where the fog reaches its full opacity,
     // measured as the distance through fog of its base density that holds as much
-    float falloff = fogHeight.y;
-    if (falloff <= 0.0) return fogColor.a;
-    int fogType = int(fogParams.w + 0.5);
+    float falloff = foggingHeight.y;
+    if (falloff <= 0.0) return distanceFogColor.a;
+    int distanceFogType = int(distanceFogParams.w + 0.5);
     float reach =
-        fogType == 0 || fogParams.z <= 0.0 ? fogParams.y :
-        fogType == 1 ? FOG_REACH_EXPONENTIAL / fogParams.z :
-        FOG_REACH_EXPONENTIAL_SQUARED / fogParams.z;
-    float exponentBegin = clamp((fogHeight.z - fogHeight.x) * falloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
-    float exponentEnd = clamp((fogHeight.z + direction.y * reach - fogHeight.x) * falloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+        distanceFogType == 0 || distanceFogParams.z <= 0.0 ? distanceFogParams.y :
+        distanceFogType == 1 ? FOG_REACH_EXPONENTIAL / distanceFogParams.z :
+        FOG_REACH_EXPONENTIAL_SQUARED / distanceFogParams.z;
+    float exponentBegin = clamp((foggingHeight.z - foggingHeight.x) * falloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    float exponentEnd = clamp((foggingHeight.z + direction.y * reach - foggingHeight.x) * falloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
     float delta = exponentEnd - exponentBegin;
     float density = abs(delta) < 0.0001 ? exp(-exponentBegin) : (exp(-exponentBegin) - exp(-exponentEnd)) / delta;
     float distance = reach * density;
     float factor;
-    switch (fogType)
+    switch (distanceFogType)
     {
         case 0: // linear
         {
-            factor = fogParams.y > 0.0 ? smoothstep(fogParams.x / fogParams.y, 1.0, min(1.0, distance / fogParams.y)) : 1.0;
+            factor = distanceFogParams.y > 0.0 ? smoothstep(distanceFogParams.x / distanceFogParams.y, 1.0, min(1.0, distance / distanceFogParams.y)) : 1.0;
             break;
         }
         case 1: // exponential
         {
-            factor = 1.0 - exp(-fogParams.z * distance);
+            factor = 1.0 - exp(-distanceFogParams.z * distance);
             break;
         }
         default: // exponential squared
         {
-            factor = 1.0 - exp(-fogParams.z * fogParams.z * distance * distance);
+            factor = 1.0 - exp(-distanceFogParams.z * distanceFogParams.z * distance * distance);
             break;
         }
     }
-    return factor * fogColor.a;
+    return factor * distanceFogColor.a;
 }
 
 vec3 fogSky(vec3 color, vec3 direction)
 {
     // add the volumetric fog marched for the sky, then fog it as distance fog fogs something infinitely far away, which
-    // every fog type does by its full opacity, in the order that the composition fogs the scene
+    // every distance fog type does by its full opacity, in the order that the composition fogs the scene
     color += texture(sampler2D(fogAccumTexture, unfilteredSampler), texCoords, 0).rgb;
-    return mix(color, atmosphere.fogColor.rgb, computeSkyFogFactor(direction, atmosphere.fogColor, atmosphere.fogParams, atmosphere.fogHeight));
+    return mix(color, atmosphere.distanceFogColor.rgb, computeSkyFogFactor(direction, atmosphere.distanceFogColor, atmosphere.distanceFogParams, atmosphere.foggingHeight));
 }
 
 void main()
