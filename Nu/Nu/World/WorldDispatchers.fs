@@ -1548,15 +1548,16 @@ type Character3dDispatcher () =
         let leftness = linearVelocity.Dot -rotation.Right
         let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
         let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
+        let animationTime = entity.GetAnimationTime world
         let animation =
             Animation.makeMix
-                [|(1.0f, Animation.loop "Idle" GameTime.zero None)
-                  if forwardness >= 0.01f then (max 0.025f forwardness, Animation.loop "WalkForward" GameTime.zero None)
-                  elif backness >= 0.01f then (max 0.025f backness, Animation.loop "WalkBack" GameTime.zero None)
-                  if rightness >= 0.01f then (max 0.025f rightness, Animation.loop "WalkRight" GameTime.zero None)
-                  elif leftness >= 0.01f then (max 0.025f leftness, Animation.loop "WalkLeft" GameTime.zero None)
-                  if turnRightness >= 0.01f then (max 0.025f turnRightness, Animation.loop "TurnRight" GameTime.zero None)
-                  elif turnLeftness >= 0.01f then (max 0.025f turnLeftness, Animation.loop "TurnLeft" GameTime.zero None)|]
+                [|(1.0f, Animation.makeFrame "Idle" animationTime Loop)
+                  if forwardness >= 0.01f then (max 0.025f forwardness, Animation.makeFrame "WalkForward" animationTime Loop)
+                  elif backness >= 0.01f then (max 0.025f backness, Animation.makeFrame "WalkBack" animationTime Loop)
+                  if rightness >= 0.01f then (max 0.025f rightness, Animation.makeFrame "WalkRight" animationTime Loop)
+                  elif leftness >= 0.01f then (max 0.025f leftness, Animation.makeFrame "WalkLeft" animationTime Loop)
+                  if turnRightness >= 0.01f then (max 0.025f turnRightness, Animation.makeFrame "TurnRight" animationTime Loop)
+                  elif turnLeftness >= 0.01f then (max 0.025f turnLeftness, Animation.makeFrame "TurnLeft" animationTime Loop)|]
         entity.SetAnimation animation world
 
 /// Gives an entity the base behavior of a physics-driven 3d joint.
