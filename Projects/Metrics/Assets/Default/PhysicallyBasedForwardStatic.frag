@@ -53,17 +53,17 @@ struct Lighting3dStruct
     float lightShadowSampleScalar;
     float lightShadowExponent;
     float lightShadowDensity;
-    int fogEnabled;
-    int fogType;
-    float fogStart;
-    float fogFinish;
-    float fogDensity;
-    vec4 fogColor;
-    vec3 fogVarianceOffset;
-    float fogVariance;
-    float fogVarianceScale;
-    float fogBaseHeight;
-    float fogHeightFalloff;
+    vec3 foggingVarianceOffset;
+    float foggingVariance;
+    float foggingVarianceScale;
+    float foggingBaseHeight;
+    float foggingHeightFalloff;
+    int distanceFogEnabled;
+    int distanceFogType;
+    float distanceFogStart;
+    float distanceFogFinish;
+    float distanceFogDensity;
+    vec4 distanceFogColor;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -475,16 +475,16 @@ float computeShadowScalarCascaded(vec4 position, float shadowCutoff, int shadowI
 float computeFogHeightDensityAt(float height)
 {
     // compute the density of fog that thins exponentially above its base height, relative to its density at its base
-    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
-    return exp(-clamp((height - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX));
+    if (lighting.foggingHeightFalloff <= 0.0) return 1.0;
+    return exp(-clamp((height - lighting.foggingBaseHeight) * lighting.foggingHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX));
 }
 
 float computeFogHeightDensity(float heightBegin, float heightEnd)
 {
     // average the density of fog that thins exponentially above its base height between two heights along a ray
-    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
-    float exponentBegin = clamp((heightBegin - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
-    float exponentEnd = clamp((heightEnd - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    if (lighting.foggingHeightFalloff <= 0.0) return 1.0;
+    float exponentBegin = clamp((heightBegin - lighting.foggingBaseHeight) * lighting.foggingHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    float exponentEnd = clamp((heightEnd - lighting.foggingBaseHeight) * lighting.foggingHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
     float delta = exponentEnd - exponentBegin;
     return abs(delta) < 0.0001 ? exp(-exponentBegin) : (exp(-exponentBegin) - exp(-exponentEnd)) / delta;
 }
@@ -1325,32 +1325,32 @@ void main()
     vec3 color = lightAccumDiffuse + diffuse + emission * albedoPlus.rgb + lightAccumSpecular + specular + fogAccum;
 
     // compute and apply distance fog when enabled
-    if (lighting.fogEnabled == 1)
+    if (lighting.distanceFogEnabled == 1)
     {
         // stretch the distance through fog by how dense it is along the way as it thins with height, from where linear
         // fog begins since there's none before it
-        float fogBegin = lighting.fogType == 0 ? min(lighting.fogStart, distance) : 0.0;
+        float fogBegin = lighting.distanceFogType == 0 ? min(lighting.distanceFogStart, distance) : 0.0;
         float fogHeightBegin = eye.center.y + (position.y - eye.center.y) * (fogBegin / max(distance, 0.0001));
         float fogDistance = fogBegin + (distance - fogBegin) * computeFogHeightDensity(fogHeightBegin, position.y);
 
-        switch (lighting.fogType)
+        switch (lighting.distanceFogType)
         {
             case 0: // linear
             {
-                float fogFactor = smoothstep(lighting.fogStart / lighting.fogFinish, 1.0, min(1.0, fogDistance / lighting.fogFinish)) * lighting.fogColor.a;
-                color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
+                float fogFactor = smoothstep(lighting.distanceFogStart / lighting.distanceFogFinish, 1.0, min(1.0, fogDistance / lighting.distanceFogFinish)) * lighting.distanceFogColor.a;
+                color = color * (1.0 - fogFactor) + lighting.distanceFogColor.rgb * fogFactor;
                 break;
             }
             case 1: // exponential
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * fogDistance)) * lighting.fogColor.a;
-                color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
+                float fogFactor = (1.0 - exp(-lighting.distanceFogDensity * fogDistance)) * lighting.distanceFogColor.a;
+                color = color * (1.0 - fogFactor) + lighting.distanceFogColor.rgb * fogFactor;
                 break;
             }
             default: // exponential squared
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * lighting.fogDensity * fogDistance * fogDistance)) * lighting.fogColor.a;
-                color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
+                float fogFactor = (1.0 - exp(-lighting.distanceFogDensity * lighting.distanceFogDensity * fogDistance * fogDistance)) * lighting.distanceFogColor.a;
+                color = color * (1.0 - fogFactor) + lighting.distanceFogColor.rgb * fogFactor;
                 break;
             }
         }

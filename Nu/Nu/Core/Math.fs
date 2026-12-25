@@ -2114,19 +2114,19 @@ type [<Struct>] ToneMapType =
         | 9 -> KronosNeutralToneMap
         | _ -> failwithumf ()
 
-/// The type of fog to utilize.
-type [<Struct>] FogType =
+/// The type of distance fog to utilize.
+type [<Struct>] DistanceFogType =
 
-    /// Useful for a finite, user-specifiable visibility cutoff distance from FogStart to FogStop.
+    /// Useful for a finite, user-specifiable visibility cutoff distance from DistanceFogStart to DistanceFogFinish.
     | LinearFog
 
-    /// Useful for a pervasive fog that include 'foreground' and 'background' based on FogDensity.
+    /// Useful for a pervasive fog that include 'foreground' and 'background' based on DistanceFogDensity.
     | ExponentialFog
 
-    /// Useful for a distance for that mostly just includes 'background' based on FogDensity.
+    /// Useful for a distance for that mostly just includes 'background' based on DistanceFogDensity.
     | ExponentialSquaredFog
 
-    /// The names of the fog types.
+    /// The names of the distance fog types.
     /// TODO: generate these reflectively and memoized.
     static member Names =
         [|nameof LinearFog
@@ -2140,7 +2140,7 @@ type [<Struct>] FogType =
         | ExponentialFog -> 1
         | ExponentialSquaredFog -> 2
 
-    /// Make a fog type from an enumeration value that can be utilized by a shader.
+    /// Make a distance fog type from an enumeration value that can be utilized by a shader.
     static member makeFromEnumeration enumeration =
         match enumeration with
         | 0 -> LinearFog

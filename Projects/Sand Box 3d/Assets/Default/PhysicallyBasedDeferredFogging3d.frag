@@ -41,17 +41,17 @@ struct Lighting3dStruct
     float lightShadowSampleScalar;
     float lightShadowExponent;
     float lightShadowDensity;
-    int fogEnabled;
-    int fogType;
-    float fogStart;
-    float fogFinish;
-    float fogDensity;
-    vec4 fogColor;
-    vec3 fogVarianceOffset;
-    float fogVariance;
-    float fogVarianceScale;
-    float fogBaseHeight;
-    float fogHeightFalloff;
+    vec3 foggingVarianceOffset;
+    float foggingVariance;
+    float foggingVarianceScale;
+    float foggingBaseHeight;
+    float foggingHeightFalloff;
+    int distanceFogEnabled;
+    int distanceFogType;
+    float distanceFogStart;
+    float distanceFogFinish;
+    float distanceFogDensity;
+    vec4 distanceFogColor;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -198,30 +198,30 @@ float computeFogLodBias()
     float resolution = float(textureSize(sampler3D(fogNoiseTexture, fogNoiseSampler), 0).x);
     float pixelHeight = float(textureSize(sampler2D(depthTexture, unfilteredSampler), 0).y);
     float pixelAngle = 2.0 / (abs(eye.projection[1][1]) * pixelHeight);
-    return log2(pixelAngle * resolution / max(lighting.fogVarianceScale, 0.0001));
+    return log2(pixelAngle * resolution / max(lighting.foggingVarianceScale, 0.0001));
 }
 
 float computeFogHeightDensityAt(float height)
 {
     // compute the density of fog that thins exponentially above its base height, relative to its density at its base
-    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
-    return exp(-clamp((height - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX));
+    if (lighting.foggingHeightFalloff <= 0.0) return 1.0;
+    return exp(-clamp((height - lighting.foggingBaseHeight) * lighting.foggingHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX));
 }
 
 float computeFogDensity(vec3 position, float fogLodBias)
 {
     // thin fog with height, then vary its density around that by tiled noise that drifts with the wind
     float density = computeFogHeightDensityAt(position.y);
-    if (lighting.fogVariance <= 0.0 || lighting.fogVarianceScale <= 0.0) return density;
+    if (lighting.foggingVariance <= 0.0 || lighting.foggingVarianceScale <= 0.0) return density;
 
     // choose the noise's mip level from how much of it a pixel covers at the position's distance, keeping it sharp up
     // close and averaging it out only where it's finer than a pixel
     float lod = max(log2(length(position - eye.center)) + fogLodBias, 0.0);
 
     // sample the noise
-    vec3 coords = (position + lighting.fogVarianceOffset) / lighting.fogVarianceScale;
+    vec3 coords = (position + lighting.foggingVarianceOffset) / lighting.foggingVarianceScale;
     float noise = textureLod(sampler3D(fogNoiseTexture, fogNoiseSampler), coords, lod).r;
-    return density * max(1.0 + (noise - 0.5) * FOG_VARIANCE_CONTRAST * lighting.fogVariance, 0.0);
+    return density * max(1.0 + (noise - 0.5) * FOG_VARIANCE_CONTRAST * lighting.foggingVariance, 0.0);
 }
 
 vec3 computeFogAccumPoint(vec4 position, Light3dStruct light, float fogLodBias)

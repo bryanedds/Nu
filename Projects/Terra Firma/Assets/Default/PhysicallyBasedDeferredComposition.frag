@@ -29,17 +29,17 @@ struct Lighting3dStruct
     float lightShadowSampleScalar;
     float lightShadowExponent;
     float lightShadowDensity;
-    int fogEnabled;
-    int fogType;
-    float fogStart;
-    float fogFinish;
-    float fogDensity;
-    vec4 fogColor;
-    vec3 fogVarianceOffset;
-    float fogVariance;
-    float fogVarianceScale;
-    float fogBaseHeight;
-    float fogHeightFalloff;
+    vec3 foggingVarianceOffset;
+    float foggingVariance;
+    float foggingVarianceScale;
+    float foggingBaseHeight;
+    float foggingHeightFalloff;
+    int distanceFogEnabled;
+    int distanceFogType;
+    float distanceFogStart;
+    float distanceFogFinish;
+    float distanceFogDensity;
+    vec4 distanceFogColor;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -110,22 +110,22 @@ float computeFogLodBias()
     float resolution = float(textureSize(sampler3D(fogNoiseTexture, fogNoiseSampler), 0).x);
     float pixelHeight = float(textureSize(sampler2D(depthTexture, unfilteredSampler), 0).y);
     float pixelAngle = 2.0 / (abs(eye.projection[1][1]) * pixelHeight);
-    return log2(pixelAngle * resolution / max(lighting.fogVarianceScale, 0.0001));
+    return log2(pixelAngle * resolution / max(lighting.foggingVarianceScale, 0.0001));
 }
 
 float computeFogVarianceDensity(vec3 position, float fogLodBias, float lodMin)
 {
     // vary fog's density around its mean by tiled noise that drifts with the wind, keeping it uniform without variance
-    if (lighting.fogVariance <= 0.0 || lighting.fogVarianceScale <= 0.0) return 1.0;
+    if (lighting.foggingVariance <= 0.0 || lighting.foggingVarianceScale <= 0.0) return 1.0;
 
     // choose the noise's mip level from how much of it a pixel covers at the position's distance, keeping it sharp up
     // close and averaging it out only where it's finer than a pixel, but no sharper than the given level
     float lod = max(max(log2(length(position - eye.center)) + fogLodBias, lodMin), 0.0);
 
     // sample the noise
-    vec3 coords = (position + lighting.fogVarianceOffset) / lighting.fogVarianceScale;
+    vec3 coords = (position + lighting.foggingVarianceOffset) / lighting.foggingVarianceScale;
     float noise = textureLod(sampler3D(fogNoiseTexture, fogNoiseSampler), coords, lod).r;
-    return max(1.0 + (noise - 0.5) * FOG_VARIANCE_CONTRAST * lighting.fogVariance, 0.0);
+    return max(1.0 + (noise - 0.5) * FOG_VARIANCE_CONTRAST * lighting.foggingVariance, 0.0);
 }
 
 float computeFogVarianceDensityAlongRay(vec3 position, float begin, float fogLodBias)
@@ -135,12 +135,12 @@ float computeFogVarianceDensityAlongRay(vec3 position, float begin, float fogLod
     // eye moves, each sampled at its middle from the noise's mip whose texels are about as long as the segment so
     // that one sample stands for the segment's average (neighboring pixels thus agreeing rather than each landing on
     // a different point of the noise), and treating fog beyond the last segment as of average density
-    if (lighting.fogVariance <= 0.0 || lighting.fogVarianceScale <= 0.0) return 1.0;
+    if (lighting.foggingVariance <= 0.0 || lighting.foggingVarianceScale <= 0.0) return 1.0;
     vec3 direction = normalize(position - eye.center);
     float end = length(position - eye.center);
     float rayLength = end - begin;
     if (rayLength <= 0.0) return 1.0;
-    float spacing = lighting.fogVarianceScale * FOG_VARIANCE_SPACING;
+    float spacing = lighting.foggingVarianceScale * FOG_VARIANCE_SPACING;
     float resolution = float(textureSize(sampler3D(fogNoiseTexture, fogNoiseSampler), 0).x);
     float density = 0.0;
     float covered = 0.0;
@@ -149,7 +149,7 @@ float computeFogVarianceDensityAlongRay(vec3 position, float begin, float fogLod
         float segmentBegin = begin + spacing * float(i);
         if (segmentBegin >= end) break;
         float segmentLength = min(spacing, end - segmentBegin);
-        float segmentLod = log2(max(segmentLength * resolution / lighting.fogVarianceScale, 1.0));
+        float segmentLod = log2(max(segmentLength * resolution / lighting.foggingVarianceScale, 1.0));
         vec3 segmentMiddle = eye.center + direction * (segmentBegin + segmentLength * 0.5);
         density += computeFogVarianceDensity(segmentMiddle, fogLodBias, segmentLod) * segmentLength;
         covered += segmentLength;
@@ -191,9 +191,9 @@ float computeFogOpennessAlongRay(vec3 position, float begin)
 float computeFogHeightDensity(float heightBegin, float heightEnd)
 {
     // average the density of fog that thins exponentially above its base height between two heights along a ray
-    if (lighting.fogHeightFalloff <= 0.0) return 1.0;
-    float exponentBegin = clamp((heightBegin - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
-    float exponentEnd = clamp((heightEnd - lighting.fogBaseHeight) * lighting.fogHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    if (lighting.foggingHeightFalloff <= 0.0) return 1.0;
+    float exponentBegin = clamp((heightBegin - lighting.foggingBaseHeight) * lighting.foggingHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
+    float exponentEnd = clamp((heightEnd - lighting.foggingBaseHeight) * lighting.foggingHeightFalloff, -FOG_HEIGHT_EXPONENT_MAX, FOG_HEIGHT_EXPONENT_MAX);
     float delta = exponentEnd - exponentBegin;
     return abs(delta) < 0.0001 ? exp(-exponentBegin) : (exp(-exponentBegin) - exp(-exponentEnd)) / delta;
 }
@@ -211,13 +211,13 @@ void main()
     // compute and apply distance fog when enabled
     vec4 position = depthToPosition(depth, texCoords);
     float distance = length(position.xyz - eye.center);
-    if (lighting.fogEnabled == 1)
+    if (lighting.distanceFogEnabled == 1)
     {
         // stretch the distance through fog by how dense it is along the way, varying and thinning with height and,
         // when obstructed, gathering only where the air is open to the sky, from where linear fog begins since there's
         // none before it
         float fogLodBias = computeFogLodBias();
-        float begin = lighting.fogType == 0 ? min(lighting.fogStart, distance) : 0.0;
+        float begin = lighting.distanceFogType == 0 ? min(lighting.distanceFogStart, distance) : 0.0;
         float heightBegin = eye.center.y + (position.y - eye.center.y) * (begin / max(distance, 0.0001));
         float density =
             computeFogVarianceDensityAlongRay(position.xyz, begin, fogLodBias) *
@@ -225,24 +225,24 @@ void main()
             computeFogOpennessAlongRay(position.xyz, begin);
         distance = begin + (distance - begin) * density;
 
-        switch (lighting.fogType)
+        switch (lighting.distanceFogType)
         {
             case 0: // linear
             {
-                float fogFactor = smoothstep(lighting.fogStart / lighting.fogFinish, 1.0, min(1.0, distance / lighting.fogFinish)) * lighting.fogColor.a;
-                color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
+                float fogFactor = smoothstep(lighting.distanceFogStart / lighting.distanceFogFinish, 1.0, min(1.0, distance / lighting.distanceFogFinish)) * lighting.distanceFogColor.a;
+                color = color * (1.0 - fogFactor) + lighting.distanceFogColor.rgb * fogFactor;
                 break;
             }
             case 1: // exponential
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * distance)) * lighting.fogColor.a;
-                color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
+                float fogFactor = (1.0 - exp(-lighting.distanceFogDensity * distance)) * lighting.distanceFogColor.a;
+                color = color * (1.0 - fogFactor) + lighting.distanceFogColor.rgb * fogFactor;
                 break;
             }
             default: // exponential squared
             {
-                float fogFactor = (1.0 - exp(-lighting.fogDensity * lighting.fogDensity * distance * distance)) * lighting.fogColor.a;
-                color = color * (1.0 - fogFactor) + lighting.fogColor.rgb * fogFactor;
+                float fogFactor = (1.0 - exp(-lighting.distanceFogDensity * lighting.distanceFogDensity * distance * distance)) * lighting.distanceFogColor.a;
+                color = color * (1.0 - fogFactor) + lighting.distanceFogColor.rgb * fogFactor;
                 break;
             }
         }

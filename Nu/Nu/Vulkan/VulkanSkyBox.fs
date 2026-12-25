@@ -16,9 +16,9 @@ open Nu
 type SkyBoxStruct =
     [<FieldOffset(0)>] val mutable color : Vector3
     [<FieldOffset(12)>] val mutable brightness : single
-    [<FieldOffset(16)>] val mutable fogColor : Vector4
-    [<FieldOffset(32)>] val mutable fogParams : Vector4
-    [<FieldOffset(48)>] val mutable fogHeight : Vector4
+    [<FieldOffset(16)>] val mutable distanceFogColor : Vector4
+    [<FieldOffset(32)>] val mutable distanceFogParams : Vector4
+    [<FieldOffset(48)>] val mutable foggingHeight : Vector4
 
 /// Describes a sky box pipeline that's loaded into GPU.
 type SkyBoxPipeline =
@@ -75,9 +75,9 @@ module SkyBox =
         (projectionUnflipped : Matrix4x4)
         (color : Color)
         (brightness : single)
-        (fogColor : Color)
-        (fogParams : Vector4)
-        (fogHeight : Vector4)
+        (distanceFogColor : Color)
+        (distanceFogParams : Vector4)
+        (foggingHeight : Vector4)
         (cubeMap : Texture)
         (fogAccumTexture : Texture)
         (geometry : CubeMapGeometry)
@@ -107,7 +107,7 @@ module SkyBox =
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
 
                 // specify sky box
-                let skyBox = SkyBoxStruct (color = color.V3, brightness = brightness, fogColor = Vector4 (fogColor.R, fogColor.G, fogColor.B, fogColor.A), fogParams = fogParams, fogHeight = fogHeight)
+                let skyBox = SkyBoxStruct (color = color.V3, brightness = brightness, distanceFogColor = Vector4 (distanceFogColor.R, distanceFogColor.G, distanceFogColor.B, distanceFogColor.A), distanceFogParams = distanceFogParams, foggingHeight = foggingHeight)
                 VulkanBuffer.uploadValue skyBox pipeline.SkyBoxPropertiesUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.SkyBoxPropertiesUniform vkSet
                 Pipeline.writeDescriptorSampledTexture 2 0 fogAccumTexture vkSet
