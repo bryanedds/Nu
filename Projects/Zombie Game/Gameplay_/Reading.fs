@@ -7,8 +7,8 @@ open System.Numerics
 open Prime
 open Nu
 
-/// What's being read - its lines and the page of them showing, beside the intent it's given - and its page turned,
-/// raised for the gameplay screen to turn.
+/// What's being read - its lines and the page of them showing - and its page turned, raised for the gameplay screen to
+/// turn.
 [<AutoOpen>]
 module ReadingDispatcherExtensions =
     type Entity with
@@ -22,13 +22,12 @@ type ReadingDispatcher () =
     inherit GuiDispatcherImSim ()
 
     static member Properties =
-        [define Entity.Reading { Lines = []; Page = 0; After = Fin; ActedOnOpt = None }
-         define Entity.Intent Intent.empty]
+        [define Entity.Reading { Lines = []; Page = 0; After = Fin; ActedOnOpt = None }]
 
     override this.Process (entity, world) =
 
         // turn the page on acting
-        if world.TimeAdvancing && (entity.GetIntent world).Act then World.publish () entity.PageEvent entity world
+        if world.TimeAdvancing && Input.isActPressed world then World.publish () entity.PageEvent entity world
 
         // the page showing
         let reading = entity.GetReading world

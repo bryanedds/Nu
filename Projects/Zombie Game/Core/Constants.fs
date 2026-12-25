@@ -66,7 +66,6 @@ module Constants =
         let PlayerHitPoints = 100
         let CautionHitPoints = 66 // at or below this the player's in caution, holding its side
         let DangerHitPoints = 25 // at or below this the player's in danger, limping
-        let IntentDeadZone = 0.1f // how far an intent's axis must lean before it counts
 
         // aiming and shooting
         let AimRaiseDuration = 0.2f // seconds raising a gun takes before it can fire

@@ -8,58 +8,6 @@ open System.Numerics
 open Prime
 open Nu
 
-/// What the player means to do this frame - read from the keyboard, or given by a test in its place. The presses are
-/// true only on the frame the key goes down.
-type Intent =
-    { Forward : single // 1 walks forward, -1 backs up
-      Turn : single // 1 turns right, -1 left
-      Run : bool
-      Aim : bool
-      Act : bool // pressed - examine, open, take, fire, page on, confirm
-      QuickTurn : bool // pressed - spin round
-      AutoAim : bool // pressed - aim at the next creature in sight, a weapon raised
-      ToggleInventory : bool // pressed
-      Back : bool // pressed - back out of a menu
-      Move : Vector2i } // pressed - a step through a menu, x across and y down
-
-    /// An axis of movement from two keys held - one each way.
-    static let getAxis positive negative =
-        (if positive then 1.0f else 0.0f) -
-        (if negative then 1.0f else 0.0f)
-
-    /// An intent of nothing, as the player does nothing.
-    static member empty =
-        { Forward = 0.0f
-          Turn = 0.0f
-          Run = false
-          Aim = false
-          Act = false
-          QuickTurn = false
-          AutoAim = false
-          ToggleInventory = false
-          Back = false
-          Move = v2iZero }
-
-    /// What the keyboard says the player means - W and S walk, A and D turn, shift runs, backslash aims, right bracket
-    /// auto-aims, space or enter acts, tab opens the inventory, escape backs out, and S with shift spins round. WASD
-    /// moves a choice.
-    static member ofKeyboard world =
-        { Forward = getAxis (World.isKeyboardKeyDown KeyboardKey.W world) (World.isKeyboardKeyDown KeyboardKey.S world)
-          Turn = getAxis (World.isKeyboardKeyDown KeyboardKey.D world) (World.isKeyboardKeyDown KeyboardKey.A world)
-          Run = World.isKeyboardShiftDown world
-          Aim = World.isKeyboardKeyDown KeyboardKey.Backslash world
-          Act = World.isKeyboardKeyPressed KeyboardKey.Space world || World.isKeyboardKeyPressed KeyboardKey.Enter world
-          QuickTurn =
-            World.isKeyboardShiftDown world && World.isKeyboardKeyPressed KeyboardKey.S world ||
-            World.isKeyboardKeyDown KeyboardKey.S world && World.isKeyboardKeyPressed KeyboardKey.RShift world
-          AutoAim = World.isKeyboardKeyPressed KeyboardKey.RightBracket world
-          ToggleInventory = World.isKeyboardKeyPressed KeyboardKey.Tab world
-          Back = World.isKeyboardKeyPressed KeyboardKey.Escape world
-          Move =
-            v2i
-                ((if World.isKeyboardKeyPressed KeyboardKey.D world then 1 else 0) - (if World.isKeyboardKeyPressed KeyboardKey.A world then 1 else 0))
-                ((if World.isKeyboardKeyPressed KeyboardKey.S world then 1 else 0) - (if World.isKeyboardKeyPressed KeyboardKey.W world then 1 else 0)) }
-
 /// How the player's health stands, as the status screen shows it.
 type Health =
     | Fine

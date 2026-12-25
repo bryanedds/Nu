@@ -20,12 +20,6 @@ module GameplayDispatcherExtensions =
         member this.GetSaveCount world : int = this.Get (nameof this.SaveCount) world
         member this.SetSaveCount (value : int) world = this.Set (nameof this.SaveCount) value world
         member this.SaveCount = lens (nameof this.SaveCount) this this.GetSaveCount this.SetSaveCount
-        member this.GetIntent world : Intent = this.Get (nameof this.Intent) world
-        member this.SetIntent (value : Intent) world = this.Set (nameof this.Intent) value world
-        member this.Intent = lens (nameof this.Intent) this this.GetIntent this.SetIntent
-        member this.GetIntentOverrideOpt world : Intent option = this.Get (nameof this.IntentOverrideOpt) world
-        member this.SetIntentOverrideOpt (value : Intent option) world = this.Set (nameof this.IntentOverrideOpt) value world
-        member this.IntentOverrideOpt = lens (nameof this.IntentOverrideOpt) this this.GetIntentOverrideOpt this.SetIntentOverrideOpt
         member this.GetPendingStartOpt world : Save option = this.Get (nameof this.PendingStartOpt) world
         member this.SetPendingStartOpt (value : Save option) world = this.Set (nameof this.PendingStartOpt) value world
         member this.PendingStartOpt = lens (nameof this.PendingStartOpt) this this.GetPendingStartOpt this.SetPendingStartOpt
@@ -405,17 +399,13 @@ type GameplayDispatcher () =
 
     (* Screens Over Play *)
 
-    /// Open the inventory when the player asks for it while exploring, free or aiming, the player stopping where it
-    /// stands - true if it opened, so play itself doesn't act on the intent too.
-    static let tryOpenInventory (intent : Intent) (screen : Screen) world =
+    /// Open the inventory, the player stopping where it stands.
+    static let openInventory (screen : Screen) world =
         let player = Simulants.GameplayPlayer
-        if intent.ToggleInventory && screen.GetMode world = Exploring && (match player.GetAction world with Free | Aiming _ -> true | _ -> false) then
-            player.SetAction Free world
-            player.SetWalkStartOpt None world
-            screen.SetMode Browsing world
-            World.playSound 0.0f 0.0f 0.2f Assets.Gameplay.MenuConfirmSound world
-            true
-        else false
+        player.SetAction Free world
+        player.SetWalkStartOpt None world
+        screen.SetMode Browsing world
+        World.playSound 0.0f 0.0f 0.2f Assets.Gameplay.MenuConfirmSound world
 
     /// Use an item from the inventory - a remedy taken, if the player's hurt.
     static let useItem item (_ : Screen) world =
@@ -476,8 +466,6 @@ type GameplayDispatcher () =
          define Screen.Advents Set.empty
          define Screen.GameplayTime GameTime.zero
          define Screen.SaveCount 0
-         define Screen.Intent Intent.empty
-         define Screen.IntentOverrideOpt None
          define Screen.GameSeed Constants.Gameplay.FixedGameSeed
          define Screen.Colliders [||]
          define Screen.SightBlockers [||]
@@ -487,13 +475,6 @@ type GameplayDispatcher () =
 
         // only process when selected
         if screen.GetSelected world then
-
-            // process intent - a test's in place of the keyboard's, if it gives one
-            let intent =
-                match screen.GetIntentOverrideOpt world with
-                | Some intent -> intent
-                | None -> Intent.ofKeyboard world
-            screen.SetIntent intent world
 
             // advance the gameplay clock - how long's been played, kept in the save
             screen.SetGameplayTime (screen.GetGameplayTime world + screen.GetGameplayDelta world) world
@@ -518,8 +499,7 @@ type GameplayDispatcher () =
                 [Entity.Lighting3dConfig .= Constants.Gameplay.LightingConfig] world
 
             // declare player before anything reads it, so nothing reads it before it's there
-            World.doEntity<PlayerDispatcher> Simulants.GameplayPlayer.Name
-                [Entity.Intent @= intent] world
+            World.doEntity<PlayerDispatcher> Simulants.GameplayPlayer.Name [] world
             let player = world.DeclaredEntity
 
             // process pending start, a new game's or a save's
@@ -552,10 +532,8 @@ type GameplayDispatcher () =
                 if World.doSubscriptionAny name closer.CloseEvent world then
                     screen.SetMode Exploring world
 
-            // process inventory opening, keeping its intent from play and from the inventory itself
-            if world.TimeAdvancing && tryOpenInventory intent screen world then
-                screen.SetIntent Intent.empty world
-                player.SetIntent Intent.empty world
+            // process inventory opening
+            if World.doSubscriptionAny "Browse" player.BrowseEvent world then openInventory screen world
 
             // advance mode - a door opening, travelling on, the player falling, and the end of play
             match screen.GetMode world with
@@ -693,32 +671,26 @@ type GameplayDispatcher () =
             World.endEntity world
 
             // declare gui, once play this frame is settled
-            let intent = screen.GetIntent world
             match screen.GetMode world with
             | Reading reading ->
                 World.doEntity<ReadingDispatcher> Simulants.GameplayReading.Name
                     [Entity.Reading @= reading
-                     Entity.Intent @= intent
                      Entity.Elevation .= Constants.Gui.Elevation] world
             | Prompting ->
                 World.doEntity<SavePromptDispatcher> Simulants.GameplaySavePrompt.Name
-                    [Entity.Intent @= intent
-                     Entity.Elevation .= Constants.Gui.Elevation] world
+                    [Entity.Elevation .= Constants.Gui.Elevation] world
             | Browsing ->
                 World.doEntity<InventoryDispatcher> Simulants.GameplayInventory.Name
                     [Entity.Inventory @= player.GetInventory world
                      Entity.Health @= player.GetHealth world
-                     Entity.Intent @= intent
                      Entity.Elevation .= Constants.Gui.Elevation] world
             | Boxing ->
                 World.doEntity<ItemBoxDispatcher> Simulants.GameplayItemBox.Name
                     [Entity.Inventory @= player.GetInventory world
-                     Entity.Intent @= intent
                      Entity.Elevation .= Constants.Gui.Elevation] world
             | Keypadding (keypad, _) ->
                 World.doEntity<KeypadDispatcher> Simulants.GameplayKeypad.Name
                     [Entity.Digits .= keypad.Code.Length
-                     Entity.Intent @= intent
                      Entity.Elevation .= Constants.Gui.Elevation] world
             | Exploring ->
                 match player.TryGetInteractable world with

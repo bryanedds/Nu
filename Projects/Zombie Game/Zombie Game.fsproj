@@ -11,6 +11,7 @@
 		<None Include="Assets\*\*" />
 		<Compile Include="Core\Assets.fs" />
 		<Compile Include="Core\Constants.fs" />
+		<Compile Include="Core\Input.fs" />
 		<Compile Include="Core\Simulants.fs" />
 		<Compile Include="Core\Math.fs" />
 		<Compile Include="Core\Collider.fs" />

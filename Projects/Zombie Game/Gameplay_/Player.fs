@@ -7,8 +7,7 @@ open System.Numerics
 open Prime
 open Nu
 
-/// What the player carries and how it is, its intent, the events it raises, and what a player does with what it
-/// carries.
+/// What the player carries and how it is, the events it raises, and what a player does with what it carries.
 [<AutoOpen>]
 module PlayerDispatcherExtensions =
     type Entity with
@@ -42,14 +41,12 @@ module PlayerDispatcherExtensions =
         member this.GetSteps world : int = this.Get (nameof this.Steps) world
         member this.SetSteps (value : int) world = this.Set (nameof this.Steps) value world
         member this.Steps = lens (nameof this.Steps) this this.GetSteps this.SetSteps
-        member this.GetIntent world : Intent = this.Get (nameof this.Intent) world
-        member this.SetIntent (value : Intent) world = this.Set (nameof this.Intent) value world
-        member this.Intent = lens (nameof this.Intent) this this.GetIntent this.SetIntent
         member this.GetPlayerTime world : GameTime = this.Get (nameof this.PlayerTime) world
         member this.SetPlayerTime (value : GameTime) world = this.Set (nameof this.PlayerTime) value world
         member this.PlayerTime = lens (nameof this.PlayerTime) this this.GetPlayerTime this.SetPlayerTime
         member this.HitEvent = Events.HitEvent --> this
         member this.ShotEvent = Events.ShotEvent --> this
+        member this.BrowseEvent = Events.BrowseEvent --> this
 
         /// How far a player's clock moves this frame.
         member this.GetPlayerDelta (world : World) =
@@ -92,9 +89,9 @@ module PlayerDispatcherExtensions =
             this.SetAction Free world
             this.SetWalkStartOpt None world
 
-/// The player - walked with tank controls by intent, aiming and firing at what's before it, examining
-/// and opening what it acts on, seized, bitten and struck by what reaches it. It keeps its health, inventory and
-/// action on itself, and lives in the scene group so it goes on from area to area.
+/// The player - walked with tank controls by the keyboard, aiming and firing at what's before it, examining and opening
+/// what it acts on, seized, bitten and struck by what reaches it. It keeps its health, inventory and action on itself,
+/// and lives in the scene group so it goes on from area to area.
 type PlayerDispatcher () =
     inherit Entity3dDispatcherImSim (false)
 
@@ -254,42 +251,49 @@ type PlayerDispatcher () =
                 entity.SetFreedTimeOpt (Some (entity.GetPlayerTime world)) world
         | _ -> ()
 
-    /// Move by the player's intent - tank controls, the player walking the way it faces.
-    static let move delta (intent : Intent) (entity : Entity) (world : World) =
+    /// Move by the keyboard - tank controls, W and S walking the way the player faces, A and D turning, shift running,
+    /// backslash aiming, right bracket auto-aiming, and S with shift spinning round.
+    static let move delta (entity : Entity) (world : World) =
         let now = entity.GetPlayerTime world
+        let forward = (if World.isKeyboardKeyDown KeyboardKey.W world then 1.0f else 0.0f) - (if World.isKeyboardKeyDown KeyboardKey.S world then 1.0f else 0.0f)
+        let turn = (if World.isKeyboardKeyDown KeyboardKey.D world then 1.0f else 0.0f) - (if World.isKeyboardKeyDown KeyboardKey.A world then 1.0f else 0.0f)
+        let aiming = World.isKeyboardKeyDown KeyboardKey.Backslash world
+        let quickTurning =
+            World.isKeyboardShiftDown world && World.isKeyboardKeyPressed KeyboardKey.S world ||
+            World.isKeyboardKeyDown KeyboardKey.S world && World.isKeyboardKeyPressed KeyboardKey.RShift world
         match entity.GetAction world with
-        | Free when intent.Aim && (entity.GetInventory world).EquippedOpt.IsSome -> raiseWeapon entity world
-        | Free when intent.QuickTurn -> entity.SetAction (QuickTurning (now, entity.GetYaw world)) world
+        | Free when aiming && (entity.GetInventory world).EquippedOpt.IsSome -> raiseWeapon entity world
+        | Free when quickTurning -> entity.SetAction (QuickTurning (now, entity.GetYaw world)) world
         | Free ->
-            let running = intent.Run && intent.Forward > Constants.Gameplay.IntentDeadZone
+            let running = World.isKeyboardShiftDown world && forward > 0.0f
             let scalar = if entity.GetHealth world <= Constants.Gameplay.DangerHitPoints then Constants.Gameplay.DangerSpeedScalar else 1.0f
             let turnRate = if running then Constants.Gameplay.RunTurnRate else Constants.Gameplay.TurnRate
-            let yaw = entity.GetYaw world - intent.Turn * turnRate * delta // turning right turns clockwise, seen from above
+            let yaw = entity.GetYaw world - turn * turnRate * delta // turning right turns clockwise, seen from above
             entity.SetYaw yaw world
-            if abs intent.Forward > Constants.Gameplay.IntentDeadZone then
-                let speed = if intent.Forward > 0.0f then (if running then Constants.Gameplay.RunSpeed else Constants.Gameplay.WalkSpeed) else Constants.Gameplay.BackSpeed
+            if forward <> 0.0f then
+                let speed = if forward > 0.0f then (if running then Constants.Gameplay.RunSpeed else Constants.Gameplay.WalkSpeed) else Constants.Gameplay.BackSpeed
                 let speed = speed * scalar
-                let direction = Math.YawFacing yaw * MathF.CopySign (1.0f, intent.Forward)
+                let direction = Math.YawFacing yaw * forward
                 let others = getStanding entity world
                 let point = Collider.settle Constants.Gameplay.PlayerRadius (Collider.toFloor (entity.GetPosition world) + direction * (speed * delta)) (entity.Screen.GetColliders world) others
                 entity.SetPosition (v3 point.X 0.0f point.Y) world
                 if (entity.GetWalkStartOpt world).IsNone then entity.SetWalkStartOpt (Some now) world
-                entity.SetBacking (intent.Forward < 0.0f) world
+                entity.SetBacking (forward < 0.0f) world
                 entity.SetStepRate (speed / Constants.Gameplay.WalkSpeed) world
             else entity.SetWalkStartOpt None world
-        | Aiming _ when not intent.Aim ->
+        | Aiming _ when not aiming ->
             entity.SetAimTurnOpt None world
             entity.SetAction Free world
-        | Aiming _ when intent.AutoAim -> tryGetWeapon entity world |> Option.iter (fun weapon -> autoAim weapon entity world)
+        | Aiming _ when World.isKeyboardKeyPressed KeyboardKey.RightBracket world -> tryGetWeapon entity world |> Option.iter (fun weapon -> autoAim weapon entity world)
         | Aiming _ ->
             // turning onto the mark auto-aim found, or slowly by hand, turning by hand taking over; and tipping the aim
             // up or down
             match entity.GetAimTurnOpt world with
-            | Some (start, fromYaw) when abs intent.Turn <= Constants.Gameplay.IntentDeadZone -> turnToMark start fromYaw entity world
+            | Some (start, fromYaw) when turn = 0.0f -> turnToMark start fromYaw entity world
             | Some _ | None ->
                 entity.SetAimTurnOpt None world
-                entity.SetYaw (entity.GetYaw world - intent.Turn * Constants.Gameplay.AimTurnRate * delta) world
-            entity.SetAimPitch (if intent.Forward > Constants.Gameplay.IntentDeadZone then 1.0f elif intent.Forward < -Constants.Gameplay.IntentDeadZone then -1.0f else 0.0f) world
+                entity.SetYaw (entity.GetYaw world - turn * Constants.Gameplay.AimTurnRate * delta) world
+            entity.SetAimPitch forward world
         | Slashing start ->
             // the swung weapon's sweep hits what it reaches - once, as its sweep passes
             let sweep = Puppet.getMarkTime Data.Puppets[Player] AnimationType.Swing Mark.Sweep
@@ -310,7 +314,7 @@ type PlayerDispatcher () =
                 | None -> ()
             | Some _ | None -> ()
             if (now - start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Swing Mark.End then
-                entity.SetAction (if intent.Aim then Aiming (now - GameTime.ofSeconds (double Constants.Gameplay.AimRaiseDuration)) else Free) world
+                entity.SetAction (if aiming then Aiming (now - GameTime.ofSeconds (double Constants.Gameplay.AimRaiseDuration)) else Free) world
         | Reeling start -> if (now - start).SecondsF >= Puppet.getMarkTime Data.Puppets[Player] AnimationType.Hurt Mark.End then entity.SetAction Free world
         | QuickTurning (start, fromYaw) ->
             let progress = min 1.0f ((now - start).SecondsF / Constants.Gameplay.QuickTurnDuration)
@@ -358,7 +362,6 @@ type PlayerDispatcher () =
          define Entity.FreedTimeOpt None
          define Entity.ReeledTimeOpt None
          define Entity.Steps 0
-         define Entity.Intent Intent.empty
          define Entity.PlayerTime GameTime.zero
          define Entity.Size (v3 0.8f 1.8f 0.8f)
          define Entity.Offset (v3 0.0f 0.5f 0.0f)]
@@ -371,23 +374,24 @@ type PlayerDispatcher () =
         // get free of whatever's let go of it
         release entity world
 
-        // act on the player's intent, while play goes on
+        // act on the keyboard, while play goes on
         if entity.Screen.GetExploring world then
-            let intent = entity.GetIntent world
             let delta = single (entity.GetPlayerDelta world).SecondsF
             match entity.GetAction world with
-            | Aiming _ when intent.Act ->
+            | Free | Aiming _ when World.isKeyboardKeyPressed KeyboardKey.Tab world ->
+                World.publish () entity.BrowseEvent entity world
+            | Aiming _ when Input.isActPressed world ->
                 // the aim turning and tipping on the frame the trigger's pulled too
-                move delta intent entity world
+                move delta entity world
                 attack entity world
-            | Free when intent.Act ->
+            | Free when Input.isActPressed world ->
                 match entity.TryGetInteractable world with
                 | Some interactable ->
                     entity.SetYaw (Math.YawOf (Collider.toFloor (interactable.GetPosition world) - Collider.toFloor (entity.GetPosition world))) world
                     entity.SetWalkStartOpt None world
                     World.publish () interactable.InteractEvent entity world
                 | None -> ()
-            | _ -> move delta intent entity world
+            | _ -> move delta entity world
 
             // footsteps, a foot falling at the end of each swing
             match (entity.GetAction world, entity.GetWalkStartOpt world) with

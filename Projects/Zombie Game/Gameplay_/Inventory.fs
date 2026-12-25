@@ -7,8 +7,8 @@ open System.Numerics
 open Prime
 open Nu
 
-/// What an inventory shows - the menu's cursor, the slot chosen and what's being chosen, beside the inventory, health
-/// and intent it's given - and what's chosen in it, raised for the gameplay screen to do.
+/// What an inventory shows - the menu's cursor, the slot chosen and what's being chosen, beside the inventory and
+/// health it's given - and what's chosen in it, raised for the gameplay screen to do.
 [<AutoOpen>]
 module InventoryDispatcherExtensions =
     type Entity with
@@ -31,35 +31,37 @@ type InventoryDispatcher () =
         | Caution -> Color (1.0f, 0.75f, 0.2f, 1.0f)
         | Danger -> Color (1.0f, 0.25f, 0.2f, 1.0f)
 
-    /// Answer the player's intent - closing, moving the cursor, and choosing what to do with the chosen slot's item,
-    /// raising what's chosen.
-    static let answer (intent : Intent) (entity : Entity) world =
+    /// Answer the keyboard - closing, moving the cursor, and choosing what to do with the chosen slot's item, raising
+    /// what's chosen.
+    static let answer (entity : Entity) world =
         let menu = entity.GetInventoryMenu world
         let inventory = entity.GetInventory world
-        if intent.ToggleInventory || intent.Back && menu.Choice = ChoosingSlot then
+        let back = World.isKeyboardKeyPressed KeyboardKey.Escape world
+        let move = Input.getMovePressed world
+        if World.isKeyboardKeyPressed KeyboardKey.Tab world || back && menu.Choice = ChoosingSlot then
             World.playSound 0.0f 0.0f 0.2f Assets.Gameplay.MenuBackSound world
             World.publish () entity.CloseEvent entity world
-        elif intent.Back then
+        elif back then
             entity.SetInventoryMenu { menu with Choice = ChoosingSlot } world
             World.playSound 0.0f 0.0f 0.2f Assets.Gameplay.MenuBackSound world
-        elif intent.Move <> v2iZero then
+        elif move <> v2iZero then
             match menu.Choice with
             | ChoosingSlot | ChoosingPartner ->
                 let columns = Constants.Gui.SlotColumns
                 let rows = Constants.Gameplay.SlotCount / columns
-                let column = (menu.Cursor % columns + intent.Move.X + columns) % columns
-                let row = (menu.Cursor / columns + intent.Move.Y + rows) % rows
+                let column = (menu.Cursor % columns + move.X + columns) % columns
+                let row = (menu.Cursor / columns + move.Y + rows) % rows
                 entity.SetInventoryMenu { menu with Cursor = row * columns + column } world
                 World.playSound 0.0f 0.0f 0.35f Assets.Gameplay.MenuMoveSound world
             | ChoosingAction index ->
                 match inventory.Slots[menu.Chosen] with
                 | Some slot ->
                     let count = (InventoryAction.forKind Data.Items[slot.SlotItem].ItemKind).Length
-                    entity.SetInventoryMenu { menu with Choice = ChoosingAction ((index + intent.Move.Y + count) % count) } world
+                    entity.SetInventoryMenu { menu with Choice = ChoosingAction ((index + move.Y + count) % count) } world
                     World.playSound 0.0f 0.0f 0.35f Assets.Gameplay.MenuMoveSound world
                 | None -> ()
             | Describing -> ()
-        elif intent.Act then
+        elif Input.isActPressed world then
             World.playSound 0.0f 0.0f 0.2f Assets.Gameplay.MenuConfirmSound world
             match menu.Choice with
             | ChoosingSlot ->
@@ -85,13 +87,12 @@ type InventoryDispatcher () =
     static member Properties =
         [define Entity.InventoryMenu { Cursor = 0; Chosen = 0; Choice = ChoosingSlot }
          define Entity.Inventory Inventory.empty
-         define Entity.Health Constants.Gameplay.PlayerHitPoints
-         define Entity.Intent Intent.empty]
+         define Entity.Health Constants.Gameplay.PlayerHitPoints]
 
     override this.Process (entity, world) =
 
-        // answer the player's intent
-        if world.TimeAdvancing then answer (entity.GetIntent world) entity world
+        // answer the keyboard
+        if world.TimeAdvancing then answer entity world
 
         // the condition, the slots, and what's being chosen
         let menu = entity.GetInventoryMenu world

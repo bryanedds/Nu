@@ -27,6 +27,9 @@ module Events =
 
     (* Screens Over Play *)
 
+    /// Raised on the player when it asks for the inventory.
+    let BrowseEvent = stoa<unit> "Browse/Event"
+
     /// Raised by a screen over play - the inventory, item box, keypad or save prompt - when it's closed.
     let CloseEvent = stoa<unit> "Close/Event"
 

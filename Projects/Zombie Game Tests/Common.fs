@@ -26,7 +26,7 @@ type Setup () =
         Nu.init ()
 
 /// The game itself, run headless - its game dispatcher, screens and entities in a stub world - advanced a frame at a
-/// time, the player's intent given in place of the keyboard's.
+/// time, played by simulated keys.
 [<AutoOpen>]
 module Common =
 
@@ -36,14 +36,29 @@ module Common =
         let worldConfig = { WorldConfig.defaultConfig with Accompanied = true; TimeAdvancing = true; TickDeltaOverride = Some (Stopwatch.Frequency / 60L) }
         World.makeStub (constant None) worldConfig (ZombieGamePlugin ())
 
-    /// End a world - its screens destroyed first, so the entities the game's `Simulants` handles cached are invalidated
-    /// rather than read by the next world's, then cleaned up.
+    let mutable private KeysHeld : KeyboardKey Set = Set.empty
+
+    /// Hold just some keys from now on, letting go of any others.
+    let hold (keys : KeyboardKey list) world =
+        let keys = Set.ofList keys
+        for key in Set.difference KeysHeld keys do World.simulateKeyboardKeyChange key false world
+        for key in Set.difference keys KeysHeld do World.simulateKeyboardKeyChange key true world
+        KeysHeld <- keys
+
+    /// The keys to hold to tap one over and over - down one frame and up the next, since a press counts only as the key
+    /// goes down.
+    let tap key =
+        if KeysHeld.Contains key then [] else [key]
+
+    /// End a world - its keys let go of and its screens destroyed first, so the entities the game's `Simulants` handles
+    /// cached are invalidated rather than read by the next world's, then cleaned up.
     let endWorld world =
+        hold [] world
         for screen in World.getScreens world |> Seq.toArray do
             World.destroyScreenImmediate screen world
         World.cleanUp world
 
-    /// Advance the world a single frame - as long as a key's press lasts, for giving intent a frame at a time, never for
+    /// Advance the world a single frame - as long as a key's press lasts, for holding keys a frame at a time, never for
     /// waiting.
     let advance (world : World) =
         let mutable advanced = false
@@ -65,13 +80,8 @@ module Common =
         World.runWithoutCleanUp (fun world -> since start world < seconds && not (condition world)) ignore ignore ignore ignore ignore (Some ignore) world
         if not (condition world) then Assert.Fail ("Never " + what + ".")
 
-    /// Give the player's intent from now on, in place of the keyboard's.
-    let intend intent world =
-        Simulants.Gameplay.SetIntentOverrideOpt (Some intent) world
-
     /// Run until play's going, in the area it started in.
     let private awaitPlay world =
-        intend Intent.empty world
         runUntil (fun world ->
             Simulants.Gameplay.GetSelected world &&
             Simulants.GameplayPlayer.GetExists world &&

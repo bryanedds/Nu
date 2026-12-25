@@ -10,7 +10,7 @@ open Nu
 open ZombieGame
 
 /// A bot played by the tests against the game running headless - setting the player down at the spots it acts at,
-/// as a shortcut for walking, but doing everything else through the player's intent, frame by frame: fighting,
+/// as a shortcut for walking, but doing everything else through the keyboard, frame by frame: fighting,
 /// opening doors, reading, taking things, using the inventory, the item box, the keypad and the typewriter.
 type Bot =
     { World : World
@@ -42,11 +42,11 @@ module Bot =
     let private canStand (point : Vector2) world =
         Simulants.Gameplay.GetColliders world |> Array.forall (fun collider -> not (Collider.touches Constants.Gameplay.PlayerRadius point collider))
 
-    /// Give an intent for a frame, keeping count of harm taken.
-    let step intent (bot : Bot) =
+    /// Hold just some keys for a frame, keeping count of harm taken.
+    let step keys (bot : Bot) =
         let world = bot.World
         let before = Simulants.GameplayPlayer.GetHealth world
-        intend intent world
+        hold keys world
         advance world
         let after = Simulants.GameplayPlayer.GetHealth world
         if after < before then
@@ -56,12 +56,12 @@ module Bot =
         | Fallen _ -> fail "The player died." bot
         | _ -> ()
 
-    /// Press, then let go - a key down for a frame and up for the next, as a press is.
-    let press intent (bot : Bot) =
-        step intent bot
-        step Intent.empty bot
+    /// Press a key, then let go - down for a frame and up for the next, as a press is.
+    let press key (bot : Bot) =
+        step [key] bot
+        step [] bot
 
-    let act (bot : Bot) = press { Intent.empty with Act = true } bot
+    let act (bot : Bot) = press KeyboardKey.Space bot
 
     /// Read through whatever's being read.
     let readThrough (bot : Bot) =
@@ -80,7 +80,7 @@ module Bot =
         let world = bot.World
         let start = world.UnscaledTime
         while getMode bot = Exploring && Simulants.GameplayPlayer.GetAction world <> Free do
-            step Intent.empty bot
+            step [] bot
             if since start world > 10.0 then fail ("The player never came free, but stayed " + scstring (Simulants.GameplayPlayer.GetAction world) + ".") bot
 
     /// Set the player down at a spot facing a way, once it's free to act - the shortcut for walking there.
@@ -101,8 +101,8 @@ module Bot =
     let private moveCursor columns (from : int) (target : int) (bot : Bot) =
         let dx = target % columns - from % columns
         let dy = target / columns - from / columns
-        for _ in 1 .. abs dx do press { Intent.empty with Move = v2i (sign dx) 0 } bot
-        for _ in 1 .. abs dy do press { Intent.empty with Move = v2i 0 (sign dy) } bot
+        for _ in 1 .. abs dx do press (if dx > 0 then KeyboardKey.D else KeyboardKey.A) bot
+        for _ in 1 .. abs dy do press (if dy > 0 then KeyboardKey.S else KeyboardKey.W) bot
 
     let private getMenu (bot : Bot) =
         match getMode bot with
@@ -117,20 +117,20 @@ module Bot =
     /// Open the inventory screen, do something to a slot - pick it, then the action at an index - and close it.
     let private useSlot slot (action : InventoryAction) partnerOpt (bot : Bot) =
         while not (getMode bot = Exploring && (match Simulants.GameplayPlayer.GetAction bot.World with Free | Aiming _ -> true | _ -> false)) do
-            step Intent.empty bot // waiting out a stagger or a grab
-        press { Intent.empty with ToggleInventory = true } bot
+            step [] bot // waiting out a stagger or a grab
+        press KeyboardKey.Tab bot
         moveCursor Constants.Gui.SlotColumns (getMenu bot).Cursor slot bot
         act bot
         let item = ((getInventory bot).Slots[slot]).Value.SlotItem
         let index = List.findIndex ((=) action) (InventoryAction.forKind Data.Items[item].ItemKind)
-        for _ in 1 .. index do press { Intent.empty with Move = v2i 0 1 } bot
+        for _ in 1 .. index do press KeyboardKey.S bot
         act bot
         match partnerOpt with
         | Some partner ->
             moveCursor Constants.Gui.SlotColumns (getMenu bot).Cursor partner bot
             act bot
         | None -> ()
-        press { Intent.empty with ToggleInventory = true } bot
+        press KeyboardKey.Tab bot
         if getMode bot <> Exploring then fail "The inventory screen didn't close." bot
 
     /// Take a weapon in hand through the inventory screen.
@@ -225,6 +225,10 @@ module Bot =
         canStand point bot.World &&
         getCreatures bot |> List.forall (fun creature -> not (creature.GetUp bot.World) || (ground (creature.GetPosition bot.World) - point).Length () > 1.5f)
 
+    /// The key to turn the player toward what it's facing off from by an angle, once it's off by enough to matter.
+    let private getTurn error =
+        if abs error < 0.05f then [] elif error > 0.0f then [KeyboardKey.A] else [KeyboardKey.D]
+
     /// Fight every creature that's up until none are - turning toward the nearest, raising the weapon best for it and
     /// firing as it's ready, closing in or walking round what's in the way, running clear when it's too close.
     let rec fight (bot : Bot) =
@@ -240,8 +244,8 @@ module Bot =
             let toTarget = ground (target.GetPosition world) - at
             let error = MathF.IEEERemainder (Math.YawOf toTarget - Simulants.GameplayPlayer.GetYaw world, MathF.Tau)
             let autoTurning = (Simulants.GameplayPlayer.GetAimTurnOpt world).IsSome // letting auto-aim turn onto its mark, as a person would
-            let turn = if abs error < 0.05f || autoTurning then 0.0f else -(single (sign error))
-            let pitch = if Data.Creatures[target.GetCreatureType world].Behavior = Brute then 1.0f elif target.GetLow world then -1.0f else 0.0f
+            let turn = if autoTurning then [] else getTurn error
+            let pitch = if Data.Creatures[target.GetCreatureType world].Behavior = Brute then [KeyboardKey.W] elif target.GetLow world then [KeyboardKey.S] else []
             // shooting from no farther than it aims true - a single shot's line at most nine metres off, and a fan of
             // pellets only where most of them strike a creature's body
             let range = min (Data.Weapons[weapon].Range * 0.85f) (if Data.Weapons[weapon].Pellets > 1 then 0.6f / Constants.Gameplay.PelletSpread else 9.0f)
@@ -249,9 +253,9 @@ module Bot =
             if Simulants.GameplayPlayer.GetHealth world <= Constants.Gameplay.DangerHitPoints && Simulants.GameplayPlayer.GetAction world = Free && hasRemedy bot then heal bot
             else
                 match Simulants.GameplayPlayer.GetAction world with
-                | Aiming _ when (getInventory bot).EquippedOpt <> Some weapon || not inSight -> step Intent.empty bot
+                | Aiming _ when (getInventory bot).EquippedOpt <> Some weapon || not inSight -> step [] bot
                 | Aiming _ when abs error < 0.06f && not (hasClearShot (ground (target.GetPosition world)) bot) ->
-                    step Intent.empty bot // the barrel's against something - lowering it to walk round for a clear shot
+                    step [] bot // the barrel's against something - lowering it to walk round for a clear shot
                     Simulants.GameplayPlayer.SetYaw (Simulants.GameplayPlayer.GetYaw world + MathF.PI * 0.5f * (if detourLeft then 1.0f else -1.0f)) world
                     detourLeft <- not detourLeft
                     detourEnd <- world.UnscaledTime + GameTime.ofSeconds (2.0 / 3.0)
@@ -259,30 +263,30 @@ module Bot =
                     if abs error < 0.06f then
                         let shotBefore = Simulants.GameplayPlayer.GetShotTimeOpt world
                         let roundsBefore = Data.Weapons[weapon].AmmunitionOpt |> Option.map (fun ammunition -> Inventory.count ammunition (getInventory bot))
-                        step { Intent.empty with Aim = true; Act = true; Forward = pitch; Turn = turn } bot
+                        step (KeyboardKey.Backslash :: tap KeyboardKey.Space @ pitch @ turn) bot
                         if Simulants.GameplayPlayer.GetShotTimeOpt world <> shotBefore && roundsBefore <> Some 0 then
                             bot.Shots <- Map.add weapon ((Map.tryFind weapon bot.Shots |> Option.defaultValue 0) + 1) bot.Shots
                             log ("  fires " + scstring weapon + " at " + target.Name + " " + string (toTarget.Length ()) + " m off, " + string (target.GetHitPoints world) + " hp left, " + scstring (target.GetCreatureState world) + ", pitch " + string (Simulants.GameplayPlayer.GetAimPitch world) + ", error " + string error) bot
-                    else step { Intent.empty with Aim = true; Forward = pitch; Turn = turn } bot
+                    else step (KeyboardKey.Backslash :: pitch @ turn) bot
                 | Free when weapon = Knife && target.GetUp world && toTarget.Length () < 1.4f && canFlee (at - Vector2.Normalize toTarget * 1.5f) bot ->
-                    if abs error < MathF.PI * 0.5f then step { Intent.empty with QuickTurn = true } bot
-                    else step { Intent.empty with Forward = 1.0f; Run = true } bot
-                | Free when world.UnscaledTime < detourEnd -> step { Intent.empty with Forward = 1.0f } bot
-                | Free when weapon <> Knife && target.GetUp world && toTarget.Length () < 2.0f && inSight -> step { Intent.empty with Aim = true } bot // raising aims at it
-                | Free when abs error > 0.4f -> step { Intent.empty with Turn = turn } bot
+                    if abs error < MathF.PI * 0.5f then step (KeyboardKey.LShift :: tap KeyboardKey.S) bot
+                    else step [KeyboardKey.W; KeyboardKey.LShift] bot
+                | Free when world.UnscaledTime < detourEnd -> step [KeyboardKey.W] bot
+                | Free when weapon <> Knife && target.GetUp world && toTarget.Length () < 2.0f && inSight -> step [KeyboardKey.Backslash] bot // raising aims at it
+                | Free when abs error > 0.4f -> step turn bot
                 | Free when not inSight ->
                     let before = Simulants.GameplayPlayer.GetPosition world
-                    step { Intent.empty with Forward = 1.0f; Turn = turn } bot
+                    step (KeyboardKey.W :: turn) bot
                     if (Simulants.GameplayPlayer.GetPosition world - before).Magnitude < 0.005f then
                         Simulants.GameplayPlayer.SetYaw (Simulants.GameplayPlayer.GetYaw world + MathF.PI * 0.5f * (if detourLeft then 1.0f else -1.0f)) world
                         detourLeft <- not detourLeft
                         detourEnd <- world.UnscaledTime + GameTime.ofSeconds (2.0 / 3.0) // walking round what's in the way for a while
-                | Free -> step { Intent.empty with Aim = true } bot
-                | Slashing _ -> step { Intent.empty with Aim = true } bot
-                | QuickTurning _ | Grabbed _ | Reeling _ | Dying _ -> step Intent.empty bot
+                | Free -> step [KeyboardKey.Backslash] bot
+                | Slashing _ -> step [KeyboardKey.Backslash] bot
+                | QuickTurning _ | Grabbed _ | Reeling _ | Dying _ -> step [] bot
             if since start world > 180.0 then fail ("A fight never ended, against " + String.Join (", ", getThreats bot |> List.map (fun creature -> creature.Name + " " + scstring (creature.GetCreatureState world)))) bot
-        step Intent.empty bot
-        step Intent.empty bot
+        step [] bot
+        step [] bot
         if not (List.isEmpty (getThreats bot)) then fight bot
 
     (* Getting About *)
@@ -387,7 +391,7 @@ module Bot =
                 act bot
                 log ("  boxes " + scstring item.SlotItem) bot
             | _ -> ()
-        press { Intent.empty with Back = true } bot
+        press KeyboardKey.Escape bot
 
     let private isKept item =
         match Data.Items[item].ItemKind with
@@ -453,7 +457,7 @@ module Bot =
         snatch name bot
         fight bot
 
-    /// Run for a door of the area, by the player's intent - turning toward it and running, a grab or a stagger
+    /// Run for a door of the area, by the keyboard - turning toward it and running, a grab or a stagger
     /// waited out - then go through it.
     let runFor target (bot : Bot) =
         let world = bot.World
@@ -463,10 +467,9 @@ module Bot =
         log ("runs for " + door.PropName) bot
         while (stand - ground (Simulants.GameplayPlayer.GetPosition world)).Length () > 0.3f do
             let error = MathF.IEEERemainder (Math.YawOf (stand - ground (Simulants.GameplayPlayer.GetPosition world)) - Simulants.GameplayPlayer.GetYaw world, MathF.Tau)
-            let turn = if abs error < 0.05f then 0.0f else -(single (sign error))
-            step { Intent.empty with Turn = turn; Forward = (if abs error < 0.6f then 1.0f else 0.0f); Run = true } bot
+            step (KeyboardKey.LShift :: (if abs error < 0.6f then [KeyboardKey.W] else []) @ getTurn error) bot
             if since start world > 20.0 then fail ("Couldn't run for " + door.PropName + ".") bot
-        while Simulants.GameplayPlayer.GetAction world <> Free do step Intent.empty bot
+        while Simulants.GameplayPlayer.GetAction world <> Free do step [] bot
         openDoor door bot
 
     /// Enter a code on the keypad a prop of the area asks it at, with room for anything it gives.
@@ -486,7 +489,7 @@ module Bot =
     let private retrieveBoxed item (bot : Bot) =
         match Inventory.getBoxed (getInventory bot) |> List.tryFindIndex (fun (boxed, _) -> boxed = item) with
         | Some index ->
-            if (getBoxMenu bot).BoxSide = Carried then press { Intent.empty with Move = v2i 1 0 } bot
+            if (getBoxMenu bot).BoxSide = Carried then press KeyboardKey.D bot
             moveCursor 1 (getBoxMenu bot).BoxCursor index bot
             act bot
         | None -> ()
@@ -508,7 +511,7 @@ module Bot =
                 act bot
                 lentOpt <- Some item
             retrieveBoxed InkRibbon bot
-            press { Intent.empty with Back = true } bot
+            press KeyboardKey.Escape bot
         let saves = Simulants.Gameplay.GetSaveCount world
         examine "Typewriter" bot
         match getMode bot with
@@ -520,5 +523,5 @@ module Bot =
         | Some item ->
             examine "ItemBox" bot
             retrieveBoxed item bot
-            press { Intent.empty with Back = true } bot
+            press KeyboardKey.Escape bot
         | None -> ()

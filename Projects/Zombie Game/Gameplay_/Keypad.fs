@@ -7,8 +7,8 @@ open System.Numerics
 open Prime
 open Nu
 
-/// What a keypad shows - the digits entered and the key highlighted, beside how many digits its code has and the intent
-/// it's given - and the code entered at it, raised for the gameplay screen to try.
+/// What a keypad shows - the digits entered and the key highlighted, beside how many digits its code has - and the code
+/// entered at it, raised for the gameplay screen to try.
 [<AutoOpen>]
 module KeypadDispatcherExtensions =
     type Entity with
@@ -24,19 +24,19 @@ module KeypadDispatcherExtensions =
 type KeypadDispatcher () =
     inherit GuiDispatcherImSim ()
 
-    /// Answer the player's intent - closing, moving between the keys, and pressing one, raising the code entered on
-    /// OK.
-    static let answer (intent : Intent) (entity : Entity) world =
+    /// Answer the keyboard - closing, moving between the keys, and pressing one, raising the code entered on OK.
+    static let answer (entity : Entity) world =
         let keypad = entity.GetKeypad world
-        if intent.Back then
+        let move = Input.getMovePressed world
+        if World.isKeyboardKeyPressed KeyboardKey.Escape world then
             World.playSound 0.0f 0.0f 0.2f Assets.Gameplay.MenuBackSound world
             World.publish () entity.CloseEvent entity world
-        elif intent.Move <> v2iZero then
-            let column = (keypad.Key % 3 + intent.Move.X + 3) % 3
-            let row = (keypad.Key / 3 + intent.Move.Y + 4) % 4
+        elif move <> v2iZero then
+            let column = (keypad.Key % 3 + move.X + 3) % 3
+            let row = (keypad.Key / 3 + move.Y + 4) % 4
             entity.SetKeypad { keypad with Key = row * 3 + column } world
             World.playSound 0.0f 0.0f 0.35f Assets.Gameplay.MenuMoveSound world
-        elif intent.Act then
+        elif Input.isActPressed world then
             match Constants.Gui.KeypadKeys[keypad.Key] with
             | "C" ->
                 entity.SetKeypad { keypad with Entered = "" } world
@@ -50,13 +50,12 @@ type KeypadDispatcher () =
 
     static member Properties =
         [define Entity.Keypad { Entered = ""; Key = 0 }
-         define Entity.Digits 4
-         define Entity.Intent Intent.empty]
+         define Entity.Digits 4]
 
     override this.Process (entity, world) =
 
-        // answer the player's intent
-        if world.TimeAdvancing then answer (entity.GetIntent world) entity world
+        // answer the keyboard
+        if world.TimeAdvancing then answer entity world
 
         // the digits entered and the keys
         let keypad = entity.GetKeypad world

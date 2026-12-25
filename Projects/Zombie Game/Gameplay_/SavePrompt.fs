@@ -7,8 +7,7 @@ open System.Numerics
 open Prime
 open Nu
 
-/// Whether a save prompt has yes highlighted, beside the intent it's given - and saving chosen at it, raised for the
-/// gameplay screen to do.
+/// Whether a save prompt has yes highlighted - and saving chosen at it, raised for the gameplay screen to do.
 [<AutoOpen>]
 module SavePromptDispatcherExtensions =
     type Entity with
@@ -21,26 +20,26 @@ module SavePromptDispatcherExtensions =
 type SavePromptDispatcher () =
     inherit GuiDispatcherImSim ()
 
-    /// Answer the player's intent - choosing yes or no, raising saving on yes and closing on no.
-    static let answer (intent : Intent) (entity : Entity) world =
-        if intent.Move.X <> 0 then
-            entity.SetYesHighlighted (intent.Move.X < 0) world
+    /// Answer the keyboard - choosing yes or no, raising saving on yes and closing on no.
+    static let answer (entity : Entity) world =
+        let move = Input.getMovePressed world
+        if move.X <> 0 then
+            entity.SetYesHighlighted (move.X < 0) world
             World.playSound 0.0f 0.0f 0.35f Assets.Gameplay.MenuMoveSound world
-        elif intent.Back then
+        elif World.isKeyboardKeyPressed KeyboardKey.Escape world then
             World.publish () entity.CloseEvent entity world
-        elif intent.Act then
+        elif Input.isActPressed world then
             if entity.GetYesHighlighted world
             then World.publish () entity.SaveEvent entity world
             else World.publish () entity.CloseEvent entity world
 
     static member Properties =
-        [define Entity.YesHighlighted true
-         define Entity.Intent Intent.empty]
+        [define Entity.YesHighlighted true]
 
     override this.Process (entity, world) =
 
-        // answer the player's intent
-        if world.TimeAdvancing then answer (entity.GetIntent world) entity world
+        // answer the keyboard
+        if world.TimeAdvancing then answer entity world
 
         // the question, and yes and no
         let yes = entity.GetYesHighlighted world

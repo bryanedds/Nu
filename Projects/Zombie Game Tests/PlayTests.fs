@@ -10,8 +10,8 @@ open Prime
 open Nu
 open ZombieGame
 
-/// The game played headless, through the player's intent - from a new game to the handcar rolling off and the credits,
-/// and the rules of play along the way: locked doors, the keypad, saving and loading, the dead staying dead, and dying.
+/// The game played headless, by simulated keys - from a new game to the handcar rolling off and the credits, and the
+/// rules of play along the way: locked doors, the keypad, saving and loading, the dead staying dead, and dying.
 module PlayTests =
 
     let private play (test : Bot -> unit) =
@@ -292,17 +292,17 @@ module PlayTests =
             for digit in "1234" do
                 let key = match Simulants.Gameplay.GetMode world with Keypadding _ -> (Simulants.GameplayKeypad.GetKeypad world).Key | _ -> 0
                 let target = Array.IndexOf (Constants.Gui.KeypadKeys, string digit)
-                for _ in 1 .. abs (target % 3 - key % 3) do Bot.press { Intent.empty with Move = v2i (sign (target % 3 - key % 3)) 0 } bot
-                for _ in 1 .. abs (target / 3 - key / 3) do Bot.press { Intent.empty with Move = v2i 0 (sign (target / 3 - key / 3)) } bot
+                for _ in 1 .. abs (target % 3 - key % 3) do Bot.press (if target % 3 > key % 3 then KeyboardKey.D else KeyboardKey.A) bot
+                for _ in 1 .. abs (target / 3 - key / 3) do Bot.press (if target / 3 > key / 3 then KeyboardKey.S else KeyboardKey.W) bot
                 Bot.act bot
             match Simulants.Gameplay.GetMode world with
             | Keypadding _ -> Assert.AreEqual ("1234", (Simulants.GameplayKeypad.GetKeypad world).Entered)
             | mode -> Assert.Fail ("The keypad went away, to " + scstring mode + ".")
-            Bot.press { Intent.empty with Back = true } bot
+            Bot.press KeyboardKey.Escape bot
             Assert.IsFalse (Simulants.Gameplay.HasTranspired (Examined "RecordsDrawer") world)
             Bot.enterCode "Desk" "1234" bot
             Assert.IsFalse (Simulants.Gameplay.HasTranspired (Examined "RecordsDrawer") world, "A wrong code opened the drawer.")
-            Bot.press { Intent.empty with Back = true } bot
+            Bot.press KeyboardKey.Escape bot
             Bot.enterCode "Desk" (getCode (Hospital Records) "Desk") bot
             Assert.IsTrue (Simulants.Gameplay.HasTranspired (Examined "RecordsDrawer") world)
             Assert.IsTrue (Simulants.GameplayPlayer.Carries PharmacyKey world))
@@ -345,8 +345,8 @@ module PlayTests =
             Assert.IsFalse ((Simulants.GameplayArea (Hospital WestHall).Name / "WestPatient").GetExists world, "A creature killed came back.")
             Assert.IsFalse ((Simulants.GameplayArea (Hospital WestHall).Name / "WestBullets").GetExists world, "A pickup taken came back."))
 
-    /// Fire at a creature, its last hit point left, raising the gun aimed up or level and firing once it's raised, turned
-    /// toward it each frame, until it's down or dead.
+    /// Fire at a creature, its last hit point left, raising the gun aimed up or level by the keys given and firing once
+    /// it's raised, turned toward it each frame, until it's down or dead.
     let private shootDown (creature : Entity) pitch world =
         creature.SetHitPoints 1 world
         let start = world.UnscaledTime
@@ -355,9 +355,9 @@ module PlayTests =
             let toCreature = Collider.toFloor (creature.GetPosition world) - Collider.toFloor (Simulants.GameplayPlayer.GetPosition world)
             Simulants.GameplayPlayer.SetYaw (Math.YawOf toCreature) world
             let aiming = match Simulants.GameplayPlayer.GetAction world with Aiming _ -> true | _ -> false
-            intend { Intent.empty with Aim = true; Act = aiming; Forward = pitch } world
+            hold (KeyboardKey.Backslash :: (if aiming then tap KeyboardKey.Space else []) @ pitch) world
             advance world
-        intend Intent.empty world
+        hold [] world
 
     let [<Test>] ``A shambler shot dead in the head has its head burst, and doesn't rise.`` () =
         play (fun bot ->
@@ -365,7 +365,7 @@ module PlayTests =
             startIn (Hospital WestHall) Set.empty Armed world
             let patient = Simulants.GameplayArea (Hospital WestHall).Name / "WestPatient"
             patient.SetWillRise true world
-            shootDown patient 1.0f world
+            shootDown patient [KeyboardKey.W] world
             Assert.IsTrue ((match patient.GetCreatureState world with Dead _ -> true | _ -> false), "A shambler shot in the head went down to rise.")
             Assert.IsTrue ((patient.GetHeadBurstOpt world).IsSome, "A shambler shot dead in the head kept its head.")
             Assert.IsTrue (Simulants.Gameplay.HasTranspired (Killed patient.Name) world)
@@ -381,7 +381,7 @@ module PlayTests =
             startIn (Hospital WestHall) Set.empty Armed world
             let patient = Simulants.GameplayArea (Hospital WestHall).Name / "WestPatient"
             patient.SetWillRise true world
-            shootDown patient 0.0f world
+            shootDown patient [] world
             Assert.IsTrue ((match patient.GetCreatureState world with Downed _ -> true | _ -> false), "A shambler fated to rise was killed outright.")
             Assert.IsTrue ((patient.GetHeadBurstOpt world).IsNone, "A shambler shot in the body lost its head.")
             Assert.IsFalse ((patient / "Puppet").GetHeadless world))
@@ -399,9 +399,9 @@ module PlayTests =
         while Inventory.count ShotgunShells (Simulants.GameplayPlayer.GetInventory world) = shells do
             if since start world > 5.0 then Assert.Fail ("Never fired at " + creature.Name + ".")
             let aiming = match Simulants.GameplayPlayer.GetAction world with Aiming _ -> true | _ -> false
-            intend { Intent.empty with Aim = true; Act = aiming; Forward = 1.0f } world
+            hold (KeyboardKey.Backslash :: KeyboardKey.W :: (if aiming then tap KeyboardKey.Space else [])) world
             advance world
-        intend Intent.empty world
+        hold [] world
         advance world
 
     /// An inventory with the shotgun in hand and shells for it.
@@ -438,8 +438,8 @@ module PlayTests =
                 if since start world > 30.0 then Assert.Fail "Never came up to the patient."
                 let toPatient = Collider.toFloor (patient.GetPosition world) - Collider.toFloor (Simulants.GameplayPlayer.GetPosition world)
                 Simulants.GameplayPlayer.SetYaw (Math.YawOf toPatient) world
-                intend { Intent.empty with Forward = 1.0f } world
+                hold [KeyboardKey.W] world
                 advance world
-            intend Intent.empty world
+            hold [] world
             runUntil (fun world -> match Simulants.Gameplay.GetMode world with Fallen _ -> true | _ -> false) 60.0 "fell" world
             runUntil (fun world -> Game.GetGameState world = GameOver) 10.0 "came to game over" world)
