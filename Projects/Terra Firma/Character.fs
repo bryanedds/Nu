@@ -151,7 +151,7 @@ type CharacterDispatcher () =
             let rotationForwardFlat = rotation.Forward.WithY(0.0f).Normalized
             let playerPositionFlat = playerPosition.WithY 0.0f
             if position.Y - playerPosition.Y >= 0.25f then // above player
-                if  playerPositionFlat.Distance positionFlat < 1.0f &&
+                if  playerPositionFlat.Distance positionFlat < 1.15f && // must exceed the flat distance at which navigation stops, ~1.07f
                     rotationForwardFlat.AngleBetween (playerPositionFlat - positionFlat) < 0.1f then
                     entity.SetActionState (AttackState (AttackState.make (entity.GetCharacterTime world))) world
                     entity.SetLinearVelocity (entity.GetLinearVelocity world * v3Up) world
