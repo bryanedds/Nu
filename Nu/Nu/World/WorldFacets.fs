@@ -5073,8 +5073,8 @@ type FoliageFacet () =
                         (v3 vertexData[v] vertexData[v+1] vertexData[v+2],
                          v2 vertexData[v+3] vertexData[v+4],
                          v3 vertexData[v+9] vertexData[v+10] vertexData[v+11],
-                         v3 vertexData[v+12] vertexData[v+13] vertexData[v+14],
-                         v4 vertexData[v+15] vertexData[v+16] vertexData[v+17] vertexData[v+18])
+                         v4 vertexData[v+12] vertexData[v+13] vertexData[v+14] vertexData[v+15],
+                         v4 vertexData[v+16] vertexData[v+17] vertexData[v+18] vertexData[v+19])
                 for triangle in 0 .. dec (indexData.Length / 3) do
                     let struct (positionA, texCoordsA, normalA, tangentA, colorA) = vertex indexData[triangle * 3]
                     let struct (positionB, texCoordsB, normalB, tangentB, colorB) = vertex indexData[triangle * 3 + 1]
@@ -5115,8 +5115,9 @@ type FoliageFacet () =
 
                                             // compute normal in object space, a back face facing the opposite way
                                             let normal = (normalA * weightA + normalB * weightB + normalC * weightC).Normalized
-                                            let tangent = (tangentA * weightA + tangentB * weightB + tangentC * weightC).Normalized
-                                            let binormal = -(Vector3.Cross (normal, tangent)).Normalized
+                                            let tangentPlus = tangentA * weightA + tangentB * weightB + tangentC * weightC
+                                            let tangent = tangentPlus.V3.Normalized
+                                            let binormal = (Vector3.Cross (normal, tangent)).Normalized * tangentPlus.W
                                             let sign = if backFacing then -1.0f else 1.0f
                                             let normal =
                                                 match normalImageOpt with
@@ -5449,7 +5450,7 @@ type FoliageFacet () =
                                   TexCoordses2 = Array.create 4 v2Zero
                                   TexCoordses3 = Array.create 4 v2Zero
                                   Normals = Array.create 4 (v3 0.0f 0.0f 1.0f)
-                                  Tangents = Array.create 4 v3Right
+                                  Tangents = Array.create 4 (v4 1.0f 0.0f 0.0f 1.0f)
                                   Colors = Array.create 4 colorZero
                                   Indices = [|0; 1; 2; 0; 2; 3|]
                                   ModelMatrix = m4Identity

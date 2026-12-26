@@ -1212,7 +1212,7 @@ void main()
     // compute basic fragment data, flipping the surface when seen from beneath
     vec3 normal = normalize(normal);
     vec3 tangent = normalize(tangent);
-    vec3 binormal = -normalize(cross(normal, tangent));
+    vec3 binormal = normalize(cross(normal, tangent));
     if (!gl_FrontFacing)
     {
         normal = -normal;

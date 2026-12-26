@@ -114,7 +114,7 @@ void main()
     float tangentLength = length(tangent);
     vec3 tangentFallback = normalize(cross(surfaceNormal, abs(surfaceNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
     tangent = tangentLength > 0.0001 ? tangent / tangentLength : tangentFallback;
-    vec3 binormal = cross(tangent, surfaceNormal);
+    vec3 binormal = cross(surfaceNormal, tangent);
     mat3 toWorld = mat3(tangent, binormal, surfaceNormal);
     vec3 normal = normalize(toWorld * decodeNormal(texture(sampler2D(normalTexture, materialSampler), decalTexCoords).xy));
 
