@@ -20,6 +20,7 @@ open ImGuiNET
 open ImGuizmoNET
 open ImPlotNET
 open JoltPhysicsSharp
+open SDL
 open Prime
 open Nu
 open Nu.Gaia
@@ -121,6 +122,7 @@ module Gaia =
     let mutable private ChatServersShown = false
     let mutable private ChatResumeAttempted = false
     let mutable private ChatEntryCount = 0 // the transcript entries last shown, for scrolling to new ones
+    let mutable private ChatTranscriptSelection = (0, 0) // the utf-8 range of the transcript text last selected
     let private ChatEntriesWrapped = Dictionary<int, single * string * string * string> () // width, text, wrapped and unwrapped text by entry
     let private EntityHierarchyIndexed = List<Entity> () // indexed lookup of hierarchy's displayed entities
     let private PropagationSourcesIndexed = List<Entity> () // indexed lookup of the propagation sources displayed
@@ -696,7 +698,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ChatInputWrapped <- (width, text, wrapped)
             ChatInputSelected <- wrapped.Substring (min selectionStart selectionEnd, abs (selectionEnd - selectionStart))
             0)
-    
+
+    let private chatTranscriptCallback =
+        ImGuiInputTextCallback (fun data ->
+            let data = ImGuiInputTextCallbackDataPtr data
+            ChatTranscriptSelection <- (min data.SelectionStart data.SelectionEnd, max data.SelectionStart data.SelectionEnd)
+            0)
+
     let private propertyValueTextCallback =
         ImGuiInputTextCallback (fun data ->
             match PropertyValueSelectionRequestOpt with
@@ -5449,7 +5457,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if  ImGui.IsItemActive () && selected.Contains "\r\n" &&
             ((io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) ||
              io.KeyShift && ImGui.IsKeyPressed ImGuiKey.Delete) then
-            ImGui.SetClipboardText (unwrapText selected)
+            SDL3.SDL_SetClipboardText (unwrapText selected) |> ignore<SDLBool> // NOTE: unlike ImGui's, retries when the clipboard is in use.
 
     /// Show selectable, read-only text.
     /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
@@ -5457,7 +5465,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
     /// changes, dropping its activation and selection. Only two are used because ImGui never frees the child window it
     /// makes for each.
     /// TODO: P1: get rid of this workaround along with ReadOnlyTexts once ImGui is updated.
-    let private imGuiReadOnlyText (name : string) (text : string) size flags =
+    let private imGuiReadOnlyText (name : string) (text : string) size flags callback =
         let alternate =
             match ReadOnlyTexts.TryGetValue name with
             | (true, (textShown, alternate)) -> if text = textShown then alternate else not alternate
@@ -5466,7 +5474,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let mutable text = text
         ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
         ImGui.PushStyleColor (ImGuiCol.Border, 0u)
-        ImGui.InputTextMultiline ((if alternate then name + "Alternate" else name), &text, uint text.Length + 1u, size, ImGuiInputTextFlags.ReadOnly ||| flags) |> ignore<bool>
+        ImGui.InputTextMultiline ((if alternate then name + "Alternate" else name), &text, uint text.Length + 1u, size, ImGuiInputTextFlags.ReadOnly ||| flags, callback) |> ignore<bool>
         ImGui.PopStyleColor 2
 
     let private imGuiOutputText (name : string) (text : string) toBottom =
@@ -5474,7 +5482,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let framePadding = ImGui.GetStyle().FramePadding
         let textSize = ImGui.CalcTextSize text + framePadding * 2.0f + v2 (ImGui.GetFontSize ()) (ImGui.GetTextLineHeight ()) // NOTE: room for the cursor.
         let available = ImGui.GetContentRegionAvail ()
-        imGuiReadOnlyText (name + "Text") text (v2 (max textSize.X available.X) (max textSize.Y available.Y)) ImGuiInputTextFlags.None
+        imGuiReadOnlyText (name + "Text") text (v2 (max textSize.X available.X) (max textSize.Y available.Y)) ImGuiInputTextFlags.None null
         if toBottom then ImGui.SetScrollHereY 1.0f
         ImGui.EndChild ()
 
@@ -6868,11 +6876,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     // transcript
                     let inputHeight = ImGui.GetTextLineHeightWithSpacing () * 4.0f
                     if ImGui.BeginChild ("##chatTranscript", v2 -1.0f (-inputHeight - ImGui.GetStyle().ItemSpacing.Y * 2.0f), ImGuiChildFlags.FrameStyle, ImGuiWindowFlags.NoNavInputs) then
+
                         // the whole transcript, each entry wrapped to the width, as one read-only text box so any of it can be
                         // selected and copied
                         let style = ImGui.GetStyle ()
                         let width = ImGui.GetContentRegionAvail().X - style.FramePadding.X * 2.0f - style.ScrollbarSize
-
 
                         // show only the latest entries that fit within the transcript's character limit, always at
                         // least the last, so that a long conversation doesn't slow the window down, forgetting the
@@ -6920,17 +6928,17 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             let text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
                             let lineCount = text |> Seq.filter (fun chr -> chr = '\n') |> Seq.length |> inc
                             let height = single lineCount * ImGui.GetTextLineHeight () + style.FramePadding.Y * 2.0f
-                            imGuiReadOnlyText "##chatTranscriptText" text (v2 -1.0f height) ImGuiInputTextFlags.NoHorizontalScroll
+                            let flags = ImGuiInputTextFlags.NoHorizontalScroll ||| ImGuiInputTextFlags.CallbackAlways
+                            imGuiReadOnlyText "##chatTranscriptText" text (v2 -1.0f height) flags chatTranscriptCallback
                             // copy the selection without the line breaks of wrapping, putting back what they replaced
                             let io = ImGui.GetIO ()
-                            if  ImGui.IsItemActive () &&
+                            let (selectionStart, selectionEnd) = ChatTranscriptSelection
+                            if  ImGui.IsItemActive () && selectionStart < selectionEnd &&
                                 (io.KeyCtrl || io.KeySuper) &&
                                 (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) then
-                                let copied = ImGui.GetClipboardText ()
-                                let copiedIndex = if String.IsNullOrEmpty copied then -1 else text.IndexOf (copied, StringComparison.Ordinal)
-                                if copiedIndex >= 0 then
-                                    let unwrapped = entriesWrapped |> Seq.map snd |> String.join "\n\n"
-                                    ImGui.SetClipboardText ((unwrapped.Substring (copiedIndex, copied.Length)).Replace ("\000", ""))
+                                let unwrapped = entriesWrapped |> Seq.map snd |> String.join "\n\n" |> Encoding.UTF8.GetBytes // NOTE: same length as text.
+                                let copied = Encoding.UTF8.GetString (unwrapped, selectionStart, selectionEnd - selectionStart)
+                                SDL3.SDL_SetClipboardText (copied.Replace ("\000", "")) |> ignore<SDLBool>
                         for permission in GaiaChat.getPermissions () do
                             ImGui.PushID (permission.PermissionRequestId.ToJsonString ())
                             ImGui.TextColored (Color.Yellow.V4, "Allow " + permission.PermissionTitle + "?")
