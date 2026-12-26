@@ -531,7 +531,6 @@ module Environment =
     let [<Literal>] LightningGroundSearch = 4000.0f // the depth below a bolt's top searched for the ground it strikes
     let [<Literal>] LightningGroundFallback = 200.0f // the depth below the eye at which a bolt ends when it finds no ground
     let [<Literal>] LightningInstanceCount = 240 // NOTE: must match the segments and branches in Lightning.vert.
-    let [<Literal>] FoggingVarianceRise = 0.4f // how quickly fog's variance evolves as it drifts
     let [<Literal>] SkyBrightnessDefault = 1.0f // scales the light that the sky scatters, its clouds included
     let [<Literal>] SunBrightnessDefault = 3.0f // lights the sky and the sun light, as bright as a light by default
     let [<Literal>] MoonBrightnessDefault = 0.025f // a full moon's, 1/120 of the sun's, so nights are dark but visible
