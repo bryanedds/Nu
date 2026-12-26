@@ -244,7 +244,8 @@ module WorldRender =
             World.enqueueRenderMessageImGui reloadRenderAssetsMessage world
 
         /// Render a gui sprite.
-        static member renderGuiSprite absolute perimeter spriteImage pipelineName offset elevation color userDefinedSettings world =
+        static member renderGuiSprite absolute (perimeter : Box3) spriteImage pipelineName offset elevation color userDefinedSettings world =
+            let perimeter = perimeter.Absolute // absolute to support mirroring
             let mutable spriteTransform = Transform.makePerimeter absolute perimeter offset elevation // out-of-box gui ignores rotation
             let insetOpt = ValueOption<Box2>.None
             let perimeter = ValueSome perimeter.Box2
@@ -255,7 +256,8 @@ module WorldRender =
                  spriteImage, &userDefinedImages, pipelineName, &color, Transparent, &blend, Unflipped, &userDefinedSettings, world)
 
         /// Render a gui sprite with 9-way slicing.
-        static member renderGuiSpriteSliced absolute perimeter margin spriteImage pipelineName offset elevation color userDefinedSettings world =
+        static member renderGuiSpriteSliced absolute (perimeter : Box3) margin spriteImage pipelineName offset elevation color userDefinedSettings world =
+            let perimeter = perimeter.Absolute // absolute to support mirroring
             if margin <> v2Zero then
                 for i in 0 .. dec 9 do
                     let slice = box3Slice i margin perimeter
@@ -274,6 +276,7 @@ module WorldRender =
 
         static member renderGuiText absolute (perimeter : Box3) offset elevation shift clipOpt pipelineName text textMargin font fontSizing fontStyling color justification lineSpacing caretOpt userDefinedSettings world =
             if not (String.IsNullOrWhiteSpace text) || Option.isSome caretOpt then
+                let perimeter = perimeter.Absolute // absolute to support mirroring
                 let mutable textTransform = Transform.makeDefault ()
                 textTransform.Position <- perimeter.Center + textMargin + offset // out-of-box gui ignores rotation and scale
                 textTransform.Size <- perimeter.Size - textMargin * 2.0f

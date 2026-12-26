@@ -483,11 +483,16 @@ module WorldScreenModule =
                                 yield offset + 1; yield offset + 2; yield offset + 4 // front
                                 yield offset + 1; yield offset + 4; yield offset + 5
                                 offset <- offset + 8
-                            | Choice2Of3 (_, _, surface) ->
+                            | Choice2Of3 (_, affineMatrix, surface) ->
+                                // mirroring reverses the winding of triangles, so restore it lest recast take their
+                                // normals to point the opposite way
                                 let geometry = surface.PhysicallyBasedGeometry
                                 if geometry.PrimitiveTopology = Vortice.Vulkan.Vulkan.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST then
-                                    for i in geometry.Indices do
-                                        yield offset + i
+                                    let mirrored = affineMatrix.Mirrored
+                                    for i in 0 .. 3 .. geometry.Indices.Length - 3 do
+                                        yield offset + geometry.Indices[i]
+                                        yield offset + geometry.Indices[if mirrored then i + 2 else i + 1]
+                                        yield offset + geometry.Indices[if mirrored then i + 1 else i + 2]
                                 offset <- offset + geometry.Vertices.Length
                             | Choice3Of3 (_, heightMap) ->
                                 for y in 0 .. dec heightMap.Resolution.Y - 1 do

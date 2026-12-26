@@ -743,7 +743,7 @@ type StaticModelSurfaceDescriptor =
       TexCoordses2 : Vector2 array
       TexCoordses3 : Vector2 array
       Normals : Vector3 array
-      Tangents : Vector3 array
+      Tangents : Vector4 array
       Colors : Color array
       Indices : int array
       ModelMatrix : Matrix4x4
@@ -997,6 +997,7 @@ type [<Struct>] StaticModelSurfacePreBatchItem =
 type StaticModelSurfacePreBatch =
     { PreBatchId : Guid
       PreBatchItems : StaticModelSurfacePreBatchItem array
+      Mirrored : bool
       Material : Material
       StaticModel : StaticModel AssetTag
       SurfaceIndex : int
@@ -1619,21 +1620,46 @@ type private SortableLight =
         let indicesPadded = Array.append indices (Array.create lightIds.Length -1)
         Array.take lightIds.Length indicesPadded
 
+/// Enables efficient comparison of static model surfaces.
+type [<CustomEquality; NoComparison; Struct>] private StaticModelSurfaceKey =
+    { Mirrored : bool
+      StaticSurface : PhysicallyBasedSurface }
+
+    static member hash smsKey =
+        PhysicallyBasedSurface.hash smsKey.StaticSurface ^^^ smsKey.Mirrored.GetHashCode ()
+
+    static member equals left right =
+        left.Mirrored = right.Mirrored &&
+        PhysicallyBasedSurface.equals left.StaticSurface right.StaticSurface
+
+    static member comparer =
+        HashIdentity.FromFunctions StaticModelSurfaceKey.hash StaticModelSurfaceKey.equals
+
+    override this.GetHashCode () =
+        StaticModelSurfaceKey.hash this
+
+    override this.Equals thatObj =
+        match thatObj with
+        | :? StaticModelSurfaceKey as that -> StaticModelSurfaceKey.equals this that
+        | _ -> false
+
 /// Enables efficient comparison of animated model surfaces.
 type [<CustomEquality; NoComparison; Struct>] private AnimatedModelSurfaceKey =
-    { MorphTargetWeights : single array
+    { Mirrored : bool
+      MorphTargetWeights : single array
       BoneTransforms : Matrix4x4 array
       AnimatedSurface : PhysicallyBasedSurface }
 
     static member hash amsKey =
-        let mutable hashCode = 0
+        let mutable hashCode = amsKey.Mirrored.GetHashCode ()
         for i in 0 .. dec amsKey.MorphTargetWeights.Length do hashCode <- hashCode ^^^ amsKey.MorphTargetWeights[i].GetHashCode ()
         for i in 0 .. dec amsKey.BoneTransforms.Length do hashCode <- hashCode ^^^ amsKey.BoneTransforms[i].GetHashCode ()
         hashCode <- hashCode ^^^ PhysicallyBasedSurface.hash amsKey.AnimatedSurface
         hashCode
 
     static member equals left right =
-        if  left.MorphTargetWeights.Length = right.MorphTargetWeights.Length &&
+        if  left.Mirrored = right.Mirrored &&
+            left.MorphTargetWeights.Length = right.MorphTargetWeights.Length &&
             left.BoneTransforms.Length = right.BoneTransforms.Length then
             let mutable equal = true
             let mutable i = 0
@@ -1676,17 +1702,17 @@ type [<ReferenceEquality>] private RenderTasks =
       ShadowVistaRenders : uint64 HashSet
       ShadowVistaFilePathOpts : Dictionary<uint64, string option>
       Lights : SortableLight List
-      DeferredStatic : Dictionary<string, Dictionary<PhysicallyBasedSurface, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
-      DeferredStaticPreBatches : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
-      DeferredStaticClipped : Dictionary<string, Dictionary<PhysicallyBasedSurface, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
-      DeferredStaticClippedPreBatches : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
+      DeferredStatic : Dictionary<string, Dictionary<StaticModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
+      DeferredStaticPreBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
+      DeferredStaticClipped : Dictionary<string, Dictionary<StaticModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
+      DeferredStaticClippedPreBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
       DeferredFoliage : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * MaterialProperties voption * StaticModelSurfacePreBatchItem array)>>
       DeferredAnimated : Dictionary<string, Dictionary<AnimatedModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List>>
       DeferredTerrains : Dictionary<string, struct (TerrainDescriptor * TerrainGeometry) List>
       Forward : struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface) List
       ForwardSorted : struct (Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface) List
-      DeferredStaticRemovals : struct (string * PhysicallyBasedSurface) List
-      DeferredStaticClippedRemovals : struct (string * PhysicallyBasedSurface) List
+      DeferredStaticRemovals : struct (string * StaticModelSurfaceKey) List
+      DeferredStaticClippedRemovals : struct (string * StaticModelSurfaceKey) List
       DeferredAnimatedRemovals : struct (string * AnimatedModelSurfaceKey) List
       mutable ShadowBufferIndexOpt : int option }
 
@@ -1707,9 +1733,9 @@ type [<ReferenceEquality>] private RenderTasks =
           ShadowVistaFilePathOpts = Dictionary HashIdentity.Structural
           LightMaps = List ()
           Lights = List ()
-          DeferredStatic = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus PhysicallyBasedSurfaceFns.comparer [])]
+          DeferredStatic = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus StaticModelSurfaceKey.comparer [])]
           DeferredStaticPreBatches = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus HashIdentity.Structural [])]
-          DeferredStaticClipped = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus PhysicallyBasedSurfaceFns.comparer [])]
+          DeferredStaticClipped = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus StaticModelSurfaceKey.comparer [])]
           DeferredStaticClippedPreBatches = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus HashIdentity.Structural [])]
           DeferredFoliage = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus HashIdentity.Structural [])]
           DeferredAnimated = dictPlus StringComparer.Ordinal [(Constants.Render.PipelineNameDefault, dictPlus AnimatedModelSurfaceKey.comparer [])]
@@ -1984,7 +2010,7 @@ type [<ReferenceEquality>] private RenderTasks =
         for entryOuter in renderTasks.DeferredStatic do
             let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
-                let mutable hash = combine (combine 1L entryOuterKeyHash) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
+                let mutable hash = combine (combine 1L entryOuterKeyHash) (StaticModelSurfaceKey.hash entryInner.Key)
                 for struct (model, castShadow, _, _, _, _) in entryInner.Value do
                     hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
                 total <- total + scramble hash
@@ -1993,7 +2019,7 @@ type [<ReferenceEquality>] private RenderTasks =
         for entryOuter in renderTasks.DeferredStaticClipped do
             let entryOuterKeyHash = let entryOuterKey = entryOuter.Key in entryOuterKey.GetHashCode ()
             for entryInner in entryOuter.Value do
-                let mutable hash = combine (combine 2L entryOuterKeyHash) (PhysicallyBasedSurfaceFns.hash entryInner.Key)
+                let mutable hash = combine (combine 2L entryOuterKeyHash) (StaticModelSurfaceKey.hash entryInner.Key)
                 for struct (model, castShadow, _, _, _, _) in entryInner.Value do
                     hash <- combine (combine hash (model.GetHashCode ())) (if castShadow then 1 else 0)
                 total <- total + scramble hash
@@ -2263,8 +2289,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           mutable InstanceFields : single array
           mutable UserDefinedStaticModelFields : single array
           UserDefinedStaticModelsToDestroy : StaticModel AssetTag SList
-          DeferredPreBatchesComparer : IComparer<struct (single * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int)>
-          DeferredPreBatchesSortBuffer : struct (single * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int) List
+          DeferredPreBatchesComparer : IComparer<struct (single * bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int)>
+          DeferredPreBatchesSortBuffer : struct (single * bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int) List
           mutable DeferredPreBatchItemsOrder : int array
           mutable DeferredPreBatchItemsDepths : single array
           ForwardSurfacesComparer : IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)>
@@ -2956,10 +2982,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         vertexData[u+12] <- surfaceDescriptor.Tangents[i].X
                         vertexData[u+13] <- surfaceDescriptor.Tangents[i].Y
                         vertexData[u+14] <- surfaceDescriptor.Tangents[i].Z
-                        vertexData[u+15] <- surfaceDescriptor.Colors[i].R
-                        vertexData[u+16] <- surfaceDescriptor.Colors[i].G
-                        vertexData[u+17] <- surfaceDescriptor.Colors[i].B
-                        vertexData[u+18] <- surfaceDescriptor.Colors[i].A
+                        vertexData[u+15] <- surfaceDescriptor.Tangents[i].W
+                        vertexData[u+16] <- surfaceDescriptor.Colors[i].R
+                        vertexData[u+17] <- surfaceDescriptor.Colors[i].G
+                        vertexData[u+18] <- surfaceDescriptor.Colors[i].B
+                        vertexData[u+19] <- surfaceDescriptor.Colors[i].A
                         i <- inc i
                 with :? IndexOutOfRangeException ->
                     Log.info "Vertex data truncated due to an unequal count among surface descriptor Positions, TexCoordses, and Normals."
@@ -3682,30 +3709,31 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             billboardMatrix.Translation <- model.Translation - toLight * shadowOffset
             match renderType with
             | DeferredRenderType ->
+                let surfaceKey = { Mirrored = billboardMatrix.Mirrored; StaticSurface = billboardSurface }
                 if not billboardSurface.SurfaceMaterial.Clipped then
                     let item =
                         match renderTasks.DeferredStatic.TryGetValue billboardSurface.SurfaceMaterial.PipelineName with
                         | (true, item) -> item
                         | (false, _) ->
-                            let item = dictPlus PhysicallyBasedSurfaceFns.comparer []
+                            let item = dictPlus StaticModelSurfaceKey.comparer []
                             renderTasks.DeferredStatic.Add (billboardSurface.SurfaceMaterial.PipelineName, item)
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
-                    if item.TryGetValue (billboardSurface, &renderOps)
+                    if item.TryGetValue (surfaceKey, &renderOps)
                     then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    else item.Add (surfaceKey, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
                 else
                     let item =
                         match renderTasks.DeferredStaticClipped.TryGetValue billboardSurface.SurfaceMaterial.PipelineName with
                         | (true, item) -> item
                         | (false, _) ->
-                            let item = dictPlus PhysicallyBasedSurfaceFns.comparer []
+                            let item = dictPlus StaticModelSurfaceKey.comparer []
                             renderTasks.DeferredStaticClipped.Add (billboardSurface.SurfaceMaterial.PipelineName, item)
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
-                    if item.TryGetValue (billboardSurface, &renderOps)
+                    if item.TryGetValue (surfaceKey, &renderOps)
                     then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    else item.Add (surfaceKey, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
             | ForwardRenderType (subsort, sort) ->
                 renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, billboardSurface)
 
@@ -3756,30 +3784,31 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             billboardMatrix.Translation <- model.Translation
             match renderType with
             | DeferredRenderType ->
+                let surfaceKey = { Mirrored = billboardMatrix.Mirrored; StaticSurface = billboardSurface }
                 if not billboardSurface.SurfaceMaterial.Clipped then
                     let item =
                         match renderTasks.DeferredStatic.TryGetValue billboardSurface.SurfaceMaterial.PipelineName with
                         | (true, item) -> item
                         | (false, _) ->
-                            let item = dictPlus PhysicallyBasedSurfaceFns.comparer []
+                            let item = dictPlus StaticModelSurfaceKey.comparer []
                             renderTasks.DeferredStatic.Add (billboardSurface.SurfaceMaterial.PipelineName, item)
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
-                    if item.TryGetValue (billboardSurface, &renderOps)
+                    if item.TryGetValue (surfaceKey, &renderOps)
                     then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    else item.Add (surfaceKey, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
                 else
                     let item =
                         match renderTasks.DeferredStaticClipped.TryGetValue billboardSurface.SurfaceMaterial.PipelineName with
                         | (true, item) -> item
                         | (false, _) ->
-                            let item = dictPlus PhysicallyBasedSurfaceFns.comparer []
+                            let item = dictPlus StaticModelSurfaceKey.comparer []
                             renderTasks.DeferredStaticClipped.Add (billboardSurface.SurfaceMaterial.PipelineName, item)
                             item
                     let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
-                    if item.TryGetValue (billboardSurface, &renderOps)
+                    if item.TryGetValue (surfaceKey, &renderOps)
                     then renderOps.Add struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)
-                    else item.Add (billboardSurface, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
+                    else item.Add (surfaceKey, List ([struct (billboardMatrix, castShadow, static_, presence, texCoordsOffset, properties)]))
             | ForwardRenderType (subsort, sort) ->
                 renderTasks.Forward.Add struct (subsort, sort, billboardMatrix, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, billboardSurface)
 
@@ -3815,34 +3844,35 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match renderTasksOpt with
             | ValueSome renderTasks -> renderTasks
             | ValueNone -> VulkanRenderer3d.getRenderTasks renderPass renderer
-        
+
         // render as appropriate
         match renderType with
         | DeferredRenderType ->
+            let surfaceKey = { Mirrored = model.Mirrored; StaticSurface = surface }
             if not surface.SurfaceMaterial.Clipped then
                 let item =
                     match renderTasks.DeferredStatic.TryGetValue surface.SurfaceMaterial.PipelineName with
                     | (true, item) -> item
                     | (false, _) ->
-                        let item = dictPlus PhysicallyBasedSurfaceFns.comparer []
+                        let item = dictPlus StaticModelSurfaceKey.comparer []
                         renderTasks.DeferredStatic.Add (surface.SurfaceMaterial.PipelineName, item)
                         item
                 let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
-                if item.TryGetValue (surface, &renderOps)
+                if item.TryGetValue (surfaceKey, &renderOps)
                 then renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
-                else item.Add (surface, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
+                else item.Add (surfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
             else
                 let item =
                     match renderTasks.DeferredStaticClipped.TryGetValue surface.SurfaceMaterial.PipelineName with
                     | (true, item) -> item
                     | (false, _) ->
-                        let item = dictPlus PhysicallyBasedSurfaceFns.comparer []
+                        let item = dictPlus StaticModelSurfaceKey.comparer []
                         renderTasks.DeferredStaticClipped.Add (surface.SurfaceMaterial.PipelineName, item)
                         item
                 let mutable renderOps = Unchecked.defaultof<_> // OPTIMIZATION: TryGetValue using the auto-pairing syntax of F# allocation when the 'TValue is a struct tuple.
-                if item.TryGetValue (surface, &renderOps)
+                if item.TryGetValue (surfaceKey, &renderOps)
                 then renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
-                else item.Add (surface, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
+                else item.Add (surfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
         | ForwardRenderType (subsort, sort) ->
             renderTasks.Forward.Add struct (subsort, sort, model, castShadow, presence, texCoordsOffset, properties, Array.empty, ValueNone, surface)
 
@@ -3880,6 +3910,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     static member private categorizeStaticModelSurfacePreBatch
         (preBatchId : Guid,
          preBatchItems : StaticModelSurfacePreBatchItem array,
+         mirrored : bool,
          material : Material,
          staticModel : StaticModel AssetTag,
          surfaceIndex : int,
@@ -3922,7 +3953,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                     item
                             if item.ContainsKey preBatchId then
                                 Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
-                            item[preBatchId] <- struct (surface, preBatchItems)
+                            item[preBatchId] <- struct (mirrored, surface, preBatchItems)
                         else
                             let item =
                                 match renderTasks.DeferredStaticClippedPreBatches.TryGetValue surface.SurfaceMaterial.PipelineName with
@@ -3933,7 +3964,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                     item
                             if item.ContainsKey preBatchId then
                                 Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
-                            item[preBatchId] <- struct (surface, preBatchItems)
+                            item[preBatchId] <- struct (mirrored, surface, preBatchItems)
                     | ForwardRenderType (subsort, sort) ->
                         for i in 0 .. dec preBatchItems.Length do
                             let item = &preBatchItems[i]
@@ -4112,7 +4143,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             let item = dictPlus AnimatedModelSurfaceKey.comparer []
                             renderTasks.DeferredAnimated.Add (surface.SurfaceMaterial.PipelineName, item)
                             item
-                    let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
+                    let animatedModelSurfaceKey = { Mirrored = model.Mirrored; MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                     match item.TryGetValue animatedModelSurfaceKey with
                     | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
                     | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
@@ -4203,7 +4234,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 let item = dictPlus AnimatedModelSurfaceKey.comparer []
                                 renderTasks.DeferredAnimated.Add (surface.SurfaceMaterial.PipelineName, item)
                                 item
-                        let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
+                        let animatedModelSurfaceKey = { Mirrored = model.Mirrored; MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                         match item.TryGetValue animatedModelSurfaceKey with
                         | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
                         | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
@@ -4293,7 +4324,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                     let item = dictPlus AnimatedModelSurfaceKey.comparer []
                                     renderTasks.DeferredAnimated.Add (surface.SurfaceMaterial.PipelineName, item)
                                     item
-                            let animatedModelSurfaceKey = { MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
+                            let animatedModelSurfaceKey = { Mirrored = model.Mirrored; MorphTargetWeights = surfaceMorphTargetWeights; BoneTransforms = boneTransforms; AnimatedSurface = surface }
                             match item.TryGetValue animatedModelSurfaceKey with
                             | (true, renderOps) -> renderOps.Add struct (model, castShadow, static_, presence, texCoordsOffset, properties)
                             | (false, _) -> item.Add (animatedModelSurfaceKey, List ([struct (model, castShadow, static_, presence, texCoordsOffset, properties)]))
@@ -4608,12 +4639,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | RenderStaticModelSurfacePreBatch rsmsb ->
                 let renderPass = rsmsb.RenderPass
                 let renderTasks = VulkanRenderer3d.getRenderTasks renderPass renderer
-                VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (rsmsb.StaticModelSurfacePreBatch.PreBatchId, rsmsb.StaticModelSurfacePreBatch.PreBatchItems, rsmsb.StaticModelSurfacePreBatch.Material, rsmsb.StaticModelSurfacePreBatch.StaticModel, rsmsb.StaticModelSurfacePreBatch.SurfaceIndex, rsmsb.StaticModelSurfacePreBatch.RenderType, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
+                VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (rsmsb.StaticModelSurfacePreBatch.PreBatchId, rsmsb.StaticModelSurfacePreBatch.PreBatchItems, rsmsb.StaticModelSurfacePreBatch.Mirrored, rsmsb.StaticModelSurfacePreBatch.Material, rsmsb.StaticModelSurfacePreBatch.StaticModel, rsmsb.StaticModelSurfacePreBatch.SurfaceIndex, rsmsb.StaticModelSurfacePreBatch.RenderType, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
             | RenderStaticModelSurfacePreBatches rsmsbs ->
                 let renderPass = rsmsbs.RenderPass
                 let renderTasks = VulkanRenderer3d.getRenderTasks renderPass renderer
                 for preBatch in rsmsbs.StaticModelSurfacePreBatches do
-                    VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (preBatch.PreBatchId, preBatch.PreBatchItems, preBatch.Material, preBatch.StaticModel, preBatch.SurfaceIndex, preBatch.RenderType, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
+                    VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (preBatch.PreBatchId, preBatch.PreBatchItems, preBatch.Mirrored, preBatch.Material, preBatch.StaticModel, preBatch.SurfaceIndex, preBatch.RenderType, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
             | RenderFoliage rf ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks rf.RenderPass renderer
                 for preBatch in rf.FoliagePreBatches do
@@ -4762,7 +4793,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             cubeMapFace eye3dCenter eyeCenter view projection lightShadowExponent ditherOrigin renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedShadowSurfaces
-        cubeMapFace morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        cubeMapFace morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) mirrored (surface : PhysicallyBasedSurface)
         uniformsDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
@@ -4778,14 +4809,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedShadowSurfaces
-            cubeMapFace morphTargetWeights bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            cubeMapFace morphTargetWeights bones parameters.Count renderer.InstanceFields mirrored surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             uniformsDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
     static member private renderPhysicallyBasedShadowSurfacePreBatch
-        obstruction shadowLightType (shadowFrustum : Frustum) morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array) (surface : PhysicallyBasedSurface)
+        obstruction shadowLightType (shadowFrustum : Frustum) morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array) mirrored (surface : PhysicallyBasedSurface)
         uniformsDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
@@ -4810,7 +4841,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw shadow surfaces
         PhysicallyBased.drawPhysicallyBasedShadowSurfaces
-            shadowLightType.ShadowsUseCubeMap morphTargetWeights bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            shadowLightType.ShadowsUseCubeMap morphTargetWeights bones i renderer.InstanceFields mirrored surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             uniformsDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -4869,7 +4900,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             eyeCenter view projection materialSamplers loadOperation colorAttachments depthAttachment resolution renderPassIndex pipeline renderer.VulkanContext
 
     static member private renderPhysicallyBasedDeferredSurfaces
-        morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) (surface : PhysicallyBasedSurface)
+        morphTargetWeights bones (parameters : struct (Matrix4x4 * bool * bool * Presence * Box2 * MaterialProperties) List) mirrored (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
                                                                       
         // ensure we have a large enough instance fields array
@@ -4945,7 +4976,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            morphTargetWeights bones parameters.Count renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            morphTargetWeights bones parameters.Count renderer.InstanceFields mirrored surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -4954,7 +4985,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     static member private renderPhysicallyBasedDeferredSurfacePreBatch
         frustumInterior frustumExterior renderPass morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array)
         (order : int array) (orderStart : int) (orderCount : int) (culled : bool)
-        (propertiesOverride : MaterialProperties voption) (surface : PhysicallyBasedSurface)
+        (propertiesOverride : MaterialProperties voption) (mirrored : bool) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
@@ -5133,7 +5164,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            morphTargetWeights bones i renderer.InstanceFields surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            morphTargetWeights bones i renderer.InstanceFields mirrored surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -5143,7 +5174,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     /// items, so that early depth testing rejects more of the fragments hidden behind what's already drawn.
     static member private renderPhysicallyBasedDeferredSurfacePreBatchesSorted
         frustumInterior frustumExterior renderPass (eyeCenter : Vector3) (eyeForward : Vector3)
-        (preBatches : Dictionary<Guid, struct (PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>)
+        (preBatches : Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
         // cull the items of each pre-batch, sorting those that remain by depth
@@ -5151,7 +5182,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         sortBuffer.Clear ()
         let mutable itemCount = 0
         for entry in preBatches do
-            let struct (surface, preBatch) = entry.Value
+            let struct (mirrored, surface, preBatch) = entry.Value
 
             // ensure we have large enough item order and depth arrays
             let mutable length = renderer.DeferredPreBatchItemsOrder.Length
@@ -5175,14 +5206,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let preBatchItemCount = itemCount - itemStart
             if preBatchItemCount > 0 then
                 Array.Sort (renderer.DeferredPreBatchItemsDepths, renderer.DeferredPreBatchItemsOrder, itemStart, preBatchItemCount)
-                sortBuffer.Add struct (renderer.DeferredPreBatchItemsDepths[itemStart], surface, preBatch, itemStart, preBatchItemCount)
+                sortBuffer.Add struct (renderer.DeferredPreBatchItemsDepths[itemStart], mirrored, surface, preBatch, itemStart, preBatchItemCount)
 
         // render pre-batches nearest first
         sortBuffer.Sort renderer.DeferredPreBatchesComparer
-        for struct (_, surface, preBatch, itemStart, preBatchItemCount) in sortBuffer do
+        for struct (_, mirrored, surface, preBatch, itemStart, preBatchItemCount) in sortBuffer do
             VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch
                 frustumInterior frustumExterior renderPass [||] [||] preBatch renderer.DeferredPreBatchItemsOrder itemStart preBatchItemCount true
-                ValueNone surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                ValueNone mirrored surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
 
     static member private endPhysicallyBasedDeferredSurfaces pipeline context =
         PhysicallyBased.endPhysicallyBasedDeferredSurfaces pipeline context
@@ -5197,7 +5228,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context
 
     static member private renderPhysicallyBasedForwardSurfaces
-        morphTargetWeights bonesArrays (parameters : struct (Matrix4x4 * Presence * Box2 * MaterialProperties) SList)
+        morphTargetWeights bonesArrays (parameters : struct (Matrix4x4 * Presence * Box2 * MaterialProperties) SList) mirrored
         irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
         lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
         (surface : PhysicallyBasedSurface) uniformsDescriptorSet samplersDescriptorSet pipeline renderer =
@@ -5275,7 +5306,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw forward surfaces
         PhysicallyBased.drawPhysicallyBasedForwardSurfaces
-            morphTargetWeights bonesArrays parameters.Length renderer.InstanceFields
+            morphTargetWeights bonesArrays parameters.Length renderer.InstanceFields mirrored
             irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses Constants.Render.LightMapsMaxForward lightMapsCount lightMapSingletonBlendMargin
             lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices Constants.Render.LightsMaxForward lightsCount shadowMatricesFlipped
             surface.SurfaceMaterial surface.PhysicallyBasedGeometry uniformsDescriptorSet samplersDescriptorSet pipeline renderer.VulkanContext
@@ -5441,7 +5472,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // draw water
         PhysicallyBased.drawPhysicallyBasedForwardSurfaces
-            [||] [||] patches.Count fields
+            [||] [||] patches.Count fields false
             irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses Constants.Render.LightMapsMaxWater lightMapsCount lightMapSingletonBlendMargin
             lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices Constants.Render.LightsMaxWater lightsCount shadowMatricesFlipped
             material renderer.WaterGeometry uniformsDescriptorSet samplersDescriptorSet pipeline renderer.VulkanContext
@@ -5908,14 +5939,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for item in renderTasks.DeferredStatic.Values do
             for entry in item do
                 if entry.Value.Count > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
-        
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] [||] entry.Value entry.Key.Mirrored entry.Key.StaticSurface uniformsDescriptorSet shadowStaticPipeline renderer
+
         // deferred render static surface pre-batches shadows
         for item in renderTasks.DeferredStaticPreBatches.Values do
             for entry in item do
-                let struct (surface, preBatch) = entry.Value
+                let struct (mirrored, surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch mirrored surface uniformsDescriptorSet shadowStaticPipeline renderer
         VulkanRenderer3d.endTiming true renderer
 
         // deferred render static surface clipped shadows (TODO: consider implementing clipped shadow rendering.)
@@ -5923,14 +5954,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for item in renderTasks.DeferredStaticClipped.Values do
             for entry in item do
                 if entry.Value.Count > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] [||] entry.Value entry.Key uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces lightType.ShadowsUseCubeMap [||] [||] entry.Value entry.Key.Mirrored entry.Key.StaticSurface uniformsDescriptorSet shadowStaticPipeline renderer
 
         // deferred render static surface pre-batches clipped shadows (TODO: consider implementing clipped shadow rendering.)
         for item in renderTasks.DeferredStaticClippedPreBatches.Values do
             for entry in item do
-                let struct (surface, preBatch) = entry.Value
+                let struct (mirrored, surface, preBatch) = entry.Value
                 if preBatch.Length > 0 then
-                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch surface uniformsDescriptorSet shadowStaticPipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum [||] [||] preBatch mirrored surface uniformsDescriptorSet shadowStaticPipeline renderer
         VulkanRenderer3d.endTiming true renderer
 
         // deferred render foliage shadows with the foliage shadow pipelines so that they cross-fade their levels of
@@ -5961,7 +5992,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let parameters = entry.Value
                 if parameters.Count > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
-                        lightType.ShadowsUseCubeMap surfaceKey.MorphTargetWeights surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface animatedDescriptorSet shadowAnimatedPipeline renderer
+                        lightType.ShadowsUseCubeMap surfaceKey.MorphTargetWeights surfaceKey.BoneTransforms parameters surfaceKey.Mirrored surfaceKey.AnimatedSurface animatedDescriptorSet shadowAnimatedPipeline renderer
         VulkanRenderer3d.endTiming true renderer
 
         // forward render (static and animated) surface shadows
@@ -5974,7 +6005,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | ValueSome boneTransforms -> (boneTransforms, shadowAnimatedPipeline, animatedDescriptorSet)
                 VulkanRenderer3d.renderPhysicallyBasedShadowSurfaces
                     lightType.ShadowsUseCubeMap morphTargetWeights boneTransforms (List ([struct (model, castShadow, false, presence, texCoordsOffset, properties)]))
-                    surface forwardDescriptorSet forwardPipeline renderer
+                    model.Mirrored surface forwardDescriptorSet forwardPipeline renderer
         VulkanRenderer3d.endTiming true renderer
 
         // end rendering the shadow
@@ -7042,7 +7073,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match renderTasks.DeferredStatic.TryGetValue pipelineName with
             | (true, item) ->
                 for entry in item do
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key.Mirrored entry.Key.StaticSurface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // render deferred static surface pre-batches front to back
@@ -7090,7 +7121,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match renderTasks.DeferredStaticClipped.TryGetValue pipelineName with
             | (true, item) ->
                 for entry in item do
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces [||] [||] entry.Value entry.Key.Mirrored entry.Key.StaticSurface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
         
             // render deferred static surface clipped pre-batches front to back
@@ -7144,7 +7175,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | (true, item) ->
                 for entry in item do
                     let struct (surface, propertiesOverride, preBatch) = entry.Value
-                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch [||] 0 0 false propertiesOverride surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                    VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch [||] 0 0 false propertiesOverride false surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred foliage rendering
@@ -7182,7 +7213,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let surfaceKey = entry.Key
                 let parameters = entry.Value
                 VulkanRenderer3d.renderPhysicallyBasedDeferredSurfaces
-                    surfaceKey.MorphTargetWeights surfaceKey.BoneTransforms parameters surfaceKey.AnimatedSurface
+                    surfaceKey.MorphTargetWeights surfaceKey.BoneTransforms parameters surfaceKey.Mirrored surfaceKey.AnimatedSurface
                     eyeDescriptorSet samplerDescriptorSet pipeline renderer
 
             // end deferred animated rendering
@@ -7769,7 +7800,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let bonesArray =
                 ValueOption.defaultValue [||] boneTransformsOpt
             VulkanRenderer3d.renderPhysicallyBasedForwardSurfaces
-                morphTargetWeights bonesArray (SList.singleton (model, presence, texCoordsOffset, properties))
+                morphTargetWeights bonesArray (SList.singleton (model, presence, texCoordsOffset, properties)) model.Mirrored
                 lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMaps.Length renderer.LightingConfig.LightMapSingletonBlendMargin
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 surface uniformsDescriptorSet samplersDescriptorSet pipeline renderer
@@ -8662,9 +8693,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // create deferred pre-batches comparer, ordering pre-batches by the depth of their nearest drawn items
         let deferredPreBatchesComparer =
-            { new IComparer<struct (single * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int)> with
-                member this.Compare ((depth, _, _, _, _), (depth2, _, _, _, _)) = depth.CompareTo depth2 }
-        
+            { new IComparer<struct (single * bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * int * int)> with
+                member this.Compare ((depth, _, _, _, _, _), (depth2, _, _, _, _, _)) = depth.CompareTo depth2 }
+
         // create forward surfaces comparer
         let forwardSurfacesComparer =
             { new IComparer<struct (single * single * Matrix4x4 * bool * Presence * Box2 * MaterialProperties * single array * Matrix4x4 array voption * PhysicallyBasedSurface * single * int)> with

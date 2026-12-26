@@ -1193,7 +1193,7 @@ type PhysicallyBasedPipelines =
 module PhysicallyBased =
     
     // static vertex definition
-    let StaticVertexFieldCount = 19
+    let StaticVertexFieldCount = 20
     let StaticVertices =
         [|Pipeline.vertex 0 (StaticVertexFieldCount * sizeof<single>) VkVertexInputRate.Vertex
             [|Pipeline.attribute 0 Single3 0
@@ -1202,7 +1202,7 @@ module PhysicallyBased =
               Pipeline.attribute 3 Single2 28
               Pipeline.attribute 4 Single3 36
               Pipeline.attribute 5 Single4 48
-              Pipeline.attribute 6 Single4 60|]
+              Pipeline.attribute 6 Single4 64|]
           Pipeline.vertex 1 (Constants.Render.InstanceFieldCount * sizeof<single>) VkVertexInputRate.Instance
             [|Pipeline.attribute 7 Single4 0
               Pipeline.attribute 8 Single4 (4 * sizeof<single>)
@@ -1219,7 +1219,7 @@ module PhysicallyBased =
               Pipeline.attribute 19 Single4 (48 * sizeof<single>)|]|]
 
     // animated vertex definition
-    let AnimatedVertexFieldCount = 27
+    let AnimatedVertexFieldCount = 28
     let AnimatedVertices =
         [|Pipeline.vertex 0 (AnimatedVertexFieldCount * sizeof<single>) VkVertexInputRate.Vertex
             [|Pipeline.attribute 0 Single3 0
@@ -1228,9 +1228,9 @@ module PhysicallyBased =
               Pipeline.attribute 3 Single2 28
               Pipeline.attribute 4 Single3 36
               Pipeline.attribute 5 Single4 48
-              Pipeline.attribute 6 Single4 60
-              Pipeline.attribute 7 Single4 76
-              Pipeline.attribute 8 Single4 92|]
+              Pipeline.attribute 6 Single4 64
+              Pipeline.attribute 7 Single4 80
+              Pipeline.attribute 8 Single4 96|]
           Pipeline.vertex 1 (Constants.Render.InstanceFieldCount * sizeof<single>) VkVertexInputRate.Instance
             [|Pipeline.attribute 9 Single4 0
               Pipeline.attribute 10 Single4 (4 * sizeof<single>)
@@ -1264,6 +1264,12 @@ module PhysicallyBased =
               Pipeline.attribute 16 Single4 (40 * sizeof<single>)
               Pipeline.attribute 17 Single4 (44 * sizeof<single>)
               Pipeline.attribute 18 Single4 (48 * sizeof<single>)|]|]
+
+    /// The size of the uniform that gives an animated surface's vertex shader its active morph targets, its counts
+    /// followed by its active morph targets.
+    let MorphTargetsUniformSize =
+        sizeof<MorphTargetsStruct> + Constants.Render.MorphTargetsActiveMax *
+        sizeof<MorphTargetStruct>
 
     /// Create the attachments required for physically-based rendering.
     let createPhysicallyBasedAttachments (geometryViewport : Viewport) context =
@@ -1521,10 +1527,10 @@ module PhysicallyBased =
         // make vertex data, the triangle overhanging the screen so that its texture coordinates span 0 to 1 across it
         let vertexData =
             [|
-                (*   positions   *)         (* tex coords *)    (* tex coords 2 *)  (* tex coords 3 *)  (*    normals    *)     (*    tangents   *)     (*   colors   *)
-                -1.0f; -1.0f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
-                +3.0f; -1.0f; +0.0f;        2.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // past bottom-right
-                -1.0f; +3.0f; +0.0f;        0.0f; 2.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // past top-left
+                (*   positions   *)         (* tex coords *)    (* tex coords 2 *)  (* tex coords 3 *)  (*    normals    *)     (*        tangents        *)     (*   colors   *)
+                -1.0f; -1.0f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                +3.0f; -1.0f; +0.0f;        2.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // past bottom-right
+                -1.0f; +3.0f; +0.0f;        0.0f; 2.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // past top-left
             |]
 
         // make index data trivially
@@ -1542,13 +1548,13 @@ module PhysicallyBased =
         // make vertex data
         let vertexData =
             [|
-                (*   positions   *)         (* tex coords *)    (* tex coords 2 *)  (* tex coords 3 *)  (*    normals    *)     (*    tangents   *)     (*   colors   *)
-                -1.0f; -1.0f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
-                +1.0f; -1.0f; +0.0f;        1.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-right
-                +1.0f; +1.0f; +0.0f;        1.0f; 1.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
-                +1.0f; +1.0f; +0.0f;        1.0f; 1.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
-                -1.0f; +1.0f; +0.0f;        0.0f; 1.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-left
-                -1.0f; -1.0f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                (*   positions   *)         (* tex coords *)    (* tex coords 2 *)  (* tex coords 3 *)  (*    normals    *)     (*        tangents        *)     (*   colors   *)
+                -1.0f; -1.0f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                +1.0f; -1.0f; +0.0f;        1.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-right
+                +1.0f; +1.0f; +0.0f;        1.0f; 1.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
+                +1.0f; +1.0f; +0.0f;        1.0f; 1.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
+                -1.0f; +1.0f; +0.0f;        0.0f; 1.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-left
+                -1.0f; -1.0f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f; -1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
             |]
 
         // make index data trivially
@@ -1566,13 +1572,13 @@ module PhysicallyBased =
         // make vertex data
         let vertexData =
             [|
-                (*   positions   *)         (* tex coords *)    (* tex coords 2 *)  (* tex coords 3 *)  (*    normals    *)     (*    tangents   *)     (*   colors   *)
-                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
-                +0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-right
-                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
-                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
-                -0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-left
-                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                (*   positions   *)         (* tex coords *)    (* tex coords 2 *)  (* tex coords 3 *)  (*    normals    *)     (*        tangents        *)     (*   colors   *)
+                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                +0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-right
+                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
+                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
+                -0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-left
+                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
             |]
 
         // make index data trivially
@@ -1590,13 +1596,13 @@ module PhysicallyBased =
         // make vertex data
         let vertexData =
             [|
-                (*   positions   *)         (* tex coords *)    (* tex coords *)    (* tex coords *)    (*    normals    *)     (*    tangents   *)     (*   colors   *)
-                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
-                +0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-right
-                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
-                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
-                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-left
-                -0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                (*   positions   *)         (* tex coords *)    (* tex coords *)    (* tex coords *)    (*    normals    *)     (*        tangents        *)     (*   colors   *)
+                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
+                +0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-right
+                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
+                -0.5f; -0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-right
+                +0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // top-left
+                -0.5f; +0.5f; +0.0f;        0.0f; 0.0f;         0.0f; 0.0f;         0.0f; 0.0f;         0.0f;  0.0f;  1.0f;     1.0f;  0.0f;  0.0f;  1.0f;     0.0f; 0.0f; 0.0f; 0.0f // bottom-left
             |]
 
         // make index data trivially
@@ -2158,6 +2164,16 @@ module PhysicallyBased =
         | Some error -> Left error
         | None -> Right materials
 
+    /// Get the handedness of a vertex's tangent space, -1 where its texture coordinates are mirrored and 1 elsewhere,
+    /// such that its binormal is the cross product of its normal and tangent scaled by it.
+    let private getTangentHandedness (mesh : Assimp.Mesh) vertexIndex =
+        if  vertexIndex < mesh.Normals.Count &&
+            vertexIndex < mesh.Tangents.Count &&
+            vertexIndex < mesh.BiTangents.Count then
+            let binormal = Assimp.Vector3D.Cross (mesh.Normals[vertexIndex], mesh.Tangents[vertexIndex])
+            if Assimp.Vector3D.Dot (binormal, mesh.BiTangents[vertexIndex]) < 0.0f then -1.0f else 1.0f
+        else 1.0f
+
     /// Create physically-based static mesh from an assimp mesh.
     let createPhysicallyBasedStaticMesh indexData (mesh : Assimp.Mesh) =
 
@@ -2189,10 +2205,11 @@ module PhysicallyBased =
             vertexData[v+12] <- tangent.X
             vertexData[v+13] <- tangent.Y
             vertexData[v+14] <- tangent.Z
-            vertexData[v+15] <- color.R
-            vertexData[v+16] <- color.G
-            vertexData[v+17] <- color.B
-            vertexData[v+18] <- color.A
+            vertexData[v+15] <- getTangentHandedness mesh i
+            vertexData[v+16] <- color.R
+            vertexData[v+17] <- color.G
+            vertexData[v+18] <- color.B
+            vertexData[v+19] <- color.A
             positionMin.X <- min positionMin.X position.X
             positionMin.Y <- min positionMin.Y position.Y
             positionMin.Z <- min positionMin.Z position.Z
@@ -2229,8 +2246,8 @@ module PhysicallyBased =
     let createPhysicallyBasedAnimatedMesh indexData (mesh : Assimp.Mesh) =
 
         // populate vertex data (except bone) and bounds
-        let boneIdsOffset = 19
-        let weightsOffset = 23
+        let boneIdsOffset = 20
+        let weightsOffset = 24
         let vertexData = Array.zeroCreate<single> (mesh.Vertices.Count * AnimatedVertexFieldCount)
         let mutable positionMin = v3Zero
         let mutable positionMax = v3Zero
@@ -2258,18 +2275,19 @@ module PhysicallyBased =
             vertexData[v+12] <- tangent.X
             vertexData[v+13] <- tangent.Y
             vertexData[v+14] <- tangent.Z
-            vertexData[v+15] <- color.R
-            vertexData[v+16] <- color.G
-            vertexData[v+17] <- color.B
-            vertexData[v+18] <- color.A
-            vertexData[v+19] <- -1.0f // boneIdsOffset
-            vertexData[v+20] <- -1.0f
+            vertexData[v+15] <- getTangentHandedness mesh i
+            vertexData[v+16] <- color.R
+            vertexData[v+17] <- color.G
+            vertexData[v+18] <- color.B
+            vertexData[v+19] <- color.A
+            vertexData[v+20] <- -1.0f // boneIdsOffset
             vertexData[v+21] <- -1.0f
             vertexData[v+22] <- -1.0f
-            vertexData[v+23] <- 0.0f // weightsOffset
-            vertexData[v+24] <- 0.0f
+            vertexData[v+23] <- -1.0f
+            vertexData[v+24] <- 0.0f // weightsOffset
             vertexData[v+25] <- 0.0f
             vertexData[v+26] <- 0.0f
+            vertexData[v+27] <- 0.0f
             positionMin.X <- min positionMin.X position.X
             positionMin.Y <- min positionMin.Y position.Y
             positionMin.Z <- min positionMin.Z position.Z
@@ -2411,6 +2429,7 @@ module PhysicallyBased =
                 vertexData[offset + 2] <- single j
                 vertexData[offset + 10] <- 1.0f // normal
                 vertexData[offset + 12] <- 1.0f // tangent
+                vertexData[offset + 15] <- 1.0f // tangent handedness
 
         // make index data, wound to face up
         let indexData = Array.zeroCreate<int> (cellsAcross * cellsAcross * 6)
@@ -4738,10 +4757,6 @@ module PhysicallyBased =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
-    /// The size of the uniform that gives an animated surface's vertex shader its active morph targets, its counts
-    /// followed by its active morph targets.
-    let MorphTargetsUniformSize = sizeof<MorphTargetsStruct> + Constants.Render.MorphTargetsActiveMax * sizeof<MorphTargetStruct>
-
     /// Upload the active morph targets of an animated surface, the most strongly weighted of its geometry's morph
     /// targets up to Constants.Render.MorphTargetsActiveMax of them, for its vertex shader to apply.
     let private uploadMorphTargets (morphTargetWeights : single array) (geometry : PhysicallyBasedGeometry) morphTargetUniform context =
@@ -4912,6 +4927,7 @@ module PhysicallyBased =
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
+        (mirrored : bool)
         (material : PhysicallyBasedMaterial)
         (geometry : PhysicallyBasedGeometry)
         (uniformsDescriptorSet : VkDescriptorSet)
@@ -4948,6 +4964,7 @@ module PhysicallyBased =
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+                DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, if mirrored then VkFrontFace.Clockwise else VkFrontFace.CounterClockwise)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
@@ -5015,6 +5032,7 @@ module PhysicallyBased =
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+                DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, VkFrontFace.CounterClockwise)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
@@ -5214,6 +5232,7 @@ module PhysicallyBased =
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
+        (mirrored : bool)
         (material : PhysicallyBasedMaterial)
         (geometry : PhysicallyBasedGeometry)
         (eyeDescriptorSet : VkDescriptorSet)
@@ -5269,6 +5288,7 @@ module PhysicallyBased =
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+                DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, if mirrored then VkFrontFace.Clockwise else VkFrontFace.CounterClockwise)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, not material.DepthTest.IsAlwaysPassTest)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, material.DepthWrite)
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
@@ -5469,6 +5489,7 @@ module PhysicallyBased =
 
             // set up pipeline
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+            DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, VkFrontFace.CounterClockwise)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, if depthReversed then VkCompareOp.Greater else VkCompareOp.Less)
@@ -8138,6 +8159,7 @@ module PhysicallyBased =
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
+        (mirrored : bool)
         (irradianceMaps : Texture array)
         (environmentFilterMaps : Texture array)
         (shadowTextureArray : Texture)
@@ -8285,6 +8307,7 @@ module PhysicallyBased =
 
             // set up pipeline
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+            DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, if mirrored then VkFrontFace.Clockwise else VkFrontFace.CounterClockwise)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, not material.DepthTest.IsAlwaysPassTest)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, material.DepthWrite)
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)

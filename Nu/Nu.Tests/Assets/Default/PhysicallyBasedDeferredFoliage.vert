@@ -67,7 +67,7 @@ layout(location = 1) in vec2 texCoords;
 layout(location = 2) in vec2 texCoords2;
 layout(location = 3) in vec2 texCoords3;
 layout(location = 4) in vec3 normal;
-layout(location = 5) in vec3 tangent;
+layout(location = 5) in vec4 tangentPlus;
 layout(location = 6) in vec4 color;
 layout(location = 7) in mat4 model;
 layout(location = 11) in vec4 texCoordsOffset;
@@ -81,7 +81,7 @@ layout(location = 18) in vec4 userDefinedSettings[2];
 layout(location = 0) out vec4 positionOut;
 layout(location = 1) out vec2 texCoordsOut;
 layout(location = 2) out vec3 normalOut;
-layout(location = 3) out vec3 tangentOut;
+layout(location = 3) out vec4 tangentPlusOut;
 layout(location = 4) flat out vec4 albedoOut;
 layout(location = 5) flat out vec4 materialOut;
 layout(location = 6) flat out vec4 material2Out;
@@ -148,7 +148,7 @@ void main()
     // grass normals bent toward up), which the inverse transpose would bend further toward or away from up.
     mat3 rotation = mat3(normalize(model[0].xyz), normalize(model[1].xyz), normalize(model[2].xyz));
     normalOut = normalize(rotation * normal);
-    tangentOut = rotation * tangent;
+    tangentPlusOut = vec4(rotation * tangentPlus.xyz, determinant(mat3(model)) < 0.0 ? -tangentPlus.w : tangentPlus.w); // w is negated when the model is mirrored
 
     // write out remaining outputs
     albedoOut = albedo;

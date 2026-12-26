@@ -991,9 +991,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ((min + max) * 0.5f, (max - min).Length () * 0.5f)
         match entities2d with
         | [] -> ()
-        | [entity] -> World.setEye2dCenter (entity.GetPerimeterCenter world).V2 world
+        | [entity] -> World.setEye2dCenter (entity.GetBounds world).Center.V2 world
         | entities ->
-            let (center, _) = getCenter (List.map (fun (entity : Entity) -> entity.GetPerimeter world) entities)
+            let (center, _) = getCenter (List.map (fun (entity : Entity) -> entity.GetBounds world) entities)
             World.setEye2dCenter center.V2 world
         match entities3d with
         | [] -> ()

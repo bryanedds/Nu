@@ -627,7 +627,7 @@ type ButtonFacet () =
         let entity = evt.Subscriber : Entity
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled then
@@ -647,7 +647,7 @@ type ButtonFacet () =
         entity.TrySet (nameof Entity.TextOffset) v2Zero world |> ignore
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled && wasDown then
@@ -732,7 +732,7 @@ type ToggleButtonFacet () =
         let entity = evt.Subscriber : Entity
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled then
@@ -748,7 +748,7 @@ type ToggleButtonFacet () =
         if wasPushed then entity.SetPushed false world
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled && wasPushed then
@@ -842,7 +842,7 @@ type RadioButtonFacet () =
         let entity = evt.Subscriber : Entity
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled then
@@ -859,7 +859,7 @@ type RadioButtonFacet () =
         let wasDialed = entity.GetDialed world
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled && wasPushed && not wasDialed then
@@ -976,7 +976,7 @@ type FillBarFacet () =
         World.renderGuiSpriteSliced transform.Absolute transform.Perimeter sliceMargin borderImage pipelineName transform.Offset elevation borderImageColor userDefinedSettings world
 
         // fill sprite
-        let perimeter = transform.Perimeter
+        let perimeter = transform.Perimeter.Absolute // absolute to support mirroring
         let fillInset = perimeter.Size.X * entity.GetFillInset world * 0.5f
         let fill = entity.GetFill world |> min 1.0f |> max 0.0f
         let innerMin = v3 (perimeter.Min.X + fillInset) (perimeter.Min.Y + fillInset) perimeter.Center.Z
@@ -1022,7 +1022,7 @@ type FeelerFacet () =
         let data = evt.Data : MouseButtonData
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled then
@@ -1106,7 +1106,7 @@ type TextBoxFacet () =
         let entity = evt.Subscriber : Entity
         if world.TimeAdvancing && entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then
                 if transform.Enabled && not (entity.GetFocused world) then
@@ -2452,8 +2452,8 @@ type RectangleRoundedContour2dFacet () =
 
         // compute radius in normalized space relative to each dimension
         // this ensures circular corners regardless of aspect ratio
-        let radiusX = radius / size.X |> min 0.49999f // HACK: if this is 0.5, the stroke will be missing a small section at the top/bottom/left/right points for a large corner radius approximating an ellipse.
-        let radiusY = radius / size.Y |> min 0.49999f
+        let radiusX = radius / abs size.X |> min 0.49999f // HACK: if this is 0.5, the stroke will be missing a small section at the top/bottom/left/right points for a large corner radius approximating an ellipse.
+        let radiusY = radius / abs size.Y |> min 0.49999f
         let kx = radiusX * K // control point offset for X
         let ky = radiusY * K // control point offset for Y
     
@@ -2532,7 +2532,7 @@ type LayoutFacet () =
 
     static let rec flowRightward
         reentry leftX (margin : Vector2) wrapLimit (offsetX : single byref) (offsetY : single byref) (maximum : single byref) (child : Entity) world =
-        let childPerimeter = child.GetPerimeter world // gui currently ignores rotation
+        let childPerimeter = (child.GetPerimeter world).Absolute // gui currently ignores rotation
         let childHalfWidth = childPerimeter.Width * 0.5f
         let childHalfHeight = childPerimeter.Height * 0.5f
         let childCenter = v2 offsetX offsetY + v2 margin.X -margin.Y + v2 childHalfWidth -childHalfHeight
@@ -2550,7 +2550,7 @@ type LayoutFacet () =
 
     static let rec flowDownward
         reentry topY (margin : Vector2) wrapLimit (offsetX : single byref) (offsetY : single byref) (maximum : single byref) (child : Entity) world =
-        let childPerimeter = child.GetPerimeter world // gui currently ignores rotation
+        let childPerimeter = (child.GetPerimeter world).Absolute // gui currently ignores rotation
         let childHalfWidth = childPerimeter.Width * 0.5f
         let childHalfHeight = childPerimeter.Height * 0.5f
         let childCenter = v2 offsetX offsetY + v2 margin.X -margin.Y + v2 childHalfWidth -childHalfHeight
@@ -2679,7 +2679,7 @@ type LayoutFacet () =
                     (layoutOrder :> IComparable, order :> IComparable, child)) // OPTIMIZATION: boxing here to avoid it downstream.
                 |> Array.sortBy ab_
                 |> Array.map __c
-            let perimeter = (entity.GetPerimeter world).Box2 // gui currently ignores rotation
+            let perimeter = (entity.GetPerimeter world).Box2.Absolute // gui currently ignores rotation
             let margin = entity.GetLayoutMargin world
             match layout with
             | Flow (flowDirection, flowLimit) ->
@@ -5073,8 +5073,8 @@ type FoliageFacet () =
                         (v3 vertexData[v] vertexData[v+1] vertexData[v+2],
                          v2 vertexData[v+3] vertexData[v+4],
                          v3 vertexData[v+9] vertexData[v+10] vertexData[v+11],
-                         v3 vertexData[v+12] vertexData[v+13] vertexData[v+14],
-                         v4 vertexData[v+15] vertexData[v+16] vertexData[v+17] vertexData[v+18])
+                         v4 vertexData[v+12] vertexData[v+13] vertexData[v+14] vertexData[v+15],
+                         v4 vertexData[v+16] vertexData[v+17] vertexData[v+18] vertexData[v+19])
                 for triangle in 0 .. dec (indexData.Length / 3) do
                     let struct (positionA, texCoordsA, normalA, tangentA, colorA) = vertex indexData[triangle * 3]
                     let struct (positionB, texCoordsB, normalB, tangentB, colorB) = vertex indexData[triangle * 3 + 1]
@@ -5115,8 +5115,9 @@ type FoliageFacet () =
 
                                             // compute normal in object space, a back face facing the opposite way
                                             let normal = (normalA * weightA + normalB * weightB + normalC * weightC).Normalized
-                                            let tangent = (tangentA * weightA + tangentB * weightB + tangentC * weightC).Normalized
-                                            let binormal = -(Vector3.Cross (normal, tangent)).Normalized
+                                            let tangentPlus = tangentA * weightA + tangentB * weightB + tangentC * weightC
+                                            let tangent = tangentPlus.V3.Normalized
+                                            let binormal = (Vector3.Cross (normal, tangent)).Normalized * tangentPlus.W
                                             let sign = if backFacing then -1.0f else 1.0f
                                             let normal =
                                                 match normalImageOpt with
@@ -5449,7 +5450,7 @@ type FoliageFacet () =
                                   TexCoordses2 = Array.create 4 v2Zero
                                   TexCoordses3 = Array.create 4 v2Zero
                                   Normals = Array.create 4 (v3 0.0f 0.0f 1.0f)
-                                  Tangents = Array.create 4 v3Right
+                                  Tangents = Array.create 4 (v4 1.0f 0.0f 0.0f 1.0f)
                                   Colors = Array.create 4 colorZero
                                   Indices = [|0; 1; 2; 0; 2; 3|]
                                   ModelMatrix = m4Identity

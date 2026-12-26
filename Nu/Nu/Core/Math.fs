@@ -772,6 +772,7 @@ module Box2 =
         member this.BottomRight = v2 (this.Min.X + this.Size.X) this.Min.Y
         member this.Corners = [|this.TopLeft; this.TopRight; this.BottomLeft; this.BottomRight|] // TODO: move this into C# like Box3.
         member this.IsEmpty = this.Equals Box2.Zero
+        member this.Absolute = Box2 (Vector2.Min (this.Min, this.Max), this.Size.Absolute)
         member this.Translate translation = Box2 (this.Min + translation, this.Size)
         member this.WithMin min = Box2 (min, this.Size)
         member this.WithCenter center = this.Translate (center - this.Center)
@@ -883,6 +884,7 @@ module Box3 =
         member this.BottomLeft = v3 this.Min.X this.Min.Y (this.Min.Z + this.Size.Z * 0.5f)
         member this.BottomRight = v3 (this.Min.X + this.Size.X) this.Min.Y (this.Min.Z + this.Size.Z * 0.5f)
         member this.IsEmpty = this.Equals Box3.Zero
+        member this.Absolute = Box3 (Vector3.Min (this.Min, this.Max), this.Size.Absolute)
         member this.WithMin min = Box3 (min, this.Size)
         member this.WithCenter center = this.Translate (center - this.Center)
         member this.WithBottom bottom = this.Translate (bottom - this.Bottom)
@@ -1226,9 +1228,9 @@ module Matrix4x4 =
         /// The scale extracted from an affine matrix.
         member inline this.Scale =
             Vector3
-                (Vector3(this.M11, this.M21, this.M31).Magnitude,
-                 Vector3(this.M12, this.M22, this.M32).Magnitude,
-                 Vector3(this.M13, this.M23, this.M33).Magnitude)
+                (Vector3(this.M11, this.M12, this.M13).Magnitude,
+                 Vector3(this.M21, this.M22, this.M23).Magnitude,
+                 Vector3(this.M31, this.M32, this.M33).Magnitude)
 
         /// The right vector of the matrix.
         member inline this.Right =
@@ -1251,6 +1253,10 @@ module Matrix4x4 =
             let mutable (scale, rotation, position) = (v3One, quatIdentity, v3Zero)
             if Matrix4x4.Decompose (this, &scale, &rotation, &position) then rotation
             else quatIdentity
+
+        /// Whether the matrix mirrors what it transforms, thereby reversing the winding of triangles.
+        member inline this.Mirrored =
+            this.GetDeterminant () < 0.0f
 
         /// The inverted value of a matrix.
         /// Throws if no determinant.
@@ -1691,18 +1697,18 @@ type [<Struct>] Affine =
         Affine.make v3Zero quatIdentity v3One
 
     /// Make a new affine transformation that applies affine1 followed by affine2.
+    /// NOTE: this is exact only when affine2's scale is uniform or affine1 isn't rotated since an affine can't
+    /// represent the skew that otherwise results.
     static member combine affine1 affine2 =
         Affine.make
             (Vector3.Transform (affine1.Translation * affine2.Scale, affine2.Rotation) + affine2.Translation)
-            (Quaternion.Multiply (affine1.Rotation, affine2.Rotation))
+            (Quaternion.Concatenate (affine1.Rotation, affine2.Rotation))
             (affine1.Scale * affine2.Scale)
 
     /// Make a new affine transformation that applies affine1 followed by affine2 as a matrix.
     static member combineAsMatrix affine1 affine2 =
-        Matrix4x4.CreateAffine
-            (Vector3.Transform (affine1.Translation * affine2.Scale, affine2.Rotation) + affine2.Translation,
-             Quaternion.Multiply (affine1.Rotation, affine2.Rotation),
-             affine1.Scale * affine2.Scale)
+        Matrix4x4.CreateAffine (affine1.Translation, affine1.Rotation, affine1.Scale) *
+        Matrix4x4.CreateAffine (affine2.Translation, affine2.Rotation, affine2.Scale)
 
 /// Math functions.
 [<RequireQualifiedAccess>]

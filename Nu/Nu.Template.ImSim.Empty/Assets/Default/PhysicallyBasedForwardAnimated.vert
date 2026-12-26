@@ -66,7 +66,7 @@ layout(location = 1) in vec2 texCoords;
 layout(location = 2) in vec2 texCoords2;
 layout(location = 3) in vec2 texCoords3;
 layout(location = 4) in vec3 normal;
-layout(location = 5) in vec3 tangent;
+layout(location = 5) in vec4 tangentPlus;
 layout(location = 6) in vec4 color;
 layout(location = 7) in vec4 boneIds;
 layout(location = 8) in vec4 weights;
@@ -83,7 +83,7 @@ layout(location = 20) in vec4 userDefinedSettings[2];
 layout(location = 0) out vec4 positionOut;
 layout(location = 1) out vec2 texCoordsOut;
 layout(location = 2) out vec3 normalOut;
-layout(location = 3) out vec3 tangentOut;
+layout(location = 3) out vec4 tangentPlusOut;
 layout(location = 4) flat out vec4 albedoOut;
 layout(location = 5) flat out vec4 materialOut;
 layout(location = 6) flat out vec4 material2Out;
@@ -96,7 +96,7 @@ void main()
     // pose
     vec3 positionMorphed = position;
     vec3 normalMorphed = normal;
-    vec3 tangentMorphed = tangent;
+    vec3 tangentMorphed = tangentPlus.xyz;
     for (int i = 0; i < morphTargetActiveCount; ++i)
     {
         int offsetIndex = (gl_VertexIndex * morphTargetCount + morphTargetsActive[i].target) * 3;
@@ -127,7 +127,7 @@ void main()
     vec2 texCoordsOffsetFilter2 = TEX_COORDS_OFFSET_FILTERS_2[texCoordsOffsetIndex];
     texCoordsOut = texCoords + texCoordsOffset.xy * texCoordsOffsetFilter + texCoordsOffset.zw * texCoordsOffsetFilter2;
     normalOut = transpose(inverse(mat3(model))) * normalBlended.xyz;
-    tangentOut = transpose(inverse(mat3(model))) * tangentBlended.xyz;
+    tangentPlusOut = vec4(mat3(model) * tangentBlended.xyz, determinant(mat3(model)) < 0.0 ? -tangentPlus.w : tangentPlus.w); // w is negated when the model is mirrored
     albedoOut = albedo;
     materialOut = material;
     material2Out = material2;

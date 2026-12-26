@@ -42,7 +42,7 @@ layout(set = 3, binding = 5) uniform sampler materialClampToBorder;
 layout(location = 0) in vec4 position;
 layout(location = 1) in vec2 texCoords;
 layout(location = 2) in vec3 normal;
-layout(location = 3) in vec3 tangent;
+layout(location = 3) in vec4 tangentPlus;
 layout(location = 4) flat in vec4 albedo;
 layout(location = 5) flat in vec4 material;
 layout(location = 6) flat in vec4 material2;
@@ -102,8 +102,8 @@ void main()
 
     // compute spatial converters
     vec3 normal = normalize(normal);
-    vec3 tangent = normalize(tangent);
-    vec3 binormal = -normalize(cross(normal, tangent));
+    vec3 tangent = normalize(tangentPlus.xyz);
+    vec3 binormal = normalize(cross(normal, tangent)) * tangentPlus.w;
     if (!gl_FrontFacing)
     {
         // a back face is the other side of the same surface, so it faces the opposite way

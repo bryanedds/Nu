@@ -289,7 +289,7 @@ type [<NoEquality; NoComparison>] Transform =
                     maxY <- Operators.max maxY corner.Y
                     maxZ <- Operators.max maxZ corner.Z
                 Box3 (minX, minY, minZ, maxX - minX, maxY - minY, maxZ - minZ)
-            else perimeter
+            else perimeter.Absolute // absolute to support mirroring
         let sizeOverflowed =
             if this.OverflowAbsolute
             then perimeterOriented.Size + v3 this.Overflow_ this.Overflow_ 0.0f
@@ -301,10 +301,11 @@ type [<NoEquality; NoComparison>] Transform =
     member this.Bounds3d =
         if this.Bounds3dDirty then
             let position = this.Position_ + this.Offset * this.Scale_
+            let scaleAbsolute = this.Scale_.Absolute // absolute to support mirroring
             let size =
                 if this.OverflowAbsolute
-                then this.Size_ * this.Scale_ + v3Dup this.Overflow_
-                else this.Size_ * this.Scale_ * this.Overflow_
+                then this.Size_ * scaleAbsolute + v3Dup this.Overflow_
+                else this.Size_ * scaleAbsolute * this.Overflow_
             this.Bounds3d_ <- Box3 (position - size * 0.5f, size)
             let rotation = this.Rotation_
             if not rotation.IsIdentity then

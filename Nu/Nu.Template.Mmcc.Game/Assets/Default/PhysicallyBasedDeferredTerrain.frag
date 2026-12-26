@@ -126,10 +126,12 @@ void main()
     vec2 st1 = dFdx(texCoords);
     vec2 st2 = dFdy(texCoords);
     vec3 normal = normalize(normalMatrix * normalLocal);
-    vec3 tangent = normalize(q1 * st2.t - q2 * st1.t);
-    vec3 binormal = -normalize(cross(normal, tangent));
+    float winding = st1.s * st2.t - st2.s * st1.t < 0.0 ? -1.0 : 1.0; // negative where the texture appears mirrored
+    vec3 tangent = normalize(q1 * st2.t - q2 * st1.t) * winding;
+    vec3 imageUp = (q1 * st2.s - q2 * st1.s) * winding;
     tangent = normalize(tangent - normal * dot(normal, tangent));
-    binormal = cross(normal, tangent);
+    vec3 binormal = cross(normal, tangent);
+    binormal = dot(binormal, imageUp) < 0.0 ? -binormal : binormal; // up the image however the terrain lays it out
     mat3 toWorld = mat3(tangent, binormal, normal);
 
     // compute albedo and material blends, skipping the layers that barely blend in and sampling with explicit
