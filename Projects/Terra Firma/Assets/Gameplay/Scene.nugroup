@@ -282,7 +282,7 @@
         [DepthOfFieldNearStrength 2]
         [DepthOfFieldFarStrength 1]
         [DepthOfFieldNearDistance 0]
-        [DepthOfFieldFarDistance 64]
+        [DepthOfFieldFarDistance 96]
         [DepthOfFieldFocalDistance 0.4]
         [DepthOfFieldAperture 1]
         [DepthOfFieldFocalPoint [0 0]]
@@ -335,7 +335,7 @@
         [ControlImageOpt
          [Some [Gameplay FoliageControlUncompressed]]]
         [Density 0.01]
-        [DrawDistance 256]
+        [DrawDistance 300]
         [FacetNames [NavBodyFacet]]
         [FlutterStrength 0.01]
         [FoliageBodySurfaceIndices [0]]
