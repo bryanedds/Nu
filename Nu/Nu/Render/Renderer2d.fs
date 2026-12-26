@@ -1308,7 +1308,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             for (_, _, spriteSingletonPipeline) in renderer.SpriteSingletonPipelines.Values do
                 Pipeline.destroy spriteSingletonPipeline renderer.VulkanContext
             let (textVertexBuffer, textIndexBuffer) = renderer.TextQuad
-            let (_, _, _, _, _, contourPipeline) = renderer.ContourPipeline
+            let (contourVertexBuffer, contourIndexBuffer, _, _, _, contourPipeline) = renderer.ContourPipeline
             Texture.destroy renderer.UserDefinedImage0Texture renderer.VulkanContext
             Texture.destroy renderer.UserDefinedImage1Texture renderer.VulkanContext
             Texture.destroy renderer.UserDefinedImage2Texture renderer.VulkanContext
@@ -1321,6 +1321,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             Primitive2d.destroyPipeline renderer.Triangle2dPipeline renderer.VulkanContext
             VulkanBuffer.destroy textVertexBuffer renderer.VulkanContext
             VulkanBuffer.destroy textIndexBuffer renderer.VulkanContext
+            VulkanBuffer.destroy contourVertexBuffer renderer.VulkanContext
+            VulkanBuffer.destroy contourIndexBuffer renderer.VulkanContext
 
             // destroy sprite batch environment
             SpriteBatch.destroySpriteBatchEnv renderer.SpriteBatchEnv

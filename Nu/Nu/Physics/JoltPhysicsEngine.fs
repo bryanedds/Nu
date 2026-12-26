@@ -191,25 +191,23 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         // prevent having near zero scale, which Jolt can't create a shape with, while keeping each axis's sign since Jolt
         // mirrors a shape by a negative one
         let magnitude = Vector3.Max (scale.Absolute, v3Dup 0.0001f)
-        let scale' = magnitude * JoltPhysicsEngine.getMirror scale
+        let scale' = magnitude * Physics.getMirror scale
         if scale' <> scale then Log.infoOnce ("Jolt physics engine received scale too near zero. Using " + scstring scale' + " instead.")
         scale'
 
-    static member private getMirror (scale : Vector3) =
-        
-        // get the mirror of a scale, -1 along each axis that the scale mirrors and 1 along the others.
-        v3 (MathF.CopySign (1.0f, scale.X)) (MathF.CopySign (1.0f, scale.Y)) (MathF.CopySign (1.0f, scale.Z))
+    static member private combineShapeTransforms (transform : Affine) (transform2 : Affine) =
 
-    static member private mirrorRotation (mirror : Vector3) (rotation : Quaternion) =
+        // combine shape transforms, sanitizing their scales first since a matrix flattened by a zero scale can't be
+        // decomposed
+        let transform = { transform with Scale = JoltPhysicsEngine.sanitizeScale transform.Scale }
+        let transform2 = { transform2 with Scale = JoltPhysicsEngine.sanitizeScale transform2.Scale }
+        Physics.combineShapeTransforms transform transform2
 
-        // mirror a rotation by the given mirror, which is -1 along each axis that the scale mirrors and 1 along the
-        // others. The handedness of the mirror is applied to the rotation's vector part, but not its scalar part.
-        let handedness = mirror.X * mirror.Y * mirror.Z
-        Quaternion
-            (rotation.X * mirror.X * handedness,
-             rotation.Y * mirror.Y * handedness,
-             rotation.Z * mirror.Z * handedness,
-             rotation.W)
+    static member private getShapeTransform (bodyProperties : BodyProperties) (transformOpt : Affine option) =
+
+        // get the transform of a shape in its body, including the body's scale since Jolt bodies have none of their own
+        let transform = Option.defaultValue Affine.Identity transformOpt
+        JoltPhysicsEngine.combineShapeTransforms transform (Affine.makeScale bodyProperties.Scale)
 
     static member private validateBodyShape (bodyShape : BodyShape) =
         match bodyShape.PropertiesOpt with
@@ -406,21 +404,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         let halfExtent = extent * 0.5f
         use shapeSettings = new BoxShapeSettings (&halfExtent)
         JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
-        let struct (center, rotation) =
-            match boxShape.TransformOpt with
-            | Some transform ->
-                let mirror = JoltPhysicsEngine.getMirror bodyProperties.Scale
-                struct (transform.Translation * mirror, JoltPhysicsEngine.mirrorRotation mirror transform.Rotation)
-            | None -> struct (v3Zero, quatIdentity)
+        let transform = JoltPhysicsEngine.getShapeTransform bodyProperties boxShape.TransformOpt
+        let struct (center, rotation, shapeScale) = struct (transform.Translation, transform.Rotation, transform.Scale)
         use shapeSettings =
-            match boxShape.TransformOpt with
-            | Some transform ->
-                let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
-            | None when bodyProperties.Scale <> v3One ->
-                let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale)
-            | None -> shapeSettings
+            if shapeScale <> v3One
+            then new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
+            else shapeSettings
         let bodyShapeId = match boxShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
@@ -428,21 +417,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         let radius = sphereShape.Radius |> JoltPhysicsEngine.sanitizeRadius
         use shapeSettings = new SphereShapeSettings (radius)
         JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
-        let struct (center, rotation) =
-            match sphereShape.TransformOpt with
-            | Some transform ->
-                let mirror = JoltPhysicsEngine.getMirror bodyProperties.Scale
-                struct (transform.Translation * mirror, JoltPhysicsEngine.mirrorRotation mirror transform.Rotation)
-            | None -> struct (v3Zero, quatIdentity)
+        let transform = JoltPhysicsEngine.getShapeTransform bodyProperties sphereShape.TransformOpt
+        let struct (center, rotation, shapeScale) = struct (transform.Translation, transform.Rotation, transform.Scale)
         use shapeSettings =
-            match sphereShape.TransformOpt with
-            | Some transform ->
-                let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
-            | None when bodyProperties.Scale <> v3One ->
-                let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale)
-            | None -> shapeSettings
+            if shapeScale <> v3One
+            then new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
+            else shapeSettings
         let bodyShapeId = match sphereShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
@@ -452,21 +432,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         let radius = capsuleShape.Radius |> JoltPhysicsEngine.sanitizeRadius
         use shapeSettings = new CapsuleShapeSettings (halfHeight, radius)
         JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
-        let struct (center, rotation) =
-            match capsuleShape.TransformOpt with
-            | Some transform ->
-                let mirror = JoltPhysicsEngine.getMirror bodyProperties.Scale
-                struct (transform.Translation * mirror, JoltPhysicsEngine.mirrorRotation mirror transform.Rotation)
-            | None -> struct (v3Zero, quatIdentity)
+        let transform = JoltPhysicsEngine.getShapeTransform bodyProperties capsuleShape.TransformOpt
+        let struct (center, rotation, shapeScale) = struct (transform.Translation, transform.Rotation, transform.Scale)
         use shapeSettings =
-            match capsuleShape.TransformOpt with
-            | Some transform ->
-                let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
-            | None when bodyProperties.Scale <> v3One ->
-                let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale)
-            | None -> shapeSettings
+            if shapeScale <> v3One
+            then new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
+            else shapeSettings
         let bodyShapeId = match capsuleShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
@@ -504,22 +475,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             else unscaledPoints
         use shapeSettings = new ConvexHullShapeSettings (unscaledPoints)
         JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
-        let struct (center, rotation) =
-            match transformOpt with
-            | Some transform ->
-                let mirror = JoltPhysicsEngine.getMirror bodyProperties.Scale
-                struct (transform.Translation * mirror, JoltPhysicsEngine.mirrorRotation mirror transform.Rotation)
-            | None -> struct (v3Zero, quatIdentity)
-        let shapeSettings =
-            match transformOpt with
-            | Some transform ->
-                let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
-            | None when bodyProperties.Scale <> v3One ->
-                let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale)
-            | None -> shapeSettings
-        use shapeSettings = shapeSettings
+        let transform = JoltPhysicsEngine.getShapeTransform bodyProperties transformOpt
+        let struct (center, rotation, shapeScale) = struct (transform.Translation, transform.Rotation, transform.Scale)
+        use shapeSettings =
+            if shapeScale <> v3One
+            then new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
+            else shapeSettings
         let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
@@ -531,22 +492,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             |> Array.ofSeq
         use shapeSettings = new MeshShapeSettings (triangles)
         shapeSettings.Sanitize ()
-        let struct (center, rotation) =
-            match transformOpt with
-            | Some transform ->
-                let mirror = JoltPhysicsEngine.getMirror bodyProperties.Scale
-                struct (transform.Translation * mirror, JoltPhysicsEngine.mirrorRotation mirror transform.Rotation)
-            | None -> struct (v3Zero, quatIdentity)
-        let shapeSettings =
-            match transformOpt with
-            | Some transform ->
-                let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
-            | None when bodyProperties.Scale <> v3One ->
-                let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale)
-            | None -> shapeSettings
-        use shapeSettings = shapeSettings
+        let transform = JoltPhysicsEngine.getShapeTransform bodyProperties transformOpt
+        let struct (center, rotation, shapeScale) = struct (transform.Translation, transform.Rotation, transform.Scale)
+        use shapeSettings =
+            if shapeScale <> v3One
+            then new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
+            else shapeSettings
         let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
@@ -554,22 +505,12 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         let bounds = Box3.Enclose points
         use shapeSettings = new ConvexHullShapeSettings (bounds.Corners)
         JoltPhysicsEngine.configureShapeDensity bodyProperties shapeSettings
-        let struct (center, rotation) =
-            match transformOpt with
-            | Some transform ->
-                let mirror = JoltPhysicsEngine.getMirror bodyProperties.Scale
-                struct (transform.Translation * mirror, JoltPhysicsEngine.mirrorRotation mirror transform.Rotation)
-            | None -> struct (v3Zero, quatIdentity)
-        let shapeSettings =
-            match transformOpt with
-            | Some transform ->
-                let shapeScale = bodyProperties.Scale * transform.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
-            | None when bodyProperties.Scale <> v3One ->
-                let shapeScale = bodyProperties.Scale |> JoltPhysicsEngine.sanitizeScale
-                new ScaledShapeSettings (shapeSettings, &shapeScale)
-            | None -> shapeSettings
-        use shapeSettings = shapeSettings
+        let transform = JoltPhysicsEngine.getShapeTransform bodyProperties transformOpt
+        let struct (center, rotation, shapeScale) = struct (transform.Translation, transform.Rotation, transform.Scale)
+        use shapeSettings =
+            if shapeScale <> v3One
+            then new ScaledShapeSettings (shapeSettings, &shapeScale) : ShapeSettings
+            else shapeSettings
         let bodyShapeId = match propertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
         scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
 
@@ -592,14 +533,11 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | ValueSome staticModel ->
             for i in 0 .. dec staticModel.Surfaces.Length do
                 let surface = staticModel.Surfaces[i]
+                let surfaceTransform = Affine.makeFromMatrix surface.SurfaceMatrix
                 let transform =
                     match staticModelShape.TransformOpt with
-                    | Some transform ->
-                        Affine.make
-                            (transform.Translation.Transform surface.SurfaceMatrix)
-                            (transform.Rotation * surface.SurfaceMatrix.Rotation)
-                            (transform.Scale.Transform surface.SurfaceMatrix)
-                    | None -> Affine.makeFromMatrix surface.SurfaceMatrix
+                    | Some transform -> JoltPhysicsEngine.combineShapeTransforms surfaceTransform transform
+                    | None -> surfaceTransform
                 let staticModelSurfaceShape = { StaticModel = staticModelShape.StaticModel; SurfaceIndex = i; Profile = staticModelShape.Profile; TransformOpt = Some transform; PropertiesOpt = staticModelShape.PropertiesOpt }
                 match Metadata.tryGetStaticModelMetadata staticModelSurfaceShape.StaticModel with
                 | ValueSome staticModel ->
@@ -2086,13 +2024,8 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
                 use shape = shape
                 let shapeAffine = Option.defaultValue Affine.Identity shapeTransformOpt
                 let castAffine = Option.defaultValue Affine.Identity transformOpt
-                let rotationMirrored = JoltPhysicsEngine.mirrorRotation (JoltPhysicsEngine.getMirror castAffine.Scale) shapeAffine.Rotation
-                let rotation = Quaternion.Multiply (rotationMirrored, castAffine.Rotation)
-                let scale = shapeAffine.Scale * castAffine.Scale |> JoltPhysicsEngine.sanitizeScale
-                let translation =
-                    ray.Origin +
-                    Vector3.Transform (shapeAffine.Translation * castAffine.Scale, castAffine.Rotation) +
-                    castAffine.Translation
+                let transform = JoltPhysicsEngine.combineShapeTransforms shapeAffine castAffine
+                let struct (translation, rotation, scale) = struct (ray.Origin + transform.Translation, transform.Rotation, transform.Scale)
                 let transformMatrix =
                     Matrix4x4.Transpose (Matrix4x4.CreateFromQuaternion rotation * Matrix4x4.CreateTranslation translation)
                 use shapeScaledOpt = if scale <> v3One then new ScaledShape (shape, &scale) else null

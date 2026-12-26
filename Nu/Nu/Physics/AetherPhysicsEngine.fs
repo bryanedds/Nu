@@ -52,11 +52,11 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         Common.Vector2 (AetherPhysicsEngine.toPhysics v3.X, AetherPhysicsEngine.toPhysics v3.Y)
 
     static member private toPhysicsPolygonDiameter value =
-        let value = AetherPhysicsEngine.toPhysics value
+        let value = AetherPhysicsEngine.toPhysics (abs value)
         max Settings.PolygonRadius (value - Settings.PolygonRadius * 2.0f)
 
     static member private toPhysicsPolygonRadius value =
-        let value = AetherPhysicsEngine.toPhysics value
+        let value = AetherPhysicsEngine.toPhysics (abs value)
         max Settings.PolygonRadius (value - Settings.PolygonRadius)
 
     static member private toPhysicsBodyType bodyType =
@@ -153,7 +153,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         body.IgnoreCCD <- match bodyProperties.CollisionDetection with Discrete -> true | Continuous -> false
 
     static member private attachBoxBody bodySource (bodyProperties : BodyProperties) (boxShape : BoxShape) (body : Body) =
-        let transform = Option.mapOrDefaultValue (fun (t : Affine) -> let mutable t = t in t.Matrix) m4Identity boxShape.TransformOpt
+        let transform = Option.defaultValue Affine.Identity boxShape.TransformOpt
         let width = AetherPhysicsEngine.toPhysicsPolygonDiameter (boxShape.Size.X * transform.Scale.X)
         let height = AetherPhysicsEngine.toPhysicsPolygonDiameter (boxShape.Size.Y * transform.Scale.Y)
         let offset = AetherPhysicsEngine.toPhysicsV2 transform.Translation
@@ -174,7 +174,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         shape
 
     static member private attachSphereShape bodySource (bodyProperties : BodyProperties) (sphereShape : SphereShape) (body : Body) =
-        let transform = Option.mapOrDefaultValue (fun (t : Affine) -> let mutable t = t in t.Matrix) m4Identity sphereShape.TransformOpt
+        let transform = Option.defaultValue Affine.Identity sphereShape.TransformOpt
         let radius = AetherPhysicsEngine.toPhysicsPolygonRadius (sphereShape.Radius * transform.Scale.X)
         let offset = AetherPhysicsEngine.toPhysicsV2 transform.Translation
         let density =
@@ -190,7 +190,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         shape
 
     static member private attachCapsuleShape bodySource (bodyProperties : BodyProperties) (capsuleShape : CapsuleShape) (body : Body) =
-        let transform = Option.mapOrDefaultValue (fun (t : Affine) -> let mutable t = t in t.Matrix) m4Identity capsuleShape.TransformOpt
+        let transform = Option.defaultValue Affine.Identity capsuleShape.TransformOpt
         let height = AetherPhysicsEngine.toPhysicsPolygonDiameter (capsuleShape.Height * transform.Scale.Y)
         let endRadius = AetherPhysicsEngine.toPhysicsPolygonRadius (capsuleShape.Radius * transform.Scale.Y)
         let skinnyScalar = 0.9f // scales in the capsule's width to stop corner sticking.
@@ -219,12 +219,12 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         Array.ofSeq bodyShapes
 
     static member private attachBoxRoundedShape bodySource (bodyProperties : BodyProperties) (boxRoundedShape : BoxRoundedShape) (body : Body) =
-        let transform = Option.mapOrDefaultValue (fun (a : Affine) -> let mutable t = a in t.Matrix) m4Identity boxRoundedShape.TransformOpt
-        if transform.Rotation <> quatIdentity then Log.warnOnce "BoxRoundedShape rotation not yet supported by AetherPhysicsEngine." // TODO: implement!
+        let transform = Option.defaultValue Affine.Identity boxRoundedShape.TransformOpt
         let width = AetherPhysicsEngine.toPhysicsPolygonDiameter (boxRoundedShape.Size.X * transform.Scale.X)
         let height = AetherPhysicsEngine.toPhysicsPolygonDiameter (boxRoundedShape.Size.Y * transform.Scale.Y)
         let radius = AetherPhysicsEngine.toPhysicsPolygonRadius (boxRoundedShape.Radius * transform.Scale.X)
         let center = AetherPhysicsEngine.toPhysicsV2 transform.Translation
+        let angle = transform.Rotation.Angle2d
         let boxVerticalWidth = width - radius * 2.0f
         let boxHorizontalHeight = height - radius * 2.0f
         let density =
@@ -232,16 +232,19 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
             | Density density -> density
             | Mass mass -> mass / (boxVerticalWidth * height * 0.9f + width * 0.9f * boxHorizontalHeight + MathF.PI * radius * radius)
         let density = max 0.001f density // NOTE: Aether has collision reponse issue when density is 0 even if it's for a static shape!
-        let rectangleV = Common.PolygonTools.CreateRectangle (boxVerticalWidth * 0.5f, height * 0.5f * 0.9f, center, 0.0f) // scaled in height to stop corner sticking
-        let rectangleH = Common.PolygonTools.CreateRectangle (width * 0.5f * 0.9f, boxHorizontalHeight * 0.5f, center, 0.0f) // scaled in width to stop corner sticking
+        let rectangleV = Common.PolygonTools.CreateRectangle (boxVerticalWidth * 0.5f, height * 0.5f * 0.9f, center, angle) // scaled in height to stop corner sticking
+        let rectangleH = Common.PolygonTools.CreateRectangle (width * 0.5f * 0.9f, boxHorizontalHeight * 0.5f, center, angle) // scaled in width to stop corner sticking
         let list = List<Common.Vertices> ()
         list.Add rectangleV
         list.Add rectangleH
+        let circleRotation = Common.Complex.FromAngle angle
+        let circleOffsetLeft = Common.Complex.Multiply (Common.Vector2 (-width * 0.5f + radius, +height * 0.5f - radius), ref circleRotation)
+        let circleOffsetRight = Common.Complex.Multiply (Common.Vector2 (+width * 0.5f - radius, +height * 0.5f - radius), ref circleRotation)
         let bodyShapes =            body.CreateCompoundPolygon (list, density)
-        let bodyShapeTopLeft =      body.CreateCircle (radius, density * 0.25f, Common.Vector2 (-width * 0.5f + radius, +height * 0.5f - radius) + center)
-        let bodyShapeTopRight =     body.CreateCircle (radius, density * 0.25f, Common.Vector2 (+width * 0.5f - radius, +height * 0.5f - radius) + center)
-        let bodyShapeBottomLeft =   body.CreateCircle (radius, density * 0.25f, Common.Vector2 (-width * 0.5f + radius, -height * 0.5f + radius) + center)
-        let bodyShapeBottomRight =  body.CreateCircle (radius, density * 0.25f, Common.Vector2 (+width * 0.5f - radius, -height * 0.5f + radius) + center)
+        let bodyShapeTopLeft =      body.CreateCircle (radius, density * 0.25f, circleOffsetLeft + center)
+        let bodyShapeTopRight =     body.CreateCircle (radius, density * 0.25f, circleOffsetRight + center)
+        let bodyShapeBottomLeft =   body.CreateCircle (radius, density * 0.25f, -circleOffsetRight + center)
+        let bodyShapeBottomRight =  body.CreateCircle (radius, density * 0.25f, -circleOffsetLeft + center)
         bodyShapes.Add bodyShapeTopLeft
         bodyShapes.Add bodyShapeTopRight
         bodyShapes.Add bodyShapeBottomLeft
@@ -326,17 +329,16 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
 
     static member private attachBodyBounds bodySource bodyProperties (points : Vector3 array) transformOpt (propertiesOpt : BodyShapeProperties option) (body : Body) =
         let transform = Option.mapOrDefaultValue (fun (t : Affine) -> let mutable t = t in t.Matrix) m4Identity transformOpt
-        let bounds = points |> Array.map _.V2 |> Box2.Enclose
-        let corners = bounds.Corners
-        let corners' = Array.zeroCreate points.Length
-        for i in 0 .. dec corners.Length do
-            corners'[i] <- AetherPhysicsEngine.toPhysicsV2 (corners[i].V3.Transform transform)
+        let bounds = points |> Array.map _.Transform(transform).V2 |> Box2.Enclose
+        let width = AetherPhysicsEngine.toPhysicsPolygonDiameter bounds.Width
+        let height = AetherPhysicsEngine.toPhysicsPolygonDiameter bounds.Height
+        let offset = AetherPhysicsEngine.toPhysicsV2 bounds.Center.V3
         let density =
             match bodyProperties.Substance with
             | Density density -> density
-            | Mass mass -> mass / (bounds.Width * bounds.Height)
+            | Mass mass -> mass / (width * height)
         let density = max 0.001f density // NOTE: Aether has collision response issue when density is 0 even if it's for a static shape!
-        let bodyShape = body.CreatePolygon (bounds.Corners |> Array.map (fun v -> Common.Vector2 (v.X, v.Y)) |> Common.Vertices, density)
+        let bodyShape = body.CreatePolygon (Common.PolygonTools.CreateRectangle (width * 0.5f, height * 0.5f, offset, 0.0f), density)
         bodyShape.Tag <-
             { BodyId = { BodySource = bodySource; BodyIndex = bodyProperties.BodyIndex }
               BodyShapeIndex = match propertiesOpt with Some p -> p.BodyShapeIndex | None -> 0 }

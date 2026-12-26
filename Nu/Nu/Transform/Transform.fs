@@ -289,7 +289,7 @@ type [<NoEquality; NoComparison>] Transform =
                     maxY <- Operators.max maxY corner.Y
                     maxZ <- Operators.max maxZ corner.Z
                 Box3 (minX, minY, minZ, maxX - minX, maxY - minY, maxZ - minZ)
-            else perimeter
+            else perimeter.Absolute // absolute to support mirroring
         let sizeOverflowed =
             if this.OverflowAbsolute
             then perimeterOriented.Size + v3 this.Overflow_ this.Overflow_ 0.0f

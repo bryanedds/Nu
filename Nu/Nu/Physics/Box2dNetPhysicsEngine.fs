@@ -531,10 +531,10 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
         density / (Constants.Engine.Meter2d * Constants.Engine.Meter2d) // Nu densities are per square meter
 
     static member private clampPolygonDiameter value =
-        max (Constants.Physics.Collision2dLinearSlop * Constants.Engine.Meter2d * 2f) value
+        max (Constants.Physics.Collision2dLinearSlop * Constants.Engine.Meter2d * 2f) (abs value)
 
     static member private clampPolygonRadius value =
-        max (Constants.Physics.Collision2dLinearSlop * Constants.Engine.Meter2d) value
+        max (Constants.Physics.Collision2dLinearSlop * Constants.Engine.Meter2d) (abs value)
 
     static member private quatToRot (q : Quaternion) =
 
@@ -689,66 +689,70 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
 
     static let tryCreateShapeProxy (proxy : B2ShapeProxy byref) (shape : BodyShape) (extraTransformOpt : Affine option) (origin : Vector3) =
 
+        // combine the shape's transform with the extra one, either of which may be missing
+        let shapeTransform = Option.defaultValue Affine.Identity shape.TransformOpt
+        let extraTransform = Option.defaultValue Affine.Identity extraTransformOpt
+        let matrix = Affine.combineAsMatrix shapeTransform extraTransform
+
+        // attempt to create the proxy
         match shape with
         | EmptyShape ->
             false
 
-        | BoxShape { Size = size; TransformOpt = transformOpt } ->
-            let transformOpt = Option.map2 Affine.combineAsMatrix transformOpt extraTransformOpt
+        | BoxShape { Size = size } ->
             let halfExtent = size * 0.5f
             proxy.count <- 4
-            proxy.points[0] <- (halfExtent, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[1] <- (halfExtent.MapX (~-), transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[2] <- (halfExtent.MapY (~-), transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[3] <- (-halfExtent, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[0] <- halfExtent.Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[1] <- (halfExtent.MapX (~-)).Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[2] <- (halfExtent.MapY (~-)).Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[3] <- (-halfExtent).Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
             true
 
-        | BoxRoundedShape { Size = size; TransformOpt = transformOpt; Radius = radius } ->
-            let transformOpt = Option.map2 Affine.combineAsMatrix transformOpt extraTransformOpt
-            let halfExtent = size * 0.5f - v3 radius radius 0.0f
+        | BoxRoundedShape { Size = size; Radius = radius } ->
+            let transform = Physics.combineShapeTransforms shapeTransform extraTransform
+            let radius = radius * abs transform.Scale.X
+            let halfExtent = size * transform.Scale.Absolute * 0.5f - v3 radius radius 0.0f
+            let pose = Matrix4x4.CreateAffine (transform.Translation, transform.Rotation, v3One)
             proxy.count <- 4
-            proxy.points[0] <- (halfExtent, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[1] <- (halfExtent.MapX (~-), transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[2] <- (halfExtent.MapY (~-), transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[3] <- (-halfExtent, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.radius <- transformOpt |> Option.mapOrDefaultValue _.Scale.X 1.0f |> (*) radius
+            proxy.points[0] <- halfExtent.Transform pose + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[1] <- (halfExtent.MapX (~-)).Transform pose + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[2] <- (halfExtent.MapY (~-)).Transform pose + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[3] <- (-halfExtent).Transform pose + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.radius <- radius
             true
 
         | SphereShape sphereShape ->
-            let transformOpt = Option.map2 Affine.combineAsMatrix sphereShape.TransformOpt extraTransformOpt
             proxy.count <- 1
-            proxy.points[0] <- (v3Zero, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.radius <- transformOpt |> Option.mapOrDefaultValue _.Scale.X 1.0f |> (*) sphereShape.Radius
+            proxy.points[0] <- v3Zero.Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.radius <- sphereShape.Radius * abs (shapeTransform.Scale.X * extraTransform.Scale.X)
             true
 
         | CapsuleShape capsuleShape ->
-            let transformOpt = Option.map2 Affine.combineAsMatrix capsuleShape.TransformOpt extraTransformOpt
+            let transform = Physics.combineShapeTransforms shapeTransform extraTransform
             let extent = capsuleShape.Height * 0.5f
             proxy.count <- 2
-            proxy.points[0] <- (v3 0f extent 0f, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[1] <- (v3 0f -extent 0f, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.radius <- transformOpt |> Option.mapOrDefaultValue _.Scale.X 1.0f |> (*) capsuleShape.Radius
+            proxy.points[0] <- (v3 0f extent 0f).Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[1] <- (v3 0f -extent 0f).Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.radius <- capsuleShape.Radius * abs transform.Scale.Y
             true
 
         | EdgeShape edgeShape ->
-            let transformOpt = Option.map2 Affine.combineAsMatrix edgeShape.TransformOpt extraTransformOpt
             proxy.count <- 2
-            proxy.points[0] <- (edgeShape.Start, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
-            proxy.points[1] <- (edgeShape.Stop, transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[0] <- edgeShape.Start.Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
+            proxy.points[1] <- edgeShape.Stop.Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
             true
 
         | ContourShape _ -> // implement using multiple shape casts against each link on the contour
             Log.warn "ContourShape casting is not implemented in Box2dNetPhysicsEngine."
             false
 
-        | PointsShape { Profile = Convex; Points = points; TransformOpt = transformOpt }
-        | GeometryShape { Profile = Convex; Vertices = points; TransformOpt = transformOpt } -> // even if the points are non-convex, Box2D's shape cast will use the convex hull implicitly
-            let transformOpt = Option.map2 Affine.combineAsMatrix transformOpt extraTransformOpt
+        | PointsShape { Profile = Convex; Points = points }
+        | GeometryShape { Profile = Convex; Vertices = points } -> // even if the points are non-convex, Box2D's shape cast will use the convex hull implicitly
             if points.Length > B2Constants.B2_MAX_POLYGON_VERTICES then
                 Log.warn ("2D Convex PointsShape has too many points (" + string points.Length + ") for Box2D shape casting. Truncating to " + string B2Constants.B2_MAX_POLYGON_VERTICES + ".")
             proxy.count <- min B2Constants.B2_MAX_POLYGON_VERTICES points.Length
             for i in 0 .. dec proxy.count do
-                proxy.points[i] <- (points[i], transformOpt) ||> Option.fold _.Transform |> (+) origin |> Box2dNetPhysicsEngine.toB2Vec2
+                proxy.points[i] <- points[i].Transform matrix + origin |> Box2dNetPhysicsEngine.toB2Vec2
             true
 
         | PointsShape { Profile = Concave }
@@ -756,10 +760,9 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
             Log.warn "Concave PointsShape/GeometryShape casting is not implemented in Box2dNetPhysicsEngine."
             false
 
-        | PointsShape { Profile = Bounds; Points = points; TransformOpt = transformOpt }
-        | GeometryShape { Profile = Bounds; Vertices = points; TransformOpt = transformOpt } ->
-            let transformOpt = Option.map2 Affine.combineAsMatrix transformOpt extraTransformOpt
-            let bounds = points |> Array.map (match transformOpt with Some t -> _.Transform(t).V2 | None -> _.V2) |> Box2.Enclose |> _.Translate(origin.V2)
+        | PointsShape { Profile = Bounds; Points = points }
+        | GeometryShape { Profile = Bounds; Vertices = points } ->
+            let bounds = points |> Array.map _.Transform(matrix).V2 |> Box2.Enclose |> _.Translate(origin.V2)
             let toB2Vec2 (v : Vector2) = B2Vec2 (v.X, v.Y)
             proxy.count <- 4
             proxy.points[0] <- toB2Vec2 bounds.TopLeft
@@ -867,7 +870,7 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
         | Mass mass ->
             let scaleY = Option.mapOrDefaultValue (fun (transform : Affine) -> transform.Scale.Y) 1.0f transformOpt
             let height = Box2dNetPhysicsEngine.clampPolygonDiameter (height * scaleY)
-            let radius = Box2dNetPhysicsEngine.clampPolygonRadius radius
+            let radius = Box2dNetPhysicsEngine.clampPolygonRadius (radius * scaleY)
             mass / (radius * 2.0f * height + MathF.PI * radius * radius)
 
     static member private attachCapsuleShape bodySource (bodyProperties : BodyProperties) (capsuleShape : CapsuleShape) (body : B2BodyId) =
@@ -939,20 +942,16 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
         let mutable hull =
             B2Hulls.b2ComputeHull (points'.AsSpan (), points'.Length)
         if hull.count > 0 then
+            let mutable polygon = B2Geometries.b2MakePolygon (&hull, 0.0f)
             let mutable shapeDef = Unchecked.defaultof<_>
             configureBodyShapeProperties &shapeDef bodySource bodyProperties propertiesOpt
             shapeDef.density <-
                 match bodyProperties.Substance with
                 | Density density -> Box2dNetPhysicsEngine.toB2Density density
                 | Mass mass ->
-                    let mutable doubleArea = 0.0f // triangulate the polygon to compute area: https://github.com/ikpil/Box2D.NET/blob/bb5a9bb4b40d27007fb634c686f55eaa4a01ca52/src/Box2D.NET/B2Geometries.cs#L382-L395
-                    let r = points'[0]
-                    for i in 1 .. points'.Length - 2 do
-                        let mutable e1 = points'[i] - r
-                        let mutable e2 = points'[i + 1] - r
-                        doubleArea <- doubleArea + B2MathFunction.b2Cross (&e1, &e2)
-                    mass * 2.0f / doubleArea
-            let mutable polygon = B2Geometries.b2MakePolygon (&hull, 0.0f)
+                    // a polygon of unit density has its area as its mass
+                    let area = B2Geometries.b2ComputePolygonMass(&polygon, 1.0f).mass
+                    mass / area
             B2Shapes.b2CreatePolygonShape (body, &shapeDef, &polygon) |> ignore<B2ShapeId>
         else Log.warn ("Failed to create convex hull polygon for " + scstring points + ". Maybe your points are too close together, are collinear, or consists of < 3 or > 8 points (please decompose them into smaller polygons)?")
 
@@ -972,12 +971,12 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
                     let r = vertices'[i * 3]
                     let mutable e1 = vertices'[i * 3 + 1] - r
                     let mutable e2 = vertices'[i * 3 + 2] - r
-                    doubleArea <- doubleArea + B2MathFunction.b2Cross (&e1, &e2)
+                    doubleArea <- doubleArea + abs (B2MathFunction.b2Cross (&e1, &e2))
                 mass * 2.0f / doubleArea
         let struct (triangleCount, ignoredPoints) = Math.DivRem (vertices'.Length, 3)
         if ignoredPoints > 0 then
             Log.warn ("Ignoring points " + scstring (Array.sub vertices' (triangleCount * 3) ignoredPoints) + " at the end of the vertices array since there are not enough to form a triangle.")
-        for i in 0 .. triangleCount do
+        for i in 0 .. dec triangleCount do
             let mutable hull = B2Hulls.b2ComputeHull (vertices'.AsSpan (i * 3, 3), 3)
             if hull.count > 0 then
                 let mutable polygon = B2Geometries.b2MakePolygon (&hull, 0.0f)

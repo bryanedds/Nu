@@ -225,7 +225,7 @@ type PanelDispatcher () =
         let entity = evt.Subscriber : Entity
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then Resolve
             else Cascade

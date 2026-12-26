@@ -72,7 +72,7 @@ module Contour =
                       Pipeline.descriptor 1 StorageBuffer FragmentStage 1
                       Pipeline.descriptor 2 StorageBuffer FragmentStage 1|]|]
                 [||] [|resolveTextureFormat|] None
-                [|quadVertexBuffer; quadIndexBuffer; shapeDataBuffer; curveDataBuffer; bandDataBuffer|]
+                [|shapeDataBuffer; curveDataBuffer; bandDataBuffer|]
         (quadVertexBuffer, quadIndexBuffer, shapeDataBuffer, curveDataBuffer, bandDataBuffer, pipeline)
 
     /// Low-level draw helper: uploads a ContourSlugGeometry + color to the GPU and issues one draw call.

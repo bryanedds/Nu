@@ -101,7 +101,7 @@ module SpriteBatch =
         let pipeline =
             Pipeline.create
                 shaderPath
-                [|VulkanUnblended; VulkanTransparent; VulkanAdditive; VulkanOverwrite|] [|CullBack|] [||]
+                [|VulkanUnblended; VulkanTransparent; VulkanAdditive; VulkanOverwrite|] [|CullNone|] [||]
                 [|Pipeline.descriptorSet<int>
                     [|Pipeline.descriptor 0 UniformBuffer VertexStage 1
                       Pipeline.descriptor 1 UniformBuffer VertexStage 1|]
@@ -173,7 +173,7 @@ module SpriteBatch =
                     | (false, _) -> env.Pipelines[Constants.Render.PipelineNameDefault]
 
                 // only draw when required vkPipeline exists
-                match Pipeline.tryGetVkPipeline env.State.Blend CullBack pipeline with
+                match Pipeline.tryGetVkPipeline env.State.Blend CullNone pipeline with
                 | Some vkPipeline ->
                     
                     // specify uniforms
