@@ -1265,6 +1265,12 @@ module PhysicallyBased =
               Pipeline.attribute 17 Single4 (44 * sizeof<single>)
               Pipeline.attribute 18 Single4 (48 * sizeof<single>)|]|]
 
+    /// The size of the uniform that gives an animated surface's vertex shader its active morph targets, its counts
+    /// followed by its active morph targets.
+    let MorphTargetsUniformSize =
+        sizeof<MorphTargetsStruct> + Constants.Render.MorphTargetsActiveMax *
+        sizeof<MorphTargetStruct>
+
     /// Create the attachments required for physically-based rendering.
     let createPhysicallyBasedAttachments (geometryViewport : Viewport) context =
 
@@ -4750,10 +4756,6 @@ module PhysicallyBased =
 
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
-
-    /// The size of the uniform that gives an animated surface's vertex shader its active morph targets, its counts
-    /// followed by its active morph targets.
-    let MorphTargetsUniformSize = sizeof<MorphTargetsStruct> + Constants.Render.MorphTargetsActiveMax * sizeof<MorphTargetStruct>
 
     /// Upload the active morph targets of an animated surface, the most strongly weighted of its geometry's morph
     /// targets up to Constants.Render.MorphTargetsActiveMax of them, for its vertex shader to apply.
