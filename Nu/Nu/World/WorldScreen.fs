@@ -488,7 +488,7 @@ module WorldScreenModule =
                                 // normals to point the opposite way
                                 let geometry = surface.PhysicallyBasedGeometry
                                 if geometry.PrimitiveTopology = Vortice.Vulkan.Vulkan.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST then
-                                    let mirrored = affineMatrix.GetDeterminant () < 0.0f
+                                    let mirrored = affineMatrix.Mirrored
                                     for i in 0 .. 3 .. geometry.Indices.Length - 3 do
                                         yield offset + geometry.Indices[i]
                                         yield offset + geometry.Indices[if mirrored then i + 2 else i + 1]

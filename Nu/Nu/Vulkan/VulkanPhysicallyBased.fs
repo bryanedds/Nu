@@ -4927,6 +4927,7 @@ module PhysicallyBased =
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
+        (mirrored : bool)
         (material : PhysicallyBasedMaterial)
         (geometry : PhysicallyBasedGeometry)
         (uniformsDescriptorSet : VkDescriptorSet)
@@ -4963,6 +4964,7 @@ module PhysicallyBased =
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+                DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, if mirrored then VkFrontFace.Clockwise else VkFrontFace.CounterClockwise)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
@@ -5030,6 +5032,7 @@ module PhysicallyBased =
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+                DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, VkFrontFace.CounterClockwise)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
@@ -5229,6 +5232,7 @@ module PhysicallyBased =
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
+        (mirrored : bool)
         (material : PhysicallyBasedMaterial)
         (geometry : PhysicallyBasedGeometry)
         (eyeDescriptorSet : VkDescriptorSet)
@@ -5284,6 +5288,7 @@ module PhysicallyBased =
 
                 // set up pipeline
                 DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+                DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, if mirrored then VkFrontFace.Clockwise else VkFrontFace.CounterClockwise)
                 DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, not material.DepthTest.IsAlwaysPassTest)
                 DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, material.DepthWrite)
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
@@ -5484,6 +5489,7 @@ module PhysicallyBased =
 
             // set up pipeline
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+            DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, VkFrontFace.CounterClockwise)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, if depthReversed then VkCompareOp.Greater else VkCompareOp.Less)
@@ -8153,6 +8159,7 @@ module PhysicallyBased =
         (bones : Matrix4x4 array)
         (surfacesCount : int)
         (instanceFields : single array)
+        (mirrored : bool)
         (irradianceMaps : Texture array)
         (environmentFilterMaps : Texture array)
         (shadowTextureArray : Texture)
@@ -8300,6 +8307,7 @@ module PhysicallyBased =
 
             // set up pipeline
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+            DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, if mirrored then VkFrontFace.Clockwise else VkFrontFace.CounterClockwise)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, not material.DepthTest.IsAlwaysPassTest)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, material.DepthWrite)
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)

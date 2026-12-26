@@ -1254,6 +1254,10 @@ module Matrix4x4 =
             if Matrix4x4.Decompose (this, &scale, &rotation, &position) then rotation
             else quatIdentity
 
+        /// Whether the matrix mirrors what it transforms, thereby reversing the winding of triangles.
+        member inline this.Mirrored =
+            this.GetDeterminant () < 0.0f
+
         /// The inverted value of a matrix.
         /// Throws if no determinant.
         member inline this.Inverted =
