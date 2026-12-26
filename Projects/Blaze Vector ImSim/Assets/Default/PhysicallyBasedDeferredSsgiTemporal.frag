@@ -1,5 +1,7 @@
 #version 450 core
 
+const float SSGI_TEMPORAL_BLEND_MIN = 0.001;
+
 struct Eye3dStruct
 {
     vec3 center;
@@ -74,7 +76,7 @@ void main()
     float depth = texture(sampler2D(depthTexture, unfilteredSampler), texCoordsSnapped).r;
     if (depth == 0.0)
     {
-        historyOut = current;
+        historyOut = vec4(current.rgb, 0.0);
         historyDistanceOut = 0.0;
         return;
     }
@@ -83,35 +85,37 @@ void main()
     vec4 position = depthToPosition(depth, texCoordsSnapped);
     historyDistanceOut = length(position.xyz - eye.center);
 
-    // compute the bounds that history is clipped to from the mean and deviation of the current neighborhood
+    // compute the bounds that history is clipped to from the mean and deviation of the current neighborhood, one wide
+    // enough that its rays seldom all miss, which would reset history
     vec2 texelSize = 1.0 / vec2(textureSize(sampler2D(ssgiTexture, unfilteredSampler), 0).xy);
-    vec4 moment1 = vec4(0.0);
-    vec4 moment2 = vec4(0.0);
-    for (int i = -1; i <= 1; ++i)
+    vec3 moment1 = vec3(0.0);
+    vec3 moment2 = vec3(0.0);
+    for (int i = -2; i <= 2; ++i)
     {
-        for (int j = -1; j <= 1; ++j)
+        for (int j = -2; j <= 2; ++j)
         {
-            vec4 neighbor = texture(sampler2D(ssgiTexture, unfilteredSampler), texCoords + vec2(i, j) * texelSize);
+            vec3 neighbor = texture(sampler2D(ssgiTexture, unfilteredSampler), texCoords + vec2(i, j) * texelSize).rgb;
             moment1 += neighbor;
             moment2 += neighbor * neighbor;
         }
     }
-    moment1 /= 9.0;
-    moment2 /= 9.0;
-    vec4 deviation = sqrt(max(moment2 - moment1 * moment1, 0.0));
-    vec4 neighborhoodMin = min(moment1 - ssgiTemporal.clipGamma * deviation, current);
-    vec4 neighborhoodMax = max(moment1 + ssgiTemporal.clipGamma * deviation, current);
+    moment1 /= 25.0;
+    moment2 /= 25.0;
+    vec3 deviation = sqrt(max(moment2 - moment1 * moment1, 0.0));
+    vec3 neighborhoodMin = min(moment1 - ssgiTemporal.clipGamma * deviation, current.rgb);
+    vec3 neighborhoodMax = max(moment1 + ssgiTemporal.clipGamma * deviation, current.rgb);
 
-    // use current ssgi alone when there's no valid history
+    // use current ssgi alone when there's no valid history, with alpha counting the frames accumulated
     if (ssgiTemporal.historyValid == 0)
     {
-        historyOut = current;
+        historyOut = vec4(current.rgb, 1.0);
         return;
     }
 
-    // reproject the surface, which diffuse light sticks to, rejecting history that's off screen or whose surface was a
-    // different one last frame
-    vec2 texCoordsPrevious = positionToTexCoordsPrevious(position.xyz);
+    // reproject the surface, which diffuse light sticks to, by how far it moved on screen so that the snap's offset
+    // doesn't make history drift each frame, rejecting history that's off screen or whose surface was a different one
+    // last frame
+    vec2 texCoordsPrevious = texCoords + positionToTexCoordsPrevious(position.xyz) - texCoordsSnapped;
     bool historyAccepted = isInBounds(texCoordsPrevious);
     if (historyAccepted)
     {
@@ -120,12 +124,14 @@ void main()
         historyAccepted = abs(distancePrevious - distanceExpected) <= ssgiTemporal.depthTolerance * distanceExpected;
     }
 
-    // accumulate clamped history with current ssgi
+    // accumulate clamped history with current ssgi, averaging the first frames evenly until the blend takes over so
+    // that the noise of newly seen surfaces doesn't linger
     if (historyAccepted)
     {
         vec4 history = texture(sampler2D(historyTexture, filteredSampler), texCoordsPrevious);
-        history = clamp(history, neighborhoodMin, neighborhoodMax);
-        historyOut = mix(history, current, ssgiTemporal.blend);
+        float frameCount = min(history.a + 1.0, 1.0 / max(ssgiTemporal.blend, SSGI_TEMPORAL_BLEND_MIN));
+        vec3 historyClamped = clamp(history.rgb, neighborhoodMin, neighborhoodMax);
+        historyOut = vec4(mix(historyClamped, current.rgb, 1.0 / frameCount), frameCount);
     }
-    else historyOut = current;
+    else historyOut = vec4(current.rgb, 1.0);
 }

@@ -397,7 +397,7 @@ module Render =
     let [<Literal>] SsgiSampleCountMax = 32 // NOTE: remember to update SSGI_SAMPLES_MAX in shaders when changing this!
     let [<Literal>] SsgiFilterPasses = 5 // a-trous passes filtering ssgi, widest first, each halving tap spacing
     let [<Literal>] SsgiIntensityDefault = 1.0f
-    let [<Literal>] SsgiStepsDefault = 4
+    let [<Literal>] SsgiStepsDefault = 16
     let [<Literal>] SsgiStepsMax = 64 // NOTE: remember to update SSGI_STEPS_MAX in shaders when changing this!
     let [<Literal>] SsgiDistanceMaxDefault = 8.0f // maximum distance a ray can travel before being discarded
     let [<Literal>] SsgiRayThicknessDefault = 0.25f // how thick surfaces are taken to be behind the depth buffer
@@ -531,12 +531,12 @@ module Environment =
     let [<Literal>] LightningGroundSearch = 4000.0f // the depth below a bolt's top searched for the ground it strikes
     let [<Literal>] LightningGroundFallback = 200.0f // the depth below the eye at which a bolt ends when it finds no ground
     let [<Literal>] LightningInstanceCount = 240 // NOTE: must match the segments and branches in Lightning.vert.
-    let [<Literal>] FoggingVarianceRise = 0.4f // how quickly fog's variance evolves as it drifts
     let [<Literal>] SkyBrightnessDefault = 1.0f // scales the light that the sky scatters, its clouds included
     let [<Literal>] SunBrightnessDefault = 3.0f // lights the sky and the sun light, as bright as a light by default
     let [<Literal>] MoonBrightnessDefault = 0.025f // a full moon's, 1/120 of the sun's, so nights are dark but visible
     let [<Literal>] StarDensityDefault = 0.005f // the portion of the sky's cells that hold a star
     let [<Literal>] StarBrightnessDefault = 0.075f // faint enough that stars don't overwhelm a moonlit sky
+    let [<Literal>] NightBrightnessDefault = 0.05f // portion of its brightness that a sky box keeps at night
 
 [<RequireQualifiedAccess>]
 module Audio =

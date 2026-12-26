@@ -4875,7 +4875,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         for i in 0 .. facetNamesValue.Count do
             let last = i = facetNamesValue.Count
             let mutable facetName = if not last then Seq.item i facetNamesValue else facetNameEmpty
-            if ImGui.BeginCombo (ImGui.LabelLeft ("Facet Name " + string i), facetName, ImGuiComboFlags.HeightRegular) then
+            if ImGui.BeginCombo (ImGui.LabelLeft ("FacetName[" + string i + "]"), facetName, ImGuiComboFlags.HeightRegular) then
                 let facetNameSelectablePicked = tryPickName facetNamesSelectable
                 for facetNameSelectable in facetNamesSelectable do
                     if ImGui.Selectable (facetNameSelectable, (facetName = NewEntityDispatcherName)) then

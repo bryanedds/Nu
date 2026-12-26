@@ -646,8 +646,8 @@ module EnvironmentDispatcherExtensions =
 /// time of day and the look of its sky, sun, moon, and stars into its atmosphere and sky box, its ground height into
 /// its atmosphere and fog, and its ambient lighting into its atmosphere, transitions its weather state toward a target
 /// state, and drives from its weather state the precipitation, wind, surfaces, and lightning of its weather, the clouds
-/// of its atmosphere, its fog, its sky box, the wind of its foliages, and the waves of its water, along with the light
-/// that its weather's precipitation scatters and the ceiling that it falls from.
+/// and haze of its atmosphere, its fog, its sky box, the wind of its foliages, and the waves of its water, along with
+/// the light that its weather's precipitation scatters and the ceiling that it falls from.
 type EnvironmentDispatcher () =
     inherit Entity3dDispatcher (false)
 
@@ -724,7 +724,7 @@ type EnvironmentDispatcher () =
     // scatter through, lighting the distance fog with the state's fog color as its albedo
     // compute how fast fog's variance drifts - with the wind while it evolves by rising through its noise
     static let computeFoggingVarianceVelocity (state : WeatherState) =
-        -(v3 state.WindVelocity.X Constants.Environment.FoggingVarianceRise state.WindVelocity.Y)
+        -(v3 state.WindVelocity.X state.FoggingVarianceEvolution state.WindVelocity.Y)
 
     static let computeLighting3dConfig (entity : Entity) (config : Lighting3dConfig) world =
         let state = entity.GetWeatherState world
@@ -767,7 +767,8 @@ type EnvironmentDispatcher () =
 
     // drive the environment's time of day, the color and brightness of its sun, and the brightness of its moon into
     // its atmosphere and sky box, along with the brightness of its sky, the brightness and density of its stars, the
-    // ground height, and the ambient lighting into its atmosphere, which keep their own for when they stand alone
+    // ground height, and the ambient lighting into its atmosphere, and its night brightness into its sky box, which keep
+    // their own for when they stand alone
     static let driveTimeOfDay (entity : Entity) world =
         let timeOfDay = entity.GetTimeOfDay world
         let dayOfYear = entity.GetDayOfYear world
@@ -814,29 +815,17 @@ type EnvironmentDispatcher () =
             skyBox.SetSunColor sunColor world
             skyBox.SetSunBrightness sunBrightness world
             skyBox.SetMoonBrightness moonBrightness world
+            skyBox.SetNightBrightness (entity.GetNightBrightness world) world
         | None -> ()
 
-    // drive from the weather state the weather's precipitation, wind, surfaces, and lightning along with the light that
-    // its precipitation scatters and the ceiling that it falls from, then the atmosphere, fog, sky box, foliages, and
-    // water
+    // drive from the weather state the clouds and haze of the atmosphere, then the weather's precipitation, wind,
+    // surfaces, and lightning along with the light that its precipitation scatters and the ceiling that it falls from,
+    // then the fog, sky box, foliages, and water
     static let driveWeather (entity : Entity) world =
 
-        // drive weather
         let state = entity.GetWeatherState world
-        match tryGetWeather entity world with
-        | Some weather ->
-            let celestialLight = computeCelestialLight entity world
-            weather.SetWindVelocity state.WindVelocity world
-            weather.SetRain state.Rain world
-            weather.SetSnow state.Snow world
-            weather.SetCelestialLight (Color (celestialLight.X, celestialLight.Y, celestialLight.Z, 1.0f)) world
-            weather.SetPrecipitationCeilingOpt (tryComputePrecipitationCeiling entity world) world
-            weather.SetWetness state.Wetness world
-            weather.SetSnowCover state.SnowCover world
-            weather.SetLightningFrequency state.LightningFrequency world
-        | None -> ()
 
-        // drive atmosphere
+        // drive atmosphere before weather since precipitation falls from the altitude of its clouds
         let wind = state.WindVelocity
         match tryGetAtmosphere entity world with
         | Some atmosphere ->
@@ -844,8 +833,37 @@ type EnvironmentDispatcher () =
             atmosphere.SetCloudCoverage state.CloudCoverage world
             atmosphere.SetCloudVelocity (v3 cloudWind.X state.CloudEvolution cloudWind.Y) world
             let properties = atmosphere.GetAtmosphereProperties world
-            if properties.CloudDiffusion <> state.CloudDiffusion then
-                atmosphere.SetAtmosphereProperties { properties with CloudDiffusion = state.CloudDiffusion } world
+            if  properties.AerialPerspectiveDistanceScalar <> state.AerialPerspectiveDistanceScalar ||
+                properties.CloudAltitudeBottom <> state.CloudAltitudeBottom ||
+                properties.CloudAltitudeTop <> state.CloudAltitudeTop ||
+                properties.CloudDensity <> state.CloudDensity ||
+                properties.CloudDiffusion <> state.CloudDiffusion then
+                let properties =
+                    { properties with
+                        AerialPerspectiveDistanceScalar = state.AerialPerspectiveDistanceScalar
+                        CloudAltitudeBottom = state.CloudAltitudeBottom
+                        CloudAltitudeTop = state.CloudAltitudeTop
+                        CloudDensity = state.CloudDensity
+                        CloudDiffusion = state.CloudDiffusion }
+                atmosphere.SetAtmosphereProperties properties world
+        | None -> ()
+
+        // drive weather
+        match tryGetWeather entity world with
+        | Some weather ->
+            let celestialLight = computeCelestialLight entity world
+            weather.SetWindVelocity state.WindVelocity world
+            weather.SetRain state.Rain world
+            weather.SetRainWidth state.RainWidth world
+            weather.SetSnow state.Snow world
+            weather.SetSnowSize state.SnowSize world
+            weather.SetCelestialLight (Color (celestialLight.X, celestialLight.Y, celestialLight.Z, 1.0f)) world
+            weather.SetPrecipitationCeilingOpt (tryComputePrecipitationCeiling entity world) world
+            weather.SetWetness state.Wetness world
+            weather.SetSnowCover state.SnowCover world
+            weather.SetLightningFrequency state.LightningFrequency world
+            weather.SetLightningBrightness state.LightningBrightness world
+            weather.SetLightningDistance state.LightningDistance world
         | None -> ()
 
         // drive the fog of the lighting configuration entity, if any, otherwise leaving rendering to configure lighting
@@ -918,6 +936,7 @@ type EnvironmentDispatcher () =
          define Entity.MoonBrightness Constants.Environment.MoonBrightnessDefault
          define Entity.StarBrightness Constants.Environment.StarBrightnessDefault
          define Entity.StarDensity Constants.Environment.StarDensityDefault
+         define Entity.NightBrightness Constants.Environment.NightBrightnessDefault
          define Entity.GroundHeight 0.0f // the ground's scene height for fog, sky, and clouds
          define Entity.WeatherState WeatherState.cloudy
          define Entity.WeatherTarget WeatherState.cloudy
@@ -953,6 +972,7 @@ type EnvironmentDispatcher () =
         World.monitor (nameof handleTimeOfDayDriveChange) entity.MoonBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarDensity.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.NightBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.GroundHeight.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.Atmosphere.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientColor.ChangeEvent entity world
