@@ -32,6 +32,20 @@ struct Eye3dStruct
 
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 
+layout(set = 1, binding = 9) uniform texture2D sharedImage0Texture;
+layout(set = 1, binding = 10) uniform texture2D sharedImage1Texture;
+layout(set = 1, binding = 11) uniform texture2D sharedImage2Texture;
+layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
+layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
+layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
+
+layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
+layout(set = 3, binding = 1) uniform sampler filteredSampler;
+layout(set = 3, binding = 2) uniform sampler materialRepeatSampler;
+layout(set = 3, binding = 3) uniform sampler materialRepeatMirrorSampler;
+layout(set = 3, binding = 4) uniform sampler materialClampToEdge;
+layout(set = 3, binding = 5) uniform sampler materialClampToBorder;
+
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texCoords;
 layout(location = 2) in vec2 texCoords2;
@@ -66,8 +80,11 @@ void main()
     vec2 texCoordsOffsetFilter = TEX_COORDS_OFFSET_FILTERS[texCoordsOffsetIndex];
     vec2 texCoordsOffsetFilter2 = TEX_COORDS_OFFSET_FILTERS_2[texCoordsOffsetIndex];
     texCoordsOut = texCoords + texCoordsOffset.xy * texCoordsOffsetFilter + texCoordsOffset.zw * texCoordsOffsetFilter2;
-    normalOut = transpose(inverse(mat3(model))) * normal;
-    tangentPlusOut = vec4(mat3(model) * tangentPlus.xyz, determinant(mat3(model)) < 0.0 ? -tangentPlus.w : tangentPlus.w); // w is negated when the model is mirrored
+    mat3 model3 = mat3(model);
+    mat3 cofactor = mat3(cross(model3[1], model3[2]), cross(model3[2], model3[0]), cross(model3[0], model3[1]));
+    float handedness = dot(model3[0], cofactor[0]) < 0.0 ? -1.0 : 1.0; // negative when the model is mirrored
+    normalOut = cofactor * normal * handedness; // same direction as with the inverse transpose, but without the inverse
+    tangentPlusOut = vec4(model3 * tangentPlus.xyz, tangentPlus.w * handedness);
     albedoOut = albedo;
     materialOut = material;
     material2Out = material2;
