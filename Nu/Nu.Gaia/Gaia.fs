@@ -7276,7 +7276,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ImGui.SameLine ()
             ImGui.InputText ("##openProjectEditMode", &OpenProjectEditMode, 4096u) |> ignore<bool>
             ImGui.Checkbox ("Use Imperative Execution (faster, but no Undo / Redo)", &OpenProjectImperativeExecution) |> ignore<bool>
-            if ImGui.Button "Open" || ImGui.IsKeyReleased ImGuiKey.Enter then
+            let projectSelected = OpenProjectIndex >= 0
+            ImGui.BeginDisabled (not projectSelected)
+            let openRequested = ImGui.Button "Open" || ImGui.IsKeyReleased ImGuiKey.Enter
+            ImGui.EndDisabled ()
+            if projectSelected && openRequested then
                 ShowOpenProjectDialog <- false
                 let gaiaState = makeGaiaState openProjectDlls[OpenProjectIndex] (Some OpenProjectEditMode) true world
                 try File.WriteAllText (gaiaDir + Constants.Gaia.StateFilePath, printGaiaState gaiaState)
