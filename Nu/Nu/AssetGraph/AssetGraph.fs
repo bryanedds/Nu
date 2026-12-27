@@ -292,7 +292,7 @@ module AssetGraph =
         try match PathF.GetExtensionLower filePath with
             | _ when Hl.inferTexture3d filePath -> true
             | ".ktx" when blockCompress ->
-                Log.error ("BlockCompress can't read .ktx file '" + filePath + "'; use a tga or tif instead.")
+                Log.error ("BlockCompress can't read .ktx file '" + filePath + "'; use another format instead.")
                 false
             | _ when blockCompress -> true
             | ".dds" ->
