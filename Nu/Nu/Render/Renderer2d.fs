@@ -325,11 +325,13 @@ type [<ReferenceEquality>] VulkanRenderer2d =
         renderer.RenderAssetCached.CachedAssetTagOpt <- Unchecked.defaultof<_>
         renderer.RenderAssetCached.CachedRenderAsset <- RawAsset
 
-    static member private freeRenderAsset renderAsset renderer =
+    static member private freeRenderAsset (assetClient : AssetClient) (asset : Asset) renderAsset renderer =
         VulkanRenderer2d.invalidateCaches renderer
         match renderAsset with
         | RawAsset -> ()
-        | TextureAsset texture -> ResourceDumpster<_>.toss texture renderer.TextureDumpster
+        | TextureAsset texture ->
+            assetClient.TextureClient.Textures.Remove asset.FilePath |> ignore<bool>
+            ResourceDumpster<_>.toss texture renderer.TextureDumpster
         | FontAsset (_, font) -> SDL3_ttf.TTF_CloseFont font
         | CubeMapAsset _ -> ()
         | StaticModelAsset _ -> ()
@@ -399,20 +401,14 @@ type [<ReferenceEquality>] VulkanRenderer2d =
                     try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
                     with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
                 if lastWriteTime < lastWriteTime'
-                then assetsToFree.Add (assetName, (asset.FilePath, renderAsset))
+                then assetsToFree.Add (assetName, (asset, renderAsset))
                 else assetsToKeep.Add (assetName, (lastWriteTime, asset, renderAsset))
 
-            // free assets and their memo entries, removing them from the package since reloading them may fail
+            // free assets, removing them from the package since reloading them may fail
             for assetEntry in assetsToFree do
                 let assetName = assetEntry.Key
-                let (filePath, renderAsset) = assetEntry.Value
-                match renderAsset with
-                | RawAsset -> ()
-                | TextureAsset _ -> renderPackage.PackageState.TextureClient.Textures.Remove filePath |> ignore<bool>
-                | FontAsset _ -> ()
-                | CubeMapAsset (cubeMapKey, _, _) -> renderPackage.PackageState.CubeMapClient.CubeMaps.Remove cubeMapKey |> ignore<bool>
-                | StaticModelAsset _ | AnimatedModelAsset _ -> ()
-                VulkanRenderer2d.freeRenderAsset renderAsset renderer
+                let (asset, renderAsset) = assetEntry.Value
+                VulkanRenderer2d.freeRenderAsset renderPackage.PackageState asset renderAsset renderer
                 renderPackage.Assets.Remove assetName |> ignore<bool>
 
             // categorize assets to load
@@ -521,7 +517,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
         VulkanRenderer2d.invalidateCaches renderer
         match Dictionary.tryFind hintPackageName renderer.RenderPackages with
         | Some package ->
-            for asset in package.Assets do VulkanRenderer2d.freeRenderAsset (__c asset.Value) renderer
+            for (_, asset, renderAsset) in package.Assets.Values do
+                VulkanRenderer2d.freeRenderAsset package.PackageState asset renderAsset renderer
             renderer.RenderPackages.Remove hintPackageName |> ignore
         | None -> ()
 
@@ -1193,7 +1190,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             for package in renderer.RenderPackages.Values do
                 for (assetName, (lastWriteTime, asset, renderAsset)) in package.Assets.Pairs do
                     if renderAsset.IsFontAsset then
-                        VulkanRenderer2d.freeRenderAsset renderAsset renderer
+                        VulkanRenderer2d.freeRenderAsset package.PackageState asset renderAsset renderer
                         match VulkanRenderer2d.tryLoadRenderAsset package.PackageState asset renderer with
                         | Some renderAsset -> package.Assets[assetName] <- (lastWriteTime, asset, renderAsset)
                         | None -> Log.fail ("Failed to reload font '" + scstring asset.AssetTag + "' on DisplayScalar change.")
@@ -1328,9 +1325,9 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             SpriteBatch.destroySpriteBatchEnv renderer.SpriteBatchEnv
 
             // destroy loaded assets
-            let renderPackages = renderer.RenderPackages |> Seq.map (fun entry -> entry.Value)
-            let renderAssets = renderPackages |> Seq.map (fun package -> package.Assets.Values) |> Seq.concat
-            for (_, _, renderAsset) in renderAssets do VulkanRenderer2d.freeRenderAsset renderAsset renderer
+            for package in renderer.RenderPackages.Values do
+                for (_, asset, renderAsset) in package.Assets.Values do
+                    VulkanRenderer2d.freeRenderAsset package.PackageState asset renderAsset renderer
             renderer.RenderPackages.Clear ()
 
             // destroy texture dumpster

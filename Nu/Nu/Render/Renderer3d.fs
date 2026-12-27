@@ -2491,13 +2491,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | None -> None
         | _ -> None
 
-    static member private freeRenderAsset renderAsset renderer =
+    static member private freeRenderAsset (assetClient : AssetClient) (asset : Asset) renderAsset renderer =
         VulkanRenderer3d.invalidateCaches renderer
         match renderAsset with
         | RawAsset -> () // nothing to do
-        | TextureAsset texture -> ResourceDumpster<_>.toss texture renderer.TextureDumpster
+        | TextureAsset texture ->
+            assetClient.TextureClient.Textures.Remove asset.FilePath |> ignore<bool>
+            ResourceDumpster<_>.toss texture renderer.TextureDumpster
         | FontAsset (_, font) -> SDL3_ttf.TTF_CloseFont font
-        | CubeMapAsset (_, cubeMap, irradianceAndEnvironmentMapOptRef) ->
+        | CubeMapAsset (cubeMapKey, cubeMap, irradianceAndEnvironmentMapOptRef) ->
+            assetClient.CubeMapClient.CubeMaps.Remove cubeMapKey |> ignore<bool>
             ResourceDumpster<_>.toss cubeMap renderer.TextureDumpster
             match irradianceAndEnvironmentMapOptRef.Value with
             | Some (irradiance, environment) -> 
@@ -2505,9 +2508,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 ResourceDumpster<_>.toss environment renderer.TextureDumpster
             | None -> ()
         | StaticModelAsset (_, model) ->
+            for texture in assetClient.TextureClient.RemoveTexturesEmbedded asset.FilePath do
+                ResourceDumpster<_>.toss texture renderer.TextureDumpster
             for surface in model.Surfaces do
                 ResourceDumpster<_>.toss surface.PhysicallyBasedGeometry renderer.GeometryDumpster
         | AnimatedModelAsset model ->
+            for texture in assetClient.TextureClient.RemoveTexturesEmbedded asset.FilePath do
+                ResourceDumpster<_>.toss texture renderer.TextureDumpster
             for surface in model.Surfaces do
                 ResourceDumpster<_>.toss surface.PhysicallyBasedGeometry renderer.GeometryDumpster
 
@@ -2556,24 +2563,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
                         with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
                 if lastWriteTime < lastWriteTime'
-                then assetsToFree.Add (assetName, (asset.FilePath, renderAsset))
+                then assetsToFree.Add (assetName, (asset, renderAsset))
                 else assetsToKeep.Add (assetName, (lastWriteTime, asset, renderAsset))
 
-            // free assets and their memo entries, removing them from the package since reloading them may fail
+            // free assets, removing them from the package since reloading them may fail
             for assetEntry in assetsToFree do
                 let assetName = assetEntry.Key
-                let (filePath, renderAsset) = assetEntry.Value
-                match renderAsset with
-                | RawAsset -> ()
-                | TextureAsset _ ->
-                    renderPackage.PackageState.TextureClient.Textures.Remove filePath |> ignore<bool>
-                | FontAsset _ -> ()
-                | CubeMapAsset (cubeMapKey, _, _) ->
-                    renderPackage.PackageState.CubeMapClient.CubeMaps.Remove cubeMapKey |> ignore<bool>
-                | StaticModelAsset _ | AnimatedModelAsset _ ->
-                    for texture in renderPackage.PackageState.TextureClient.RemoveTexturesEmbedded filePath do
-                        ResourceDumpster<_>.toss texture renderer.TextureDumpster
-                VulkanRenderer3d.freeRenderAsset renderAsset renderer
+                let (asset, renderAsset) = assetEntry.Value
+                VulkanRenderer3d.freeRenderAsset renderPackage.PackageState asset renderAsset renderer
                 renderPackage.Assets.Remove assetName |> ignore<bool>
 
             // categorize assets to load
@@ -2632,6 +2629,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let assetName = assetEntry.Key
                 let (lastWriteTime, asset, renderAsset) = assetEntry.Value
                 renderPackage.Assets[assetName] <- (lastWriteTime, asset, renderAsset)
+
+#if DEBUG
+            // warn about non-embedded textures that models refer to but that aren't assets of the package
+            let assetFilePaths = HashSet (Seq.map (fun (_, asset : Asset, _) -> asset.FilePath) renderPackage.Assets.Values, StringComparer.Ordinal)
+            for textureFilePath in renderPackage.PackageState.TextureClient.Textures.Keys do
+                if not (textureFilePath.Contains '*') && not (assetFilePaths.Contains textureFilePath) then
+                    Log.warnOnce ("Texture '" + textureFilePath + "' is used by a model in package '" + packageName + "' but is not a Render3d asset of that package, so it will not be reloaded or freed.")
+#endif
 
         // handle error cases
         | Left failedAssetNames ->
@@ -3044,10 +3049,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         match renderer.RenderPackages.TryGetValue assetTag.PackageName with
         | (true, package) ->
             match package.Assets.TryGetValue assetTag.AssetName with
-            | (true, (_, _, asset)) ->
-                match asset with
+            | (true, (_, asset, renderAsset)) ->
+                match renderAsset with
                 | StaticModelAsset (userDefined, _) when userDefined ->
-                    VulkanRenderer3d.freeRenderAsset asset renderer
+                    VulkanRenderer3d.freeRenderAsset package.PackageState asset renderAsset renderer
                     package.Assets.Remove assetTag.AssetName |> ignore<bool>
                 | _ -> ()
             | (false, _) -> ()
@@ -3589,7 +3594,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         renderer.StaticShadowTasks.Clear () // kept casters may refer to the unloaded assets
         match Dictionary.tryFind hintPackageName renderer.RenderPackages with
         | Some package ->
-            for (_, _, asset) in package.Assets.Values do VulkanRenderer3d.freeRenderAsset asset renderer
+            for (_, asset, renderAsset) in package.Assets.Values do
+                VulkanRenderer3d.freeRenderAsset package.PackageState asset renderAsset renderer
             let mutable unused = Unchecked.defaultof<_>
             renderer.LazyTextureQueues.Remove (package.PackageState.TextureClient.LazyTextureQueue, &unused) |> ignore<bool>
             renderer.RenderPackages.Remove hintPackageName |> ignore
@@ -8947,9 +8953,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | None -> ()
 
             // destroy loaded assets
-            let renderPackages = renderer.RenderPackages |> Seq.map (fun entry -> entry.Value)
-            let renderAssets = renderPackages |> Seq.map (fun package -> package.Assets.Values) |> Seq.concat
-            for (_, _, asset) in renderAssets do VulkanRenderer3d.freeRenderAsset asset renderer
+            for package in renderer.RenderPackages.Values do
+                for (_, asset, renderAsset) in package.Assets.Values do
+                    VulkanRenderer3d.freeRenderAsset package.PackageState asset renderAsset renderer
             renderer.RenderPackages.Clear ()
 
             // empty dumpsters
