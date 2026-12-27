@@ -282,7 +282,7 @@
         [DepthOfFieldNearStrength 2]
         [DepthOfFieldFarStrength 1]
         [DepthOfFieldNearDistance 0]
-        [DepthOfFieldFarDistance 128]
+        [DepthOfFieldFarDistance 192]
         [DepthOfFieldFocalDistance 0.4]
         [DepthOfFieldAperture 1]
         [DepthOfFieldFocalPoint [0 0]]
