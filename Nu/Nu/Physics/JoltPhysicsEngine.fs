@@ -1460,8 +1460,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             if not (Single.IsNaN applyBodyLinearImpulseMessage.LinearImpulse.X) then
                 match applyBodyLinearImpulseMessage.OriginWorldOpt with
                 | Some originWorld ->
-                    let offset = physicsEngine.PhysicsContext.BodyInterface.GetPosition &bodyID - originWorld
-                    physicsEngine.PhysicsContext.BodyInterface.AddImpulse (&bodyID, &applyBodyLinearImpulseMessage.LinearImpulse, &offset)
+                    physicsEngine.PhysicsContext.BodyInterface.AddImpulse (&bodyID, &applyBodyLinearImpulseMessage.LinearImpulse, &originWorld)
                 | None ->
                     physicsEngine.PhysicsContext.BodyInterface.AddImpulse (&bodyID, &applyBodyLinearImpulseMessage.LinearImpulse)
             else Log.info ("Applying invalid linear impulse '" + scstring applyBodyLinearImpulseMessage.LinearImpulse + "'; this may destabilize Jolt Physics.")
