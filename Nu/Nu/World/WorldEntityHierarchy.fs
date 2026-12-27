@@ -208,7 +208,7 @@ module WorldEntityHierarchyExtensions =
             let frozenEntities = List ()
             let frozenPreBatches =
                 Dictionary<
-                    bool * Material * Vulkan.PhysicallyBasedSurface * RenderType,
+                    bool * Presence * Material * Vulkan.PhysicallyBasedSurface * RenderType,
                     Guid * StaticModel AssetTag * int * StaticModelSurfacePreBatchItem List> ()
             let frozenNavShapes = List ()
             let frozenBodyShapes = List ()
@@ -235,7 +235,7 @@ module WorldEntityHierarchyExtensions =
                             frozenEntities.Add entity
                             let metadata = Metadata.getStaticModelMetadata staticModel
                             let surface = metadata.Surfaces[surfaceIndex]
-                            let frozenKey = (affineMatrix.Mirrored, material, surface, renderType)
+                            let frozenKey = (affineMatrix.Mirrored, presence, material, surface, renderType)
                             let frozenValue =
                                 { ModelMatrix = affineMatrix
                                   CastShadow = castShadow
@@ -306,7 +306,7 @@ module WorldEntityHierarchyExtensions =
                                 boundsOpt <- match boundsOpt with Some bounds -> Some (bounds.Combine surfaceBounds) | None -> Some surfaceBounds
                                 let metadata = Metadata.getStaticModelMetadata staticModel
                                 let surface = metadata.Surfaces[surfaceIndex]
-                                let frozenKey = (surfaceMatrix.Mirrored, material, surface, renderType)
+                                let frozenKey = (surfaceMatrix.Mirrored, presence, material, surface, renderType)
                                 let frozenValue =
                                     { ModelMatrix = surfaceMatrix
                                       CastShadow = castShadow
@@ -353,15 +353,17 @@ module WorldEntityHierarchyExtensions =
             let frozenPreBatches =
                 frozenPreBatches
                 |> Seq.map (fun entry ->
-                    let (mirrored, material, _, renderType) = entry.Key
+                    let (mirrored, presence, material, _, renderType) = entry.Key
                     let (preBatchId, staticModel, surfaceIndex, preBatch) = entry.Value
                     { PreBatchId = preBatchId
                       PreBatchItems = Seq.toArray preBatch
                       Mirrored = mirrored
+                      Presence = presence
                       Material = material
                       StaticModel = staticModel
                       SurfaceIndex = surfaceIndex
-                      RenderType = renderType })
+                      RenderType = renderType
+                      Bounds = preBatch |> Seq.map (fun item -> item.Bounds) |> Seq.reduce (fun bounds bounds2 -> bounds.Combine bounds2) })
                 |> Seq.toArray
             (frozenPreBatches, Array.ofSeq frozenNavShapes, Array.ofSeq frozenBodyShapes, world)
 
@@ -481,11 +483,15 @@ module Permafreezer3dDispatcherExtensions =
                     | ReflectionPass (_, _) -> false
                     | NormalPass -> Presence.intersects3d interiorOpt exterior presence bounds
 
-            // render unculled surfaces
+            // render unculled pre-batches
             if intersects presenceConferred bounds then
-                let preBatches = getFrozenPreBatches entity world
-                let message = RenderStaticModelSurfacePreBatches { StaticModelSurfacePreBatches = preBatches; RenderPass = renderPass }
-                World.enqueueRenderMessage3d message world
+                let preBatches =
+                    world
+                    |> getFrozenPreBatches (entity : Entity)
+                    |> Array.filter (fun (preBatch : StaticModelSurfacePreBatch) -> intersects preBatch.Presence preBatch.Bounds)
+                if Array.notEmpty preBatches then
+                    let message = RenderStaticModelSurfacePreBatches { StaticModelSurfacePreBatches = preBatches; RenderPass = renderPass }
+                    World.enqueueRenderMessage3d message world
 
 /// Gives an entity the base behavior of a permafrozen hierarchy of potentially-rigid model surfaces.
 type Permafreezer3dDispatcher () =

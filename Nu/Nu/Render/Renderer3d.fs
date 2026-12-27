@@ -998,10 +998,12 @@ type StaticModelSurfacePreBatch =
     { PreBatchId : Guid
       PreBatchItems : StaticModelSurfacePreBatchItem array
       Mirrored : bool
+      Presence : Presence
       Material : Material
       StaticModel : StaticModel AssetTag
       SurfaceIndex : int
-      RenderType : RenderType }
+      RenderType : RenderType
+      Bounds : Box3 }
 
 /// Describes how to render a static model surface pre-batch.
 type RenderStaticModelSurfacePreBatch =
