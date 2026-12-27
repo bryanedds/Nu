@@ -8,9 +8,13 @@ namespace Nu
 open System
 open System.Collections.Generic
 open System.Numerics
+open System.Reflection
+open System.Runtime.InteropServices
+open FSharp.NativeInterop
 open ImGuiNET
 open ImGuizmoNET
 open ImPlotNET
+open SDL
 open Prime
 
 /// The result of an imgui editing operation.
@@ -34,10 +38,14 @@ type ImGui (stub : bool, displaySize : Vector2i) =
     let plot =
         ImPlot.CreateContext ()
 
-    do
-        // make context current
-        ImGui.SetCurrentContext context
+    let useSdlClipboard =
+        not stub && (OperatingSystem.IsMacOS () || OperatingSystem.IsLinux ())
 
+    let mutable platformIO =
+        ImGui.SetCurrentContext context
+        ImGui.GetPlatformIO ()
+
+    do
         // set guizmo context
         ImGuizmo.SetImGuiContext context
 
@@ -56,6 +64,14 @@ type ImGui (stub : bool, displaySize : Vector2i) =
         let io = ImGui.GetIO ()
         let fonts = io.Fonts
 
+        // Twizzle uses a private text clipboard on macOS and Linux.
+        if useSdlClipboard then
+            let flags = BindingFlags.Static ||| BindingFlags.NonPublic
+            let getText = typeof<ImGui>.GetMethod("GetClipboardTextSdl", flags).MethodHandle
+            let setText = typeof<ImGui>.GetMethod("SetClipboardTextSdl", flags).MethodHandle
+            platformIO.Platform_GetClipboardTextFn <- getText.GetFunctionPointer ()
+            platformIO.Platform_SetClipboardTextFn <- setText.GetFunctionPointer ()
+
         // configure imgui error handling to NOT crash the .NET Runtime!
         io.ConfigErrorRecoveryEnableAssert <- false
 
@@ -73,6 +89,22 @@ type ImGui (stub : bool, displaySize : Vector2i) =
         let fontConfigPtr = ImFontConfigPtr fontConfig
         fontConfigPtr.SizePixels <- Constants.ImGui.ImGuiFontSize
         Font <- fonts.AddFontDefault fontConfigPtr
+
+#nowarn 202
+    [<UnmanagedCallersOnly (CallConvs = [|typeof<System.Runtime.CompilerServices.CallConvCdecl>|])>]
+    static member private GetClipboardTextSdl (_ : nativeint) =
+        // ImGui borrows SDL's UTF-8 buffer until the next read or context teardown.
+        let mutable platformIO = ImGui.GetPlatformIO ()
+        let text = SDL3.Unsafe_SDL_GetClipboardText ()
+        let previous = platformIO.Platform_ClipboardUserData
+        platformIO.Platform_ClipboardUserData <- NativePtr.toNativeInt text
+        SDL3.SDL_free previous
+        text
+
+    [<UnmanagedCallersOnly (CallConvs = [|typeof<System.Runtime.CompilerServices.CallConvCdecl>|])>]
+#warnon 202
+    static member private SetClipboardTextSdl (_ : nativeint, text : byte nativeptr) =
+        SDL3.SDL_SetClipboardText text |> ignore<SDLBool>
 
     static member MouseLeftId =
         MouseLeftIdInternal
@@ -119,6 +151,9 @@ type ImGui (stub : bool, displaySize : Vector2i) =
     member this.CleanUp () =
         ImPlot.DestroyContext plot
         ImGuizmo.Enable false // NOTE: guessing that this is how imguizmo is torn down...
+        if useSdlClipboard then
+            SDL3.SDL_free platformIO.Platform_ClipboardUserData
+            platformIO.Platform_ClipboardUserData <- 0n
         ImGui.DestroyContext context
 
     static member StyleAdobeInspired (alpha : bool) =
