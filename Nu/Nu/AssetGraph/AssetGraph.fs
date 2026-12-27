@@ -11,7 +11,10 @@ open System.IO
 open ImageMagick
 open ImageMagick.Formats
 open BCnEncoder.Shared
+open BCnEncoder.Shared.ImageFiles
 open BCnEncoder.Encoder
+open Pfim
+open Pfim.dds
 open Prime
 open Nu.Vulkan
 
@@ -278,6 +281,44 @@ module AssetGraph =
             (inputFileSubpath, inputDirectory)
             refinements
 
+    /// Check that a dds or ktx file to be built without block compression is of the block format it would be loaded as.
+    let private validateBlockFormat blockCompression filePath =
+        let formatExpected =
+            match blockCompression with
+            | BcCompression -> if (Hl.inferTextureCompression filePath).IsNormalCompression then Bc5 else Bc3
+            | AstcCompression -> Astc
+        try match PathF.GetExtensionLower filePath with
+            | ".dds" ->
+                use fileStream = File.OpenRead filePath
+                use dds = Dds.Create (fileStream, PfimConfig (decompress = false))
+                let formatOpt =
+                    match dds with
+                    | :? Dxt5Dds -> Some Bc3
+                    | :? Bc5Dds -> Some Bc5
+                    | _ -> None
+                if dds.Compressed && formatOpt <> Some formatExpected then
+                    let formatStr = dds.GetType().Name.Replace ("Dds", "")
+                    Log.error ("Texture '" + filePath + "' is " + formatStr + " but Nu expects " + scstring formatExpected + "; re-export it in that format or use BlockCompress.")
+                    false
+                else true
+            | ".ktx" ->
+                use fileStream = File.OpenRead filePath
+                let ktx = KtxFile.Load fileStream
+                let format = ktx.header.GlInternalFormat
+                let formatOpt =
+                    match format with
+                    | GlInternalFormat.GlCompressedRgbaS3TcDxt5Ext | GlInternalFormat.GlCompressedSrgbAlphaS3TcDxt5Ext -> Some Bc3
+                    | GlInternalFormat.GlCompressedRedGreenRgtc2Ext -> Some Bc5
+                    | GlInternalFormat.GlCompressedRgbaAstc4X4Khr | GlInternalFormat.GlCompressedSrgb8Alpha8Astc4X4Khr -> Some Astc
+                    | _ -> None
+                if Hl.detectTextureCompressionKtx ktx && formatOpt <> Some formatExpected then
+                    let formatStr = (string format).Replace ("GlCompressed", "")
+                    Log.error ("Texture '" + filePath + "' is " + formatStr + " but Nu expects " + scstring formatExpected + "; re-export it in that format.")
+                    false
+                else true
+            | _ -> true
+        with _ -> true
+
     /// Build all the assets.
     let private buildAssets5 inputDirectory outputDirectory refinementDirectory blockCompression fullBuild (assets : Asset list) =
 
@@ -294,10 +335,11 @@ module AssetGraph =
             let outputFileSubpath = PathF.ChangeExtension (asset.FilePath, outputFileExtension)
             let outputFilePath = outputDirectory + "/" + outputFileSubpath
 
-            // build the asset if fully building or if it's out of date
-            if  fullBuild ||
-                not (File.Exists outputFilePath) ||
-                File.GetLastWriteTime inputFilePath > File.GetLastWriteTime outputFilePath then
+            // build the asset if fully building or if it's out of date, unless it would load as the wrong format
+            if  (fullBuild ||
+                 not (File.Exists outputFilePath) ||
+                 File.GetLastWriteTime inputFilePath > File.GetLastWriteTime outputFilePath) &&
+                (List.contains BlockCompress asset.Refinements || validateBlockFormat blockCompression inputFilePath) then
 
                 // refine the asset
                 let (intermediateFileSubpath, intermediateDirectory) =
@@ -402,7 +444,7 @@ module AssetGraph =
                 asset.Associations.Contains Constants.Associations.Render3d
             | _ -> false)
             assets then
-            Console.WriteLine "Warning: Due to asset graph limitations, associating image assets with both Render2d and Render3d is not fully supported."
+            Log.warn "Due to asset graph limitations, associating image assets with both Render2d and Render3d is not fully supported."
 
         // build assets
         buildAssets5 inputDirectory outputDirectory refinementDirectory blockCompression fullBuild assets
