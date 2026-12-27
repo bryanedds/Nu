@@ -4884,11 +4884,14 @@ module FoliageFacetExtensions =
         member this.GetLeanMax world : single = this.Get (nameof this.LeanMax) world
         member this.SetLeanMax (value : single) world = this.Set (nameof this.LeanMax) value world
         member this.LeanMax = lens (nameof this.LeanMax) this this.GetLeanMax this.SetLeanMax
-        member this.GetTerrainLean world : single = this.Get (nameof this.TerrainLean) world
-        member this.SetTerrainLean (value : single) world = this.Set (nameof this.TerrainLean) value world
-        member this.TerrainLean = lens (nameof this.TerrainLean) this this.GetTerrainLean this.SetTerrainLean
-        member this.GetSlopeFade world : Vector2 = this.Get (nameof this.SlopeFade) world
-        member this.SetSlopeFade (value : Vector2) world = this.Set (nameof this.SlopeFade) value world
+        member this.GetLeanFromTerrain world : single = this.Get (nameof this.LeanFromTerrain) world
+        member this.SetLeanFromTerrain (value : single) world = this.Set (nameof this.LeanFromTerrain) value world
+        member this.LeanFromTerrain = lens (nameof this.LeanFromTerrain) this this.GetLeanFromTerrain this.SetLeanFromTerrain
+        member this.GetSlopeMax world : single = this.Get (nameof this.SlopeMax) world
+        member this.SetSlopeMax (value : single) world = this.Set (nameof this.SlopeMax) value world
+        member this.SlopeMax = lens (nameof this.SlopeMax) this this.GetSlopeMax this.SetSlopeMax
+        member this.GetSlopeFade world : single = this.Get (nameof this.SlopeFade) world
+        member this.SetSlopeFade (value : single) world = this.Set (nameof this.SlopeFade) value world
         member this.SlopeFade = lens (nameof this.SlopeFade) this this.GetSlopeFade this.SetSlopeFade
         member this.GetVariationTileSize world : single = this.Get (nameof this.VariationTileSize) world
         member this.SetVariationTileSize (value : single) world = this.Set (nameof this.VariationTileSize) value world
@@ -5367,7 +5370,8 @@ type FoliageFacet () =
         let heightRange = entity.GetHeightRange world
         let widthScalar = entity.GetWidthScalar world
         let leanMaxAngle = entity.GetLeanMax world
-        let terrainLean = entity.GetTerrainLean world
+        let leanFromTerrain = entity.GetLeanFromTerrain world
+        let slopeMax = entity.GetSlopeMax world
         let slopeFade = entity.GetSlopeFade world
         let variationTileSize = entity.GetVariationTileSize world
         let densityVariation = entity.GetDensityVariation world
@@ -5512,8 +5516,6 @@ type FoliageFacet () =
 
                     // compute placement constants
                     let leanMax = sin (Math.Clamp (leanMaxAngle, 0.0f, MathF.PI_OVER_2))
-                    let slopeFadeMin = min slopeFade.X slopeFade.Y
-                    let slopeFadeMax = max slopeFade.X slopeFade.Y
                     let modelBounds = field.ModelBounds
                     let modelRadius = [|modelBounds.Min.X; modelBounds.Max.X; modelBounds.Min.Z; modelBounds.Max.Z|] |> Array.map abs |> Array.max
                     let modelHeight = max modelBounds.Max.Y 0.01f
@@ -5546,9 +5548,8 @@ type FoliageFacet () =
                                 let struct (height, terrainNormal) = sampleTerrain field x z
                                 let slope = acos (Math.Clamp (terrainNormal.Y, -1.0f, 1.0f))
                                 let slopeDensity =
-                                    if slopeFadeMax > slopeFadeMin
-                                    then 1.0f - Math.Clamp ((slope - slopeFadeMin) / (slopeFadeMax - slopeFadeMin), 0.0f, 1.0f)
-                                    elif slope < slopeFadeMin then 1.0f
+                                    if slope <= slopeMax then 1.0f
+                                    elif slopeFade > 0.0f then max 0.0f (1.0f - (slope - slopeMax) / slopeFade)
                                     else 0.0f
                                 let density = control.Z * Math.Lerp (1.0f, variation.Z, Math.Clamp (densityVariation, 0.0f, 1.0f)) * slopeDensity
                                 if acceptance < density then
@@ -5560,7 +5561,7 @@ type FoliageFacet () =
                                     let lean = leanControl + leanVariation + leanRandom * leanMax * 0.35f
                                     let lean = if lean.Magnitude > 0.95f then lean.Normalized * 0.95f else lean
                                     let up = v3 lean.X (sqrt (1.0f - lean.MagnitudeSquared)) lean.Y
-                                    let up = (Vector3.Lerp (up, terrainNormal, Math.Clamp (terrainLean, 0.0f, 1.0f))).Normalized
+                                    let up = (Vector3.Lerp (up, terrainNormal, Math.Clamp (leanFromTerrain, 0.0f, 1.0f))).Normalized
 
                                     // compute height
                                     let heightScalar = control.W * (1.0f + Math.Clamp (heightVariation, 0.0f, 1.0f) * (variation.W * 2.0f - 1.0f))
@@ -5774,8 +5775,9 @@ type FoliageFacet () =
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
          define Entity.WidthScalar 1.0f // horizontal scale of instances as a multiple of their height
          define Entity.LeanMax 0.34906585f // maximum generated lean
-         define Entity.TerrainLean 0.5f // portion of lean taken from the terrain normal, from 0 to 1
-         define Entity.SlopeFade (v2 0.61086524f 0.7853982f) // terrain slopes over which density fades out
+         define Entity.LeanFromTerrain 0.5f // portion of lean taken from the terrain normal, from 0 to 1
+         define Entity.SlopeMax 0.61086524f // steepest terrain slope with full density
+         define Entity.SlopeFade 0.17453293f // span of slope beyond the maximum over which density fades out
          define Entity.VariationTileSize 64.0f // span covered by one tile of the generated variation texture
          define Entity.DensityVariation 0.5f // how much the variation texture thins density, from 0 to 1
          define Entity.HeightVariation 0.5f // how much the variation texture scales height, from 0 to 1
@@ -5817,7 +5819,8 @@ type FoliageFacet () =
         World.sense (nameof handleGenerationChange) entity.HeightRange.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.WidthScalar.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.LeanMax.ChangeEvent entity (nameof FoliageFacet) world
-        World.sense (nameof handleGenerationChange) entity.TerrainLean.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.LeanFromTerrain.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.SlopeMax.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.SlopeFade.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.VariationTileSize.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.DensityVariation.ChangeEvent entity (nameof FoliageFacet) world
