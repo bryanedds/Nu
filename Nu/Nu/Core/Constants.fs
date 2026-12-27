@@ -480,6 +480,7 @@ module Render =
     let [<Literal>] LightProbeSizeDefault = 3.0f
     let [<Literal>] BrightnessDefault = 3.0f
     let [<Literal>] LightCutoffDefault = 3.0f
+    let [<Uniform>] VistaBoundsDefault = Box3 (Vector3 (-256.0f), Vector3 (512.0f))
     let [<Uniform>] AttenuationLinearDefault = 1.0f / (BrightnessDefault * LightCutoffDefault)
     let [<Uniform>] AttenuationQuadraticDefault = 1.0f / (BrightnessDefault * pown LightCutoffDefault 2)
     let [<Literal>] LightOcclusionFadeStart = 0.75f // fraction of a presence limit distance where lights begin fading

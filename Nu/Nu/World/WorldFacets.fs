@@ -3343,9 +3343,9 @@ module Light3dFacetExtensions =
         member this.GetTerrain world : Entity Address = this.Get (nameof this.Terrain) world
         member this.SetTerrain (value : Entity Address) world = this.Set (nameof this.Terrain) value world
         member this.Terrain = lens (nameof this.Terrain) this this.GetTerrain this.SetTerrain
-        member this.GetVistaBoundsOverride world : Box3 option = this.Get (nameof this.VistaBoundsOverride) world
-        member this.SetVistaBoundsOverride (value : Box3 option) world = this.Set (nameof this.VistaBoundsOverride) value world
-        member this.VistaBoundsOverride = lens (nameof this.VistaBoundsOverride) this this.GetVistaBoundsOverride this.SetVistaBoundsOverride
+        member this.GetVistaBounds world : Box3 = this.Get (nameof this.VistaBounds) world
+        member this.SetVistaBounds (value : Box3) world = this.Set (nameof this.VistaBounds) value world
+        member this.VistaBounds = lens (nameof this.VistaBounds) this this.GetVistaBounds this.SetVistaBounds
         member this.GetVistaShadowsStale world : bool = this.Get (nameof this.VistaShadowsStale) world
         member this.SetVistaShadowsStale (value : bool) world = this.Set (nameof this.VistaShadowsStale) value world
         member this.VistaShadowsStale = lens (nameof this.VistaShadowsStale) this this.GetVistaShadowsStale this.SetVistaShadowsStale
@@ -3432,11 +3432,12 @@ module Light3dFacetExtensions =
                 this.SetAttenuationQuadratic (1.0f / (brightness * lightCutoff * lightCutoff)) world
 
 /// Augments an entity with a 3d light.
-/// NOTE: a cascaded light renders a vista shadow from static casters, covering its vista bounds override when it has one
-/// and its terrain's whole extent otherwise, when it's created and otherwise only upon request (such as by Rerender Vista
-/// Shadows in Gaia, which changing its vista bounds override or the lighting config's vista shadow exponent also calls
-/// for), shadowing a static scene past its cascades so that its light cutoff can be small. A vista shadow is rendered and
-/// used only while the renderer config and lighting config both enable it.
+/// NOTE: a cascaded light that's shadowing renders a vista shadow from static casters, covering its terrain's vista
+/// bounds override or else its terrain's whole extent, or its own vista bounds only when it has no terrain, when it's
+/// created and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing any of those
+/// bounds or the lighting config's vista shadow exponent also calls for), shadowing a static scene past its cascades so
+/// that its light cutoff can be small. A vista shadow is rendered and used only while the renderer config and lighting
+/// config both enable it.
 type Light3dFacet () =
     inherit Facet (false)
 
@@ -3468,6 +3469,15 @@ type Light3dFacet () =
         | PointLight _ | SpotLight (_, _, _) -> ()
         Cascade
 
+    static let handleShadowingTypeChange (evt : Event<ChangeData, Entity>) world =
+        let entity = evt.Subscriber
+        let shadowingType = entity.GetShadowingType world
+        if  shadowingType.IsShadowing &&
+            (entity.GetLightType world).IsCascadedLight &&
+            entity.GetVistaShadowsStale world then
+            World.requestVistaShadowRender world // its vista shadow is left stale while it isn't shadowing
+        Cascade
+
     static let handleVisibleChange (evt : Event<ChangeData, Entity>) world =
         let entity = evt.Subscriber
         if evt.Data.Value :?> bool && (entity.GetLightType world).IsCascadedLight then
@@ -3495,7 +3505,7 @@ type Light3dFacet () =
          define Entity.DesireFog false
          define Entity.OcclusionFade true
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
-         define Entity.VistaBoundsOverride (None : Box3 option)
+         define Entity.VistaBounds Constants.Render.VistaBoundsDefault
          define Entity.VistaShadowsStale true
          define Entity.VariantName ""
          define Entity.GroupFilePathOpt (None : string option)]
@@ -3504,6 +3514,7 @@ type Light3dFacet () =
         World.sense (nameof handleLightingChange) entity.Brightness.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightingChange) entity.LightCutoff.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightTypeChange) entity.LightType.ChangeEvent entity (nameof Light3dFacet) world
+        World.sense (nameof handleShadowingTypeChange) entity.ShadowingType.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVisibleChange) entity.Visible.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVistaShadowsStaleChange) entity.VistaShadowsStale.ChangeEvent entity (nameof Light3dFacet) world
         if (entity.GetLightType world).IsCascadedLight then
@@ -4710,6 +4721,9 @@ module TerrainFacetExtensions =
         member this.GetHeightMap world : HeightMap = this.Get (nameof this.HeightMap) world
         member this.SetHeightMap (value : HeightMap) world = this.Set (nameof this.HeightMap) value world
         member this.HeightMap = lens (nameof this.HeightMap) this this.GetHeightMap this.SetHeightMap
+        member this.GetVistaBoundsOverride world : Box3 option = this.Get (nameof this.VistaBoundsOverride) world
+        member this.SetVistaBoundsOverride (value : Box3 option) world = this.Set (nameof this.VistaBoundsOverride) value world
+        member this.VistaBoundsOverride = lens (nameof this.VistaBoundsOverride) this this.GetVistaBoundsOverride this.SetVistaBoundsOverride
 
         /// Attempt to get the resolution of the terrain.
         member this.TryGetTerrainResolution world =
@@ -4773,6 +4787,7 @@ type TerrainFacet () =
          define Entity.NormalImageOpt None
          define Entity.Tiles (v2 256.0f 256.0f)
          define Entity.HeightMap (RawHeightMap { Resolution = v2i 513 513; RawFormat = RawUInt16 LittleEndian; RawAsset = Assets.Default.HeightMap })
+         define Entity.VistaBoundsOverride (None : Box3 option)
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
          computed Entity.BodyId (fun (entity : Entity) _ -> { BodySource = entity; BodyIndex = 0 }) None]

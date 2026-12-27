@@ -2060,30 +2060,31 @@ module WorldModule2 =
             // finish sending static shadow passes
             staticShadowPasses.Finish ()
 
-            // render the vista shadows of cascaded lights as requested, each covering its vista bounds override when it
-            // has one and its terrain otherwise, as seen along the light from static casters alone, so that a static
-            // scene stays shadowed past the light's cascades
+            // render the vista shadows of cascaded lights as requested, each covering its terrain's vista bounds
+            // override or else its terrain, or its own vista bounds when it has no terrain, as seen along the light
+            // from static casters alone, so that a static scene stays shadowed past the light's cascades
             if vistaShadowRenderRequested then
                 for light in lights do
                     if light.GetVistaShadowsStale world then
                         if (light.GetLightType world).IsCascadedLight then
-                            let vistaBoundsOpt =
-                                match light.GetVistaBoundsOverride world with
-                                | Some _ as vistaBoundsOverride -> vistaBoundsOverride
-                                | None ->
+                            let shadowingType = light.GetShadowingType world
+                            if shadowingType.IsShadowing then // otherwise left stale until it's shadowing
+                                let vistaBounds =
                                     match tryResolve (light.GetTerrain world) light with
-                                    | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world -> Some (terrain.GetBounds world)
-                                    | Some _ | None -> None
-                            match vistaBoundsOpt with
-                            | Some vistaBounds when vistaBounds.Size.X > 0.0f && vistaBounds.Size.Z > 0.0f ->
-                                let lightId = light.GetId world
-                                let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow vistaBounds world
-                                let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
-                                let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
-                                World.renderSimulantsInternal false renderPass world
-                                World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
-                            | Some _ | None -> ()
-                        light.SetVistaShadowsStale false world
+                                    | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world ->
+                                        match terrain.GetVistaBoundsOverride world with
+                                        | Some vistaBoundsOverride -> vistaBoundsOverride
+                                        | None -> terrain.GetBounds world
+                                    | Some _ | None -> light.GetVistaBounds world
+                                if vistaBounds.Size.X > 0.0f && vistaBounds.Size.Z > 0.0f then
+                                    let lightId = light.GetId world
+                                    let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow vistaBounds world
+                                    let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
+                                    let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
+                                    World.renderSimulantsInternal false renderPass world
+                                    World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
+                                light.SetVistaShadowsStale false world
+                        else light.SetVistaShadowsStale false world
 
             // render the obstruction pass looking straight down when requested while rendering the last frame,
             // centered ahead of the eye by a portion of its span as the eye faces horizontally, leading less as it
