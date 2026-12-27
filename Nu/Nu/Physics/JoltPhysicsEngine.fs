@@ -1458,11 +1458,11 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         match JoltPhysicsEngine.tryGetBodyID applyBodyLinearImpulseMessage.BodyId physicsEngine with
         | ValueSome bodyID ->
             if not (Single.IsNaN applyBodyLinearImpulseMessage.LinearImpulse.X) then
-                let offset =
-                    match applyBodyLinearImpulseMessage.OriginWorldOpt with
-                    | Some originWorld -> physicsEngine.PhysicsContext.BodyInterface.GetPosition &bodyID - originWorld
-                    | None -> v3Zero
-                physicsEngine.PhysicsContext.BodyInterface.AddImpulse (&bodyID, &applyBodyLinearImpulseMessage.LinearImpulse, &offset)
+                match applyBodyLinearImpulseMessage.OriginWorldOpt with
+                | Some originWorld ->
+                    physicsEngine.PhysicsContext.BodyInterface.AddImpulse (&bodyID, &applyBodyLinearImpulseMessage.LinearImpulse, &originWorld)
+                | None ->
+                    physicsEngine.PhysicsContext.BodyInterface.AddImpulse (&bodyID, &applyBodyLinearImpulseMessage.LinearImpulse)
             else Log.info ("Applying invalid linear impulse '" + scstring applyBodyLinearImpulseMessage.LinearImpulse + "'; this may destabilize Jolt Physics.")
         | ValueNone -> ()
 
