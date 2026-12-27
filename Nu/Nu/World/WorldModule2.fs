@@ -2060,22 +2060,28 @@ module WorldModule2 =
             // finish sending static shadow passes
             staticShadowPasses.Finish ()
 
-            // render the vista shadows of cascaded lights as requested, each covering its terrain as seen along the
-            // light from static casters alone, so that a static scene stays shadowed past the light's cascades
+            // render the vista shadows of cascaded lights as requested, each covering its vista bounds override when it
+            // has one and its terrain otherwise, as seen along the light from static casters alone, so that a static
+            // scene stays shadowed past the light's cascades
             if vistaShadowRenderRequested then
                 for light in lights do
                     if light.GetVistaShadowsStale world then
                         if (light.GetLightType world).IsCascadedLight then
-                            match tryResolve (light.GetTerrain world) light with
-                            | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world ->
-                                let terrainBounds = terrain.GetBounds world
-                                if terrainBounds.Size.X > 0.0f && terrainBounds.Size.Z > 0.0f then
-                                    let lightId = light.GetId world
-                                    let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow terrainBounds world
-                                    let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
-                                    let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
-                                    World.renderSimulantsInternal false renderPass world
-                                    World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
+                            let vistaBoundsOpt =
+                                match light.GetVistaBoundsOverride world with
+                                | Some _ as vistaBoundsOverride -> vistaBoundsOverride
+                                | None ->
+                                    match tryResolve (light.GetTerrain world) light with
+                                    | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world -> Some (terrain.GetBounds world)
+                                    | Some _ | None -> None
+                            match vistaBoundsOpt with
+                            | Some vistaBounds when vistaBounds.Size.X > 0.0f && vistaBounds.Size.Z > 0.0f ->
+                                let lightId = light.GetId world
+                                let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow vistaBounds world
+                                let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
+                                let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
+                                World.renderSimulantsInternal false renderPass world
+                                World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
                             | Some _ | None -> ()
                         light.SetVistaShadowsStale false world
 

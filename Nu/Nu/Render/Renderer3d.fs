@@ -910,7 +910,7 @@ type RenderLightMap =
     | RenderSkyBoxLightMap of RenderSkyBoxLightMap
     | RenderAtmosphereLightMap // the atmosphere's light map, which lights where no light probe applies
 
-/// Describes how to render a cascaded light's vista shadow, which shadows its terrain past the light's cascades.
+/// Describes how to render a cascaded light's vista shadow, which shadows the scene past the light's cascades.
 type RenderShadowVista =
     { LightId : uint64
       RenderPass : RenderPass }

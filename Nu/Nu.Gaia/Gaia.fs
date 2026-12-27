@@ -4973,6 +4973,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             | _ -> true
                         | nameof Entity.Terrain
                         | nameof Entity.VariantName
+                        | nameof Entity.VistaBoundsOverride
                         | nameof Entity.VistaShadowsStale ->
                             match simulant with
                             | :? Entity as entity ->

@@ -3343,6 +3343,9 @@ module Light3dFacetExtensions =
         member this.GetTerrain world : Entity Address = this.Get (nameof this.Terrain) world
         member this.SetTerrain (value : Entity Address) world = this.Set (nameof this.Terrain) value world
         member this.Terrain = lens (nameof this.Terrain) this this.GetTerrain this.SetTerrain
+        member this.GetVistaBoundsOverride world : Box3 option = this.Get (nameof this.VistaBoundsOverride) world
+        member this.SetVistaBoundsOverride (value : Box3 option) world = this.Set (nameof this.VistaBoundsOverride) value world
+        member this.VistaBoundsOverride = lens (nameof this.VistaBoundsOverride) this this.GetVistaBoundsOverride this.SetVistaBoundsOverride
         member this.GetVistaShadowsStale world : bool = this.Get (nameof this.VistaShadowsStale) world
         member this.SetVistaShadowsStale (value : bool) world = this.Set (nameof this.VistaShadowsStale) value world
         member this.VistaShadowsStale = lens (nameof this.VistaShadowsStale) this this.GetVistaShadowsStale this.SetVistaShadowsStale
@@ -3396,22 +3399,23 @@ module Light3dFacetExtensions =
             let coneCutoff = max (this.GetLightCutoff world) (Constants.Render.NearPlaneDistanceInterior * 2.0f)
             let coneProjection = Matrix4x4.CreatePerspectiveFieldOfView (coneFov, 1.0f, Constants.Render.NearPlaneDistanceInterior, coneCutoff)
             Frustum (coneView * coneProjection)
+
         /// Compute the view, projection, and cull frustum of a cascaded light's vista shadow, which covers the given bounds
-        /// of its terrain as seen along the light. The cull frustum reaches toward the light as far as the exterior can be
-        /// seen so that casters between the light and the terrain are gathered, then pancaked onto the near plane.
-        member this.ComputeVistaShadow (terrainBounds : Box3) world =
+        /// as seen along the light. The cull frustum reaches toward the light as far as the exterior can be seen so that
+        /// casters between the light and the bounds are gathered, then pancaked onto the near plane.
+        member this.ComputeVistaShadow (vistaBounds : Box3) world =
             let vistaForward = (this.GetRotation world).Down
             let vistaUp = vistaForward.OrthonormalUp
-            let vistaCenter = terrainBounds.Center
+            let vistaCenter = vistaBounds.Center
             let vistaView = Matrix4x4.CreateLookAt (vistaCenter, vistaCenter + vistaForward, vistaUp)
             let mutable vistaMin = v3Dup Single.MaxValue
             let mutable vistaMax = v3Dup Single.MinValue
-            for corner in terrainBounds.Corners do
+            for corner in vistaBounds.Corners do
                 let cornerView = corner.Transform vistaView
                 vistaMin <- Vector3.Min (vistaMin, cornerView)
                 vistaMax <- Vector3.Max (vistaMax, cornerView)
             let vistaDepthNear = -vistaMax.Z // the view looks down negative z
-            let vistaDepthFar = // keeping some depth for a flat terrain seen straight along the light
+            let vistaDepthFar = // keeping some depth for flat bounds seen straight along the light
                 max (-vistaMin.Z) (vistaDepthNear + Constants.Render.NearPlaneDistanceInterior)
             let vistaProjection = Matrix4x4.CreateOrthographicOffCenter (vistaMin.X, vistaMax.X, vistaMin.Y, vistaMax.Y, vistaDepthNear, vistaDepthFar)
             let vistaCullProjection =
@@ -3428,10 +3432,11 @@ module Light3dFacetExtensions =
                 this.SetAttenuationQuadratic (1.0f / (brightness * lightCutoff * lightCutoff)) world
 
 /// Augments an entity with a 3d light.
-/// NOTE: a cascaded light renders a vista shadow of its terrain's whole extent from static casters when it's created
-/// and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing the lighting config's vista
-/// shadow exponent also calls for), shadowing a static scene past its cascades so that its light cutoff can be small. A
-/// vista shadow is rendered and used only while the renderer config and lighting config both enable it.
+/// NOTE: a cascaded light renders a vista shadow from static casters, covering its vista bounds override when it has one
+/// and its terrain's whole extent otherwise, when it's created and otherwise only upon request (such as by Rerender Vista
+/// Shadows in Gaia, which changing its vista bounds override or the lighting config's vista shadow exponent also calls
+/// for), shadowing a static scene past its cascades so that its light cutoff can be small. A vista shadow is rendered and
+/// used only while the renderer config and lighting config both enable it.
 type Light3dFacet () =
     inherit Facet (false)
 
@@ -3490,6 +3495,7 @@ type Light3dFacet () =
          define Entity.DesireFog false
          define Entity.OcclusionFade true
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
+         define Entity.VistaBoundsOverride (None : Box3 option)
          define Entity.VistaShadowsStale true
          define Entity.VariantName ""
          define Entity.GroupFilePathOpt (None : string option)]
