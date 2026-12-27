@@ -1089,6 +1089,8 @@ module WorldModule2 =
             | KeyboardKey.Escape -> [ImGuiKey.Escape]
             | KeyboardKey.LCtrl -> [ImGuiKey.LeftCtrl; ImGuiKey.ModCtrl]
             | KeyboardKey.RCtrl -> [ImGuiKey.RightCtrl; ImGuiKey.ModCtrl]
+            | KeyboardKey.LGui -> [ImGuiKey.LeftSuper; ImGuiKey.ModSuper]
+            | KeyboardKey.RGui -> [ImGuiKey.RightSuper; ImGuiKey.ModSuper]
             | KeyboardKey.LAlt -> [ImGuiKey.LeftAlt; ImGuiKey.ModAlt]
             | KeyboardKey.RAlt -> [ImGuiKey.RightAlt; ImGuiKey.ModAlt]
             | KeyboardKey.LShift -> [ImGuiKey.LeftShift; ImGuiKey.ModShift]
