@@ -17,7 +17,7 @@ struct LightningStruct
 layout(set = 0, binding = 1) uniform LightningUniform { LightningStruct lightning; };
 
 layout(location = 0) in vec2 corner;
-layout(location = 1) flat in float intensity;
+layout(location = 1) flat in float brightnessTotal;
 
 layout(location = 0) out vec4 frag;
 
@@ -26,5 +26,5 @@ void main()
     float profile = 1.0 - abs(corner.x);
     float glow = profile * profile;
     float core = pow(profile, CORE_SHARPNESS) * CORE;
-    frag = vec4(mix(lightning.color, vec3(1.0), 0.5 * core / (core + 1.0)) * (glow + core) * intensity, 1.0);
+    frag = vec4(mix(lightning.color, vec3(1.0), 0.5 * core / (core + 1.0)) * (glow + core) * brightnessTotal, 1.0);
 }

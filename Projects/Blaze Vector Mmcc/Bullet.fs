@@ -37,6 +37,6 @@ type BulletDispatcher () =
         match command with
         | Update ->
             let localTime = world.ScaledTime - startTime
-            if localTime = Constants.Gameplay.BulletLifeTime then World.destroyEntity entity world
+            if localTime >= Constants.Gameplay.BulletLifeTime then World.destroyEntity entity world
         | Penetration ->
             World.destroyEntity entity world

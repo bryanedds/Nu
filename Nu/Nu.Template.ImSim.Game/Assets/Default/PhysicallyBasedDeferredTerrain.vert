@@ -171,7 +171,10 @@ void main()
     vec2 texCoordsOffsetFilter2 = TEX_COORDS_OFFSET_FILTERS_2[texCoordsOffsetIndex];
     texCoordsOut = texCoords + texCoordsOffset.xy * texCoordsOffsetFilter + texCoordsOffset.zw * texCoordsOffsetFilter2;
     coordsOut = texel;
-    normalMatrixOut = transpose(inverse(mat3(model)));
+    mat3 model3 = mat3(model);
+    mat3 cofactor = mat3(cross(model3[1], model3[2]), cross(model3[2], model3[0]), cross(model3[0], model3[1]));
+    float handedness = dot(model3[0], cofactor[0]) < 0.0 ? -1.0 : 1.0; // negative when the model is mirrored
+    normalMatrixOut = cofactor * handedness; // same direction as with the inverse transpose, but without the inverse
     albedoOut = albedo;
     materialOut = material;
     material2Out = material2;

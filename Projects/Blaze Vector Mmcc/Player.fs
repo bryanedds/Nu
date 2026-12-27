@@ -54,7 +54,7 @@ type PlayerDispatcher () =
          Entity.CelCount == 16
          Entity.CelRun == 4
          Entity.CelSize == v2 48.0f 96.0f
-         Entity.AnimationDelay == UpdateTime 3L
+         Entity.AnimationDelay == GameTime.ofSeconds 0.05
          Entity.AnimationSheet == Assets.Gameplay.PlayerImage
          Entity.UpdateEvent => UpdateMessage
          Entity.UpdateEvent => UpdateCommand
@@ -74,13 +74,13 @@ type PlayerDispatcher () =
                 then ({ player with Alive = false }, true)
                 else (player, false)
             if dying then withSignal Die player
-            elif player.Alive && world.ScaledTime % UpdateTime 5L = 0L then withSignal Shoot player
+            elif player.Alive && world.ScaledTime % GameTime.ofSeconds (1.0 / 12.0) < world.ScaledDelta then withSignal Shoot player // 12 times a second
             else just player
 
         | TryJumpByMouse ->
             let time = world.ScaledTime
-            if  time >= player.LastTimeJump + UpdateTime 12L &&
-                time <= player.LastTimeGrounded + UpdateTime 10L then
+            if  time >= player.LastTimeJump + GameTime.ofSeconds 0.2 &&
+                time <= player.LastTimeGrounded + GameTime.ofSeconds 0.167 then
                 let player = { player with LastTimeJump = time }
                 withSignal Jump player
             else just player
@@ -89,8 +89,8 @@ type PlayerDispatcher () =
             match (keyboardKeyData.KeyboardKey, keyboardKeyData.Repeated) with
             | (KeyboardKey.Space, false) ->
                 let time = world.ScaledTime
-                if  time >= player.LastTimeJump + UpdateTime 12L &&
-                    time <= player.LastTimeGrounded + UpdateTime 10L then
+                if  time >= player.LastTimeJump + GameTime.ofSeconds 0.2 &&
+                    time <= player.LastTimeGrounded + GameTime.ofSeconds 0.167 then
                     let player = { player with LastTimeJump = time }
                     withSignal Jump player
                 else just player

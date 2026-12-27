@@ -76,28 +76,14 @@ float distanceToOutside(vec3 point, vec3 boxMin, vec3 boxSize)
     return min(dx, min(dy, dz));
 }
 
-vec2 rayBoxIntersectionRatios(vec3 rayOrigin, vec3 rayDirection, vec3 boxMin, vec3 boxSize)
+// The ratio at which light map A blends to light map B at a position within both, reaching either at the sides of the other.
+float computeDepthRatio(vec3 minA, vec3 sizeA, vec3 minB, vec3 sizeB, vec3 position)
 {
-    vec3 rayDirectionInv = vec3(1.0) / rayDirection;
-    vec3 boxMax = boxMin + boxSize;
-    vec3 t1 = (boxMin - rayOrigin) * rayDirectionInv;
-    vec3 t2 = (boxMax - rayOrigin) * rayDirectionInv;
-    vec3 tMin = min(t1, t2);
-    vec3 tMax = max(t1, t2);
-    float tEnter = max(max(tMin.x / boxSize.x, tMin.y / boxSize.y), tMin.z / boxSize.z);
-    float tExit = min(min(tMax.x / boxSize.x, tMax.y / boxSize.y), tMax.z / boxSize.z);
-    return tEnter < tExit ? vec2(tEnter, tExit) : vec2(0.0);
-}
-
-float computeDepthRatio(vec3 minA, vec3 sizeA, vec3 minB, vec3 sizeB, vec3 position, vec3 normal)
-{
-    vec3 centerA = minA + sizeA * 0.5;
-    vec3 centerB = minB + sizeB * 0.5;
-    vec3 direction = normalize(cross(cross(centerB - centerA, normal), normal));
-    vec3 intersectionMin = max(minA, minB);
-    vec3 intersectionSize = min(minA + sizeA, minB + sizeB) - intersectionMin;
-    vec2 intersectionRatios = rayBoxIntersectionRatios(position, direction, intersectionMin, intersectionSize);
-    return intersectionRatios != vec2(0.0) ? intersectionRatios.y / (intersectionRatios.y - intersectionRatios.x) : 0.5;
+    vec3 depthsA = clamp(min(position - minA, minA + sizeA - position), 0.0, 1.0);
+    vec3 depthsB = clamp(min(position - minB, minB + sizeB - position), 0.0, 1.0);
+    float depthA = depthsA.x * depthsA.y * depthsA.z;
+    float depthB = depthsB.x * depthsB.y * depthsB.z;
+    return depthA + depthB > 0.0 ? smoothstep(0.0, 1.0, depthB / (depthA + depthB)) : 0.5;
 }
 
 void main()
@@ -111,7 +97,6 @@ void main()
 
     // retrieve remaining data from geometry buffers
     vec4 normalPlus = texture(sampler2D(normalPlusTexture, unfilteredSampler), texCoords);
-    vec3 normal = normalize(normalPlus.xyz);
     bool ignoreLightMaps = normalPlus.w == 1.0;
 
     // compute nearest light map indices
@@ -170,7 +155,7 @@ void main()
         }
         else
         {
-            ratio = computeDepthRatio(min1, size1, min2, size2, position.xyz, normal);
+            ratio = computeDepthRatio(min1, size1, min2, size2, position.xyz);
         }
     }
 

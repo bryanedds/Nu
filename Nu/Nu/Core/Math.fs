@@ -772,6 +772,7 @@ module Box2 =
         member this.BottomRight = v2 (this.Min.X + this.Size.X) this.Min.Y
         member this.Corners = [|this.TopLeft; this.TopRight; this.BottomLeft; this.BottomRight|] // TODO: move this into C# like Box3.
         member this.IsEmpty = this.Equals Box2.Zero
+        member this.Absolute = Box2 (Vector2.Min (this.Min, this.Max), this.Size.Absolute)
         member this.Translate translation = Box2 (this.Min + translation, this.Size)
         member this.WithMin min = Box2 (min, this.Size)
         member this.WithCenter center = this.Translate (center - this.Center)
@@ -883,6 +884,7 @@ module Box3 =
         member this.BottomLeft = v3 this.Min.X this.Min.Y (this.Min.Z + this.Size.Z * 0.5f)
         member this.BottomRight = v3 (this.Min.X + this.Size.X) this.Min.Y (this.Min.Z + this.Size.Z * 0.5f)
         member this.IsEmpty = this.Equals Box3.Zero
+        member this.Absolute = Box3 (Vector3.Min (this.Min, this.Max), this.Size.Absolute)
         member this.WithMin min = Box3 (min, this.Size)
         member this.WithCenter center = this.Translate (center - this.Center)
         member this.WithBottom bottom = this.Translate (bottom - this.Bottom)
@@ -1226,9 +1228,9 @@ module Matrix4x4 =
         /// The scale extracted from an affine matrix.
         member inline this.Scale =
             Vector3
-                (Vector3(this.M11, this.M21, this.M31).Magnitude,
-                 Vector3(this.M12, this.M22, this.M32).Magnitude,
-                 Vector3(this.M13, this.M23, this.M33).Magnitude)
+                (Vector3(this.M11, this.M12, this.M13).Magnitude,
+                 Vector3(this.M21, this.M22, this.M23).Magnitude,
+                 Vector3(this.M31, this.M32, this.M33).Magnitude)
 
         /// The right vector of the matrix.
         member inline this.Right =
@@ -1251,6 +1253,10 @@ module Matrix4x4 =
             let mutable (scale, rotation, position) = (v3One, quatIdentity, v3Zero)
             if Matrix4x4.Decompose (this, &scale, &rotation, &position) then rotation
             else quatIdentity
+
+        /// Whether the matrix mirrors what it transforms, thereby reversing the winding of triangles.
+        member inline this.Mirrored =
+            this.GetDeterminant () < 0.0f
 
         /// The inverted value of a matrix.
         /// Throws if no determinant.
@@ -1691,18 +1697,18 @@ type [<Struct>] Affine =
         Affine.make v3Zero quatIdentity v3One
 
     /// Make a new affine transformation that applies affine1 followed by affine2.
+    /// NOTE: this is exact only when affine2's scale is uniform or affine1 isn't rotated since an affine can't
+    /// represent the skew that otherwise results.
     static member combine affine1 affine2 =
         Affine.make
             (Vector3.Transform (affine1.Translation * affine2.Scale, affine2.Rotation) + affine2.Translation)
-            (Quaternion.Multiply (affine1.Rotation, affine2.Rotation))
+            (Quaternion.Concatenate (affine1.Rotation, affine2.Rotation))
             (affine1.Scale * affine2.Scale)
 
     /// Make a new affine transformation that applies affine1 followed by affine2 as a matrix.
     static member combineAsMatrix affine1 affine2 =
-        Matrix4x4.CreateAffine
-            (Vector3.Transform (affine1.Translation * affine2.Scale, affine2.Rotation) + affine2.Translation,
-             Quaternion.Multiply (affine1.Rotation, affine2.Rotation),
-             affine1.Scale * affine2.Scale)
+        Matrix4x4.CreateAffine (affine1.Translation, affine1.Rotation, affine1.Scale) *
+        Matrix4x4.CreateAffine (affine2.Translation, affine2.Rotation, affine2.Scale)
 
 /// Math functions.
 [<RequireQualifiedAccess>]
@@ -1791,6 +1797,29 @@ module Math =
     /// Has a minimum granularity of 1.0f.
     let SnapDegree3d (offset, v3 : Vector3) =
         Vector3 (SnapDegreeF (offset, v3.X), SnapDegreeF (offset, v3.Y), SnapDegreeF (offset, v3.Z))
+
+    /// Smoothly step a value from 0 to 1 as it goes from one edge to another, as GLSL's smoothstep does.
+    let SmoothStepF (edge0 : single, edge1 : single, value : single) =
+        let ratio = Math.Clamp ((value - edge0) / (edge1 - edge0), 0.0f, 1.0f)
+        ratio * ratio * (3.0f - 2.0f * ratio)
+
+    /// Smoothly step a value from 0 to 1 as it goes from one edge to another, as GLSL's smoothstep does.
+    let SmoothStep (edge0 : double, edge1 : double, value : double) =
+        let ratio = Math.Clamp ((value - edge0) / (edge1 - edge0), 0.0, 1.0)
+        ratio * ratio * (3.0 - 2.0 * ratio)
+
+    /// Wrap an int into the range from zero up to but excluding a count.
+    let WrapI (value : int, count : int) =
+        let remainder = value % count
+        if remainder < 0 then remainder + count else remainder
+
+    /// Wrap a value into the span from zero up to but excluding a given span, such as for one that repeats over it.
+    let WrapF (value : single, span : single) =
+        value - floor (value / span) * span
+
+    /// Wrap a value into the span from zero up to but excluding a given span, such as for one that repeats over it.
+    let Wrap (value : double, span : double) =
+        value - floor (value / span) * span
 
     /// Find the union of a line segment and a frustum if one exists.
     let TryUnionSegmentAndFrustum (segment : Segment3, frustum : Frustum) : Segment3 option =
@@ -2091,19 +2120,19 @@ type [<Struct>] ToneMapType =
         | 9 -> KronosNeutralToneMap
         | _ -> failwithumf ()
 
-/// The type of fog to utilize.
-type [<Struct>] FogType =
+/// The type of distance fog to utilize.
+type [<Struct>] DistanceFogType =
 
-    /// Useful for a finite, user-specifiable visibility cutoff distance from FogStart to FogStop.
+    /// Useful for a finite, user-specifiable visibility cutoff distance from DistanceFogStart to DistanceFogFinish.
     | LinearFog
 
-    /// Useful for a pervasive fog that include 'foreground' and 'background' based on FogDensity.
+    /// Useful for a pervasive fog that include 'foreground' and 'background' based on DistanceFogDensity.
     | ExponentialFog
 
-    /// Useful for a distance for that mostly just includes 'background' based on FogDensity.
+    /// Useful for a distance for that mostly just includes 'background' based on DistanceFogDensity.
     | ExponentialSquaredFog
 
-    /// The names of the fog types.
+    /// The names of the distance fog types.
     /// TODO: generate these reflectively and memoized.
     static member Names =
         [|nameof LinearFog
@@ -2117,7 +2146,7 @@ type [<Struct>] FogType =
         | ExponentialFog -> 1
         | ExponentialSquaredFog -> 2
 
-    /// Make a fog type from an enumeration value that can be utilized by a shader.
+    /// Make a distance fog type from an enumeration value that can be utilized by a shader.
     static member makeFromEnumeration enumeration =
         match enumeration with
         | 0 -> LinearFog
@@ -2229,8 +2258,7 @@ module Celestial =
     /// wrapped over the span that the computations above repeat over.
     let advance (timeOfDay : single) (dayOfYear : single) (moonPhase : single) (delta : single) (dayLength : single) =
         let days = delta / dayLength
-        let wrap span (value : single) = value - floor (value / span) * span
-        (wrap 24.0f (timeOfDay + days * 24.0f), wrap 365.0f (dayOfYear + days), wrap 1.0f (moonPhase + days / 29.53f))
+        (Math.WrapF (timeOfDay + days * 24.0f, 24.0f), Math.WrapF (dayOfYear + days, 365.0f), Math.WrapF (moonPhase + days / 29.53f, 1.0f))
 
     /// Lift a direction toward a light to at least the given elevation above the horizon, keeping its azimuth.
     let clampLightElevation (elevationMin : single) (direction : Vector3) =

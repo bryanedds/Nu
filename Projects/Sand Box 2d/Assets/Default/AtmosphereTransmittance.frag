@@ -35,23 +35,23 @@ struct AtmosphereStruct
     vec3 ozoneAbsorption;
     float ozoneCenterAltitude;
     float ozoneWidth;
-    float aerialPerspectiveScalar;
+    float aerialPerspectiveDistanceScalar;
     int cloudsEnabled;
+    float cloudAmbientBrightness;
+    float cloudGroundBounceBrightness;
     float cloudCoverage;
-    float cloudBottom;
-    float cloudTop;
+    float cloudDiffusion;
     float cloudDensity;
     float cloudScale;
+    float cloudBottom;
+    float cloudTop;
     vec3 cloudOffset;
-    float cloudAmbientScalar;
-    float cloudDiffusionScalar;
-    float cloudGroundBounceScalar;
     vec3 lightningPosition;
     vec3 lightningColor;
     float lightningBrightness;
-    vec4 fogColor;
-    vec4 fogParams; // distance fog's start and finish in meters, density, and type
-    vec4 fogHeight; // distance fog's base height in meters, falloff, and eye height in meters
+    vec4 distanceFogColor;
+    vec4 distanceFogParams; // distance fog's start and finish in meters, density, and type
+    vec4 foggingHeight; // fog's base height in meters, falloff, and eye height in meters
 };
 
 layout(set = 0, binding = 0) uniform AtmosphereUniform { AtmosphereStruct atmosphere; };

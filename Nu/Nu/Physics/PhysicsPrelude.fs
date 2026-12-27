@@ -930,22 +930,57 @@ module Physics =
         | Constants.Physics.CollisionWildcard -> UInt64.MaxValue
         | _ -> Convert.ToUInt64 (categoryMask, 2)
 
+    /// Get the mirror of a scale, which is -1 along each axis that the scale mirrors and 1 along the others.
+    let getMirror (scale : Vector3) =
+        v3 (MathF.CopySign (1.0f, scale.X)) (MathF.CopySign (1.0f, scale.Y)) (MathF.CopySign (1.0f, scale.Z))
+
+    /// Mirror a rotation by the given mirror.
+    /// The handedness of the mirror is applied to the rotation's vector part, but not its scalar part.
+    let mirrorRotation (mirror : Vector3) (rotation : Quaternion) =
+        let handedness = mirror.X * mirror.Y * mirror.Z
+        Quaternion
+            (rotation.X * mirror.X * handedness,
+             rotation.Y * mirror.Y * handedness,
+             rotation.Z * mirror.Z * handedness,
+             rotation.W)
+
+    /// Combine the transform of a shape with one applied after it. When that skews the shape, which most shapes can't
+    /// represent, the shape is placed where it belongs but scaled along its own axes instead.
+    let combineShapeTransforms (transform : Affine) (transform2 : Affine) =
+        if not transform.Rotation.IsIdentity && transform2.Scale <> v3One then
+            let matrix = Affine.combineAsMatrix transform transform2
+            let mutable (scale, rotation, translation) = (v3One, quatIdentity, v3Zero)
+            if Matrix4x4.Decompose (matrix, &scale, &rotation, &translation)
+            then Affine.make translation rotation scale
+            else
+                Log.warnOnce "Physics shape skewed by its scale. Approximating it without the skew."
+                let mirror = getMirror transform2.Scale
+                Affine.combine { transform with Rotation = mirrorRotation mirror transform.Rotation } transform2
+        else Affine.combine transform transform2
+
+    /// Localize a body shape's transform to a specific size, mirroring its rotation when the size is mirrored.
+    let private localizeTransform (size : Vector3) (transformOpt : Affine option) =
+        match transformOpt with
+        | Some transform -> Some { transform with Translation = transform.Translation * size; Rotation = mirrorRotation (getMirror size) transform.Rotation }
+        | None -> None
+
     /// Localize a primitive body shape to a specific size, typically used in tile maps.
     /// Non-primitive shapes are unaffected as they should be scaled independently.
+    /// NOTE: size applies along a shape's own axes so a rotated shape never skews. A negative size mirrors a shape.
     let rec localizePrimitiveBodyShape (size : Vector3) bodyShape =
-        let scaleTranslation (scalar : Vector3) (transformOpt : Affine option) =
-            match transformOpt with
-            | Some transform -> Some { transform with Translation = transform.Translation * scalar }
-            | None -> None
         match bodyShape with
         | EmptyShape -> EmptyShape
-        | BoxShape boxShape -> BoxShape { boxShape with Size = Vector3.Multiply (size, boxShape.Size); TransformOpt = scaleTranslation size boxShape.TransformOpt }
-        | SphereShape sphereShape -> SphereShape { sphereShape with Radius = size.X * sphereShape.Radius; TransformOpt = scaleTranslation size sphereShape.TransformOpt }
-        | CapsuleShape capsuleShape -> CapsuleShape { capsuleShape with Height = size.Y * capsuleShape.Height; Radius = size.Y * capsuleShape.Radius; TransformOpt = scaleTranslation size capsuleShape.TransformOpt }
-        | BoxRoundedShape boxRoundedShape -> BoxRoundedShape { boxRoundedShape with Size = Vector3.Multiply (size, boxRoundedShape.Size); Radius = size.X * boxRoundedShape.Radius; TransformOpt = scaleTranslation size boxRoundedShape.TransformOpt }
-        | EdgeShape edgeShape -> EdgeShape { edgeShape with Start = edgeShape.Start * size; Stop = edgeShape.Stop * size; TransformOpt = scaleTranslation size edgeShape.TransformOpt }
-        | ContourShape contourShape -> ContourShape { contourShape with Links = Array.map (fun vertex -> size * vertex) contourShape.Links; TransformOpt = scaleTranslation size contourShape.TransformOpt }
-        | PointsShape pointsShape -> PointsShape { pointsShape with Points = Array.map (fun vertex -> size * vertex) pointsShape.Points; TransformOpt = scaleTranslation size pointsShape.TransformOpt }
+        | BoxShape boxShape -> BoxShape { boxShape with Size = Vector3.Multiply (size.Absolute, boxShape.Size); TransformOpt = localizeTransform size boxShape.TransformOpt }
+        | SphereShape sphereShape -> SphereShape { sphereShape with Radius = abs size.X * sphereShape.Radius; TransformOpt = localizeTransform size sphereShape.TransformOpt }
+        | CapsuleShape capsuleShape -> CapsuleShape { capsuleShape with Height = abs size.Y * capsuleShape.Height; Radius = abs size.Y * capsuleShape.Radius; TransformOpt = localizeTransform size capsuleShape.TransformOpt }
+        | BoxRoundedShape boxRoundedShape -> BoxRoundedShape { boxRoundedShape with Size = Vector3.Multiply (size.Absolute, boxRoundedShape.Size); Radius = abs size.X * boxRoundedShape.Radius; TransformOpt = localizeTransform size boxRoundedShape.TransformOpt }
+        | EdgeShape edgeShape -> EdgeShape { edgeShape with Start = edgeShape.Start * size; Stop = edgeShape.Stop * size; TransformOpt = localizeTransform size edgeShape.TransformOpt }
+        | ContourShape contourShape ->
+            // links collide only on their right-hand side, so reverse them when mirroring swaps their sides
+            let links = Array.map (fun vertex -> size * vertex) contourShape.Links
+            let links = if size.X * size.Y < 0.0f then Array.rev links else links
+            ContourShape { contourShape with Links = links; TransformOpt = localizeTransform size contourShape.TransformOpt }
+        | PointsShape pointsShape -> PointsShape { pointsShape with Points = Array.map (fun vertex -> size * vertex) pointsShape.Points; TransformOpt = localizeTransform size pointsShape.TransformOpt }
         | GeometryShape _ as geometryShape -> geometryShape
         (* NOTE: localization does not apply to 3D bodies. *)
         | StaticModelShape _ as staticModelShape -> staticModelShape

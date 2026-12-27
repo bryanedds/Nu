@@ -155,15 +155,18 @@ type [<ReferenceEquality>] SdlCursorClient =
                     cursorClient.CursorPackages[packageName] <- cursorPackage
                     cursorPackage)
 
-            // keep existing cursors for which a newer one does not exist, free otherwise
+            // keep existing cursors for which a newer one does not exist, otherwise free them, removing them from the
+            // package since loading their replacements may fail
             let assetsToKeep = HashSet ()
-            for KeyValue (assetName, (lastWriteTime, asset, cursor)) in cursorPackage.Assets do
+            for KeyValue (assetName, (lastWriteTime, asset, cursor)) in Array.ofSeq cursorPackage.Assets do // eager evaluation
                 let lastWriteTime' =
                     try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
                     with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
                 if lastWriteTime = lastWriteTime'
                 then assetsToKeep.Add assetName |> ignore
-                else SDL3.SDL_DestroyCursor cursor
+                else
+                    SDL3.SDL_DestroyCursor cursor
+                    cursorPackage.Assets.Remove assetName |> ignore<bool>
                 
             // load newly found assets that are not kept
             for asset in assetsCollected do

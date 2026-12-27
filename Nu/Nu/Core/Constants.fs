@@ -1,4 +1,4 @@
-// Nu Game Engine.
+﻿// Nu Game Engine.
 // Required Notice:
 // Copyright (C) Bryan Edds.
 // Nu Game Engine is licensed under the Nu Game Engine Noncommercial License.
@@ -10,7 +10,6 @@ open System.Collections.Frozen
 open System.Configuration
 open System.Diagnostics
 open System.Numerics
-open SDL
 open Prime
 open Nu
 
@@ -60,7 +59,7 @@ module Vulkan =
     let [<Literal>] RenderCommandBufferCountDefault = 32
     let [<Literal>] DescriptorSetCountDefault = 32
     let [<Literal>] SwapchainImageMax = 32 // NOTE: assuming this is a conservative maximum of the number of swapchain images available.
-    let [<Literal>] GpuTimeStampCountMax = 4096
+    let [<Literal>] RenderTimestampCountMax = 4096
 
 [<RequireQualifiedAccess>]
 module ImGui =
@@ -69,6 +68,7 @@ module ImGui =
     let [<Literal>] LabelWidthEms = 17.0f // how many font heights property labels take, left of their values.
     let [<Literal>] LabelWidthMinEms = 7.0f // how many font heights a nested label keeps, pushing its value right.
     let [<Literal>] ValueWidthMinEms = 11.0f // how many font heights values keep, narrowing labels in narrow windows.
+
 [<RequireQualifiedAccess>]
 module Engine =
 
@@ -189,6 +189,32 @@ module Engine =
 [<RequireQualifiedAccess>]
 module Render =
 
+    ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+    // Primer on Lighting Terminology in Nu -
+    //
+    // Light is in linear scene units, which have no absolute scale. No value is yet in a photometric unit such as lux,
+    // nits, or candelas, so light values are meaningful only relative to each other.
+    //
+    // * Color means a light's hue and relative amount per channel, before any brightness scales it.
+    //
+    // * Brightness means a unitless multiplier of a color, as with lights, the sun, moon, sky, stars, lightning, and
+    //   ambient light.
+    //
+    // * Light, as a quantity rather than an entity, means linear RGB scaled by its brightness, as one system hands it
+    //   to another, such as a weather's celestial light and sky light.
+    //
+    // * Radiance means linear RGB light along a direction, and irradiance means linear RGB light arriving at a point or
+    //   from a directional source such as the sun, both in scene units.
+    //
+    // * Luminance means relative luminance, the Rec.709-weighted sum (0.2126, 0.7152, 0.0722) of linear RGB, in scene
+    //   units, as auto-exposure meters and bloom thresholds. Luma means a weighted sum of gamma-encoded RGB, as SMAA
+    //   and the Karis averages of bloom and depth of field use.
+    //
+    // * Intensity means an unbounded multiplier of an effect, such as screen-space ambient occlusion or bloom.
+    //
+    // * Strength means a 0-1 amount of how fully an effect applies, such as auto-exposure or color grading.
+    ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
     let [<Uniform>] ResourceConstrained = OperatingSystem.IsAndroid () || OperatingSystem.IsIOS () // TODO: update this as we can determine more platforms that are memory-constrained.
     let [<Literal>] IgnoreLightMapsName = "IgnoreLightMaps"
     let [<Literal>] AnisotropyName = "Anisotropy"
@@ -226,6 +252,7 @@ module Render =
     let [<Literal>] PipelineNameName = "PipelineName"
     let [<Literal>] NavShapeName = "NavShape"
     let [<Uniform>] mutable RenderDebug = match ConfigurationManager.AppSettings["RenderDebug"] with null -> false | value -> scvalue value
+    let [<Uniform>] mutable RenderTiming = match ConfigurationManager.AppSettings["RenderTiming"] with null -> false | value -> scvalue value
     let [<Uniform>] mutable RenderVsync = match ConfigurationManager.AppSettings["RenderVsync"] with null -> true | value -> scvalue value
     let [<Uniform>] mutable StubRenderer3d = match ConfigurationManager.AppSettings["StubRenderer3d"] with null -> false | value -> scvalue value
     let [<Uniform>] mutable NearPlaneDistanceInterior = match ConfigurationManager.AppSettings["NearPlaneDistanceInterior"] with null -> 0.125f | value -> scvalue value
@@ -275,8 +302,10 @@ module Render =
     let [<Uniform>] SmaaSearchTextureResolution = v2i 64 16
     let [<Literal>] LightMapsMaxDeferred = 26 // NOTE: remember to update LIGHT_MAPS_MAX in deferred shaders when changing this!
     let [<Literal>] LightMapsMaxForward = 2 // NOTE: remember to update LIGHT_MAPS_MAX in forward shaders when changing this!
+    let [<Literal>] LightMapsMaxWater = LightMapsMaxDeferred // NOTE: remember to update LIGHT_MAPS_MAX in water shaders when changing this!
     let [<Literal>] LightsMaxDeferred = 96 // NOTE: remember to update LIGHTS_MAX in deferred shaders when changing this!
     let [<Literal>] LightsMaxForward = 9 // NOTE: remember to update LIGHTS_MAX in forward shaders when changing this!
+    let [<Literal>] LightsMaxWater = LightsMaxDeferred // NOTE: remember to update LIGHTS_MAX in water shaders when changing this!
     let [<Uniform>] mutable ShadowVirtualResolution = match ConfigurationManager.AppSettings["ShadowVirtualResolution"] with null -> 256 | value -> scvalue value
     let [<Uniform>] mutable ShadowDisplayScalarMax = match ConfigurationManager.AppSettings["ShadowDisplayScalarMax"] with null -> (if ResourceConstrained then 2 else 3) | value -> scvalue value
     let [<Literal>] ShadowTexturesMax = 24 // NOTE: remember to update SHADOW_TEXTURES_MAX in shaders when changing this!
@@ -306,7 +335,7 @@ module Render =
     let [<Literal>] LightMappingEnabledDefault = true
     let [<Literal>] LightCutoffMarginDefault = 0.4f
     let [<Literal>] LightAmbientBoostCutoffDefault = 0.3f
-    let [<Literal>] LightAmbientBoostScalarDefault = 0.5f
+    let [<Literal>] LightAmbientBoostIntensityDefault = 0.5f
     let [<Literal>] LightShadowingEnabledDefault = true
     let [<Literal>] LightShadowSamplesDefault = 3
     let [<Literal>] LightShadowBiasDefault = 0.025f
@@ -337,18 +366,18 @@ module Render =
     let [<Literal>] ToneMapSaturationDefault = 1.0f
     let [<Literal>] ToneMapWhitePointDefault = 4.0f
     let [<Literal>] ColorGradeStrengthDefault = 0.0f
-    let [<Literal>] FogEnabledDefault = false
-    let [<Uniform>] FogTypeDefault = LinearFog
-    let [<Literal>] FogStartDefault = 8.0f
-    let [<Literal>] FogFinishDefault = 128.0f
-    let [<Literal>] FogDensityDefault = 0.01f
-    let [<Uniform>] FogColorDefault = Color.Gray.WithA 0.5f
-    let [<Literal>] FogVarianceDefault = 0.0f // how far fog's density varies, from 0 to 1, with 0 keeping it uniform
-    let [<Literal>] FogVarianceScaleDefault = 96.0f // the span over which fog's variance repeats
-    let [<Uniform>] FogVarianceOffsetDefault = v3Zero // the offset of fog's variance in world space
-    let [<Literal>] FogBaseHeightDefault = 0.0f // the height at which distance fog has its full density
-    let [<Literal>] FogThicknessDefault = 0.0f // the height over which fog thins, 0 keeping it uniform
-    let [<Literal>] FogObstructingDefault = false // whether distance fog gathers only in air open to the sky
+    let [<Literal>] FoggingVarianceDefault = 0.0f
+    let [<Literal>] FoggingVarianceScaleDefault = 96.0f
+    let [<Uniform>] FoggingVarianceOffsetDefault = v3Zero
+    let [<Literal>] FoggingBaseHeightDefault = 0.0f
+    let [<Literal>] FoggingThicknessDefault = 0.0f
+    let [<Literal>] DistanceFogEnabledDefault = false
+    let [<Uniform>] DistanceFogTypeDefault = LinearFog
+    let [<Literal>] DistanceFogStartDefault = 8.0f
+    let [<Literal>] DistanceFogFinishDefault = 128.0f
+    let [<Literal>] DistanceFogDensityDefault = 0.01f
+    let [<Uniform>] DistanceFogColorDefault = Color.Gray.WithA 0.5f
+    let [<Literal>] DistanceFogObstructingDefault = false
     let [<Literal>] DecalsEnabledGlobalDefault = true
     let [<Literal>] DecalsEnabledLocalDefault = true
     let [<Literal>] SssEnabledGlobalDefault = true
@@ -367,9 +396,9 @@ module Render =
     let [<Literal>] SsgiSampleCountMax = 32 // NOTE: remember to update SSGI_SAMPLES_MAX in shaders when changing this!
     let [<Literal>] SsgiFilterPasses = 5 // a-trous passes filtering ssgi, widest first, each halving tap spacing
     let [<Literal>] SsgiIntensityDefault = 1.0f
-    let [<Literal>] SsgiStepsDefault = 4
+    let [<Literal>] SsgiStepsDefault = 16
     let [<Literal>] SsgiStepsMax = 64 // NOTE: remember to update SSGI_STEPS_MAX in shaders when changing this!
-    let [<Literal>] SsgiDistanceMaxDefault = 4.0f // maximum distance a ray can travel before being discarded
+    let [<Literal>] SsgiDistanceMaxDefault = 8.0f // maximum distance a ray can travel before being discarded
     let [<Literal>] SsgiRayThicknessDefault = 0.25f // how thick surfaces are taken to be behind the depth buffer
     let [<Literal>] SsgiLuminanceMaxDefault = 1.0f // luminance past which a ray's light is capped
     let [<Literal>] SsgiTemporalDefault = true
@@ -393,8 +422,6 @@ module Render =
     let [<Literal>] SsrlRefinementsMaxDefault = 8
     let [<Literal>] SsrlRayThicknessDefault = 0.02f
     let [<Literal>] SsrlTowardEyeCutoffDefault = 0.9f
-    let [<Literal>] SsrlDepthCutoffDefault = 64.0f
-    let [<Literal>] SsrlDepthCutoffMarginDefault = 0.2f
     let [<Literal>] SsrlDistanceCutoffDefault = 64.0f
     let [<Literal>] SsrlDistanceCutoffMarginDefault = 0.2f
     let [<Literal>] SsrlRoughnessCutoffDefault = 0.3f
@@ -419,18 +446,23 @@ module Render =
     let [<Literal>] SsrrEdgeVerticalMarginDefault = 0.05f
     let [<Literal>] BloomEnabledGlobalDefault = true
     let [<Literal>] BloomEnabledLocalDefault = true
-    let [<Literal>] BloomStrengthDefault = 0.03f
+    let [<Literal>] BloomIntensityDefault = 0.03f
     let [<Literal>] BloomThresholdDefault = 0.5f
     let [<Literal>] BloomKarisAverageEnabledDefault = true
     let [<Literal>] BloomFilterRadiusDefault = 0.004f
     let [<Literal>] DepthOfFieldEnabledGlobalDefault = true
     let [<Literal>] DepthOfFieldEnabledLocalDefault = false
+    let [<Uniform>] DepthOfFieldFocalTypeDefault = StaticFocalDistance
+    let [<Literal>] DepthOfFieldBlurRadiusDefault = 4.0f
+    let [<Literal>] DepthOfFieldNearStrengthDefault = 2.0f
+    let [<Literal>] DepthOfFieldFarStrengthDefault = 1.0f
     let [<Literal>] DepthOfFieldNearDistanceDefault = 0.0f
     let [<Literal>] DepthOfFieldFarDistanceDefault = 64.0f
-    let [<Literal>] DepthOfFieldRadiusDefault = 8.0f
-    let [<Uniform>] DepthOfFieldFocalTypeDefault = StaticFocalDistance
     let [<Literal>] DepthOfFieldFocalDistanceDefault = 0.4f
+    let [<Literal>] DepthOfFieldApertureDefault = 0.5f
     let [<Uniform>] DepthOfFieldFocalPointDefault = Vector2.Zero
+    let [<Literal>] DepthOfFieldFocalRadiusDefault = 0.05f
+    let [<Literal>] DepthOfFieldFocalAdaptationSpeedDefault = 5.0f
     let [<Literal>] SmaaEnabledDefault = true
     let [<Uniform>] SmaaEdgeDetectionDefault = PredicatedEdgeDetection
     let [<Literal>] SmaaThresholdDefault = 0.1f // the gamma-encoded luma contrast at which a luma edge is detected
@@ -480,8 +512,8 @@ module Environment =
     let [<Literal>] PrecipitationWindWrap = 80.0f // NOTE: a whole number of each volume in the shader.
     let [<Literal>] PrecipitationRainFallWrap = 400.0f // NOTE: FALL_SPEED_STEPS times RAIN_VOLUME.
     let [<Literal>] PrecipitationSnowFallWrap = 320.0f // NOTE: FALL_SPEED_STEPS times SNOW_VOLUME.
-    let [<Literal>] PrecipitationSwayPeriodSeconds = 62.83185307179586 // NOTE: 20 pi, after which snow sway repeats.
-    let [<Literal>] WeatherLightScalar = 0.3f // portion of the sun and moon's light that precipitation and fog scatter
+    let [<Literal>] PrecipitationSwayWrap = 62.831853f // NOTE: 20 pi, after which snow sway repeats.
+    let [<Literal>] WeatherLightScalar = 0.3f // portion of the sun, moon, lightning, and lights that precipitation and fog scatter
     let [<Literal>] WeatherLightMin = 0.01f // light that precipitation and fog scatter with neither sun nor moon
     let [<Literal>] SkyBoxTwilightBegin = -0.1f // height of the sun's direction at which a sky box begins to brighten
     let [<Literal>] SkyBoxTwilightEnd = 0.1f // height of the sun's direction at which a sky box is fully bright
@@ -498,12 +530,12 @@ module Environment =
     let [<Literal>] LightningGroundSearch = 4000.0f // the depth below a bolt's top searched for the ground it strikes
     let [<Literal>] LightningGroundFallback = 200.0f // the depth below the eye at which a bolt ends when it finds no ground
     let [<Literal>] LightningInstanceCount = 240 // NOTE: must match the segments and branches in Lightning.vert.
-    let [<Literal>] FogVarianceRise = 0.4f // how quickly fog's variance evolves as it drifts
     let [<Literal>] SkyBrightnessDefault = 1.0f // scales the light that the sky scatters, its clouds included
     let [<Literal>] SunBrightnessDefault = 3.0f // lights the sky and the sun light, as bright as a light by default
     let [<Literal>] MoonBrightnessDefault = 0.025f // a full moon's, 1/120 of the sun's, so nights are dark but visible
     let [<Literal>] StarDensityDefault = 0.005f // the portion of the sky's cells that hold a star
     let [<Literal>] StarBrightnessDefault = 0.075f // faint enough that stars don't overwhelm a moonlit sky
+    let [<Literal>] NightBrightnessDefault = 0.05f // portion of its brightness that a sky box keeps at night
 
 [<RequireQualifiedAccess>]
 module Audio =
@@ -647,15 +679,21 @@ module Water =
     let [<Literal>] GridPatchCells = 16 // cells across each side of the patches that tile the water grid's levels
     let [<Literal>] GridLevelRange = 96.0f // distance each water grid level reaches in its cells (see GRID_LEVEL_RANGE)
     let [<Literal>] GridExtent = 16384.0f // least distance from the eye that the water grid reaches
-    let [<Literal>] GridCullMargin = 1.0f // least distance that waves and washes may displace water from its patch
+    let [<Literal>] GridCullMargin = 1.0f // least distance that waves may displace water from its patch
     let [<Literal>] GridCullMarginPerWaveHeight = 3.0f // growth of that distance per meter of wave height
     let [<Literal>] ShoreMapResolution = 1024 // texels across each side of a shore map
-    let [<Literal>] ShoreDistanceMax = 256.0f // distance out from shore beyond which shore maps stop measuring it
+    let [<Literal>] ShoreDeepDepth = 20.0f // depth beyond which the shore doesn't slow waves (see SHORE_DEEP_DEPTH)
+    let [<Literal>] ShoreShallowDepthMin = 0.25f // least depth that shore maps time waves over, keeping them moving
+    let [<Literal>] ShoreFacingSecondsMin = 2.0f // seconds from shore within which waves fully turn to face it
+    let [<Literal>] ShoreFacingSecondsMax = 10.0f // seconds from shore beyond which waves don't yet turn to face it
+    let [<Literal>] ShoreFacingLandHeight = 3.0f // greatest height of land that takes part in evening waves out
+    let [<Literal>] ShoreFacingDistance = 16.0f // distance along shore over which waves are evened to land together
+    let [<Literal>] ShorePeriodSecondsMin = 4.0 // least seconds between the waves that come ashore
 
 [<RequireQualifiedAccess>]
 module Effects =
 
-    let [<Literal>] EffectHistoryMaxDefault = 60 // 1 second of effect history @ 60 fps
+    let [<Literal>] EffectHistoryMaxSecondsDefault = 1.0 // how far back an effect's history goes
 
 [<RequireQualifiedAccess>]
 module Paths =
@@ -715,6 +753,7 @@ module Paths =
     let [<Literal>] PhysicallyBasedDeferredColoringShaderFilePath = "Assets/Default/PhysicallyBasedDeferredColoring"
     let [<Literal>] PhysicallyBasedDeferredCompositionShaderFilePath = "Assets/Default/PhysicallyBasedDeferredComposition"
     let [<Literal>] PhysicallyBasedDeferredAtmosphereShaderFilePath = "Assets/Default/PhysicallyBasedDeferredAtmosphere"
+    let [<Literal>] PhysicallyBasedDeferredUnderwaterShaderFilePath = "Assets/Default/PhysicallyBasedDeferredUnderwater"
     let [<Literal>] PhysicallyBasedForwardStaticShaderFilePath = "Assets/Default/PhysicallyBasedForwardStatic"
     let [<Literal>] PhysicallyBasedForwardAnimatedShaderFilePath = "Assets/Default/PhysicallyBasedForwardAnimated"
     let [<Literal>] PhysicallyBasedForwardWaterShaderFilePath = "Assets/Default/PhysicallyBasedForwardWater"
@@ -727,6 +766,7 @@ module Paths =
     let [<Literal>] FilterBloomDownSampleShaderFilePath = "Assets/Default/FilterBloomDownSample"
     let [<Literal>] FilterBloomUpSampleShaderFilePath = "Assets/Default/FilterBloomUpSample"
     let [<Literal>] FilterBloomApplyShaderFilePath = "Assets/Default/FilterBloomApply"
+    let [<Literal>] FilterDepthOfFieldAdaptationShaderFilePath = "Assets/Default/FilterDepthOfFieldAdaptation"
     let [<Literal>] FilterDepthOfFieldShaderFilePath = "Assets/Default/FilterDepthOfField"
     let [<Literal>] FilterAutoExposureMeteringShaderFilePath = "Assets/Default/FilterAutoExposureMetering"
     let [<Literal>] FilterAutoExposureAdaptationShaderFilePath = "Assets/Default/FilterAutoExposureAdaptation"

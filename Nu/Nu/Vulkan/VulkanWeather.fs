@@ -15,31 +15,35 @@ open Nu
 /// The precipitation's uniform values, laid out as the precipitation shaders' PrecipitationStruct.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type PrecipitationStruct =
-    [<FieldOffset(0)>] val mutable rainColor : Vector4
-    [<FieldOffset(16)>] val mutable rainWidth : single
-    [<FieldOffset(20)>] val mutable rainFallSpeed : single
-    [<FieldOffset(24)>] val mutable rainFallOffset : single
-    [<FieldOffset(28)>] val mutable padding0 : single
-    [<FieldOffset(32)>] val mutable snowColor : Vector4
-    [<FieldOffset(48)>] val mutable snowSize : single
-    [<FieldOffset(52)>] val mutable snowFallSpeed : single
-    [<FieldOffset(56)>] val mutable snowFallOffset : single
-    [<FieldOffset(60)>] val mutable swayTime : single
-    [<FieldOffset(64)>] val mutable wind : Vector3
-    [<FieldOffset(76)>] val mutable padding1 : single
-    [<FieldOffset(80)>] val mutable windOffset : Vector2
-    [<FieldOffset(88)>] val mutable lightsCount : int
-    [<FieldOffset(92)>] val mutable lightCutoffMargin : single
-    [<FieldOffset(96)>] val mutable illuminance : Vector3
-    [<FieldOffset(108)>] val mutable lightScalar : single
-    [<FieldOffset(112)>] val mutable ceilingBegin : single
-    [<FieldOffset(116)>] val mutable ceilingEnd : single
-    [<FieldOffset(120)>] val mutable padding2 : single
-    [<FieldOffset(124)>] val mutable padding3 : single
-    [<FieldOffset(128)>] val mutable obstructionMatrix : Matrix4x4
-    [<FieldOffset(192)>] val mutable obstructionDepth : single
-    [<FieldOffset(196)>] val mutable obstructionEnabled : int
-    [<FieldOffset(200)>] val mutable precipitationType : int // 0 for rain, 1 for snow
+    [<FieldOffset(0)>] val mutable wind : Vector3
+    [<FieldOffset(12)>] val mutable padding0 : single
+    [<FieldOffset(16)>] val mutable windOffset : Vector2
+    [<FieldOffset(24)>] val mutable padding1 : single
+    [<FieldOffset(28)>] val mutable padding2 : single
+    [<FieldOffset(32)>] val mutable rainColor : Vector4
+    [<FieldOffset(48)>] val mutable rainWidth : single
+    [<FieldOffset(52)>] val mutable rainFallSpeed : single
+    [<FieldOffset(56)>] val mutable rainFallOffset : single
+    [<FieldOffset(60)>] val mutable padding3 : single
+    [<FieldOffset(64)>] val mutable snowColor : Vector4
+    [<FieldOffset(80)>] val mutable snowSize : single
+    [<FieldOffset(84)>] val mutable snowFallSpeed : single
+    [<FieldOffset(88)>] val mutable snowFallOffset : single
+    [<FieldOffset(92)>] val mutable swayOffset : single
+    [<FieldOffset(96)>] val mutable skyLight : Vector3
+    [<FieldOffset(108)>] val mutable lightsCount : int
+    [<FieldOffset(112)>] val mutable lightCutoffMargin : single
+    [<FieldOffset(116)>] val mutable lightScalar : single
+    [<FieldOffset(120)>] val mutable ceilingBegin : single
+    [<FieldOffset(124)>] val mutable ceilingEnd : single
+    [<FieldOffset(128)>] val mutable waterLevel : single // beneath which the water the eye is near hides precipitation
+    [<FieldOffset(132)>] val mutable padding4 : single
+    [<FieldOffset(136)>] val mutable padding5 : single
+    [<FieldOffset(140)>] val mutable padding6 : single
+    [<FieldOffset(144)>] val mutable obstructionMatrix : Matrix4x4
+    [<FieldOffset(208)>] val mutable obstructionDepth : single
+    [<FieldOffset(212)>] val mutable obstructionEnabled : int
+    [<FieldOffset(216)>] val mutable precipitationType : int // 0 for rain, 1 for snow
 
 /// Describes the pipeline that renders rain and snow around the eye.
 type PrecipitationPipeline =
@@ -144,17 +148,18 @@ module Weather =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (wind : Vector3)
+        (windOffset : Vector2)
         (rain : single)
         (rainColor : Color)
         (rainWidth : single)
         (snow : single)
         (snowColor : Color)
         (snowSize : single)
-        (windOffset : Vector2)
         (fallOffsets : Vector2)
-        (swayTime : single)
-        (illuminance : Color)
+        (swayOffset : single)
+        (skyLight : Color)
         (ceilingOpt : Vector2 option)
+        (waterLevel : single)
         (lightCutoffMargin : single)
         (lightOrigins : Vector3 array)
         (lightDirections : Vector3 array)
@@ -206,6 +211,7 @@ module Weather =
             DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
             DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+            DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, VkFrontFace.CounterClockwise)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, false)
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.GreaterOrEqual)
@@ -235,7 +241,9 @@ module Weather =
                         let struct (obstructionMatrix, obstructionDepth, obstructionEnabled) = unpackObstruction obstructionOpt
                         let precipitation =
                             PrecipitationStruct
-                                (rainColor = rainColor.V4,
+                                (wind = wind,
+                                 windOffset = windOffset,
+                                 rainColor = rainColor.V4,
                                  rainWidth = rainWidth,
                                  rainFallSpeed = Constants.Environment.PrecipitationRainFallSpeed,
                                  rainFallOffset = fallOffsets.X,
@@ -243,15 +251,14 @@ module Weather =
                                  snowSize = snowSize,
                                  snowFallSpeed = Constants.Environment.PrecipitationSnowFallSpeed,
                                  snowFallOffset = fallOffsets.Y,
-                                 swayTime = swayTime,
-                                 wind = wind,
-                                 windOffset = windOffset,
+                                 swayOffset = swayOffset,
+                                 skyLight = skyLight.V3,
                                  lightsCount = lightsCount,
                                  lightCutoffMargin = lightCutoffMargin,
-                                 illuminance = illuminance.V3,
                                  lightScalar = Constants.Environment.WeatherLightScalar,
                                  ceilingBegin = ceiling.X,
                                  ceilingEnd = ceiling.Y,
+                                 waterLevel = waterLevel,
                                  obstructionMatrix = obstructionMatrix,
                                  obstructionDepth = obstructionDepth,
                                  obstructionEnabled = obstructionEnabled,
@@ -374,6 +381,7 @@ module Weather =
             DeviceApi.vkCmdSetViewport (context.RenderCommandBuffer, 0u, 1u, &&vkViewport)
             DeviceApi.vkCmdSetScissor (context.RenderCommandBuffer, 0u, 1u, &&renderArea)
             DeviceApi.vkCmdBindPipeline (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, vkPipeline)
+            DeviceApi.vkCmdSetFrontFace (context.RenderCommandBuffer, VkFrontFace.CounterClockwise)
             DeviceApi.vkCmdSetDepthTestEnable (context.RenderCommandBuffer, true)
             DeviceApi.vkCmdSetDepthWriteEnable (context.RenderCommandBuffer, false)
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.GreaterOrEqual)

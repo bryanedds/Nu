@@ -21,23 +21,23 @@ struct Lighting3dStruct
     vec3 lightAmbientColor;
     float lightAmbientBrightness;
     float lightAmbientBoostCutoff;
-    float lightAmbientBoostScalar;
+    float lightAmbientBoostIntensity;
     int lightShadowSamples;
     float lightShadowBias;
     float lightShadowSampleScalar;
     float lightShadowExponent;
     float lightShadowDensity;
-    int fogEnabled;
-    int fogType;
-    float fogStart;
-    float fogFinish;
-    float fogDensity;
-    vec4 fogColor;
-    vec3 fogVarianceOffset;
-    float fogVariance;
-    float fogVarianceScale;
-    float fogBaseHeight;
-    float fogHeightFalloff;
+    vec3 foggingVarianceOffset;
+    float foggingVariance;
+    float foggingVarianceScale;
+    float foggingBaseHeight;
+    float foggingHeightFalloff;
+    int distanceFogEnabled;
+    int distanceFogType;
+    float distanceFogStart;
+    float distanceFogFinish;
+    float distanceFogDensity;
+    vec4 distanceFogColor;
     int ssvfEnabled;
     float ssvfIntensity;
     int ssvfSteps;
@@ -57,8 +57,6 @@ struct Lighting3dStruct
     int ssrlRefinementsMax;
     float ssrlRayThickness;
     float ssrlTowardEyeCutoff;
-    float ssrlDepthCutoff;
-    float ssrlDepthCutoffMargin;
     float ssrlDistanceCutoff;
     float ssrlDistanceCutoffMargin;
     float ssrlRoughnessCutoff;
@@ -107,6 +105,33 @@ vec2 snapToTexel(vec2 texCoords, vec2 textureSize)
     return (floor(texCoords * textureSize + 0.25) + 0.5) / textureSize;
 }
 
+// compute the change of inverse depth, which is linear across a flat surface on screen, per tex coord unit
+vec2 computeDepthInverseSlope(float depth, vec2 texCoords, vec2 geometrySize)
+{
+    // use the lesser change to either side so that the slope doesn't reach across an edge
+    vec2 texelSize = 1.0 / geometrySize;
+    float left = texture(sampler2D(depthTexture, unfilteredSampler), texCoords - vec2(texelSize.x, 0.0)).r;
+    float right = texture(sampler2D(depthTexture, unfilteredSampler), texCoords + vec2(texelSize.x, 0.0)).r;
+    float below = texture(sampler2D(depthTexture, unfilteredSampler), texCoords - vec2(0.0, texelSize.y)).r;
+    float above = texture(sampler2D(depthTexture, unfilteredSampler), texCoords + vec2(0.0, texelSize.y)).r;
+    float leftChange = left != 0.0 ? 1.0 / depth - 1.0 / left : 1.0;
+    float rightChange = right != 0.0 ? 1.0 / right - 1.0 / depth : 1.0;
+    float belowChange = below != 0.0 ? 1.0 / depth - 1.0 / below : 1.0;
+    float aboveChange = above != 0.0 ? 1.0 / above - 1.0 / depth : 1.0;
+    return
+        vec2(
+            abs(leftChange) < abs(rightChange) ? leftChange : rightChange,
+            abs(belowChange) < abs(aboveChange) ? belowChange : aboveChange) * geometrySize;
+}
+
+// compute how far a tap's depth is from this surface, whether taken as flat along its slope or as facing the eye
+float computeDepthDifference(float tapDepth, vec2 tapOffset, float depth, vec2 depthInverseSlope)
+{
+    float depthInverse = 1.0 / depth + dot(depthInverseSlope, tapOffset);
+    float depthSloped = depthInverse > 0.0 ? 1.0 / depthInverse : depth;
+    return min(abs(tapDepth - depthSloped), abs(tapDepth - depth));
+}
+
 vec3 upsampleSsgi(float depth, vec3 normal, vec2 texCoords)
 {
     // weight the four ssgi texels nearest this fragment bilinearly and by how alike their surfaces are to this one so
@@ -116,6 +141,7 @@ vec3 upsampleSsgi(float depth, vec3 normal, vec2 texCoords)
     vec2 ssgiTexel = texCoords * ssgiSize - 0.5;
     vec2 ssgiTexelBase = floor(ssgiTexel);
     vec2 ssgiTexelFraction = ssgiTexel - ssgiTexelBase;
+    vec2 depthInverseSlope = computeDepthInverseSlope(depth, texCoords, geometrySize);
     vec3 sum = vec3(0.0);
     float weightSum = 0.0;
     vec3 ssgiAlikest = vec3(0.0);
@@ -133,7 +159,8 @@ vec3 upsampleSsgi(float depth, vec3 normal, vec2 texCoords)
             float weightBilinear =
                 (i == 0 ? 1.0 - ssgiTexelFraction.x : ssgiTexelFraction.x) *
                 (j == 0 ? 1.0 - ssgiTexelFraction.y : ssgiTexelFraction.y);
-            float weightDepth = exp(-abs(tapDepth - depth) / depth * SSGI_UPSAMPLE_DEPTH_SHARPNESS);
+            float depthDifference = computeDepthDifference(tapDepth, tapTexCoordsSnapped - texCoords, depth, depthInverseSlope);
+            float weightDepth = exp(-depthDifference / depth * SSGI_UPSAMPLE_DEPTH_SHARPNESS);
             float weightNormal = pow(max(dot(tapNormal, normal), 0.0), SSGI_UPSAMPLE_NORMAL_POWER);
             float weightAlike = weightDepth * weightNormal;
             sum += tapSsgi * weightBilinear * weightAlike;
@@ -213,7 +240,7 @@ void main()
     vec3 ambientColor = ambientColorAndBrightness.rgb;
     float ambientBrightness = ambientColorAndBrightness.a;
     float ambientBoostFactor = smoothstep(1.0 - lighting.lightAmbientBoostCutoff, 1.0, 1.0 - roughness);
-    float ambientBoost = 1.0 + ambientBoostFactor * lighting.lightAmbientBoostScalar;
+    float ambientBoost = 1.0 + ambientBoostFactor * lighting.lightAmbientBoostIntensity;
     vec3 ambientLight = ambientColor * ambientBrightness * ambientBoost * ambientOcclusion;
 
     // compute diffuse term

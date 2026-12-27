@@ -32,12 +32,26 @@ struct Eye3dStruct
 
 layout(set = 0, binding = 0) uniform Eye3dUniform { Eye3dStruct eye; };
 
+layout(set = 1, binding = 9) uniform texture2D sharedImage0Texture;
+layout(set = 1, binding = 10) uniform texture2D sharedImage1Texture;
+layout(set = 1, binding = 11) uniform texture2D sharedImage2Texture;
+layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
+layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
+layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
+
+layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
+layout(set = 3, binding = 1) uniform sampler filteredSampler;
+layout(set = 3, binding = 2) uniform sampler materialRepeatSampler;
+layout(set = 3, binding = 3) uniform sampler materialRepeatMirrorSampler;
+layout(set = 3, binding = 4) uniform sampler materialClampToEdge;
+layout(set = 3, binding = 5) uniform sampler materialClampToBorder;
+
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texCoords;
 layout(location = 2) in vec2 texCoords2;
 layout(location = 3) in vec2 texCoords3;
 layout(location = 4) in vec3 normal;
-layout(location = 5) in vec3 tangent;
+layout(location = 5) in vec4 tangentPlus;
 layout(location = 6) in vec4 color;
 layout(location = 7) in mat4 model;
 layout(location = 11) in vec4 texCoordsOffset;
@@ -51,7 +65,7 @@ layout(location = 18) in vec4 userDefinedSettings[2];
 layout(location = 0) out vec4 positionOut;
 layout(location = 1) out vec2 texCoordsOut;
 layout(location = 2) out vec3 normalOut;
-layout(location = 3) out vec3 tangentOut;
+layout(location = 3) out vec4 tangentPlusOut;
 layout(location = 4) flat out vec4 albedoOut;
 layout(location = 5) flat out vec4 materialOut;
 layout(location = 6) flat out vec4 material2Out;
@@ -66,8 +80,11 @@ void main()
     vec2 texCoordsOffsetFilter = TEX_COORDS_OFFSET_FILTERS[texCoordsOffsetIndex];
     vec2 texCoordsOffsetFilter2 = TEX_COORDS_OFFSET_FILTERS_2[texCoordsOffsetIndex];
     texCoordsOut = texCoords + texCoordsOffset.xy * texCoordsOffsetFilter + texCoordsOffset.zw * texCoordsOffsetFilter2;
-    normalOut = transpose(inverse(mat3(model))) * normal;
-    tangentOut = transpose(inverse(mat3(model))) * tangent;
+    mat3 model3 = mat3(model);
+    mat3 cofactor = mat3(cross(model3[1], model3[2]), cross(model3[2], model3[0]), cross(model3[0], model3[1]));
+    float handedness = dot(model3[0], cofactor[0]) < 0.0 ? -1.0 : 1.0; // negative when the model is mirrored
+    normalOut = cofactor * normal * handedness; // same direction as with the inverse transpose, but without the inverse
+    tangentPlusOut = vec4(model3 * tangentPlus.xyz, tangentPlus.w * handedness);
     albedoOut = albedo;
     materialOut = material;
     material2Out = material2;

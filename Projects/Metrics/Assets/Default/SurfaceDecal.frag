@@ -23,6 +23,7 @@ struct SurfaceDecalStruct
 {
     mat4 model;
     mat4 modelInverse;
+    vec4 texCoordsOffset;
     vec4 albedo;
     float roughness;
     float metallic;
@@ -99,7 +100,7 @@ void main()
     float facing = smoothstep(DECAL_FACING_MIN, DECAL_FACING_FULL, dot(surfaceNormal, axisZ));
 
     // sample the decal at where the surface lies across the box's face
-    vec2 decalTexCoords = vec2(surfaceLocal.x + 0.5, 0.5 - surfaceLocal.y);
+    vec2 decalTexCoords = decal.texCoordsOffset.xy + vec2(surfaceLocal.x + 0.5, 0.5 - surfaceLocal.y) * decal.texCoordsOffset.zw;
     vec4 albedoSample = texture(sampler2D(albedoTexture, materialSampler), decalTexCoords);
     float opacity = albedoSample.a * decal.albedo.a * facing;
     vec3 albedo = pow(albedoSample.rgb, vec3(GAMMA)) * decal.albedo.rgb;
@@ -113,7 +114,7 @@ void main()
     float tangentLength = length(tangent);
     vec3 tangentFallback = normalize(cross(surfaceNormal, abs(surfaceNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
     tangent = tangentLength > 0.0001 ? tangent / tangentLength : tangentFallback;
-    vec3 binormal = cross(tangent, surfaceNormal);
+    vec3 binormal = cross(surfaceNormal, tangent);
     mat3 toWorld = mat3(tangent, binormal, surfaceNormal);
     vec3 normal = normalize(toWorld * decodeNormal(texture(sampler2D(normalTexture, materialSampler), decalTexCoords).xy));
 

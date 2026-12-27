@@ -225,7 +225,7 @@ type PanelDispatcher () =
         let entity = evt.Subscriber : Entity
         if entity.GetVisible world then
             let mutable transform = entity.GetTransform world
-            let perimeter = transform.Perimeter.Box2 // gui currently ignores rotation
+            let perimeter = transform.Perimeter.Box2.Absolute // gui currently ignores rotation
             let mousePositionWorld = World.getMousePosition2dWorld transform.Absolute world
             if perimeter.Intersects mousePositionWorld then Resolve
             else Cascade
@@ -265,7 +265,7 @@ type CursorDispatcher () =
 
 /// Gives an entity the base behavior of basic static sprite emitter.
 type BasicStaticSpriteEmitterDispatcher () =
-    inherit Entity2dDispatcher (true)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<BasicStaticSpriteEmitterFacet>]
@@ -275,7 +275,7 @@ type BasicStaticSpriteEmitterDispatcher () =
 
 /// Gives an entity the base behavior of a 2d effect.
 type Effect2dDispatcher () =
-    inherit Entity2dDispatcher (true)
+    inherit Entity2dDispatcher (false)
 
     static member Facets =
         [typeof<EffectFacet>]
@@ -340,6 +340,9 @@ type BallBody2dDispatcher () =
 [<AutoOpen>]
 module Character2dDispatcherExtensions =
     type Entity with
+        member this.GetCharacter2dTime world : GameTime = this.Get (nameof this.Character2dTime) world
+        member this.SetCharacter2dTime (value : GameTime) world = this.Set (nameof this.Character2dTime) value world
+        member this.Character2dTime = lens (nameof this.Character2dTime) this this.GetCharacter2dTime this.SetCharacter2dTime
         member this.GetCharacter2dIdleImage world : Image AssetTag = this.Get (nameof this.Character2dIdleImage) world
         member this.SetCharacter2dIdleImage (value : Image AssetTag) world = this.Set (nameof this.Character2dIdleImage) value world
         member this.Character2dIdleImage = lens (nameof this.Character2dIdleImage) this this.GetCharacter2dIdleImage this.SetCharacter2dIdleImage
@@ -353,6 +356,10 @@ module Character2dDispatcherExtensions =
         member this.SetCharacter2dFacingLeft (value : bool) world = this.Set (nameof this.Character2dFacingLeft) value world
         member this.Character2dFacingLeft = lens (nameof this.Character2dFacingLeft) this this.GetCharacter2dFacingLeft this.SetCharacter2dFacingLeft
 
+        /// Get the time that passes on the character each frame (scaled or unscaled per TimeScaled).
+        member this.GetCharacter2dDelta (world : World) =
+            if this.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
+
 /// Gives an entity the base behavior of 2d physics-driven character in a platformer.
 type Character2dDispatcher () =
     inherit Entity2dDispatcher (true)
@@ -360,8 +367,8 @@ type Character2dDispatcher () =
     static let computeWalkCelInset time delay (celSize : Vector2) (celRun : int) =
         let compressedTime =
             match (time, delay) with
-            | (UpdateTime time, UpdateTime delay) -> time / delay
             | (TickTime time, TickTime delay) -> time / delay
+            | (UpdateTime time, UpdateTime delay) -> time / delay
             | (_, _) -> failwith "Cannot operate on incompatible GameTime values."
         let frame = compressedTime % int64 celRun
         let i = single (frame % 3L)
@@ -383,22 +390,25 @@ type Character2dDispatcher () =
          define Entity.SleepingAllowed true
          define Entity.Gravity (GravityScale 3.0f)
          define Entity.BodyShape (CapsuleShape { Height = 0.5f; Radius = 0.25f; TransformOpt = None; PropertiesOpt = None })
+         define Entity.Character2dTime GameTime.zero
          define Entity.Character2dIdleImage Assets.Default.Character2dIdle
          define Entity.Character2dJumpImage Assets.Default.Character2dJump
          define Entity.Character2dWalkSheet Assets.Default.Character2dWalk
          define Entity.Character2dFacingLeft false]
 
+    override this.PreUpdate (entity, world) =
+        entity.SetCharacter2dTime (entity.GetCharacter2dTime world + entity.GetCharacter2dDelta world) world
+
     override this.Update (entity, world) =
-        if entity.GetEnabled world then
-            // we have to use a bit of hackery to remember whether the character is facing left or
-            // right when there is no velocity
-            let facingLeft = entity.GetCharacter2dFacingLeft world
-            let velocity = World.getBodyLinearVelocity (entity.GetBodyId world) world
-            if facingLeft && velocity.X > 1.0f then entity.SetCharacter2dFacingLeft false world
-            elif not facingLeft && velocity.X < -1.0f then entity.SetCharacter2dFacingLeft true world
+
+        // we have to use a bit of hackery to remember whether the character is facing left or
+        // right when there is no velocity
+        let facingLeft = entity.GetCharacter2dFacingLeft world
+        let velocity = World.getBodyLinearVelocity (entity.GetBodyId world) world
+        if facingLeft && velocity.X > 1.0f then entity.SetCharacter2dFacingLeft false world
+        elif not facingLeft && velocity.X < -1.0f then entity.SetCharacter2dFacingLeft true world
 
     override this.Render (_, entity, world) =
-        let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
         let bodyId = entity.GetBodyId world
         let facingLeft = entity.GetCharacter2dFacingLeft world
         let velocity = entity.GetLinearVelocity world
@@ -415,7 +425,7 @@ type Character2dDispatcher () =
                 struct (ValueNone, image)
             else
                 let image = entity.GetCharacter2dWalkSheet world
-                struct (ValueSome (computeWalkCelInset gameTime animationDelay celSize celRun), image)
+                struct (ValueSome (computeWalkCelInset (entity.GetCharacter2dTime world) animationDelay celSize celRun), image)
         let userDefinedSettings = entity.GetUserDefinedSettings world
         World.enqueueLayeredOperation2d
             { Elevation = transform.Elevation
@@ -562,7 +572,7 @@ type Lighting3dConfigDispatcher () =
         World.enqueueRenderMessage3d (ConfigureLighting3d config) world
 
         // request the obstruction map while distance fog is obstructed so that it gathers only in air open to the sky
-        if config.FogEnabled && config.FogObstructing then
+        if config.DistanceFogEnabled && config.DistanceFogObstructing then
             World.requestObstructionRender Constants.Render.ObstructionSpan Constants.Render.ObstructionHeight world
 
 [<AutoOpen>]
@@ -589,18 +599,18 @@ module EnvironmentDispatcherExtensions =
         member this.GetWeatherTransitionTime world : GameTime = this.Get (nameof this.WeatherTransitionTime) world
         member this.SetWeatherTransitionTime (value : GameTime) world = this.Set (nameof this.WeatherTransitionTime) value world
         member this.WeatherTransitionTime = lens (nameof this.WeatherTransitionTime) this this.GetWeatherTransitionTime this.SetWeatherTransitionTime
+        member this.GetWeatherTransitionLifeTimeOpt world : GameTime = this.Get (nameof this.WeatherTransitionLifeTimeOpt) world
+        member this.SetWeatherTransitionLifeTimeOpt (value : GameTime) world = this.Set (nameof this.WeatherTransitionLifeTimeOpt) value world
+        member this.WeatherTransitionLifeTimeOpt = lens (nameof this.WeatherTransitionLifeTimeOpt) this this.GetWeatherTransitionLifeTimeOpt this.SetWeatherTransitionLifeTimeOpt
         member this.GetWeatherTransitionSource world : WeatherState = this.Get (nameof this.WeatherTransitionSource) world
         member this.SetWeatherTransitionSource (value : WeatherState) world = this.Set (nameof this.WeatherTransitionSource) value world
         member this.WeatherTransitionSource = lens (nameof this.WeatherTransitionSource) this this.GetWeatherTransitionSource this.SetWeatherTransitionSource
-        member this.GetWeatherTransitionStartTime world : GameTime = this.Get (nameof this.WeatherTransitionStartTime) world
-        member this.SetWeatherTransitionStartTime (value : GameTime) world = this.Set (nameof this.WeatherTransitionStartTime) value world
-        member this.WeatherTransitionStartTime = lens (nameof this.WeatherTransitionStartTime) this this.GetWeatherTransitionStartTime this.SetWeatherTransitionStartTime
         member this.GetCloudWindScalar world : single = this.Get (nameof this.CloudWindScalar) world
         member this.SetCloudWindScalar (value : single) world = this.Set (nameof this.CloudWindScalar) value world
         member this.CloudWindScalar = lens (nameof this.CloudWindScalar) this this.GetCloudWindScalar this.SetCloudWindScalar
-        member this.GetFogVarianceOffset world : Vector3 = this.Get (nameof this.FogVarianceOffset) world
-        member this.SetFogVarianceOffset (value : Vector3) world = this.Set (nameof this.FogVarianceOffset) value world
-        member this.FogVarianceOffset = lens (nameof this.FogVarianceOffset) this this.GetFogVarianceOffset this.SetFogVarianceOffset
+        member this.GetFoggingVarianceOffset world : Vector3 = this.Get (nameof this.FoggingVarianceOffset) world
+        member this.SetFoggingVarianceOffset (value : Vector3) world = this.Set (nameof this.FoggingVarianceOffset) value world
+        member this.FoggingVarianceOffset = lens (nameof this.FoggingVarianceOffset) this this.GetFoggingVarianceOffset this.SetFoggingVarianceOffset
         member this.GetWeather world : Entity Address = this.Get (nameof this.Weather) world
         member this.SetWeather (value : Entity Address) world = this.Set (nameof this.Weather) value world
         member this.Weather = lens (nameof this.Weather) this this.GetWeather this.SetWeather
@@ -626,19 +636,28 @@ module EnvironmentDispatcherExtensions =
         member this.SetWater (value : Entity Address) world = this.Set (nameof this.Water) value world
         member this.Water = lens (nameof this.Water) this this.GetWater this.SetWater
 
-        /// Begin transitioning from the current weather state to the given one over the given time.
-        member this.TransitionWeather (target : WeatherState) (transitionTime : GameTime) world =
-            this.SetWeatherTransitionTime transitionTime world
+        /// Begin transitioning from the current weather state to the given one over the given life time, with
+        /// GameTime.zero being infinite.
+        member this.TransitionWeather (target : WeatherState) (lifeTimeOpt : GameTime) world =
+            this.SetWeatherTransitionLifeTimeOpt lifeTimeOpt world
             this.SetWeatherTarget target world
 
 /// Gives an entity the base behavior of an environment that controls a time of day and a weather state. It drives its
 /// time of day and the look of its sky, sun, moon, and stars into its atmosphere and sky box, its ground height into
 /// its atmosphere and fog, and its ambient lighting into its atmosphere, transitions its weather state toward a target
 /// state, and drives from its weather state the precipitation, wind, surfaces, and lightning of its weather, the clouds
-/// of its atmosphere, its fog, its sky box, the wind of its foliages, and the waves of its water, along with the light
-/// that its weather's precipitation scatters and the ceiling that it falls from.
+/// and haze of its atmosphere, its fog, its sky box, the wind of its foliages, and the waves of its water, along with
+/// the light that its weather's precipitation scatters and the ceiling that it falls from.
 type EnvironmentDispatcher () =
     inherit Entity3dDispatcher (false)
+
+    // compute how far the weather state is through its transition toward the target, zero while its life time is
+    // infinite
+    static let computeWeatherTransitionProgress (entity : Entity) world =
+        let lifeTimeOpt = entity.GetWeatherTransitionLifeTimeOpt world
+        if lifeTimeOpt.NotZero
+        then min (single (entity.GetWeatherTransitionTime world / lifeTimeOpt)) 1.0f
+        else 0.0f
 
     // attempt to get the environment's weather
     static let tryGetWeather (entity : Entity) world =
@@ -675,7 +694,7 @@ type EnvironmentDispatcher () =
 
     // compute the light from the sun and moon of the atmosphere, otherwise of the sky box, that precipitation and fog
     // scatter evenly, otherwise plain light when there's neither to find them by
-    static let computeIlluminance (entity : Entity) world =
+    static let computeCelestialLight (entity : Entity) world =
         let lightAddressesOpt =
             match tryGetAtmosphere entity world with
             | Some atmosphere -> Some (atmosphere, atmosphere.GetSun world, atmosphere.GetMoon world)
@@ -699,26 +718,36 @@ type EnvironmentDispatcher () =
     static let computeFogLight (entity : Entity) world =
         match tryGetWeather entity world with
         | Some weather -> WeatherFacet.computeLight weather world
-        | None -> computeIlluminance entity world
+        | None -> computeCelestialLight entity world
 
     // compute the given lighting configuration with the weather state's distance fog and the volumetric fog that lights
     // scatter through, lighting the distance fog with the state's fog color as its albedo
+    // compute how fast fog's variance drifts - with the wind while it evolves by rising through its noise
+    static let computeFoggingVarianceVelocity (state : WeatherState) =
+        -(v3 state.WindVelocity.X state.FoggingVarianceEvolution state.WindVelocity.Y)
+
     static let computeLighting3dConfig (entity : Entity) (config : Lighting3dConfig) world =
         let state = entity.GetWeatherState world
-        let albedo = state.FogColor
+        let albedo = state.DistanceFogColor
         let light = computeFogLight entity world
+        let fogOffset = entity.GetFoggingVarianceOffset world
+        let fogScale = state.FoggingVarianceScale
+        let fogOffset =
+            if fogScale > 0.0f
+            then v3 (Math.WrapF (fogOffset.X, fogScale)) (Math.WrapF (fogOffset.Y, fogScale)) (Math.WrapF (fogOffset.Z, fogScale))
+            else fogOffset
         { config with
-            FogEnabled = state.FogColor.A > 0.0f
-            FogType = state.FogType
-            FogStart = state.FogStart
-            FogFinish = state.FogFinish
-            FogDensity = state.FogDensity
-            FogColor = Color (albedo.R * light.X, albedo.G * light.Y, albedo.B * light.Z, albedo.A)
-            FogVariance = state.FogVariance
-            FogVarianceScale = state.FogVarianceScale
-            FogVarianceOffset = entity.GetFogVarianceOffset world
-            FogBaseHeight = entity.GetGroundHeight world
-            FogThickness = state.FogThickness
+            FoggingVariance = state.FoggingVariance
+            FoggingVarianceScale = state.FoggingVarianceScale
+            FoggingVarianceOffset = fogOffset
+            FoggingBaseHeight = entity.GetGroundHeight world
+            FoggingThickness = state.FoggingThickness
+            DistanceFogEnabled = state.DistanceFogColor.A > 0.0f
+            DistanceFogType = state.DistanceFogType
+            DistanceFogStart = state.DistanceFogStart
+            DistanceFogFinish = state.DistanceFogFinish
+            DistanceFogDensity = state.DistanceFogDensity
+            DistanceFogColor = Color (albedo.R * light.X, albedo.G * light.Y, albedo.B * light.Z, albedo.A)
             SsvfEnabled = state.SsvfIntensity > 0.0f
             SsvfIntensity = state.SsvfIntensity }
 
@@ -738,7 +767,8 @@ type EnvironmentDispatcher () =
 
     // drive the environment's time of day, the color and brightness of its sun, and the brightness of its moon into
     // its atmosphere and sky box, along with the brightness of its sky, the brightness and density of its stars, the
-    // ground height, and the ambient lighting into its atmosphere, which keep their own for when they stand alone
+    // ground height, and the ambient lighting into its atmosphere, and its night brightness into its sky box, which keep
+    // their own for when they stand alone
     static let driveTimeOfDay (entity : Entity) world =
         let timeOfDay = entity.GetTimeOfDay world
         let dayOfYear = entity.GetDayOfYear world
@@ -785,29 +815,17 @@ type EnvironmentDispatcher () =
             skyBox.SetSunColor sunColor world
             skyBox.SetSunBrightness sunBrightness world
             skyBox.SetMoonBrightness moonBrightness world
+            skyBox.SetNightBrightness (entity.GetNightBrightness world) world
         | None -> ()
 
-    // drive from the weather state the weather's precipitation, wind, surfaces, and lightning along with the light that
-    // its precipitation scatters and the ceiling that it falls from, then the atmosphere, fog, sky box, foliages, and
-    // water
+    // drive from the weather state the clouds and haze of the atmosphere, then the weather's precipitation, wind,
+    // surfaces, and lightning along with the light that its precipitation scatters and the ceiling that it falls from,
+    // then the fog, sky box, foliages, and water
     static let driveWeather (entity : Entity) world =
 
-        // drive weather
         let state = entity.GetWeatherState world
-        match tryGetWeather entity world with
-        | Some weather ->
-            let illuminance = computeIlluminance entity world
-            weather.SetWindVelocity state.WindVelocity world
-            weather.SetRain state.Rain world
-            weather.SetSnow state.Snow world
-            weather.SetIlluminance (Color (illuminance.X, illuminance.Y, illuminance.Z, 1.0f)) world
-            weather.SetPrecipitationCeilingOpt (tryComputePrecipitationCeiling entity world) world
-            weather.SetWetness state.Wetness world
-            weather.SetSnowCover state.SnowCover world
-            weather.SetLightningFrequency state.LightningFrequency world
-        | None -> ()
 
-        // drive atmosphere
+        // drive atmosphere before weather since precipitation falls from the altitude of its clouds
         let wind = state.WindVelocity
         match tryGetAtmosphere entity world with
         | Some atmosphere ->
@@ -815,8 +833,37 @@ type EnvironmentDispatcher () =
             atmosphere.SetCloudCoverage state.CloudCoverage world
             atmosphere.SetCloudVelocity (v3 cloudWind.X state.CloudEvolution cloudWind.Y) world
             let properties = atmosphere.GetAtmosphereProperties world
-            if properties.CloudDiffusionScalar <> state.CloudDiffusion then
-                atmosphere.SetAtmosphereProperties { properties with CloudDiffusionScalar = state.CloudDiffusion } world
+            if  properties.AerialPerspectiveDistanceScalar <> state.AerialPerspectiveDistanceScalar ||
+                properties.CloudAltitudeBottom <> state.CloudAltitudeBottom ||
+                properties.CloudAltitudeTop <> state.CloudAltitudeTop ||
+                properties.CloudDensity <> state.CloudDensity ||
+                properties.CloudDiffusion <> state.CloudDiffusion then
+                let properties =
+                    { properties with
+                        AerialPerspectiveDistanceScalar = state.AerialPerspectiveDistanceScalar
+                        CloudAltitudeBottom = state.CloudAltitudeBottom
+                        CloudAltitudeTop = state.CloudAltitudeTop
+                        CloudDensity = state.CloudDensity
+                        CloudDiffusion = state.CloudDiffusion }
+                atmosphere.SetAtmosphereProperties properties world
+        | None -> ()
+
+        // drive weather
+        match tryGetWeather entity world with
+        | Some weather ->
+            let celestialLight = computeCelestialLight entity world
+            weather.SetWindVelocity state.WindVelocity world
+            weather.SetRain state.Rain world
+            weather.SetRainWidth state.RainWidth world
+            weather.SetSnow state.Snow world
+            weather.SetSnowSize state.SnowSize world
+            weather.SetCelestialLight (Color (celestialLight.X, celestialLight.Y, celestialLight.Z, 1.0f)) world
+            weather.SetPrecipitationCeilingOpt (tryComputePrecipitationCeiling entity world) world
+            weather.SetWetness state.Wetness world
+            weather.SetSnowCover state.SnowCover world
+            weather.SetLightningFrequency state.LightningFrequency world
+            weather.SetLightningBrightness state.LightningBrightness world
+            weather.SetLightningDistance state.LightningDistance world
         | None -> ()
 
         // drive the fog of the lighting configuration entity, if any, otherwise leaving rendering to configure lighting
@@ -840,9 +887,10 @@ type EnvironmentDispatcher () =
         for foliageAddress in entity.GetFoliages world do
             match tryResolve foliageAddress entity with
             | Some foliage when foliage.GetExists world && foliage.Has<FoliageFacet> world ->
-                if windSpeed > 0.0f then foliage.SetWindDirection (wind / windSpeed) world
-                foliage.SetWindStrength state.WindStrength world
+                let windDirection = if windSpeed > 0.0f then wind / windSpeed else foliage.GetWindDirection world
+                foliage.SetWindDirection windDirection world
                 foliage.SetWindSpeed windSpeed world
+                foliage.SetWindStrength state.WindStrength world
             | Some _ | None -> ()
 
         // drive water
@@ -851,12 +899,16 @@ type EnvironmentDispatcher () =
             if windSpeed > 0.0f then water.SetWaveDirection (wind / windSpeed) world
             water.SetWaveHeight state.WaveHeight world
             water.SetWaveChoppiness state.WaveChoppiness world
+            let shorePeriod =
+                if computeWeatherTransitionProgress entity world < 0.5f
+                then (entity.GetWeatherTransitionSource world).ShorePeriod
+                else (entity.GetWeatherTarget world).ShorePeriod
+            water.SetShorePeriod shorePeriod world
         | None -> ()
 
     static let beginWeatherTransition (entity : Entity) world =
         entity.SetWeatherTransitionSource (entity.GetWeatherState world) world
-        let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-        entity.SetWeatherTransitionStartTime gameTime world
+        entity.SetWeatherTransitionTime GameTime.zero world
 
     static let handleWeatherTransitionChange (evt : Event<ChangeData, Entity>) world =
         beginWeatherTransition evt.Subscriber world
@@ -884,14 +936,15 @@ type EnvironmentDispatcher () =
          define Entity.MoonBrightness Constants.Environment.MoonBrightnessDefault
          define Entity.StarBrightness Constants.Environment.StarBrightnessDefault
          define Entity.StarDensity Constants.Environment.StarDensityDefault
+         define Entity.NightBrightness Constants.Environment.NightBrightnessDefault
          define Entity.GroundHeight 0.0f // the ground's scene height for fog, sky, and clouds
          define Entity.WeatherState WeatherState.cloudy
          define Entity.WeatherTarget WeatherState.cloudy
-         define Entity.WeatherTransitionTime (GameTime.ofSeconds 10.0)
+         nonPersistent Entity.WeatherTransitionTime GameTime.zero // time spent transitioning toward the weather target
+         define Entity.WeatherTransitionLifeTimeOpt (GameTime.ofSeconds 10.0) // with GameTime.zero being infinite
          nonPersistent Entity.WeatherTransitionSource WeatherState.cloudy
-         nonPersistent Entity.WeatherTransitionStartTime GameTime.zero
          define Entity.CloudWindScalar 2.0f // how much faster clouds drift than the wind near the ground
-         nonPersistent Entity.FogVarianceOffset v3Zero // how far fog's variance has drifted
+         define Entity.FoggingVarianceOffset v3Zero // how far fog's variance has drifted along each axis
          define Entity.Weather (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Weather"|])
          define Entity.Atmosphere (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Atmosphere"|])
          define Entity.AtmosphereAmbientColor Color.White // tints the atmosphere's light map where no probe applies
@@ -919,6 +972,7 @@ type EnvironmentDispatcher () =
         World.monitor (nameof handleTimeOfDayDriveChange) entity.MoonBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.StarDensity.ChangeEvent entity world
+        World.monitor (nameof handleTimeOfDayDriveChange) entity.NightBrightness.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.GroundHeight.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.Atmosphere.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientColor.ChangeEvent entity world
@@ -943,16 +997,13 @@ type EnvironmentDispatcher () =
                 driveTimeOfDay entity world
                 driveWeather entity world
                 match tryGetWeather entity world with
-                | Some weather ->
-                    let state = entity.GetWeatherState world
-                    weather.SetWetnessAccumulation state.Wetness world
-                    weather.SetSnowCoverAccumulation state.SnowCover world
+                | Some weather -> WeatherFacet.settleAccumulations weather world
                 | None -> ())
             entity world
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
 
-        // advance time of day along with the day of the year and the phase of the moon, then drive it
+        // advance time of day along with the day of the year and the phase of the moon
         let gameDelta = if entity.GetTimeScaled world then world.ScaledDelta else world.UnscaledDelta
         match entity.GetDayLengthOpt world with
         | Some dayLength when dayLength > GameTime.zero ->
@@ -964,27 +1015,26 @@ type EnvironmentDispatcher () =
             entity.SetDayOfYear dayOfYear world
             entity.SetMoonPhase moonPhase world
         | Some _ | None -> ()
+
+        // drift fog's variance with the wind while it evolves
+        let foggingVarianceVelocity = computeFoggingVarianceVelocity (entity.GetWeatherState world)
+        entity.SetFoggingVarianceOffset (entity.GetFoggingVarianceOffset world + foggingVarianceVelocity * gameDelta.SecondsF) world
+
+        // advance the weather state's transition time
+        entity.SetWeatherTransitionTime (entity.GetWeatherTransitionTime world + gameDelta) world
+
+    override this.Update (entity, world) =
+
+        // drive time of day
         driveTimeOfDay entity world
 
-        // advance the weather state's transition toward the target
+        // transition the weather state toward the target
         let state = entity.GetWeatherState world
         let target = entity.GetWeatherTarget world
         if state <> target then
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let transitionTime = entity.GetWeatherTransitionTime world
-            let localTime = gameTime - entity.GetWeatherTransitionStartTime world
-            let progress = if transitionTime > GameTime.zero then min (single (localTime / transitionTime)) 1.0f else 1.0f
+            let progress = computeWeatherTransitionProgress entity world
             let state = if progress < 1.0f then WeatherState.lerp (entity.GetWeatherTransitionSource world) target progress else target
             entity.SetWeatherState state world
-
-        // drift fog's variance with the wind while it evolves by rising through its noise, wrapped over the span over
-        // which its variance repeats so that the wrap is seamless
-        let state = entity.GetWeatherState world
-        let wrap span (value : single) = value - floor (value / span) * span
-        let fogOffset = entity.GetFogVarianceOffset world - v3 state.WindVelocity.X Constants.Environment.FogVarianceRise state.WindVelocity.Y * gameDelta.SecondsF
-        let fogScale = state.FogVarianceScale
-        let fogOffset = if fogScale > 0.0f then v3 (wrap fogScale fogOffset.X) (wrap fogScale fogOffset.Y) (wrap fogScale fogOffset.Z) else fogOffset
-        entity.SetFogVarianceOffset fogOffset world
 
         // drive what the weather state drives every frame since the light that the weather's precipitation and fog
         // scatter changes with the time of day
@@ -1022,12 +1072,10 @@ type EnvironmentDispatcher () =
                 driveTimeOfDay entity world
                 let target = entity.GetWeatherTarget world
                 entity.SetWeatherState target world
-                match tryGetWeather entity world with
-                | Some weather ->
-                    weather.SetWetnessAccumulation target.Wetness world
-                    weather.SetSnowCoverAccumulation target.SnowCover world
-                | None -> ()
                 driveWeather entity world
+                match tryGetWeather entity world with
+                | Some weather -> WeatherFacet.settleAccumulations weather world
+                | None -> ()
 
         | _ -> ()
 
@@ -1064,8 +1112,8 @@ type StaticBillboardDispatcher () =
     static member Facets =
         [typeof<StaticBillboardFacet>]
 
-/// Gives an entity the base behavior of a decal.
-type DecalDispatcher () =
+/// Gives an entity the base behavior of a static decal.
+type StaticDecalDispatcher () =
     inherit Entity3dDispatcher (false)
 
     static member Properties =
@@ -1073,7 +1121,18 @@ type DecalDispatcher () =
          define Entity.ShadowObstructs false]
 
     static member Facets =
-        [typeof<DecalFacet>]
+        [typeof<StaticDecalFacet>]
+
+/// Gives an entity the base behavior of an animated decal.
+type AnimatedDecalDispatcher () =
+    inherit Entity3dDispatcher (false)
+
+    static member Properties =
+        [define Entity.CastShadow false
+         define Entity.ShadowObstructs false]
+
+    static member Facets =
+        [typeof<AnimatedDecalFacet>]
 
 /// Gives an entity the base behavior of an animated billboard.
 type AnimatedBillboardDispatcher () =
@@ -1509,15 +1568,16 @@ type Character3dDispatcher () =
         let leftness = linearVelocity.Dot -rotation.Right
         let turnRightness = if angularVelocity.Y < 0.0f then -angularVelocity.Y * 0.5f else 0.0f
         let turnLeftness = if angularVelocity.Y > 0.0f then angularVelocity.Y * 0.5f else 0.0f
+        let animationTime = entity.GetAnimationTime world
         let animation =
             Animation.makeMix
-                [|(1.0f, Animation.loop GameTime.zero None "Idle")
-                  if forwardness >= 0.01f then (max 0.025f forwardness, Animation.loop GameTime.zero None "WalkForward")
-                  elif backness >= 0.01f then (max 0.025f backness, Animation.loop GameTime.zero None "WalkBack")
-                  if rightness >= 0.01f then (max 0.025f rightness, Animation.loop GameTime.zero None "WalkRight")
-                  elif leftness >= 0.01f then (max 0.025f leftness, Animation.loop GameTime.zero None "WalkLeft")
-                  if turnRightness >= 0.01f then (max 0.025f turnRightness, Animation.loop GameTime.zero None "TurnRight")
-                  elif turnLeftness >= 0.01f then (max 0.025f turnLeftness, Animation.loop GameTime.zero None "TurnLeft")|]
+                [|(1.0f, Animation.makeFrame "Idle" animationTime Loop)
+                  if forwardness >= 0.01f then (max 0.025f forwardness, Animation.makeFrame "WalkForward" animationTime Loop)
+                  elif backness >= 0.01f then (max 0.025f backness, Animation.makeFrame "WalkBack" animationTime Loop)
+                  if rightness >= 0.01f then (max 0.025f rightness, Animation.makeFrame "WalkRight" animationTime Loop)
+                  elif leftness >= 0.01f then (max 0.025f leftness, Animation.makeFrame "WalkLeft" animationTime Loop)
+                  if turnRightness >= 0.01f then (max 0.025f turnRightness, Animation.makeFrame "TurnRight" animationTime Loop)
+                  elif turnLeftness >= 0.01f then (max 0.025f turnLeftness, Animation.makeFrame "TurnLeft" animationTime Loop)|]
         entity.SetAnimation animation world
 
 /// Gives an entity the base behavior of a physics-driven 3d joint.

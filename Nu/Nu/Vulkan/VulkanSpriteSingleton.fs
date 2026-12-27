@@ -85,7 +85,7 @@ module SpriteSingleton =
         let indexData = [|0u; 1u; 2u; 2u; 3u; 0u|]
         
         // create buffers
-        let vertexBuffer = VulkanBuffer.createVertexStagedFromArray "Sprite Quad Vertex Buffer" vertexData context
+        let vertexBuffer = VulkanBuffer.createVertexStagedFromArray "Sprite Quad Vertex Buffer" false vertexData context
         let indexBuffer = VulkanBuffer.createIndexStagedFromArray "Sprite Quad Index Buffer" indexData context
         
         // fin

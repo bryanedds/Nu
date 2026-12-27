@@ -339,9 +339,11 @@ and ViewportContext =
     { RightClickPosition : Vector2
       EditContext : EditContext }
 
-/// Details the additional editing behavior for a simulant in a viewport.
+/// Details the additional editing behavior for a simulant in a viewport, allowing the user to indicate a modal viewport,
+/// wherein clicking doesn't select entities or open the context menu and scrolling doesn't move the eye.
 and [<ReferenceEquality>] ViewportOverlay =
-    { ViewportView : Matrix4x4
+    { IndicateModal : unit -> unit
+      ViewportView : Matrix4x4
       ViewportProjection : Matrix4x4
       ViewportBounds : Box2
       EditContext : EditContext }
@@ -2004,10 +2006,6 @@ and [<ReferenceEquality>] World =
     /// Get the game time that has transpired since the world began advancing, scaled by the time scalar as it went.
     member this.ScaledTime =
         AmbientState.getScaledTime this.AmbientState
-
-    /// Get the scaled game time that has transpired since a previous time.
-    member this.LocalTime previousTime =
-        this.ScaledTime - previousTime
 
     /// Get the time scalar - how fast scaled game time passes relative to unscaled game time, 0 holding it still.
     member this.TimeScalar =

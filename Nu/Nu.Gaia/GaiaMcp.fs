@@ -57,6 +57,7 @@ type [<SymbolicExpansion>] McpSettings =
       ClientsApproved : string Set
       ChatViaApi : bool // NOTE: false for Claude Code through its agent, true for the Anthropic API.
       ChatAgentCommand : string
+      ChatAgentEffortOpt : string option // NOTE: None for Claude Code's own default; CLAUDE_CODE_EFFORT_LEVEL takes precedence.
       ChatModel : string
       ChatApiKey : string // NOTE: as protectSecret gives it; empty when none was entered; ANTHROPIC_API_KEY takes precedence.
       ChatServers : ChatServer list
@@ -81,6 +82,7 @@ type [<SymbolicExpansion>] McpSettings =
           ClientsApproved = Set.empty
           ChatViaApi = false
           ChatAgentCommand = Constants.Gaia.ChatAgentCommandDefault
+          ChatAgentEffortOpt = None
           ChatModel = Constants.Gaia.ChatModelDefault
           ChatApiKey = ""
           ChatServers = []

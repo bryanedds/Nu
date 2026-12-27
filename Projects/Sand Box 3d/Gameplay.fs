@@ -34,8 +34,8 @@ type GameplayDispatcher () =
 
             //// initialize eye transform
             if FQueue.contains Select results then
-                World.setEye3dCenter (v3 435.0f 27.5f 460.0f) world
-                World.setEye3dRotation (Math.DegreesToRadians3d (v3 -12.0f 80.0f 0.0f)).YawPitchRoll world
+                World.setEye3dCenter (v3 -600.0f 32.0f 88.0f) world
+                World.setEye3dRotation (Math.DegreesToRadians3d (v3 -12.25f -74.25f 0.0f)).YawPitchRoll world
 
             // begin scene declaration
             // NOTE: unlike MMCC, ImSim works more smoothly by placing gui entities in the default Scene group instead

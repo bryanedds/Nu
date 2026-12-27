@@ -46,7 +46,7 @@ type EnemyDispatcher () =
          Entity.CelCount == 6
          Entity.CelRun == 4
          Entity.CelSize == v2 48.0f 96.0f
-         Entity.AnimationDelay == UpdateTime 8L
+         Entity.AnimationDelay == GameTime.ofSeconds 0.133
          Entity.AnimationSheet == Assets.Gameplay.EnemyImage
          Entity.UpdateEvent => Update
          Entity.BodyPenetrationEvent =|> fun evt -> Penetration evt.Data]

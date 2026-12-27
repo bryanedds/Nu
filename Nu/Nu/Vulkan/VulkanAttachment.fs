@@ -302,7 +302,7 @@ module Attachment =
     /// Create coloring attachments.
     let createColoringAttachments resolutionX resolutionY context =
         let color = createColorAttachment "Coloring Color" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgb resolutionX resolutionY context
-        let depth = createColorAttachment "Coloring Depth" Texture2d VkImageUsageFlags.Sampled R16f Red resolutionX resolutionY context
+        let depth = createColorAttachment "Coloring Depth" Texture2d VkImageUsageFlags.Sampled R32f Red resolutionX resolutionY context
         (color, depth)
 
     /// Update size of coloring attachments.

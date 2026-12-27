@@ -53,7 +53,7 @@ module Contour =
 
     /// Create a Vulkan pipeline for drawing contours.
     let createPipeline resolveTextureFormat context =
-        let quadVertexBuffer = VulkanBuffer.create "Quad Vertex Buffer" (Vertex true) (sizeof<Vector2> * ContourQuad.Vertices.Length) context
+        let quadVertexBuffer = VulkanBuffer.create "Quad Vertex Buffer" (Vertex (true, false)) (sizeof<Vector2> * ContourQuad.Vertices.Length) context
         let quadIndexBuffer = VulkanBuffer.create "Quad Index Buffer" (BufferType.Index true) (sizeof<uint32> * ContourQuad.Indices.Length) context
         VulkanBuffer.uploadArray ContourQuad.Vertices quadVertexBuffer context
         VulkanBuffer.uploadArray ContourQuad.Indices quadIndexBuffer context
@@ -72,7 +72,7 @@ module Contour =
                       Pipeline.descriptor 1 StorageBuffer FragmentStage 1
                       Pipeline.descriptor 2 StorageBuffer FragmentStage 1|]|]
                 [||] [|resolveTextureFormat|] None
-                [|quadVertexBuffer; quadIndexBuffer; shapeDataBuffer; curveDataBuffer; bandDataBuffer|]
+                [|shapeDataBuffer; curveDataBuffer; bandDataBuffer|]
         (quadVertexBuffer, quadIndexBuffer, shapeDataBuffer, curveDataBuffer, bandDataBuffer, pipeline)
 
     /// Low-level draw helper: uploads a ContourSlugGeometry + color to the GPU and issues one draw call.

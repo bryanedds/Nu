@@ -208,7 +208,7 @@ module WorldEntityHierarchyExtensions =
             let frozenEntities = List ()
             let frozenPreBatches =
                 Dictionary<
-                    Material * Vulkan.PhysicallyBasedSurface * RenderType,
+                    bool * Material * Vulkan.PhysicallyBasedSurface * RenderType,
                     Guid * StaticModel AssetTag * int * StaticModelSurfacePreBatchItem List> ()
             let frozenNavShapes = List ()
             let frozenBodyShapes = List ()
@@ -235,7 +235,7 @@ module WorldEntityHierarchyExtensions =
                             frozenEntities.Add entity
                             let metadata = Metadata.getStaticModelMetadata staticModel
                             let surface = metadata.Surfaces[surfaceIndex]
-                            let frozenKey = (material, surface, renderType)
+                            let frozenKey = (affineMatrix.Mirrored, material, surface, renderType)
                             let frozenValue =
                                 { ModelMatrix = affineMatrix
                                   CastShadow = castShadow
@@ -306,7 +306,7 @@ module WorldEntityHierarchyExtensions =
                                 boundsOpt <- match boundsOpt with Some bounds -> Some (bounds.Combine surfaceBounds) | None -> Some surfaceBounds
                                 let metadata = Metadata.getStaticModelMetadata staticModel
                                 let surface = metadata.Surfaces[surfaceIndex]
-                                let frozenKey = (material, surface, renderType)
+                                let frozenKey = (surfaceMatrix.Mirrored, material, surface, renderType)
                                 let frozenValue =
                                     { ModelMatrix = surfaceMatrix
                                       CastShadow = castShadow
@@ -353,10 +353,11 @@ module WorldEntityHierarchyExtensions =
             let frozenPreBatches =
                 frozenPreBatches
                 |> Seq.map (fun entry ->
-                    let (material, _, renderType) = entry.Key
+                    let (mirrored, material, _, renderType) = entry.Key
                     let (preBatchId, staticModel, surfaceIndex, preBatch) = entry.Value
                     { PreBatchId = preBatchId
                       PreBatchItems = Seq.toArray preBatch
+                      Mirrored = mirrored
                       Material = material
                       StaticModel = staticModel
                       SurfaceIndex = surfaceIndex

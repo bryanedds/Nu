@@ -13,7 +13,7 @@ type MyGame =
 
 // this is our top-level MMCC message type.
 type MyGameMessage =
-    | Update
+    | AdvanceTime
     interface Message
 
 // this is our top-level MMCC command type. Commands are used instead of messages when the world is to be transformed.
@@ -36,14 +36,14 @@ type MyGameDispatcher () =
 
     // here we define the game's properties and event handling
     override this.Definitions (_, _) =
-        [Game.UpdateEvent => Update
+        [Game.PreUpdateEvent => AdvanceTime
          Game.ExitRequestEvent => Exit]
 
     // here we handle the above messages
-    override this.Message (myGame, message, _, _) =
+    override this.Message (myGame, message, _, world) =
         match message with
-        | Update ->
-            let myGame = { myGame with MyGameTime = myGame.MyGameTime + UpdateTime 1L } // just assume 1 for simplicity
+        | AdvanceTime ->
+            let myGame = { myGame with MyGameTime = myGame.MyGameTime + world.ScaledDelta }
             just myGame
 
     // here we handle the above commands

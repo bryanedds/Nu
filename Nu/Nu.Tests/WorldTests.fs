@@ -21,20 +21,18 @@ module WorldTests =
 
     let [<Test>] ``Scaled game time advances by the time scalar, and unscaled game time regardless.`` () =
         Nu.init ()
-        match Constants.GameTime.DesiredFrameRate with
-        | StaticFrameRate _ ->
-            let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true } (TestPlugin ())
-            World.setTimeScalar 0.5f world
-            World.runWithoutCleanUp (fun world -> world.UpdateTime < 10L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
-            Assert.Equal (UpdateTime 10L, world.UnscaledTime)
-            Assert.Equal (UpdateTime 5L, world.ScaledTime)
-            World.setTimeScalar 0.0f world
-            World.runWithoutCleanUp (fun world -> world.UpdateTime < 15L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
-            Assert.Equal (UpdateTime 15L, world.UnscaledTime)
-            Assert.Equal (UpdateTime 5L, world.ScaledTime)
-            Assert.Equal (UpdateTime 0L, world.ScaledDelta)
-            World.cleanUp world
-        | DynamicFrameRate _ -> ()
+        let tickDeltaOverride = Stopwatch.Frequency / 10L // a tenth of a second per frame
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true; TickDeltaOverride = Some tickDeltaOverride } (TestPlugin ())
+        World.setTimeScalar 0.5f world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 10L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.Equal (GameTime.ofSeconds 1.0, world.UnscaledTime)
+        Assert.Equal (GameTime.ofSeconds 0.5, world.ScaledTime)
+        World.setTimeScalar 0.0f world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 15L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.Equal (GameTime.ofSeconds 1.5, world.UnscaledTime)
+        Assert.Equal (GameTime.ofSeconds 0.5, world.ScaledTime)
+        Assert.Equal (GameTime.zero, world.ScaledDelta)
+        World.cleanUp world
 
     let [<Test>] ``With a tick delta override, each frame advances time by exactly it, faster than real time.`` () =
         Nu.init ()
@@ -46,6 +44,29 @@ module WorldTests =
         Assert.Equal (tickDeltaOverride * 10L, world.TickTime)
         Assert.Equal (10.0f, world.ClockTime)
         Assert.IsTrue (stopwatch.Elapsed.TotalSeconds < 10.0)
+        World.cleanUp world
+
+    let [<Test>] ``Simulated keyboard keys are pressed, held and released without a window.`` () =
+        Nu.init ()
+        let world = World.makeStub (constant None) { WorldConfig.defaultConfig with Accompanied = true } (TestPlugin ())
+        let changes = Collections.Generic.List ()
+        World.monitorLambda (fun event _ -> changes.Add (event.Data.KeyboardKey, event.Data.Down); Cascade) Game.KeyboardKeyChangeEvent Game world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 1L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        World.simulateKeyboardKeyChange KeyboardKey.W true world
+        World.simulateKeyboardKeyChange KeyboardKey.LShift true world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 2L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.IsTrue (World.isKeyboardKeyPressed KeyboardKey.W world)
+        Assert.IsTrue (World.isKeyboardShiftDown world)
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 3L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.IsTrue (World.isKeyboardKeyDown KeyboardKey.W world)
+        Assert.IsFalse (World.isKeyboardKeyPressed KeyboardKey.W world)
+        World.releaseSimulatedInput world
+        World.runWithoutCleanUp (fun world -> world.UpdateTime < 4L) ignore ignore ignore ignore ignore (Some ignore) world |> ignore
+        Assert.IsTrue (World.isKeyboardKeyReleased KeyboardKey.W world)
+        Assert.IsFalse (World.isKeyboardShiftDown world)
+        Assert.AreEqual (4, changes.Count)
+        Assert.AreEqual ([(KeyboardKey.W, true); (KeyboardKey.LShift, true)], changes |> Seq.take 2 |> List.ofSeq)
+        Assert.AreEqual (set [(KeyboardKey.W, false); (KeyboardKey.LShift, false)], changes |> Seq.skip 2 |> Set.ofSeq)
         World.cleanUp world
 
     let [<Test; Category "Integration">] ``Run integration frame then clean up.`` () =

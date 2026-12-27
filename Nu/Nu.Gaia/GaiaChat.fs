@@ -25,6 +25,7 @@ type ChatEntryKind =
     | ChatToolCall
     | ChatToolResult
     | ChatNote of ClientName : string // posted by an MCP client
+    | ChatLimit // a reply cut short by a limit, which another message continues past
     | ChatError
 
 /// An entry in the Gaia editor's chat transcript.
@@ -186,10 +187,10 @@ module GaiaChat =
                     // continue while tools were called or the reply was paused
                     let stopReason = getString reply "stop_reason"
                     if toolResults.Count > 0 then lock Lock (fun () -> addUserContent toolResults)
-                    if stopReason = "max_tokens" then addEntry ChatError "The reply was cut at its token limit."
+                    if stopReason = "max_tokens" then addEntry ChatLimit "The reply was cut at its token limit."
                     running <- (toolResults.Count > 0 || stopReason = "pause_turn")
                     if running && rounds >= Constants.Gaia.ChatRoundsMax then
-                        addEntry ChatError ("Stopped after " + string rounds + " rounds of tool calls.")
+                        addEntry ChatLimit ("Stopped after " + string rounds + " rounds of tool calls.")
                         running <- false
 
                 // failure
@@ -215,6 +216,7 @@ module GaiaChat =
     let mutable private AgentProcessOpt = Option<Diagnostics.Process>.None
     let mutable private AgentSessionIdOpt = Option<string>.None
     let mutable private AgentSessionServers : ChatServer list = [] // the services attached to the agent's session
+    let mutable private AgentSessionEffortOpt = Option<string>.None // the effort level last set on the agent's session
     let mutable private AgentSessionLoadable = false // whether the agent can load a session from an earlier run
     let mutable private AgentReplaySuppressed = false // whether a loading session's replay is left out of the transcript
     let mutable private AgentRequestId = 0
@@ -528,18 +530,28 @@ module GaiaChat =
                     AgentSessionIdOpt <- Some sessionId
                     setSessionIdSaved cwd (Some sessionId)
                 AgentSessionServers <- List.ofSeq sessionServers
+                AgentSessionEffortOpt <- None
                 AgentAuthRequired <- false
 
-            // prompt, the agent's updates arriving meanwhile
+            // prompt, the agent's updates arriving meanwhile, first setting the session's effort level when it's changed
             match promptOpt with
             | Some prompt ->
+                let effortOpt = (GaiaMcp.getSettings ()).ChatAgentEffortOpt
+                if effortOpt <> AgentSessionEffortOpt then
+                    AgentSessionEffortOpt <- effortOpt // NOTE: set even if refused so that it isn't tried again each message.
+                    let parameters = JsonObject ()
+                    parameters["sessionId"] <- AgentSessionIdOpt.Value
+                    parameters["configId"] <- "effort"
+                    parameters["value"] <- Option.defaultValue "default" effortOpt
+                    try let! _ = requestAgentAsync "session/set_config_option" parameters cancellationToken in ()
+                    with AgentError (_, message) -> addEntry ChatError ("Couldn't set the effort level, so continuing without: " + message)
                 let parameters = JsonObject ()
                 parameters["sessionId"] <- AgentSessionIdOpt.Value
                 parameters["prompt"] <- prompt
                 let! result = requestAgentAsync "session/prompt" parameters cancellationToken
                 match getString result "stopReason" with
-                | "max_tokens" -> addEntry ChatError "The reply was cut at its token limit."
-                | "max_turn_requests" -> addEntry ChatError "The agent stopped at its limit of turns."
+                | "max_tokens" -> addEntry ChatLimit "The reply was cut at its token limit."
+                | "max_turn_requests" -> addEntry ChatLimit "The agent stopped at its limit of turns."
                 | "refusal" -> addEntry ChatError "The agent declined to continue."
                 | "cancelled" -> addEntry ChatError "Stopped."
                 | _ -> ()
@@ -647,6 +659,12 @@ module GaiaChat =
         match Environment.GetEnvironmentVariable "ANTHROPIC_API_KEY" with
         | null | "" -> None
         | apiKey -> Some apiKey
+
+    /// Attempt to get the agent's effort level from the environment, which overrides any other.
+    let tryGetAgentEffortFromEnvironment () =
+        match Environment.GetEnvironmentVariable "CLAUDE_CODE_EFFORT_LEVEL" with
+        | null | "" -> None
+        | effort -> Some effort
 
     /// Attempt to get the API key, from the environment or else as entered in Gaia.
     let tryGetApiKey (settings : McpSettings) =

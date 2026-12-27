@@ -43,27 +43,31 @@ struct Eye3dStruct
 
 struct PrecipitationStruct
 {
+    vec3 wind;
+    float padding0;
+    vec2 windOffset;
+    float padding1;
+    float padding2;
     vec4 rainColor; // albedo with alpha as opacity
     float rainWidth;
     float rainFallSpeed;
     float rainFallOffset;
-    float padding0;
+    float padding3;
     vec4 snowColor; // albedo with alpha as opacity
     float snowSize;
     float snowFallSpeed;
     float snowFallOffset;
-    float swayTime;
-    vec3 wind;
-    float padding1;
-    vec2 windOffset;
+    float swayOffset;
+    vec3 skyLight; // light from the sun, moon, and lightning, scattered evenly
     int lightsCount;
     float lightCutoffMargin;
-    vec3 illuminance;
     float lightScalar; // the portion of a light that precipitation scatters
     float ceilingBegin;
     float ceilingEnd;
-    float padding2;
-    float padding3;
+    float waterLevel; // beneath which the water the eye is near hides precipitation
+    float padding4;
+    float padding5;
+    float padding6;
     mat4 obstructionMatrix;
     float obstructionDepth;
     int obstructionEnabled;
@@ -140,7 +144,7 @@ bool computeLightShadowed(vec3 center, Light3dStruct light)
 
 vec3 computeLightScatter(vec3 center, vec3 toEye, float asymmetry)
 {
-    // scatter each point and spot light toward the eye, leaving directional lights to the even illuminance
+    // scatter each point and spot light toward the eye, leaving directional lights to the evenly scattered light
     float g = asymmetry;
     vec3 scatter = vec3(0.0);
     for (int i = 0; i < precipitation.lightsCount; ++i)
@@ -194,7 +198,7 @@ void main()
     // in the world leaves every particle where it is as the volume moves, swapping copies only where they've faded out
     float fallOffset = rain ? precipitation.rainFallOffset : precipitation.snowFallOffset;
     vec3 travel = vec3(precipitation.windOffset.x, -fallOffset * fallScalar, precipitation.windOffset.y);
-    float sway = precipitation.swayTime; // the sway's frequencies repeat together over its wrap
+    float sway = precipitation.swayOffset; // the sway's frequencies repeat together over its wrap
     if (!rain) travel.xz += vec2(sin(sway * 1.3 + seed2.y * 6.2832), cos(sway * 1.1 + seed2.z * 6.2832)) * SNOW_SWAY;
     vec3 forward = -(eye.viewInverse * vec4(0.0, 0.0, 1.0, 0.0)).xyz;
     vec3 focus = eye.center + forward * (volume * VOLUME_LEAD);
@@ -206,6 +210,7 @@ void main()
     float distance = length(fromEye);
     fade = smoothstep(volume * 0.5, volume * 0.35, length(offset)) * smoothstep(0.0, NEAR_FADE, distance);
     fade *= 1.0 - smoothstep(precipitation.ceilingBegin, precipitation.ceilingEnd, center.y); // forms within the clouds
+    if (center.y < precipitation.waterLevel) fade = 0.0; // hidden beneath the water
     if (precipitation.obstructionEnabled != 0)
     {
         vec4 obstructionClip = precipitation.obstructionMatrix * vec4(center, 1.0);
@@ -232,7 +237,7 @@ void main()
     // light the particle
     vec3 toEye = -fromEye / max(distance, 1e-4);
     float asymmetry = rain ? RAIN_ASYMMETRY : SNOW_ASYMMETRY;
-    light = precipitation.illuminance + computeLightScatter(center, toEye, asymmetry);
+    light = precipitation.skyLight + computeLightScatter(center, toEye, asymmetry);
 
     // expand the particle into a quad, rain along its velocity and snow facing the eye, widening distant rain a little
     // so that it doesn't alias away while dimming it to keep its brightness

@@ -73,7 +73,7 @@ void main()
         float ambientBrightness1 = lightMaps[lm1].ambientBrightness;
         float ambientBrightness2 = lightMapFallback.ambientBrightness;
         ambientColor = mix(ambientColor1, ambientColor2, lmRatio);
-        ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), lmRatio));
+        ambientBrightness = 1.0 / mix(1.0 / max(ambientBrightness1, 0.0001), 1.0 / max(ambientBrightness2, 0.0001), lmRatio); // NOTE: harmonic so that its product with linearly-blended irradiance can't overshoot.
     }
     else
     {
@@ -83,7 +83,7 @@ void main()
         float ambientBrightness1 = lightMaps[lm1].ambientBrightness;
         float ambientBrightness2 = lightMaps[lm2].ambientBrightness;
         ambientColor = mix(ambientColor1, ambientColor2, lmRatio);
-        ambientBrightness = exp(mix(log(ambientBrightness1), log(ambientBrightness2), lmRatio));
+        ambientBrightness = 1.0 / mix(1.0 / max(ambientBrightness1, 0.0001), 1.0 / max(ambientBrightness2, 0.0001), lmRatio); // NOTE: harmonic so that its product with linearly-blended irradiance can't overshoot.
     }
 
     // write

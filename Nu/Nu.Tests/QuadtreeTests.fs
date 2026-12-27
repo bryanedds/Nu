@@ -180,6 +180,31 @@ module QuadtreeTests =
         Assert.Equal (3, elements[1].Entry.Id)
 
     [<Test>]
+    let ``Query in ray returns intersecting elements`` () =
+
+        // create elements in relation to a ray going right from the origin
+        let tree = makeTestTree 4 32.0f
+        let boundsNear = box2 (v2 2.0f -1.0f) (v2Dup 2.0f)
+        let boundsFar = box2 (v2 10.0f -1.0f) (v2Dup 2.0f)
+        let boundsBehind = box2 (v2 -6.0f -1.0f) (v2Dup 2.0f)
+        let boundsBeside = box2 (v2 6.0f 4.0f) (v2Dup 2.0f)
+        let boundsOutside = box2 (v2 100.0f -1.0f) (v2Dup 2.0f) // held by the ubiquitous fallback
+        let boundsOutsideBeside = box2 (v2 100.0f 4.0f) (v2Dup 2.0f) // held by the ubiquitous fallback
+        Quadtree.addElement Presence.Exterior boundsNear (makeTestQuadelement 1 "near" true Presence.Exterior boundsNear) tree
+        Quadtree.addElement Presence.Exterior boundsFar (makeTestQuadelement 2 "far" true Presence.Exterior boundsFar) tree
+        Quadtree.addElement Presence.Exterior boundsBehind (makeTestQuadelement 3 "behind" true Presence.Exterior boundsBehind) tree
+        Quadtree.addElement Presence.Exterior boundsBeside (makeTestQuadelement 4 "beside" true Presence.Exterior boundsBeside) tree
+        Quadtree.addElement Presence.Exterior boundsOutside (makeTestQuadelement 5 "outside" true Presence.Exterior boundsOutside) tree
+        Quadtree.addElement Presence.Exterior boundsOutsideBeside (makeTestQuadelement 6 "outside-beside" true Presence.Exterior boundsOutsideBeside) tree
+        Quadtree.addElement Presence.Omnipresent boundsBeside (makeTestQuadelement 7 "omnipresent" true Presence.Omnipresent boundsBeside) tree
+
+        // query ray that should intersect elements 1, 2, and 5, with element 7 being found everywhere
+        let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
+        Quadtree.getElementsInRay tautology (ray2 v2Zero v2Right) results tree
+        let ids = collectElements results |> List.map (fun element -> element.Entry.Id)
+        Assert.Equal<int list> ([1; 2; 5; 7], ids)
+
+    [<Test>]
     let ``Query in view returns only visible elements`` () =
 
         // create elements with different visibility states
@@ -240,6 +265,56 @@ module QuadtreeTests =
         let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
         Quadtree.getElements tautology results tree
         Assert.Equal (1, results.Count)
+
+    [<Test>]
+    let ``Elements crossing tree bounds are found on both sides`` () =
+
+        // create an element that crosses the right side of the tree, which is at 17
+        let tree = makeTestTree 4 32.0f
+        let boundsCrossing = box2 (v2 14.0f -1.0f) (v2Dup 6.0f)
+        let boundsInside = box2 (v2 2.0f -1.0f) (v2Dup 6.0f)
+        let boundsOutside = box2 (v2 24.0f -1.0f) (v2Dup 6.0f)
+        let pointInside = v2 15.0f 1.0f
+        let pointOutside = v2 19.0f 1.0f
+        let element = makeTestQuadelement 1 "crossing" true Presence.Exterior boundsCrossing
+        Quadtree.addElement Presence.Exterior boundsCrossing element tree
+
+        // query each side of the element
+        let results = HashSet<TestElement Quadelement> (QuadelementEqualityComparer<TestElement> ())
+        Quadtree.getElementsAtPoint tautology pointInside results tree
+        Assert.Equal (1, results.Count)
+        results.Clear ()
+        Quadtree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (1, results.Count)
+        results.Clear ()
+        Quadtree.getElementsInBounds tautology (box2 pointOutside (v2Dup 0.5f)) results tree
+        Assert.Equal (1, results.Count)
+        results.Clear ()
+        Quadtree.getElementsInRay tautology (ray2 pointOutside v2Up) results tree
+        Assert.Equal (1, results.Count)
+
+        // move element inside, back across, and then outside, making sure it's only ever found where it is
+        let elementInside = makeTestQuadelement 1 "crossing" true Presence.Exterior boundsInside
+        Quadtree.updateElement Presence.Exterior boundsCrossing Presence.Exterior boundsInside elementInside tree
+        results.Clear ()
+        Quadtree.getElementsAtPoint tautology pointInside results tree
+        Quadtree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (0, results.Count)
+        Quadtree.updateElement Presence.Exterior boundsInside Presence.Exterior boundsCrossing element tree
+        Quadtree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (1, results.Count)
+        let elementOutside = makeTestQuadelement 1 "crossing" true Presence.Exterior boundsOutside
+        Quadtree.updateElement Presence.Exterior boundsCrossing Presence.Exterior boundsOutside elementOutside tree
+        results.Clear ()
+        Quadtree.getElementsAtPoint tautology pointInside results tree
+        Quadtree.getElementsAtPoint tautology pointOutside results tree
+        Assert.Equal (0, results.Count)
+
+        // move element back across and then remove it, making sure it's gone from everywhere
+        Quadtree.updateElement Presence.Exterior boundsOutside Presence.Exterior boundsCrossing element tree
+        Quadtree.removeElement Presence.Exterior boundsCrossing element tree
+        Quadtree.getElements tautology results tree
+        Assert.Equal (0, results.Count)
 
     [<Test>]
     let ``Clear removes all elements`` () =

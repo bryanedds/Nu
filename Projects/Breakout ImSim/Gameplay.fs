@@ -46,6 +46,7 @@ type GameplayDispatcher () =
     static let PaddleOrigin = v3 0.0f -160.0f 0.0f
     static let BallOrigin = v3 0.0f 48.0f 0.0f
     static let BallSpeed = 150.0f
+    static let PaddleSpeed = 240.0f
 
     // here we define default property values
     static member Properties =
@@ -110,10 +111,11 @@ type GameplayDispatcher () =
                 screen.GetLives world > 0 &&
                 (screen.GetBricks world).Count > 0 then
                 let paddlePosition = paddle.GetPosition world
+                let paddleDistance = PaddleSpeed * world.ScaledDelta.SecondsF
                 if World.isKeyboardKeyDown KeyboardKey.Left world then
-                    paddle.SetPosition (paddlePosition.MapX (fun x -> max -128.0f (x - 4.0f))) world
+                    paddle.SetPosition (paddlePosition.MapX (fun x -> max -128.0f (x - paddleDistance))) world
                 elif World.isKeyboardKeyDown KeyboardKey.Right world then
-                    paddle.SetPosition (paddlePosition.MapX (fun x -> min 128.0f (x + 4.0f))) world
+                    paddle.SetPosition (paddlePosition.MapX (fun x -> min 128.0f (x + paddleDistance))) world
 
             // declare ball
             let (ballBodyId, ballResults) =

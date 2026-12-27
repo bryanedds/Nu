@@ -48,7 +48,7 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texCoords;
 
 layout(location = 0) out vec2 corner;
-layout(location = 1) flat out float intensity;
+layout(location = 1) flat out float brightnessTotal;
 
 float hash(uint n)
 {
@@ -135,6 +135,6 @@ void main()
     vec3 side = dot(across, across) > 1e-10 ? normalize(across) : normalize(cross(along, abs(along.y) < 0.99 * length(along) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     float widthApparent = max(width, distance * WIDTH_ANGLE);
     vec3 vertex = point + side * (corner.x * widthApparent * 0.5);
-    intensity = lightning.brightness * brightness;
+    brightnessTotal = lightning.brightness * brightness;
     gl_Position = eye.viewProjection * vec4(vertex, 1.0);
 }

@@ -43,7 +43,7 @@ float karisAverage(vec3 col)
 
 void main()
 {
-    // karis weights each sample down by its brightness (karis average) so that a few very bright texels, such as an
+    // karis weights each sample down by its luma (karis average) so that a few very bright texels, such as an
     // hdr specular highlight, don't dominate the blur and smear across their surroundings
     vec2 scalar = gaussianDof.scale * gaussianDof.radius;
     vec4 colorSum = vec4(0.0);

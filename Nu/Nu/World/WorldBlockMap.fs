@@ -248,6 +248,9 @@ type BlockMapDispatcher () =
             // edit block editor
             if ImGui.Begin ("Block Editor", ImGuiWindowFlags.NoNav) then
 
+                // indicate modal viewport while showing so that mouse input is left to the block editor
+                viewportOverlay.IndicateModal ()
+
                 // edit palette selection
                 ImGui.Text "Style"
                 let palette = blockMap.Palette

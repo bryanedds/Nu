@@ -399,13 +399,13 @@ type [<ReferenceEquality>] VulkanRenderer2d =
                     try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
                     with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
                 if lastWriteTime < lastWriteTime'
-                then assetsToFree.Add (asset.FilePath, renderAsset)
+                then assetsToFree.Add (assetName, (asset.FilePath, renderAsset))
                 else assetsToKeep.Add (assetName, (lastWriteTime, asset, renderAsset))
 
-            // free assets, including memo entries
+            // free assets and their memo entries, removing them from the package since reloading them may fail
             for assetEntry in assetsToFree do
-                let filePath = assetEntry.Key
-                let renderAsset = assetEntry.Value
+                let assetName = assetEntry.Key
+                let (filePath, renderAsset) = assetEntry.Value
                 match renderAsset with
                 | RawAsset -> ()
                 | TextureAsset _ -> renderPackage.PackageState.TextureClient.Textures.Remove filePath |> ignore<bool>
@@ -413,6 +413,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
                 | CubeMapAsset (cubeMapKey, _, _) -> renderPackage.PackageState.CubeMapClient.CubeMaps.Remove cubeMapKey |> ignore<bool>
                 | StaticModelAsset _ | AnimatedModelAsset _ -> ()
                 VulkanRenderer2d.freeRenderAsset renderAsset renderer
+                renderPackage.Assets.Remove assetName |> ignore<bool>
 
             // categorize assets to load
             let assetsToLoad = HashSet ()
@@ -1307,7 +1308,7 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             for (_, _, spriteSingletonPipeline) in renderer.SpriteSingletonPipelines.Values do
                 Pipeline.destroy spriteSingletonPipeline renderer.VulkanContext
             let (textVertexBuffer, textIndexBuffer) = renderer.TextQuad
-            let (_, _, _, _, _, contourPipeline) = renderer.ContourPipeline
+            let (contourVertexBuffer, contourIndexBuffer, _, _, _, contourPipeline) = renderer.ContourPipeline
             Texture.destroy renderer.UserDefinedImage0Texture renderer.VulkanContext
             Texture.destroy renderer.UserDefinedImage1Texture renderer.VulkanContext
             Texture.destroy renderer.UserDefinedImage2Texture renderer.VulkanContext
@@ -1320,6 +1321,8 @@ type [<ReferenceEquality>] VulkanRenderer2d =
             Primitive2d.destroyPipeline renderer.Triangle2dPipeline renderer.VulkanContext
             VulkanBuffer.destroy textVertexBuffer renderer.VulkanContext
             VulkanBuffer.destroy textIndexBuffer renderer.VulkanContext
+            VulkanBuffer.destroy contourVertexBuffer renderer.VulkanContext
+            VulkanBuffer.destroy contourIndexBuffer renderer.VulkanContext
 
             // destroy sprite batch environment
             SpriteBatch.destroySpriteBatchEnv renderer.SpriteBatchEnv

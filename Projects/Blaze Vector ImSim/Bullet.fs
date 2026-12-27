@@ -8,9 +8,9 @@ open BlazeVector
 [<AutoOpen>]
 module BulletExtensions =
     type Entity with
-        member this.GetCreationTime world : GameTime = this.Get (nameof this.CreationTime) world
-        member this.SetCreationTime (value : GameTime) world = this.Set (nameof this.CreationTime) value world
-        member this.CreationTime = lens (nameof this.CreationTime) this this.GetCreationTime this.SetCreationTime
+        member this.GetBulletTime world : GameTime = this.Get (nameof this.BulletTime) world
+        member this.SetBulletTime (value : GameTime) world = this.Set (nameof this.BulletTime) value world
+        member this.BulletTime = lens (nameof this.BulletTime) this this.GetBulletTime this.SetBulletTime
 
 type BulletDispatcher () =
     inherit Entity2dDispatcherImSim (true)
@@ -32,12 +32,14 @@ type BulletDispatcher () =
          define Entity.CollisionDetection Continuous
          define Entity.Sensor true
          define Entity.StaticImage Assets.Gameplay.PlayerBulletImage
-         define Entity.CreationTime GameTime.zero]
+         define Entity.BulletTime GameTime.zero]
+
+    override this.PreUpdate (entity, world) =
+        entity.SetBulletTime (entity.GetBulletTime world + world.ScaledDelta) world
 
     override this.Process (entity, world) =
 
         // process impact
-        let localTime = world.ScaledTime - entity.GetCreationTime world
         let penetrated = World.doSubscriptionAny "Penetration" entity.BodyPenetrationEvent world
-        if localTime = Constants.Gameplay.BulletLifeTime || penetrated then
+        if entity.GetBulletTime world >= Constants.Gameplay.BulletLifeTime || penetrated then
             World.destroyEntity entity world

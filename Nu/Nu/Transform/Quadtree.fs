@@ -102,6 +102,10 @@ module internal Quadnode =
     let internal isIntersectingBounds (bounds : Box2) (node : 'e Quadnode) =
         node.Bounds_.Intersects bounds
 
+    let internal isIntersectingRay (ray : Ray2) (node : 'e Quadnode) =
+        let intersectionOpt = ray.Intersects node.Bounds_
+        intersectionOpt.HasValue
+
     let inline internal containsBoundsExclusive (bounds : Box2) (node : 'e Quadnode) =
         node.Bounds_.ContainsExclusive bounds = ContainmentType.Contains
 
@@ -216,6 +220,22 @@ module internal Quadnode =
                 if predicate element && bounds.Intersects element.Bounds then
                     set.Add element |> ignore<bool>
 
+    let rec internal getElementsInRay (predicate : 'e Quadelement -> bool) ray (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
+        match node.Children_ with
+        | NoChildren ->
+            ()
+        | NodeChildren nodes ->
+            for i in 0 .. dec nodes.Length do
+                let node = &nodes[i]
+                if node.ElementsCount_ > 0 && isIntersectingRay ray node then
+                    getElementsInRay predicate ray set node
+        | ElementChildren elements ->
+            for element in elements do
+                if predicate element then
+                    let intersectionOpt = ray.Intersects element.Bounds
+                    if intersectionOpt.HasValue then
+                        set.Add element |> ignore<bool>
+
     let rec internal getElements (predicate : 'e Quadelement -> bool) (set : 'e Quadelement HashSet) (node : 'e Quadnode) =
         match node.Children_ with
         | NoChildren ->
@@ -289,38 +309,43 @@ module Quadtree =
     /// Add an element with the given presence and bounds to the tree.
     let addElement (presence : Presence) bounds element tree =
 
-        // add to node tree or ubiquitous fallback
+        // add to node tree, ubiquitous fallback, or both when crossing the bounds of the tree
         let outOfBounds = not (Quadnode.isIntersectingBounds bounds tree.Node)
         let tooLargeForNode = bounds.Size.Magnitude >= Constants.Engine.QuadtreeElementMagnitudeMax
         let inNode = not outOfBounds && not tooLargeForNode && not presence.IsOmnipresent
+        let inFallback = not inNode || not (Quadnode.containsBoundsExclusive bounds tree.Node)
         if inNode then
             Quadnode.addElement bounds &element tree.Node |> ignore<int>
-        else
+        if inFallback then
             tree.UbiquitousFallback.Remove element |> ignore<bool>
             tree.UbiquitousFallback.Add element |> ignore<bool>
 
     /// Remove an element with the given presence and bounds from the tree.
     let removeElement (presence : Presence) bounds element tree =
 
-        // remove from node tree or ubiquitous fallback
+        // remove from node tree, ubiquitous fallback, or both when crossing the bounds of the tree
         let inNode =
             Quadnode.isIntersectingBounds bounds tree.Node &&
             bounds.Size.Magnitude < Constants.Engine.QuadtreeElementMagnitudeMax &&
             not presence.IsOmnipresent
-        if inNode
-        then Quadnode.removeElement bounds &element tree.Node |> ignore<int>
-        else tree.UbiquitousFallback.Remove element |> ignore<bool>
+        let inFallback = not inNode || not (Quadnode.containsBoundsExclusive bounds tree.Node)
+        if inNode then Quadnode.removeElement bounds &element tree.Node |> ignore<int>
+        if inFallback then tree.UbiquitousFallback.Remove element |> ignore<bool>
 
     /// Update an existing element in the tree.
     let updateElement (presenceOld : Presence) boundsOld (presenceNew : Presence) boundsNew element tree =
 
-        // update in node tree or ubiquitous fallback
+        // compute where the element was and where it is now, which is both when crossing the bounds of the tree
         let wasOutOfBounds = not (Quadnode.isIntersectingBounds boundsOld tree.Node)
         let wasTooLargeForNode = boundsOld.Size.Magnitude >= Constants.Engine.QuadtreeElementMagnitudeMax
         let wasInNode = not wasOutOfBounds && not wasTooLargeForNode && not presenceOld.IsOmnipresent
+        let wasInFallback = not wasInNode || not (Quadnode.containsBoundsExclusive boundsOld tree.Node)
         let isOutOfBounds = not (Quadnode.isIntersectingBounds boundsNew tree.Node)
         let isTooLargeForNode = boundsNew.Size.Magnitude >= Constants.Engine.QuadtreeElementMagnitudeMax
         let isInNode = not isOutOfBounds && not isTooLargeForNode && not presenceNew.IsOmnipresent
+        let isInFallback = not isInNode || not (Quadnode.containsBoundsExclusive boundsNew tree.Node)
+
+        // update in node tree
         if wasInNode then
             if isInNode then
                 match tryFindLeafFast boundsOld tree with
@@ -332,19 +357,13 @@ module Quadtree =
                         else Quadnode.updateElement boundsOld boundsNew &element tree.Node |> ignore<int>
                     | None -> Quadnode.updateElement boundsOld boundsNew &element tree.Node |> ignore<int>
                 | None -> Quadnode.updateElement boundsOld boundsNew &element tree.Node |> ignore<int>
-            else
-                tree.UbiquitousFallback.Remove element |> ignore<bool>
-                tree.UbiquitousFallback.Add element |> ignore<bool>
-                Quadnode.removeElement boundsOld &element tree.Node |> ignore<int>
-                if isOutOfBounds then logOutOfBounds element tree
-        else
-            if isInNode then
-                tree.UbiquitousFallback.Remove element |> ignore<bool>
-                Quadnode.addElement boundsNew &element tree.Node |> ignore<int>
-            else
-                tree.UbiquitousFallback.Remove element |> ignore<bool>
-                tree.UbiquitousFallback.Add element |> ignore<bool>
-                if isOutOfBounds then logOutOfBounds element tree
+            else Quadnode.removeElement boundsOld &element tree.Node |> ignore<int>
+        elif isInNode then Quadnode.addElement boundsNew &element tree.Node |> ignore<int>
+
+        // update in ubiquitous fallback
+        if wasInFallback || isInFallback then tree.UbiquitousFallback.Remove element |> ignore<bool>
+        if isInFallback then tree.UbiquitousFallback.Add element |> ignore<bool>
+        if isOutOfBounds then logOutOfBounds element tree
 
     /// Clear the contents of the tree.
     let clear tree =
@@ -352,8 +371,9 @@ module Quadtree =
         Quadnode.clearElements tree.Node
 
     /// Get the ubiquitous fallback elements that satisfy the predicate and are either omnipresent or intersected by a
-    /// query. The fallback holds every omnipresent element as well as those out of bounds or too large for a node, the
-    /// latter two of which are found only where the query intersects their bounds.
+    /// query. The fallback holds every omnipresent element as well as those too large for a node or not fully in
+    /// bounds, the latter two of which are found only where the query intersects their bounds. Elements partly in
+    /// bounds are also held by the nodes they intersect, with the set keeping them from being found twice.
     let inline private getUbiquitousElements predicate ([<InlineIfLambda>] intersects : Box2 -> bool) (set : _ HashSet) tree =
         for ubiquitous in tree.UbiquitousFallback do
             let presence = ubiquitous.Presence
@@ -369,6 +389,12 @@ module Quadtree =
     let getElementsInBounds predicate (bounds : Box2) (set : _ HashSet) tree =
         getUbiquitousElements predicate (fun elementBounds -> elementBounds.Intersects bounds) set tree
         Quadnode.getElementsInBounds predicate bounds set tree.Node
+
+    /// Get all of the elements in a tree intersected by the given ray that satisfy the predicate.
+    /// NOTE: the ray extends without limit from its origin, no matter the length of its direction.
+    let getElementsInRay predicate (ray : Ray2) (set : _ HashSet) tree =
+        getUbiquitousElements predicate (fun bounds -> (ray.Intersects bounds).HasValue) set tree
+        Quadnode.getElementsInRay predicate ray set tree.Node
 
     /// Get all of the elements in a tree that satisfy the predicate.
     let getElements predicate (set : _ HashSet) tree =
