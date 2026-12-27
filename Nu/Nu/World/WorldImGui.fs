@@ -2287,6 +2287,7 @@ module WorldImGui =
                 else (false, false, lighting3dConfig)
             | :? Nav3dConfig as nav3dConfig ->
                 let mutable nav3dConfigEdited = false
+                let mutable variantName = nav3dConfig.VariantName
                 let mutable boundsMin = nav3dConfig.Bounds.Min
                 let mutable boundsSize = nav3dConfig.Bounds.Size
                 let mutable cellSize = nav3dConfig.CellSize
@@ -2307,6 +2308,7 @@ module WorldImGui =
                 let mutable filterWalkableLowHeightSpans = nav3dConfig.FilterWalkableLowHeightSpans
                 let mutable partitionTypeStr = scstring nav3dConfig.PartitionType
                 ImGui.PushID name
+                if ImGui.InputText (ImGui.LabelLeft "VariantName", &variantName, 4096u) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.DragFloat3 (ImGui.LabelLeft "BoundsMin", &boundsMin, context.SnapDrag) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.DragFloat3 (ImGui.LabelLeft "BoundsSize", &boundsSize, context.SnapDrag) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.SliderFloat (ImGui.LabelLeft "CellSize", &cellSize, 0.01f, 1.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2337,7 +2339,8 @@ module WorldImGui =
                 ImGui.PopID ()
                 if nav3dConfigEdited then
                     let nav3dConfig =
-                        { Bounds = box3 boundsMin boundsSize
+                        { VariantName = variantName
+                          Bounds = box3 boundsMin boundsSize
                           CellSize = cellSize
                           CellHeight = cellHeight
                           AgentHeight = agentHeight

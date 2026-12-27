@@ -613,7 +613,14 @@ module WorldScreenModule =
                 let nav3d = { nav3d with Nav3dConfig = config }
                 World.setScreenNav3d nav3d screen world |> ignore<bool>
 
-        /// Attempt to synchronize the given screen's 3d navigation information.
+        /// Get the file path of a 3d navigation mesh for the given variant name.
+        static member internal getNav3dVariantFilePath variantName (filePath : string) =
+            if not (String.IsNullOrEmpty variantName)
+            then PathF.ChangeExtension (filePath, null) + "+" + variantName + PathF.GetExtensionMixed filePath
+            else filePath
+
+        /// Attempt to synchronize the given screen's 3d navigation information, using the file of the navigation
+        /// configuration's variant when it names one, as Scene+Night.nav for Scene.nav.
         static member synchronizeNav3d forceRebuild filePathOpt screen world =
             let nav3d = World.getScreenNav3d screen world
             let rebuild =
@@ -623,20 +630,21 @@ module WorldScreenModule =
                 | (None, Some _) | (Some _, None) -> Log.warn "Unexpected 3d navigation state; navigation rebuild declined."; false
                 | (None, None) -> true // never built or didn't completed building
             if rebuild then
+                let variantFilePathOpt = Option.map (World.getNav3dVariantFilePath nav3d.Nav3dConfig.VariantName) filePathOpt
                 let navMeshOpt =
-                    match filePathOpt with
-                    | Some filePath when not forceRebuild ->
-                        match World.tryLoadNav3dMesh filePath world with
+                    match variantFilePathOpt with
+                    | Some variantFilePath when not forceRebuild ->
+                        match World.tryLoadNav3dMesh variantFilePath world with
                         | Some navMesh -> Some navMesh
-                        | None -> World.tryBuildNav3dMesh filePathOpt nav3d.Nav3dBodies.Values nav3d.Nav3dConfig
-                    | Some _ | None -> World.tryBuildNav3dMesh filePathOpt nav3d.Nav3dBodies.Values nav3d.Nav3dConfig
+                        | None -> World.tryBuildNav3dMesh variantFilePathOpt nav3d.Nav3dBodies.Values nav3d.Nav3dConfig
+                    | Some _ | None -> World.tryBuildNav3dMesh variantFilePathOpt nav3d.Nav3dBodies.Values nav3d.Nav3dConfig
                 let nav3d =
                     match navMeshOpt with
-                    | Some navMesh  ->
+                    | Some (_, navDataCached, dtNavMesh, dtQuery) ->
                         { nav3d with
                             Nav3dBodiesOldOpt = Some nav3d.Nav3dBodies
                             Nav3dConfigOldOpt = Some nav3d.Nav3dConfig
-                            Nav3dMeshOpt = Some navMesh }
+                            Nav3dMeshOpt = Some (filePathOpt, navDataCached, dtNavMesh, dtQuery) } // file path without its variant
                     | None -> nav3d
                 World.setScreenNav3d nav3d screen world |> ignore<bool>
 
