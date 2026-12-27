@@ -1943,37 +1943,35 @@ module WorldModule2 =
                         let eyeFov = World.getEye3dFieldOfView world
                         let eyeAspectRatio = World.getEye3dAspectRatio world
 
-                        // compute cull frustum
-                        // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, and casters toward
-                        // the light (which get pancaked onto cascade near planes) must be included, so the cull volume
-                        // is padded.
+                        // set up the gather view and its extents
+                        // allow for cascade spheres reaching past the cutoff at the far corners of the eye frustum
+                        // and for casters toward the light that can shadow those spheres
                         let cascadeDepthExtension = shadowFarDistance * Constants.Render.ShadowCascadeDepthExtension
                         let cullWidth = (shadowFarDistance + shadowFarDistance * Constants.Render.ShadowCascadeCullExtension) * 2.0f
                         let cullView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + shadowForward, shadowUp)
-                        let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - shadowFarDistance, cascadeDepthExtension + shadowFarDistance)
-                        let cullFrustum = Frustum (cullView * cullProjection)
 
                         // use a finally block to free cached values
                         try
 
-                            // gather for all cascades for rendering once, then cull them per cascade below
-                            world.Timers.RenderGatherTimer.Restart ()
-                            let game = Nu.Game.Handle
-                            let screenOpt = World.getSelectedScreenOpt world
-                            let groups = match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
-                            let groupsInvisible =
-                                if world.Accompanied
-                                then hashSetPlus HashIdentity.Structural (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
-                                else hashSetPlus HashIdentity.Structural []
-                            let shadowInterior = LightType.shouldShadowInterior CascadedLight
-                            World.getElements3dInFrustum (fun element -> element.CastShadow && Octelement.visibleInView shadowInterior true element) cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
-                            World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
-                            world.Timers.RenderGatherTimer.Stop ()
+                            // start with the original gather bounds in light space
+                            let mutable cullMax =
+                                v3
+                                    (cullWidth * 0.5f)
+                                    (cullWidth * 0.5f)
+                                    (cascadeDepthExtension + shadowFarDistance)
+                            let mutable cullMin = -cullMax
 
-                            // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
-                            // doesn't change as the eye rotates (which would make shadows swim and change resolution)
+                            // set up shared values and a corner buffer for the cascades
+                            let mutable cascadeDiameterMax = 0.0f
+                            let shadowResolution = world.GeometryViewport.ShadowCascadeResolution
+                            let lightView = Matrix4x4.CreateLookAt (v3Zero, shadowForward, shadowUp)
+                            let corners = Array.zeroCreate<Vector3> Frustum.CornerCount
+
+                            // compute the cascade views and cull frustums before gathering casters
                             let sections =
-                                [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
+                                Array.init Constants.Render.ShadowCascadeLevels (fun i ->
+
+                                    // isolate this cascade's section of the eye frustum
                                     let sectionNear =
                                         match i with
                                         | 0 -> Constants.Render.NearPlaneDistanceInterior
@@ -1981,56 +1979,104 @@ module WorldModule2 =
                                     let sectionFar = Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, i, Constants.Render.ShadowCascadeLevels)
                                     let sectionProjection = Matrix4x4.CreatePerspectiveFieldOfView (eyeFov, eyeAspectRatio, sectionNear, sectionFar)
                                     let sectionFrustum = Frustum (eyeView * sectionProjection)
-                                    let sectionCornersWorld = sectionFrustum.Corners
-                                    let sectionCenterWorld = Array.sum sectionCornersWorld / single sectionCornersWorld.Length
+
+                                    // fit a bounding sphere so the cascade size stays fixed as the eye rotates
+                                    // and shadows don't swim or change resolution
+                                    sectionFrustum.GetCorners corners
+                                    let sectionCenterWorld = Array.sum corners / single corners.Length
                                     let mutable sectionRadius = 0.0f
-                                    for corner in sectionCornersWorld do
+                                    for corner in corners do
                                         sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
                                     let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
-                                    (sectionCenterWorld, sectionRadius)|]
+                                    cascadeDiameterMax <- max cascadeDiameterMax (sectionRadius * 2.0f)
+
+                                    // snap the section center to whole shadow texels in light space so that static
+                                    // shadows don't shimmer as the eye translates
+                                    // https://learn.microsoft.com/en-us/windows/win32/dxtecharts/common-techniques-to-improve-shadow-depth-maps
+                                    let shadowTexelSize = sectionRadius * 2.0f / single shadowResolution.X
+                                    let sectionCenterLight = sectionCenterWorld.Transform lightView
+                                    let sectionCenterLightSnapped =
+                                        v3
+                                            (floor (sectionCenterLight.X / shadowTexelSize) * shadowTexelSize)
+                                            (floor (sectionCenterLight.Y / shadowTexelSize) * shadowTexelSize)
+                                            sectionCenterLight.Z
+                                    let sectionCenterSnapped = sectionCenterLightSnapped.Transform lightView.Inverted
+                                    let sectionViewOrtho =
+                                        Matrix4x4.CreateLookAt
+                                            (sectionCenterSnapped, sectionCenterSnapped + shadowForward, shadowUp)
+
+                                    // build the cascade's cull frustum around the snapped center
+                                    // extend the square toward the light to include casters and stop at the far side
+                                    // of the sphere since nothing beyond it can shadow the cascade
+                                    let cascadeCullProjection =
+                                        Matrix4x4.CreateOrthographicOffCenter
+                                            (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius,
+                                             -sectionRadius - cascadeDepthExtension, sectionRadius)
+                                    let cascadeCullFrustum = Frustum (sectionViewOrtho * cascadeCullProjection)
+
+                                    // expand the shared gather bounds to include the snapped cull frustum's corners
+                                    cascadeCullFrustum.GetCorners corners
+                                    for corner in corners do
+                                        let point = corner.Transform cullView
+                                        cullMin <- Vector3.Min (cullMin, point)
+                                        cullMax <- Vector3.Max (cullMax, point)
+
+                                    // keep the same view and cull frustum for rendering
+                                    struct (sectionRadius, sectionViewOrtho, cascadeCullFrustum))
+
+                            // pad the shared bounds for round-off when transforming corners and reconstructing planes
+                            let margin =
+                                v3Dup (0.000001f * (shadowOrigin.Magnitude + cullMin.Magnitude + cullMax.Magnitude))
+                            let cullMin = cullMin - margin
+                            let cullMax = cullMax + margin
+
+                            // build the shared cull frustum from the padded bounds
+                            // looking down -Z puts the near plane at -cullMax.Z and the far plane at -cullMin.Z
+                            let cullProjection =
+                                Matrix4x4.CreateOrthographicOffCenter
+                                    (cullMin.X, cullMax.X, cullMin.Y, cullMax.Y, -cullMax.Z, -cullMin.Z)
+                            let cullFrustum = Frustum (cullView * cullProjection)
+
+                            // gather for all cascades for rendering once, then cull them per cascade below
+                            world.Timers.RenderGatherTimer.Restart ()
+                            let game = Nu.Game.Handle
+                            let screenOpt = World.getSelectedScreenOpt world
+                            let groups =
+                                match screenOpt with Some screen -> World.getGroups screen world | None -> Seq.empty
+                            let groupsInvisible =
+                                if world.Accompanied then
+                                    hashSetPlus HashIdentity.Structural
+                                        (Seq.filter (fun (group : Group) -> not (group.GetEditing world)) groups)
+                                else hashSetPlus HashIdentity.Structural []
+                            let shadowInterior = LightType.shouldShadowInterior CascadedLight
+                            World.getElements3dInFrustum
+                                (fun element ->
+                                    element.CastShadow &&
+                                    Octelement.visibleInView shadowInterior true element)
+                                cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
+                            World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
+                            world.Timers.RenderGatherTimer.Stop ()
 
                             // every cascade maps depth with the same scale so that exponential shadow depths (and thus
                             // shadow darkness) match across cascades; the scale spans the largest cascade plus the gather
                             // extent toward the light so that gathered casters keep their true depths rather than being
                             // pancaked onto a near plane right next to what they shadow (which would erase the depth
                             // difference that exponential shadows need)
-                            let cascadeDiameterMax = sections |> Array.map (fun (_, radius) -> radius * 2.0f) |> Array.max
                             let cascadeDepthScale = cascadeDiameterMax + cascadeDepthExtension
 
                             // render cascades
                             for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
 
-                                // snap the section center to whole shadow texels in light space so that static shadows
-                                // don't shimmer as the eye translates
-                                // https://learn.microsoft.com/en-us/windows/win32/dxtecharts/common-techniques-to-improve-shadow-depth-maps
-                                let (sectionCenterWorld, sectionRadius) = sections[i]
-                                let shadowResolution = world.GeometryViewport.ShadowCascadeResolution
-                                let shadowTexelSize = sectionRadius * 2.0f / single shadowResolution.X
-                                let lightView = Matrix4x4.CreateLookAt (v3Zero, shadowForward, shadowUp)
-                                let sectionCenterLight = sectionCenterWorld.Transform lightView
-                                let sectionCenterLightSnapped =
-                                    v3
-                                        (floor (sectionCenterLight.X / shadowTexelSize) * shadowTexelSize)
-                                        (floor (sectionCenterLight.Y / shadowTexelSize) * shadowTexelSize)
-                                        sectionCenterLight.Z
-                                let sectionCenterSnapped = sectionCenterLightSnapped.Transform lightView.Inverted
+                                // reuse the cascade geometry computed before the gather
+                                let struct (sectionRadius, sectionViewOrtho, cascadeCullFrustum) = sections[i]
 
-                                // compute ortho view and projection; depth starts at the light-facing end of the cascade's cull
+                                // compute ortho projection; depth starts at the light-facing end of the cascade's cull
                                 // volume (the gather extent past its sphere's edge, as the view looks along the light) and spans
                                 // the shared scale, so only casters beyond the gather extent would ever be pancaked
-                                let sectionViewOrtho = Matrix4x4.CreateLookAt (sectionCenterSnapped, sectionCenterSnapped + shadowForward, shadowUp)
                                 let sectionDepthNear = -sectionRadius - cascadeDepthExtension
                                 let sectionProjectionOrtho =
                                     Matrix4x4.CreateOrthographicOffCenter
                                         (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, sectionDepthNear, sectionDepthNear + cascadeDepthScale)
-
-                                // compute this cascade's cull frustum - its square in light space, reaching toward the light by
-                                // the gather extent (since casters there can shadow it) and ending at the far side of its
-                                // sphere (since nothing beyond can shadow inside it)
-                                let cascadeCullProjection =
-                                    Matrix4x4.CreateOrthographicOffCenter
-                                        (-sectionRadius, sectionRadius, -sectionRadius, sectionRadius, -sectionRadius - cascadeDepthExtension, sectionRadius)
-                                let cascadeCullFrustum = Frustum (sectionViewOrtho * cascadeCullProjection)
 
                                 // cull the gathered casters to this cascade so smaller cascades don't draw everything, keeping
                                 // Omnipresent casters in every cascade just as the gather above does since their bounds don't
