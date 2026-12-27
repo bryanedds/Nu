@@ -3413,7 +3413,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               UserDefinedSetting7 = properties.UserDefinedSetting7 }
         struct (material, properties)
 
-    static member private applySurfaceMaterial (material : Material) (surfaceMaterial : PhysicallyBasedMaterial) renderer =
+    static member private applyMaterialToSurfaceMaterial (material : Material) (surfaceMaterial : PhysicallyBasedMaterial) renderer =
         let albedoTexture =
             match material.AlbedoImageOpt with
             | ValueSome image ->
@@ -3559,6 +3559,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               PipelineName = pipelineNameOpt
               Names = "" }
         surfaceMaterial
+
+    static member private applyMaterialToSurface (material : Material) (surface : PhysicallyBasedSurface) renderer =
+        if material <> Material.empty then // OPTIMIZATION: apply surface material only if effective.
+            let surfaceMaterial = VulkanRenderer3d.applyMaterialToSurfaceMaterial material surface.SurfaceMaterial renderer
+            { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
+        else surface
 
     static member private handleReloadShaders renderer =
         Pipeline.reloadShaders renderer.SkyBoxPipeline.Pipeline renderer.VulkanContext
@@ -3899,12 +3905,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | StaticModelAsset (_, modelAsset) ->
                 if surfaceIndex > -1 && surfaceIndex < modelAsset.Surfaces.Length then
                     let surface = modelAsset.Surfaces[surfaceIndex]
-                    let surface = // OPTIMIZATION: apply surface material only if effective.
-                        if material <> Material.empty then
-                            let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
-                            { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
-                        else surface
                     if VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass presence (surface.SurfaceBounds.Transform model) then
+                        let surface = VulkanRenderer3d.applyMaterialToSurface material surface renderer
                         VulkanRenderer3d.categorizeStaticModelSurface (&model, castShadow, static_, presence, &insetOpt, properties, surface, renderType, renderPass, ValueNone, renderer)
             | _ -> Log.infoOnce ("Cannot render static model surface with a non-static model asset for '" + scstring staticModel + "'.")
         | ValueNone -> Log.infoOnce ("Cannot render static model surface due to unloadable asset(s) for '" + scstring staticModel + "'.")
@@ -3928,11 +3930,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | StaticModelAsset (_, modelAsset) ->
                 if surfaceIndex > -1 && surfaceIndex < modelAsset.Surfaces.Length then
                     let surface = modelAsset.Surfaces[surfaceIndex]
-                    let surface = // OPTIMIZATION: apply surface material only if effective.
-                        if material <> Material.empty then
-                            let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
-                            { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
-                        else surface
                     match renderType with
                     | DeferredRenderType ->
 
@@ -3943,31 +3940,32 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                 (not renderPass.IsShadowPass || item.CastShadow) &&
                                 VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds)
                                 preBatchItems
-                        if not shouldRender then
-                            () // nothing to do
-                        elif not surface.SurfaceMaterial.Clipped then
-                            let item =
-                                match renderTasks.DeferredStaticPreBatches.TryGetValue surface.SurfaceMaterial.PipelineName with
-                                | (true, item) -> item
-                                | (false, _) ->
-                                    let item = dictPlus HashIdentity.Structural []
-                                    renderTasks.DeferredStaticPreBatches.Add (surface.SurfaceMaterial.PipelineName, item)
-                                    item
-                            if item.ContainsKey preBatchId then
-                                Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
-                            item[preBatchId] <- struct (mirrored, surface, preBatchItems)
-                        else
-                            let item =
-                                match renderTasks.DeferredStaticClippedPreBatches.TryGetValue surface.SurfaceMaterial.PipelineName with
-                                | (true, item) -> item
-                                | (false, _) ->
-                                    let item = dictPlus HashIdentity.Structural []
-                                    renderTasks.DeferredStaticClippedPreBatches.Add (surface.SurfaceMaterial.PipelineName, item)
-                                    item
-                            if item.ContainsKey preBatchId then
-                                Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
-                            item[preBatchId] <- struct (mirrored, surface, preBatchItems)
+                        if shouldRender then
+                            let surface = VulkanRenderer3d.applyMaterialToSurface material surface renderer
+                            if not surface.SurfaceMaterial.Clipped then
+                                let item =
+                                    match renderTasks.DeferredStaticPreBatches.TryGetValue surface.SurfaceMaterial.PipelineName with
+                                    | (true, item) -> item
+                                    | (false, _) ->
+                                        let item = dictPlus HashIdentity.Structural []
+                                        renderTasks.DeferredStaticPreBatches.Add (surface.SurfaceMaterial.PipelineName, item)
+                                        item
+                                if item.ContainsKey preBatchId then
+                                    Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
+                                item[preBatchId] <- struct (mirrored, surface, preBatchItems)
+                            else
+                                let item =
+                                    match renderTasks.DeferredStaticClippedPreBatches.TryGetValue surface.SurfaceMaterial.PipelineName with
+                                    | (true, item) -> item
+                                    | (false, _) ->
+                                        let item = dictPlus HashIdentity.Structural []
+                                        renderTasks.DeferredStaticClippedPreBatches.Add (surface.SurfaceMaterial.PipelineName, item)
+                                        item
+                                if item.ContainsKey preBatchId then
+                                    Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
+                                item[preBatchId] <- struct (mirrored, surface, preBatchItems)
                     | ForwardRenderType (subsort, sort) ->
+                        let surface = VulkanRenderer3d.applyMaterialToSurface material surface renderer
                         for i in 0 .. dec preBatchItems.Length do
                             let item = &preBatchItems[i]
                             let shouldRender =
@@ -3992,11 +3990,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | StaticModelAsset (_, modelAsset) ->
                 if preBatch.SurfaceIndex > -1 && preBatch.SurfaceIndex < modelAsset.Surfaces.Length then
                     let surface = modelAsset.Surfaces[preBatch.SurfaceIndex]
-                    let surface = // OPTIMIZATION: apply surface material only if effective.
-                        if preBatch.Material <> Material.empty then
-                            let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial preBatch.Material surface.SurfaceMaterial renderer
-                            { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
-                        else surface
+                    let surface = VulkanRenderer3d.applyMaterialToSurface preBatch.Material surface renderer
                     let foliage = renderTasks.DeferredFoliage
                     let item =
                         match foliage.TryGetValue surface.SurfaceMaterial.PipelineName with
@@ -4063,11 +4057,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                               SortableLightDistance = Single.MaxValue }
                         renderTasks.Lights.Add light
                 for surface in modelAsset.Surfaces do
-                    let surface = // OPTIMIZATION: apply surface material only if effective.
-                        if material <> Material.empty then
-                            let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
-                            { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
-                        else surface
                     let surfaceMatrix = if surface.SurfaceMatrixIsIdentity then model else surface.SurfaceMatrix * model
                     let surfaceBounds = surface.SurfaceBounds.Transform surfaceMatrix
                     let presence = PhysicallyBasedSurface.extractPresence presence modelAsset.SceneOpt surface
@@ -4080,6 +4069,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     let scatterType = PhysicallyBasedSurface.extractScatterType properties.ScatterType modelAsset.SceneOpt surface
                     let properties = if scatterType <> properties.ScatterType then { properties with ScatterTypeOpt = ValueSome scatterType } else properties
                     if VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass presence surfaceBounds then
+                        let surface = VulkanRenderer3d.applyMaterialToSurface material surface renderer
                         VulkanRenderer3d.categorizeStaticModelSurface (&surfaceMatrix, castShadow, static_, presence, &insetOpt, properties, surface, renderType, renderPass, ValueSome renderTasks, renderer)
             | _ -> Log.infoOnce ("Cannot render static model with a non-static model asset for '" + scstring staticModel + "'.")
         | ValueNone -> Log.infoOnce ("Cannot render static model due to unloadable asset(s) for '" + scstring staticModel + "'.")
@@ -4130,7 +4120,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | ValueNone -> box2 v2Zero v2Zero
 
                 // apply surface material
-                let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
+                let surfaceMaterial = VulkanRenderer3d.applyMaterialToSurfaceMaterial material surface.SurfaceMaterial renderer
                 let surface = { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
 
                 // find the morph target weights of the surface's mesh
@@ -4215,7 +4205,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         | ValueNone -> box2 v2Zero v2Zero
 
                     // apply surface material
-                    let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
+                    let surfaceMaterial = VulkanRenderer3d.applyMaterialToSurfaceMaterial material surface.SurfaceMaterial renderer
                     let surface = { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
 
                     // check if dual rendering needed
@@ -4305,7 +4295,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             | None -> box2 v2Zero v2Zero
 
                         // apply surface material
-                        let surfaceMaterial = VulkanRenderer3d.applySurfaceMaterial material surface.SurfaceMaterial renderer
+                        let surfaceMaterial = VulkanRenderer3d.applyMaterialToSurfaceMaterial material surface.SurfaceMaterial renderer
                         let surface = { surface with HashCode = surface.HashCode ^^^ hash surfaceMaterial; SurfaceMaterial = surfaceMaterial }
 
                         // check if dual rendering needed
