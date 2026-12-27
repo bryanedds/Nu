@@ -4948,7 +4948,7 @@ module PhysicallyBased =
                 VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) surfacesCount instanceFieldsPin.NativeInt geometry.InstanceBuffer context
 
                 // specify dynamic when animated
-                let mutable dynamicDescriptorSet =
+                let dynamicDescriptorSet =
                     if bones.Length = 0 then
                         Pipeline.specifyDescriptorSet 1 0 pipeline.Pipeline ignore
                     else
@@ -4970,17 +4970,21 @@ module PhysicallyBased =
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
 
                 // bind vertex and index buffers
-                let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-                let vertexOffsets = [|0UL; 0UL|]
-                use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-                use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+                // OPTIMIZATION: eliding ArrayPins here since this is one of the high-frequency draw calls.
+                let vertexBuffers = NativePtr.stackalloc<VkBuffer> 2
+                NativePtr.set vertexBuffers 0 geometry.VertexBuffer.VkBuffer
+                NativePtr.set vertexBuffers 1 geometry.InstanceBuffer.VkBuffer
+                let vertexOffsets = NativePtr.stackalloc<uint64> 2
+                NativePtr.set vertexOffsets 0 0UL
+                NativePtr.set vertexOffsets 1 0UL
+                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffers, vertexOffsets)
                 DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
 
                 // bind descriptor sets
-                let mutable uniformDescriptorSet = uniformsDescriptorSet
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformDescriptorSet, 0u, nullPtr)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&dynamicDescriptorSet, 0u, nullPtr)
+                let descriptorSets = NativePtr.stackalloc<VkDescriptorSet> 2
+                NativePtr.set descriptorSets 0 uniformsDescriptorSet
+                NativePtr.set descriptorSets 1 dynamicDescriptorSet
+                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 2u, descriptorSets, 0u, nullPtr)
 
                 // draw
                 DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint surfacesCount, 0u, 0, 0u)
@@ -5023,11 +5027,13 @@ module PhysicallyBased =
                 VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) surfacesCount instanceFieldsPin.NativeInt geometry.InstanceBuffer context
 
                 // specify the unused dynamic set, the material's albedo and normal, and the sampler
-                let mutable dynamicDescriptorSet = Pipeline.specifyDescriptorSet 1 0 pipeline.Pipeline ignore
-                let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 2 material pipeline.Pipeline $ fun vkSet ->
-                    Pipeline.writeDescriptorSampledTexture 0 0 material.AlbedoTexture vkSet
-                    Pipeline.writeDescriptorSampledTexture 1 0 material.NormalTexture vkSet
-                let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 3 Unit pipeline.Pipeline $ fun vkSet ->
+                let dynamicDescriptorSet = Pipeline.specifyDescriptorSet 1 0 pipeline.Pipeline ignore
+                let materialDescriptorSet = Pipeline.specifyDescriptorSet 2 material pipeline.Pipeline $ fun vkSet ->
+                    let imageViews = NativePtr.stackalloc<VkImageView> 2
+                    NativePtr.set imageViews 0 material.AlbedoTexture.ImageView
+                    NativePtr.set imageViews 1 material.NormalTexture.ImageView
+                    Pipeline.writeDescriptorSampledImageViewBindings 0 2 imageViews vkSet
+                let samplerDescriptorSet = Pipeline.specifyDescriptorSet 3 Unit pipeline.Pipeline $ fun vkSet ->
                     Pipeline.writeDescriptorSampler 0 0 materialRepeatSampler vkSet
 
                 // set up pipeline
@@ -5038,19 +5044,23 @@ module PhysicallyBased =
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, VkCompareOp.Less)
 
                 // bind vertex and index buffers
-                let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-                let vertexOffsets = [|0UL; 0UL|]
-                use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-                use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+                // OPTIMIZATION: eliding ArrayPins here since this is one of the high-frequency draw calls.
+                let vertexBuffers = NativePtr.stackalloc<VkBuffer> 2
+                NativePtr.set vertexBuffers 0 geometry.VertexBuffer.VkBuffer
+                NativePtr.set vertexBuffers 1 geometry.InstanceBuffer.VkBuffer
+                let vertexOffsets = NativePtr.stackalloc<uint64> 2
+                NativePtr.set vertexOffsets 0 0UL
+                NativePtr.set vertexOffsets 1 0UL
+                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffers, vertexOffsets)
                 DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
 
                 // bind descriptor sets
-                let mutable uniformDescriptorSet = uniformsDescriptorSet
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformDescriptorSet, 0u, nullPtr)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&dynamicDescriptorSet, 0u, nullPtr)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 2u, 1u, &&materialDescriptorSet, 0u, nullPtr)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 3u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+                let descriptorSets = NativePtr.stackalloc<VkDescriptorSet> 4
+                NativePtr.set descriptorSets 0 uniformsDescriptorSet
+                NativePtr.set descriptorSets 1 dynamicDescriptorSet
+                NativePtr.set descriptorSets 2 materialDescriptorSet
+                NativePtr.set descriptorSets 3 samplerDescriptorSet
+                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 4u, descriptorSets, 0u, nullPtr)
 
                 // draw
                 DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint surfacesCount, 0u, 0, 0u)
@@ -5252,7 +5262,7 @@ module PhysicallyBased =
                 VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) surfacesCount instanceFieldsPin.NativeInt geometry.InstanceBuffer context
 
                 // specify material
-                let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 1 material pipeline.Pipeline $ fun vkSet ->
+                let materialDescriptorSet = Pipeline.specifyDescriptorSet 1 material pipeline.Pipeline $ fun vkSet ->
                     let imageViews = NativePtr.stackalloc<VkImageView> 15
                     NativePtr.set imageViews 0 material.AlbedoTexture.ImageView
                     NativePtr.set imageViews 1 material.RoughnessTexture.ImageView
@@ -5272,7 +5282,7 @@ module PhysicallyBased =
                     Pipeline.writeDescriptorSampledImageViewBindings 0 15 imageViews vkSet
 
                 // specify dynamic when animated
-                let mutable dynamicDescriptorSet =
+                let dynamicDescriptorSet =
                     if bones.Length = 0 then
                         Pipeline.specifyDescriptorSet 2 0 pipeline.Pipeline ignore
                     else
@@ -5294,19 +5304,23 @@ module PhysicallyBased =
                 DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
 
                 // bind vertex and index buffers
-                let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-                let vertexOffsets = [|0UL; 0UL|]
-                use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-                use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+                // OPTIMIZATION: eliding ArrayPins here since this is one of the high-frequency draw calls.
+                let vertexBuffers = NativePtr.stackalloc<VkBuffer> 2
+                NativePtr.set vertexBuffers 0 geometry.VertexBuffer.VkBuffer
+                NativePtr.set vertexBuffers 1 geometry.InstanceBuffer.VkBuffer
+                let vertexOffsets = NativePtr.stackalloc<uint64> 2
+                NativePtr.set vertexOffsets 0 0UL
+                NativePtr.set vertexOffsets 1 0UL
+                DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffers, vertexOffsets)
                 DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
 
                 // bind descriptor sets
-                let mutable (eyeDescriptorSet, samplerDescriptorSet) = (eyeDescriptorSet, samplerDescriptorSet)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&eyeDescriptorSet, 0u, nullPtr)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&materialDescriptorSet, 0u, nullPtr)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 2u, 1u, &&dynamicDescriptorSet, 0u, nullPtr)
-                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 3u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
+                let descriptorSets = NativePtr.stackalloc<VkDescriptorSet> 4
+                NativePtr.set descriptorSets 0 eyeDescriptorSet
+                NativePtr.set descriptorSets 1 materialDescriptorSet
+                NativePtr.set descriptorSets 2 dynamicDescriptorSet
+                NativePtr.set descriptorSets 3 samplerDescriptorSet
+                DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 4u, descriptorSets, 0u, nullPtr)
 
                 // draw
                 DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint surfacesCount, 0u, 0, 0u)
@@ -5440,7 +5454,7 @@ module PhysicallyBased =
         | Some vkPipeline ->
 
             // specify uniforms
-            let mutable uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 (layersCount, renderPassIndex) pipeline.Pipeline $ fun vkSet ->
+            let uniformsDescriptorSet = Pipeline.specifyDescriptorSet 0 (layersCount, renderPassIndex) pipeline.Pipeline $ fun vkSet ->
 
                 // specify eye
                 let eye = Eye3dStruct (center = eyeCenter, view = view, viewInverse = viewInverse, projection = projection, projectionInverse = projectionInverse, viewProjection = viewProjection)
@@ -5460,7 +5474,7 @@ module PhysicallyBased =
 
             // specify materials
             // TODO: P1: maybe receive these arrays pre-formed?
-            let mutable materialsDescriptorSet = Pipeline.specifyDescriptorSet 1 materials pipeline.Pipeline $ fun vkSet ->
+            let materialsDescriptorSet = Pipeline.specifyDescriptorSet 1 materials pipeline.Pipeline $ fun vkSet ->
                 Pipeline.writeDescriptorSampledTextures 0 0 (materials |> Array.map _.AlbedoTexture) vkSet
                 Pipeline.writeDescriptorSampledTextures 1 0 (materials |> Array.map _.RoughnessTexture) vkSet
                 Pipeline.writeDescriptorSampledTextures 2 0 (materials |> Array.map _.AmbientOcclusionTexture) vkSet
@@ -5470,7 +5484,7 @@ module PhysicallyBased =
                 Pipeline.writeDescriptorSampledTexture 6 0 userDefinedImage1Texture vkSet
 
             // specify samplers
-            let mutable samplerDescriptorSet = Pipeline.specifyDescriptorSet 2 Unit pipeline.Pipeline $ fun vkSet ->
+            let samplerDescriptorSet = Pipeline.specifyDescriptorSet 2 Unit pipeline.Pipeline $ fun vkSet ->
                 Pipeline.writeDescriptorSampler 0 0 materialSamplers[0] vkSet
                 Pipeline.writeDescriptorSampler 1 0 materialSamplers[1] vkSet
                 Pipeline.writeDescriptorSampler 2 0 materialSamplers[2] vkSet
@@ -5480,7 +5494,7 @@ module PhysicallyBased =
 
             // specify vertices, read by the vertex shader at the points of the patches' grids and by the fragment
             // shader to look up attributes at full resolution
-            let mutable verticesDescriptorSet = Pipeline.specifyDescriptorSet 3 geometry.VertexBuffer.VkBuffer pipeline.Pipeline $ fun vkSet ->
+            let verticesDescriptorSet = Pipeline.specifyDescriptorSet 3 geometry.VertexBuffer.VkBuffer pipeline.Pipeline $ fun vkSet ->
                 Pipeline.writeDescriptorStorageVkBuffer 0 0 geometry.VertexBuffer.VkBuffer vkSet
 
             // specify instancing
@@ -5501,10 +5515,12 @@ module PhysicallyBased =
             DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
 
             // bind descriptor sets
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&materialsDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 2u, 1u, &&samplerDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 3u, 1u, &&verticesDescriptorSet, 0u, nullPtr)
+            let descriptorSets = NativePtr.stackalloc<VkDescriptorSet> 4
+            NativePtr.set descriptorSets 0 uniformsDescriptorSet
+            NativePtr.set descriptorSets 1 materialsDescriptorSet
+            NativePtr.set descriptorSets 2 samplerDescriptorSet
+            NativePtr.set descriptorSets 3 verticesDescriptorSet
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 4u, descriptorSets, 0u, nullPtr)
 
             // specify morph
             let mutable terrainMorph = terrainMorph
@@ -8208,7 +8224,7 @@ module PhysicallyBased =
             VulkanBuffer.uploadData (Constants.Render.InstanceFieldCount * sizeof<single>) surfacesCount instanceFieldsPin.NativeInt geometry.InstanceBuffer context
 
             // specify material
-            let mutable materialDescriptorSet = Pipeline.specifyDescriptorSet 1 material pipeline.Pipeline $ fun vkSet ->
+            let materialDescriptorSet = Pipeline.specifyDescriptorSet 1 material pipeline.Pipeline $ fun vkSet ->
                 let imageViews = NativePtr.stackalloc<VkImageView> 15
                 NativePtr.set imageViews 0 material.AlbedoTexture.ImageView
                 NativePtr.set imageViews 1 material.RoughnessTexture.ImageView
@@ -8230,7 +8246,7 @@ module PhysicallyBased =
             // specify dynamic
             // NOTE: we do more work on bones specification even when there aren't bones to specify than in the other
             // draw calls.
-            let mutable dynamicDescriptorSet = Pipeline.specifyDescriptorSet 2 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
+            let dynamicDescriptorSet = Pipeline.specifyDescriptorSet 2 pipeline.Pipeline.DrawIndex pipeline.Pipeline $ fun vkSet ->
 
                 // specify morph targets and bones when animated
                 if bones.Length > 0 then
@@ -8313,19 +8329,23 @@ module PhysicallyBased =
             DeviceApi.vkCmdSetDepthCompareOp (context.RenderCommandBuffer, Pipeline.depthTestToVkCompareOpReversed material.DepthTest)
 
             // bind vertex and index buffers
-            let vertexBuffers = [|geometry.VertexBuffer.VkBuffer; geometry.InstanceBuffer.VkBuffer|]
-            let vertexOffsets = [|0UL; 0UL|]
-            use vertexBuffersPin = new ArrayPin<_> (vertexBuffers)
-            use vertexOffsetsPin = new ArrayPin<_> (vertexOffsets)
-            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffersPin.Pointer, vertexOffsetsPin.Pointer)
+            // OPTIMIZATION: eliding ArrayPins here since this is one of the high-frequency draw calls.
+            let vertexBuffers = NativePtr.stackalloc<VkBuffer> 2
+            NativePtr.set vertexBuffers 0 geometry.VertexBuffer.VkBuffer
+            NativePtr.set vertexBuffers 1 geometry.InstanceBuffer.VkBuffer
+            let vertexOffsets = NativePtr.stackalloc<uint64> 2
+            NativePtr.set vertexOffsets 0 0UL
+            NativePtr.set vertexOffsets 1 0UL
+            DeviceApi.vkCmdBindVertexBuffers (context.RenderCommandBuffer, 0u, 2u, vertexBuffers, vertexOffsets)
             DeviceApi.vkCmdBindIndexBuffer (context.RenderCommandBuffer, geometry.IndexBuffer.VkBuffer, 0UL, VkIndexType.Uint32)
 
             // bind descriptor sets
-            let mutable (uniformsDescriptorSet, samplersDescriptorSet) = (uniformsDescriptorSet, samplersDescriptorSet)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 1u, &&uniformsDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 1u, 1u, &&materialDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 2u, 1u, &&dynamicDescriptorSet, 0u, nullPtr)
-            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 3u, 1u, &&samplersDescriptorSet, 0u, nullPtr)
+            let descriptorSets = NativePtr.stackalloc<VkDescriptorSet> 4
+            NativePtr.set descriptorSets 0 uniformsDescriptorSet
+            NativePtr.set descriptorSets 1 materialDescriptorSet
+            NativePtr.set descriptorSets 2 dynamicDescriptorSet
+            NativePtr.set descriptorSets 3 samplersDescriptorSet
+            DeviceApi.vkCmdBindDescriptorSets (context.RenderCommandBuffer, VkPipelineBindPoint.Graphics, pipeline.Pipeline.PipelineLayout, 0u, 4u, descriptorSets, 0u, nullPtr)
 
             // draw
             DeviceApi.vkCmdDrawIndexed (context.RenderCommandBuffer, uint geometry.ElementCount, uint surfacesCount, 0u, 0, 0u)
