@@ -7,6 +7,7 @@
 namespace Nu
 open System
 open System.Collections.Generic
+open System.IO
 open System.Numerics
 open ImGuiNET
 open TiledSharp
@@ -3109,6 +3110,12 @@ module RenderCacheExtensions =
             | Some groupFilePath -> Some (World.getCacheResourceFilePath groupFilePath this variantName)
             | None -> None
 
+        /// Check that the entity's render result is cached in an existing file for its variant name.
+        member this.GetCacheFileExists world =
+            match this.GetCacheFilePathOpt (this.GetVariantName world) world with
+            | Some filePath -> File.Exists filePath
+            | None -> false
+
 [<AutoOpen>]
 module LightProbeFacetExtensions =
     type Entity with
@@ -3234,7 +3241,7 @@ type LightProbeFacet () =
         World.sense (nameof handlePositionChange) entity.Position.ChangeEvent entity (nameof LightProbeFacet) world
         World.sense (nameof handleMountOptChange) entity.MountOpt.ChangeEvent entity (nameof LightProbeFacet) world
         subscribeMount entity (entity.GetMountOpt world) world // NOTE: unsubscribed in Unregister.
-        if (entity.GetGroupFilePathOpt world).IsNone then entity.SetProbeStale true world // an uncached light map renders on register
+        if not (entity.GetCacheFileExists world) then entity.SetProbeStale true world
         if entity.GetProbeStale world then World.requestLightMapRender world
 
     override this.Unregister (entity, world) =
@@ -3494,7 +3501,7 @@ type Light3dFacet () =
         World.sense (nameof handleVisibleChange) entity.Visible.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVistaShadowsStaleChange) entity.VistaShadowsStale.ChangeEvent entity (nameof Light3dFacet) world
         if (entity.GetLightType world).IsCascadedLight then
-            if (entity.GetGroupFilePathOpt world).IsNone then entity.SetVistaShadowsStale true world // an uncached vista shadow renders on register
+            if not (entity.GetCacheFileExists world) then entity.SetVistaShadowsStale true world
             if entity.GetVistaShadowsStale world then World.requestVistaShadowRender world
 
     override this.Render (renderPass, entity, world) =
