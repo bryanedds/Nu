@@ -67,8 +67,8 @@ type ImGui (stub : bool, displaySize : Vector2i) =
         // Twizzle uses a private text clipboard on macOS and Linux.
         if useSdlClipboard then
             let flags = BindingFlags.Static ||| BindingFlags.NonPublic
-            let getText = typeof<ImGui>.GetMethod("GetClipboardTextSdl", flags).MethodHandle
-            let setText = typeof<ImGui>.GetMethod("SetClipboardTextSdl", flags).MethodHandle
+            let getText = typeof<ImGui>.GetMethod(nameof ImGui.GetClipboardTextSdl, flags).MethodHandle
+            let setText = typeof<ImGui>.GetMethod(nameof ImGui.SetClipboardTextSdl, flags).MethodHandle
             platformIO.Platform_GetClipboardTextFn <- getText.GetFunctionPointer ()
             platformIO.Platform_SetClipboardTextFn <- setText.GetFunctionPointer ()
 
