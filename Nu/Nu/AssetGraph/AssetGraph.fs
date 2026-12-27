@@ -281,13 +281,20 @@ module AssetGraph =
             (inputFileSubpath, inputDirectory)
             refinements
 
-    /// Check that a dds or ktx file to be built without block compression is of the block format it would be loaded as.
-    let private validateBlockFormat blockCompression filePath =
+    /// Check that a dds or ktx file can be block-compressed when it's to be, or otherwise is of the format it would be
+    /// loaded as.
+    let private validateTextureFormat blockCompression refinements filePath =
+        let blockCompress = List.contains BlockCompress refinements
         let formatExpected =
             match blockCompression with
             | BcCompression -> if (Hl.inferTextureCompression filePath).IsNormalCompression then Bc5 else Bc3
             | AstcCompression -> Astc
         try match PathF.GetExtensionLower filePath with
+            | _ when Hl.inferTexture3d filePath -> true
+            | ".ktx" when blockCompress ->
+                Log.error ("BlockCompress can't read .ktx file '" + filePath + "'; use a tga or tif instead.")
+                false
+            | _ when blockCompress -> true
             | ".dds" ->
                 use fileStream = File.OpenRead filePath
                 use dds = Dds.Create (fileStream, PfimConfig (decompress = false))
@@ -315,6 +322,10 @@ module AssetGraph =
                     let formatStr = (string format).Replace ("GlCompressed", "")
                     Log.error ("Texture '" + filePath + "' is " + formatStr + " but Nu expects " + scstring formatExpected + "; re-export it in that format.")
                     false
+                elif not (Hl.detectTextureCompressionKtx ktx) && (format <> GlInternalFormat.GlRgba8 || ktx.header.GlFormat <> GlFormat.GlBgra) then
+                    let formatStr = (string ktx.header.GlFormat).Replace ("Gl", "")
+                    Log.error ("Texture '" + filePath + "' is uncompressed " + formatStr + " but Nu expects uncompressed Bgra; re-export it in that format.")
+                    false
                 else true
             | _ -> true
         with _ -> true
@@ -335,11 +346,11 @@ module AssetGraph =
             let outputFileSubpath = PathF.ChangeExtension (asset.FilePath, outputFileExtension)
             let outputFilePath = outputDirectory + "/" + outputFileSubpath
 
-            // build the asset if fully building or if it's out of date, unless it would load as the wrong format
+            // build the asset if fully building or if it's out of date, unless it's of an unusable texture format
             if  (fullBuild ||
                  not (File.Exists outputFilePath) ||
                  File.GetLastWriteTime inputFilePath > File.GetLastWriteTime outputFilePath) &&
-                (List.contains BlockCompress asset.Refinements || validateBlockFormat blockCompression inputFilePath) then
+                validateTextureFormat blockCompression asset.Refinements inputFilePath then
 
                 // refine the asset
                 let (intermediateFileSubpath, intermediateDirectory) =
