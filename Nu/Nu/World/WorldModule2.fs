@@ -1943,14 +1943,34 @@ module WorldModule2 =
                         let eyeFov = World.getEye3dFieldOfView world
                         let eyeAspectRatio = World.getEye3dAspectRatio world
 
+                        // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
+                        // doesn't change as the eye rotates (which would make shadows swim and change resolution)
+                        let sections =
+                            [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
+                                let sectionNear =
+                                    match i with
+                                    | 0 -> Constants.Render.NearPlaneDistanceInterior
+                                    | _ -> Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, dec i, Constants.Render.ShadowCascadeLevels)
+                                let sectionFar = Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, i, Constants.Render.ShadowCascadeLevels)
+                                let sectionProjection = Matrix4x4.CreatePerspectiveFieldOfView (eyeFov, eyeAspectRatio, sectionNear, sectionFar)
+                                let sectionFrustum = Frustum (eyeView * sectionProjection)
+                                let sectionCornersWorld = sectionFrustum.Corners
+                                let sectionCenterWorld = Array.sum sectionCornersWorld / single sectionCornersWorld.Length
+                                let mutable sectionRadius = 0.0f
+                                for corner in sectionCornersWorld do
+                                    sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
+                                let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
+                                (sectionCenterWorld, sectionRadius)|]
+
                         // compute cull frustum
-                        // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, and casters toward
-                        // the light (which get pancaked onto cascade near planes) must be included, so the cull volume
-                        // is padded.
+                        // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, so the cull volume reaches
+                        // as far as they do, and further in depth to include casters toward the light (which get pancaked onto
+                        // cascade near planes).
                         let cascadeDepthExtension = shadowFarDistance * Constants.Render.ShadowCascadeDepthExtension
-                        let cullWidth = (shadowFarDistance + shadowFarDistance * Constants.Render.ShadowCascadeCullExtension) * 2.0f
+                        let cullReach = sections |> Array.map (fun (center, radius) -> (center - shadowOrigin).Magnitude + radius) |> Array.max
+                        let cullWidth = cullReach * 2.0f
                         let cullView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + shadowForward, shadowUp)
-                        let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - shadowFarDistance, cascadeDepthExtension + shadowFarDistance)
+                        let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - cullReach, cascadeDepthExtension + cullReach)
                         let cullFrustum = Frustum (cullView * cullProjection)
 
                         // use a finally block to free cached values
@@ -1969,25 +1989,6 @@ module WorldModule2 =
                             World.getElements3dInFrustum (fun element -> element.CastShadow && Octelement.visibleInView shadowInterior true element) cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
                             World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
                             world.Timers.RenderGatherTimer.Stop ()
-
-                            // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
-                            // doesn't change as the eye rotates (which would make shadows swim and change resolution)
-                            let sections =
-                                [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
-                                    let sectionNear =
-                                        match i with
-                                        | 0 -> Constants.Render.NearPlaneDistanceInterior
-                                        | _ -> Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, dec i, Constants.Render.ShadowCascadeLevels)
-                                    let sectionFar = Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, i, Constants.Render.ShadowCascadeLevels)
-                                    let sectionProjection = Matrix4x4.CreatePerspectiveFieldOfView (eyeFov, eyeAspectRatio, sectionNear, sectionFar)
-                                    let sectionFrustum = Frustum (eyeView * sectionProjection)
-                                    let sectionCornersWorld = sectionFrustum.Corners
-                                    let sectionCenterWorld = Array.sum sectionCornersWorld / single sectionCornersWorld.Length
-                                    let mutable sectionRadius = 0.0f
-                                    for corner in sectionCornersWorld do
-                                        sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
-                                    let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
-                                    (sectionCenterWorld, sectionRadius)|]
 
                             // every cascade maps depth with the same scale so that exponential shadow depths (and thus
                             // shadow darkness) match across cascades; the scale spans the largest cascade plus the gather
