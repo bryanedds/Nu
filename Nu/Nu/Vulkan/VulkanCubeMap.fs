@@ -64,7 +64,7 @@ module CubeMap =
     let tryCreateCubeMap faceRightFilePath faceLeftFilePath faceTopFilePath faceBottomFilePath faceBackFilePath faceFrontFilePath thread context =
 
         // load faces into cube map
-        let mutable textureInternalOpt = None
+        let mutable textureInternalOpt = Option<TextureInternal>.None
         let mutable errorOpt = None
         let faceFilePaths = [|faceRightFilePath; faceLeftFilePath; faceTopFilePath; faceBottomFilePath; faceBackFilePath; faceFrontFilePath|]
         for i in 0 .. dec faceFilePaths.Length do
@@ -79,7 +79,24 @@ module CubeMap =
                     else faceFilePath
                 match TextureData.tryCreate false faceFilePath with
                 | Some textureData ->
+
+                    // check for face mismatch
+                    match textureInternalOpt with
+                    | Some textureInternal ->
+                        let metadata = textureData.Metadata
+                        let metadataFirst = textureInternal.TextureMetadata
+                        let compression = match textureData with TextureDataMipmap (_, true, _, _) -> ColorCompression | _ -> Uncompressed
+                        if metadata.TextureWidth <> metadataFirst.TextureWidth || metadata.TextureHeight <> metadataFirst.TextureHeight then
+                            let resolutionStr = string metadata.TextureWidth + "x" + string metadata.TextureHeight
+                            let resolutionFirstStr = string metadataFirst.TextureWidth + "x" + string metadataFirst.TextureHeight
+                            errorOpt <- Some ("Cube map face '" + faceFilePath + "' is " + resolutionStr + " but the first face is " + resolutionFirstStr + ".")
+                        elif compression.ImageFormat <> textureInternal.ImageFormat then
+                            errorOpt <- Some ("Cube map face '" + faceFilePath + "' is " + scstring compression.ImageFormat + " but the first face is " + scstring textureInternal.ImageFormat + ".")
+                    | None -> ()
+
+                    // upload face
                     match textureData with
+                    | _ when Option.isSome errorOpt -> TextureData.destroy textureData
                     | TextureDataDotNet (metadata, bytes) ->
                         let textureInternal =
                             match textureInternalOpt with
@@ -114,6 +131,7 @@ module CubeMap =
                                     Uncompressed.ImageFormat Uncompressed.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
                         TextureInternal.upload metadata 0 i bytesPtr thread textureInternal context
+
                 | None -> errorOpt <- Some ("Could not create surface for image from '" + faceFilePath + "'")
 
         // attempt to finalize cube map
