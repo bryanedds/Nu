@@ -281,54 +281,64 @@ module AssetGraph =
             (inputFileSubpath, inputDirectory)
             refinements
 
-    /// Check that a dds or ktx file can be block-compressed when it's to be, or otherwise is of the format it would be
-    /// loaded as.
-    let private validateTextureFormat blockCompression refinements filePath =
-        let blockCompress = List.contains BlockCompress refinements
-        let formatExpected =
-            match blockCompression with
-            | BcCompression -> if (Hl.inferTextureCompression filePath).IsNormalCompression then Bc5 else Bc3
-            | AstcCompression -> Astc
-        try match PathF.GetExtensionLower filePath with
-            | _ when Hl.inferTexture3d filePath -> true
-            | ".ktx" when blockCompress ->
+    /// Check that a dds file is of the format it would be loaded as.
+    let private validateDds formatExpected filePath =
+        use fileStream = File.OpenRead filePath
+        use dds = Dds.Create (fileStream, PfimConfig (decompress = false))
+        let formatOpt =
+            match dds with
+            | :? Dxt5Dds -> Some Bc3
+            | :? Bc5Dds -> Some Bc5
+            | _ -> None
+        if dds.Compressed && formatOpt <> Some formatExpected then
+            let formatStr = dds.GetType().Name.Replace ("Dds", "")
+            Log.error ("Texture '" + filePath + "' is " + formatStr + " but Nu expects " + scstring formatExpected + "; re-export it in that format or use BlockCompress.")
+            false
+        else true
+
+    /// Check that a ktx file is of the format it would be loaded as.
+    let private validateKtx formatExpected filePath =
+        use fileStream = File.OpenRead filePath
+        let ktx = KtxFile.Load fileStream
+        let format = ktx.header.GlInternalFormat
+        if Hl.detectTextureCompressionKtx ktx then
+            let formatOpt =
+                match format with
+                | GlInternalFormat.GlCompressedRgbaS3TcDxt5Ext | GlInternalFormat.GlCompressedSrgbAlphaS3TcDxt5Ext -> Some Bc3
+                | GlInternalFormat.GlCompressedRedGreenRgtc2Ext -> Some Bc5
+                | GlInternalFormat.GlCompressedRgbaAstc4X4Khr | GlInternalFormat.GlCompressedSrgb8Alpha8Astc4X4Khr -> Some Astc
+                | _ -> None
+            if formatOpt <> Some formatExpected then
+                let formatStr = (string format).Replace ("GlCompressed", "")
+                Log.error ("Texture '" + filePath + "' is " + formatStr + " but Nu expects " + scstring formatExpected + "; re-export it in that format.")
+                false
+            else true
+        elif format <> GlInternalFormat.GlRgba8 || ktx.header.GlFormat <> GlFormat.GlBgra then
+            let formatStr = (string ktx.header.GlFormat).Replace ("Gl", "")
+            Log.error ("Texture '" + filePath + "' is uncompressed " + formatStr + " but Nu expects uncompressed Bgra; re-export it in that format.")
+            false
+        else true
+
+    /// Check that a texture file can be built into one that Nu can load.
+    let private validateTexture blockCompression refinements filePath =
+        let fileExtension = PathF.GetExtensionLower filePath
+        if Hl.inferTexture3d filePath then
+            true
+        elif List.contains BlockCompress refinements then
+            if fileExtension = ".ktx" then
                 Log.error ("BlockCompress can't read .ktx file '" + filePath + "'; use another format instead.")
                 false
-            | _ when blockCompress -> true
-            | ".dds" ->
-                use fileStream = File.OpenRead filePath
-                use dds = Dds.Create (fileStream, PfimConfig (decompress = false))
-                let formatOpt =
-                    match dds with
-                    | :? Dxt5Dds -> Some Bc3
-                    | :? Bc5Dds -> Some Bc5
-                    | _ -> None
-                if dds.Compressed && formatOpt <> Some formatExpected then
-                    let formatStr = dds.GetType().Name.Replace ("Dds", "")
-                    Log.error ("Texture '" + filePath + "' is " + formatStr + " but Nu expects " + scstring formatExpected + "; re-export it in that format or use BlockCompress.")
-                    false
-                else true
-            | ".ktx" ->
-                use fileStream = File.OpenRead filePath
-                let ktx = KtxFile.Load fileStream
-                let format = ktx.header.GlInternalFormat
-                let formatOpt =
-                    match format with
-                    | GlInternalFormat.GlCompressedRgbaS3TcDxt5Ext | GlInternalFormat.GlCompressedSrgbAlphaS3TcDxt5Ext -> Some Bc3
-                    | GlInternalFormat.GlCompressedRedGreenRgtc2Ext -> Some Bc5
-                    | GlInternalFormat.GlCompressedRgbaAstc4X4Khr | GlInternalFormat.GlCompressedSrgb8Alpha8Astc4X4Khr -> Some Astc
-                    | _ -> None
-                if Hl.detectTextureCompressionKtx ktx && formatOpt <> Some formatExpected then
-                    let formatStr = (string format).Replace ("GlCompressed", "")
-                    Log.error ("Texture '" + filePath + "' is " + formatStr + " but Nu expects " + scstring formatExpected + "; re-export it in that format.")
-                    false
-                elif not (Hl.detectTextureCompressionKtx ktx) && (format <> GlInternalFormat.GlRgba8 || ktx.header.GlFormat <> GlFormat.GlBgra) then
-                    let formatStr = (string ktx.header.GlFormat).Replace ("Gl", "")
-                    Log.error ("Texture '" + filePath + "' is uncompressed " + formatStr + " but Nu expects uncompressed Bgra; re-export it in that format.")
-                    false
-                else true
-            | _ -> true
-        with _ -> true
+            else true
+        else
+            let formatExpected =
+                match blockCompression with
+                | BcCompression -> if (Hl.inferTextureCompression filePath).IsNormalCompression then Bc5 else Bc3
+                | AstcCompression -> Astc
+            try match fileExtension with
+                | ".dds" -> validateDds formatExpected filePath
+                | ".ktx" -> validateKtx formatExpected filePath
+                | _ -> true
+            with _ -> true
 
     /// Build all the assets.
     let private buildAssets5 inputDirectory outputDirectory refinementDirectory blockCompression fullBuild (assets : Asset list) =
@@ -350,7 +360,7 @@ module AssetGraph =
             if  (fullBuild ||
                  not (File.Exists outputFilePath) ||
                  File.GetLastWriteTime inputFilePath > File.GetLastWriteTime outputFilePath) &&
-                validateTextureFormat blockCompression asset.Refinements inputFilePath then
+                validateTexture blockCompression asset.Refinements inputFilePath then
 
                 // refine the asset
                 let (intermediateFileSubpath, intermediateDirectory) =
