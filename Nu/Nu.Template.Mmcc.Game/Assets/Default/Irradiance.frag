@@ -6,6 +6,7 @@ struct IrradianceStruct
 {
     int sampleResolution;
     float sampleLod;
+    float alpha; // how much to blend toward these coefficients from the previous ones
 };
 
 layout(set = 0, binding = 1) uniform IrradianceUniform { IrradianceStruct irradiance; };
@@ -80,5 +81,5 @@ void main()
 
     // normalize the weights to the sphere's solid angle and apply the convolution
     coefficient *= 4.0 * PI / weightTotal * convolution;
-    frag = vec4(coefficient, 1.0);
+    frag = vec4(coefficient, irradiance.alpha);
 }

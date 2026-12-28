@@ -371,35 +371,11 @@ type UnderwaterStruct =
     [<FieldOffset(64)>] val mutable shoreWave : Vector4 // the shore wave's change of period, its periods, and its phase
     [<FieldOffset(80)>] val mutable shoreBounds : Vector4
 
-/// A set of physically-based attachments for 3d rendering.
-type PhysicallyBasedAttachments3d =
-    { DownSampleColorAttachment : Texture
-      DownSampleDepthAttachment : Texture
-      UpSampleColorAttachment : Texture
-      GaussianEsmAttachment : Texture
-      GaussianEsmArrayAttachment : Texture
-      ColorFull0Attachment : Texture
-      ColorFull1Attachment : Texture
-      ColorHalf0Attachment : Texture
-      ColorHalf1Attachment : Texture
-      DepthOfFieldAdaptationAttachment : Texture
-      DepthOfFieldFocalDepthAttachment : Texture
-      BloomExtractAttachment : Texture
-      BloomSampleAttachments : Texture array
-      BloomApplyAttachment : Texture
-      AutoExposureMeteringAttachment : Texture
-      AutoExposureAdaptationAttachment : Texture
-      AutoExposureLuminanceAttachment : Texture
-      ToneMappingAttachment : Texture
-      SmaaEdgeAttachment : Texture
-      SmaaBlendingWeightAttachment : Texture
-      GammaCorrectionAttachment : Texture
-      ShadowTextureArrayAttachments : Texture * Texture
-      ShadowMapArrayAttachments : Texture * Texture
-      ShadowCascadeArrayAttachmentsArray : (Texture * Texture) array
-      GeometryAttachments : Texture * Texture * Texture * Texture * Texture * Texture * Texture * Texture * Texture
+/// A set of the physically-based attachments that a 3d pass renders to, whether from the eye or into a light map, all
+/// sized for its viewport.
+type PhysicallyBasedPassAttachments3d =
+    { GeometryAttachments : Texture * Texture * Texture * Texture * Texture * Texture * Texture * Texture * Texture
       LightingAttachment : Texture
-      FoggingAttachment : Texture
       LightMappingAttachment : Texture
       AmbientAttachment : Texture
       IrradianceAttachment : Texture
@@ -408,11 +384,41 @@ type PhysicallyBasedAttachments3d =
       SsaoFilteredAttachment : Texture
       SsgiUnfilteredAttachment : Texture
       SsgiFilteredAttachment : Texture
-      SsgiTemporalAttachments : (Texture * Texture) array
       SsrlAttachments : Texture * Texture
-      SsrlTemporalAttachments : (Texture * Texture) array
       ColoringAttachments : Texture * Texture
-      CompositionAttachment : Texture }
+      CompositionAttachment : Texture
+      ToneMappingAttachment : Texture
+      SmaaEdgeAttachment : Texture
+      SmaaBlendingWeightAttachment : Texture
+      ColorFull0Attachment : Texture }
+
+/// A set of the physically-based attachments that shadows are rendered to and filtered with, sized by shadow resolution.
+type PhysicallyBasedShadowAttachments3d =
+    { ShadowTextureArrayAttachments : Texture * Texture
+      ShadowMapArrayAttachments : Texture * Texture
+      ShadowCascadeArrayAttachmentsArray : (Texture * Texture) array
+      GaussianEsmAttachment : Texture
+      GaussianEsmArrayAttachment : Texture }
+
+/// A set of the physically-based attachments that are rendered to only from the eye, in addition to those of its pass.
+type PhysicallyBasedEyeAttachments3d =
+    { FoggingAttachment : Texture
+      DownSampleColorAttachment : Texture
+      DownSampleDepthAttachment : Texture
+      UpSampleColorAttachment : Texture
+      SsgiTemporalAttachments : (Texture * Texture) array
+      SsrlTemporalAttachments : (Texture * Texture) array
+      BloomExtractAttachment : Texture
+      BloomSampleAttachments : Texture array
+      BloomApplyAttachment : Texture
+      DepthOfFieldAdaptationAttachment : Texture
+      DepthOfFieldFocalDepthAttachment : Texture
+      ColorHalf0Attachment : Texture
+      ColorHalf1Attachment : Texture
+      AutoExposureMeteringAttachment : Texture
+      AutoExposureAdaptationAttachment : Texture
+      AutoExposureLuminanceAttachment : Texture
+      GammaCorrectionAttachment : Texture }
 
 /// Describes a physically-based material for 3d surfaces.
 type [<CustomEquality; NoComparison>] PhysicallyBasedMaterial =
@@ -1271,82 +1277,14 @@ module PhysicallyBased =
         sizeof<MorphTargetsStruct> + Constants.Render.MorphTargetsActiveMax *
         sizeof<MorphTargetStruct>
 
-    /// Create the attachments required for physically-based rendering.
-    let createPhysicallyBasedAttachments (geometryViewport : Viewport) context =
-
-        // create down/up-sample attachments
-        let allUsageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
-        let downSampleColorAttachment = Attachment.createColorAttachment "Down Sample Color" Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let downSampleDepthAttachment = Attachment.createColorAttachment "Down Sample Depth" Texture2d allUsageFlags R16f Red (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let upSampleColorAttachment = Attachment.createColorAttachment "Up Sample Color" Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-
-        // create gaussian esm attachment
-        let gaussianEsmResolution = geometryViewport.ShadowTextureResolution
-        let gaussianEsmAttachment = Attachment.createColorAttachment "Gaussian Esm" Texture2d VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmResolution.X gaussianEsmResolution.Y context
-
-        // create gaussian esm array attachments
-        let gaussianEsmArrayResolution = geometryViewport.ShadowCascadeResolution
-        let gaussianEsmArrayAttachment = Attachment.createColorAttachment "Gaussian Esm Array" (Texture2dArray Constants.Render.ShadowCascadeLevels) VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmArrayResolution.X gaussianEsmArrayResolution.Y context
-
-        // create color full attachments
-        let colorFull0Attachment = Attachment.createColorAttachment "Color Full0" Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-        let colorFull1Attachment = Attachment.createColorAttachment "Color Full1" Texture2d allUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-
-        // create color half attachments
-        let colorHalf0Attachment = Attachment.createColorAttachment "Color Half0" Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let colorHalf1Attachment = Attachment.createColorAttachment "Color Half1" Texture2d allUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-
-        // create depth-of-field attachments, which keep their resolutions so the adapted focal depth survives resizing
-        let depthOfFieldAdaptationAttachment = Attachment.createColorAttachment "Depth Of Field Adaptation" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) R32f Red 1 1 context
-        let depthOfFieldFocalDepthAttachment = Attachment.createColorAttachment "Depth Of Field Focal Depth" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
-
-        // bloom attachments
-        let bloomExtractAttachment = Attachment.createColorAttachment "Bloom Extract" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-        let bloomSampleAttachments = Attachment.createBloomSampleAttachments (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
-        let bloomApplyAttachment = Attachment.createColorAttachment "Bloom Apply" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-
-        // create auto-exposure attachments, which keep their resolutions so the adapted luminance survives resizing
-        let autoExposureMeteringAttachment =
-            Attachment.createColorAttachment
-                "Auto Exposure Metering" Texture2d VkImageUsageFlags.Sampled R16f Red
-                Constants.Render.AutoExposureMeteringResolution Constants.Render.AutoExposureMeteringResolution context
-        let autoExposureAdaptationAttachment = Attachment.createColorAttachment "Auto Exposure Adaptation" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rg32f Rg 1 1 context
-        let autoExposureLuminanceAttachment = Attachment.createColorAttachment "Auto Exposure Luminance" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
-
-        // create tone-mapping attachment
-        let toneMappingAttachment = Attachment.createToneMappingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-
-        // create smaa attachments
-        let smaaEdgeAttachment = Attachment.createColorAttachment "Smaa Edge" Texture2d VkImageUsageFlags.Sampled Rg8 Rg geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-        let smaaBlendingWeightAttachment = Attachment.createColorAttachment "Smaa Blending Weight" Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-
-        // create gamma-correction attachment
-        let gammaCorrectionAttachment = Attachment.createGammaCorrectionAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-
-        // create shadow texture array attachments
-        let shadowTextureArrayAttachments =
-            let shadowResolution = geometryViewport.ShadowTextureResolution
-            Attachment.createShadowTextureArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowTexturesMax context
-
-        // create shadow map array attachments
-        let shadowMapArrayAttachments =
-            let shadowResolution = geometryViewport.ShadowMapResolution
-            Attachment.createShadowMapArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowMapsMax context
-
-        // create shadow cascade array attachments array
-        let shadowCascadeArrayAttachmentsArray =
-            [|for _ in 0 .. dec Constants.Render.ShadowCascadesMax do
-                let shadowResolution = geometryViewport.ShadowCascadeResolution
-                Attachment.createShadowCascadeArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowCascadeLevels context|]
+    /// Create the attachments required for a physically-based 3d pass with the given viewport.
+    let createPhysicallyBasedPassAttachments (geometryViewport : Viewport) context =
 
         // create geometry attachments
         let geometryAttachments = Attachment.createGeometryAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create lighting attachment
         let lightingAttachment = Attachment.createLightingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-
-        // create fogging attachment
-        let foggingAttachment = Attachment.createFoggingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create light mapping attachment
         let lightMappingAttachment = Attachment.createLightMappingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
@@ -1366,18 +1304,13 @@ module PhysicallyBased =
         let ssaoUnfilteredAttachment = Attachment.createColorAttachment "Ssao Unfiltered" Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
         let ssaoFilteredAttachment = Attachment.createColorAttachment "Ssao Filtered" Texture2d ssaoUsageFlags R16f Red ssaoResolution.X ssaoResolution.Y context
 
-        // create ssgi attachments, its temporal ones each a history and the eye distances it was found at
+        // create ssgi attachments
         let ssgiResolution = geometryViewport.SsgiResolution
         let ssgiUnfilteredAttachment = Attachment.createColorAttachment "Ssgi Unfiltered" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
         let ssgiFilteredAttachment = Attachment.createColorAttachment "Ssgi Filtered" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context
-        let ssgiTemporalAttachments =
-            Array.init 2 (fun i ->
-                (Attachment.createColorAttachment ("Ssgi Temporal Color " + string i) Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context,
-                 Attachment.createColorAttachment ("Ssgi Temporal Distance " + string i) Texture2d VkImageUsageFlags.Sampled R32f Red ssgiResolution.X ssgiResolution.Y context))
 
         // create ssrl attachments
         let ssrlAttachments = Attachment.createSsrlAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
-        let ssrlTemporalAttachments = Attachment.createSsrlTemporalAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
         // create coloring attachments
         let coloringAttachments = Attachment.createColoringAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
@@ -1385,34 +1318,20 @@ module PhysicallyBased =
         // create composition attachments
         let compositionAttachment = Attachment.createCompositionAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
 
+        // create tone-mapping attachment
+        let toneMappingAttachment = Attachment.createToneMappingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
+        // create smaa attachments
+        let smaaEdgeAttachment = Attachment.createColorAttachment "Smaa Edge" Texture2d VkImageUsageFlags.Sampled Rg8 Rg geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let smaaBlendingWeightAttachment = Attachment.createColorAttachment "Smaa Blending Weight" Texture2d VkImageUsageFlags.Sampled Rgba8 Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
+        // create color full attachment
+        let colorFullUsageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
+        let colorFull0Attachment = Attachment.createColorAttachment "Color Full0" Texture2d colorFullUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
         // make record
-        { DownSampleColorAttachment = downSampleColorAttachment
-          DownSampleDepthAttachment = downSampleDepthAttachment
-          UpSampleColorAttachment = upSampleColorAttachment
-          GaussianEsmAttachment = gaussianEsmAttachment
-          GaussianEsmArrayAttachment = gaussianEsmArrayAttachment
-          ColorFull0Attachment = colorFull0Attachment
-          ColorFull1Attachment = colorFull1Attachment
-          ColorHalf0Attachment = colorHalf0Attachment
-          ColorHalf1Attachment = colorHalf1Attachment
-          DepthOfFieldAdaptationAttachment = depthOfFieldAdaptationAttachment
-          DepthOfFieldFocalDepthAttachment = depthOfFieldFocalDepthAttachment
-          BloomExtractAttachment = bloomExtractAttachment
-          BloomSampleAttachments = bloomSampleAttachments
-          BloomApplyAttachment = bloomApplyAttachment
-          AutoExposureMeteringAttachment = autoExposureMeteringAttachment
-          AutoExposureAdaptationAttachment = autoExposureAdaptationAttachment
-          AutoExposureLuminanceAttachment = autoExposureLuminanceAttachment
-          ToneMappingAttachment = toneMappingAttachment
-          SmaaEdgeAttachment = smaaEdgeAttachment
-          SmaaBlendingWeightAttachment = smaaBlendingWeightAttachment
-          GammaCorrectionAttachment = gammaCorrectionAttachment
-          ShadowTextureArrayAttachments = shadowTextureArrayAttachments
-          ShadowMapArrayAttachments = shadowMapArrayAttachments
-          ShadowCascadeArrayAttachmentsArray = shadowCascadeArrayAttachmentsArray
-          GeometryAttachments = geometryAttachments
+        { GeometryAttachments = geometryAttachments
           LightingAttachment = lightingAttachment
-          FoggingAttachment = foggingAttachment
           LightMappingAttachment = lightMappingAttachment
           AmbientAttachment = ambientAttachment
           IrradianceAttachment = irradianceAttachment
@@ -1421,40 +1340,18 @@ module PhysicallyBased =
           SsaoFilteredAttachment = ssaoFilteredAttachment
           SsgiUnfilteredAttachment = ssgiUnfilteredAttachment
           SsgiFilteredAttachment = ssgiFilteredAttachment
-          SsgiTemporalAttachments = ssgiTemporalAttachments
           SsrlAttachments = ssrlAttachments
-          SsrlTemporalAttachments = ssrlTemporalAttachments
           ColoringAttachments = coloringAttachments
-          CompositionAttachment = compositionAttachment }
+          CompositionAttachment = compositionAttachment
+          ToneMappingAttachment = toneMappingAttachment
+          SmaaEdgeAttachment = smaaEdgeAttachment
+          SmaaBlendingWeightAttachment = smaaBlendingWeightAttachment
+          ColorFull0Attachment = colorFull0Attachment }
 
-    /// Update the size of the attachments.
-    let updatePhysicallyBasedAttachmentsSize (geometryViewport : Viewport) (attachments : PhysicallyBasedAttachments3d) context =
-        Attachment.updateColorAttachmentSize geometryViewport.ShadowTextureResolution.X geometryViewport.ShadowTextureResolution.Y attachments.GaussianEsmAttachment context
-        Attachment.updateColorAttachmentSize geometryViewport.ShadowCascadeResolution.X geometryViewport.ShadowCascadeResolution.Y attachments.GaussianEsmArrayAttachment context
-        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ColorFull0Attachment context
-        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ColorFull1Attachment context
-        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.ColorHalf0Attachment context
-        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.ColorHalf1Attachment context
-        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.DownSampleColorAttachment context
-        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.DownSampleDepthAttachment context
-        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.UpSampleColorAttachment context
-        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.BloomExtractAttachment context
-        Attachment.updateBloomSampleAttachmentsSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.BloomSampleAttachments context
-        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.BloomApplyAttachment context
-        Attachment.updateToneMappingAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ToneMappingAttachment context
-        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SmaaEdgeAttachment context
-        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SmaaBlendingWeightAttachment context
-        Attachment.updateGammaCorrectionAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.GammaCorrectionAttachment context
-        let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
-        Attachment.updateShadowTextureArrayAttachmentsSize geometryViewport.ShadowTextureResolution.X geometryViewport.ShadowTextureResolution.Y colorTexture zTexture context
-        let (colorTexture, zTexture) = attachments.ShadowMapArrayAttachments
-        Attachment.updateShadowMapArrayAttachmentsSize geometryViewport.ShadowMapResolution.X geometryViewport.ShadowMapResolution.Y colorTexture zTexture context
-        for i in 0 .. dec attachments.ShadowCascadeArrayAttachmentsArray.Length do
-            let (colorTexture, zTexture) = attachments.ShadowCascadeArrayAttachmentsArray[i]
-            Attachment.updateShadowCascadeArrayAttachmentsSize geometryViewport.ShadowCascadeResolution.X geometryViewport.ShadowCascadeResolution.Y colorTexture zTexture context
+    /// Update the size of the attachments of a physically-based 3d pass.
+    let updatePhysicallyBasedPassAttachmentsSize (geometryViewport : Viewport) (attachments : PhysicallyBasedPassAttachments3d) context =
         Attachment.updateGeometryAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.GeometryAttachments context
         Attachment.updateLightingAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.LightingAttachment context
-        Attachment.updateFoggingAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.FoggingAttachment context
         Attachment.updateLightMappingAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.LightMappingAttachment context
         Attachment.updateAmbientAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.AmbientAttachment context
         Attachment.updateIrradianceAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.IrradianceAttachment context
@@ -1463,47 +1360,18 @@ module PhysicallyBased =
         Attachment.updateColorAttachmentSize geometryViewport.SsaoResolution.X geometryViewport.SsaoResolution.Y attachments.SsaoFilteredAttachment context
         Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y attachments.SsgiUnfilteredAttachment context
         Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y attachments.SsgiFilteredAttachment context
-        for (historyTexture, historyDistanceTexture) in attachments.SsgiTemporalAttachments do
-            Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y historyTexture context
-            Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y historyDistanceTexture context
         Attachment.updateSsrlAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SsrlAttachments context
-        Attachment.updateSsrlTemporalAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SsrlTemporalAttachments context
         Attachment.updateColoringAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ColoringAttachments context
         Attachment.updateCompositionAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.CompositionAttachment context
+        Attachment.updateToneMappingAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ToneMappingAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SmaaEdgeAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SmaaBlendingWeightAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.ColorFull0Attachment context
 
-    /// Destroy the physically-based attachments.
-    let destroyPhysicallyBasedAttachments (attachments : PhysicallyBasedAttachments3d) context =
-        Attachment.destroyColorAttachment attachments.DownSampleColorAttachment context
-        Attachment.destroyColorAttachment attachments.DownSampleDepthAttachment context
-        Attachment.destroyColorAttachment attachments.UpSampleColorAttachment context
-        Attachment.destroyColorAttachment attachments.GaussianEsmAttachment context
-        Attachment.destroyColorAttachment attachments.GaussianEsmArrayAttachment context
-        Attachment.destroyColorAttachment attachments.ColorFull0Attachment context
-        Attachment.destroyColorAttachment attachments.ColorFull1Attachment context
-        Attachment.destroyColorAttachment attachments.ColorHalf0Attachment context
-        Attachment.destroyColorAttachment attachments.ColorHalf1Attachment context
-        Attachment.destroyColorAttachment attachments.DepthOfFieldAdaptationAttachment context
-        Attachment.destroyColorAttachment attachments.DepthOfFieldFocalDepthAttachment context
-        Attachment.destroyColorAttachment attachments.BloomExtractAttachment context
-        Attachment.destroyBloomSampleAttachments attachments.BloomSampleAttachments context
-        Attachment.destroyColorAttachment attachments.BloomApplyAttachment context
-        Attachment.destroyColorAttachment attachments.AutoExposureMeteringAttachment context
-        Attachment.destroyColorAttachment attachments.AutoExposureAdaptationAttachment context
-        Attachment.destroyColorAttachment attachments.AutoExposureLuminanceAttachment context
-        Attachment.destroyToneMappingAttachment attachments.ToneMappingAttachment context
-        Attachment.destroyColorAttachment attachments.SmaaEdgeAttachment context
-        Attachment.destroyColorAttachment attachments.SmaaBlendingWeightAttachment context
-        Attachment.destroyGammaCorrectionAttachment attachments.GammaCorrectionAttachment context
-        let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
-        Attachment.destroyShadowTextureArrayAttachments colorTexture zTexture context
-        let (colorTexture, zTexture) = attachments.ShadowMapArrayAttachments
-        Attachment.destroyShadowMapArrayAttachments colorTexture zTexture context
-        for i in 0 .. dec attachments.ShadowCascadeArrayAttachmentsArray.Length do
-            let (colorTexture, zTexture) = attachments.ShadowCascadeArrayAttachmentsArray[i]
-            Attachment.destroyShadowCascadeArrayAttachments colorTexture zTexture context
+    /// Destroy the attachments of a physically-based 3d pass.
+    let destroyPhysicallyBasedPassAttachments (attachments : PhysicallyBasedPassAttachments3d) context =
         Attachment.destroyGeometryAttachments attachments.GeometryAttachments context
         Attachment.destroyLightingAttachment attachments.LightingAttachment context
-        Attachment.destroyFoggingAttachment attachments.FoggingAttachment context
         Attachment.destroyLightMappingAttachment attachments.LightMappingAttachment context
         Attachment.destroyAmbientAttachment attachments.AmbientAttachment context
         Attachment.destroyIrradianceAttachment attachments.IrradianceAttachment context
@@ -1512,13 +1380,176 @@ module PhysicallyBased =
         Attachment.destroyColorAttachment attachments.SsaoFilteredAttachment context
         Attachment.destroyColorAttachment attachments.SsgiUnfilteredAttachment context
         Attachment.destroyColorAttachment attachments.SsgiFilteredAttachment context
+        Attachment.destroySsrlAttachments attachments.SsrlAttachments context
+        Attachment.destroyColoringAttachments attachments.ColoringAttachments context
+        Attachment.destroyCompositionAttachment attachments.CompositionAttachment context
+        Attachment.destroyToneMappingAttachment attachments.ToneMappingAttachment context
+        Attachment.destroyColorAttachment attachments.SmaaEdgeAttachment context
+        Attachment.destroyColorAttachment attachments.SmaaBlendingWeightAttachment context
+        Attachment.destroyColorAttachment attachments.ColorFull0Attachment context
+
+    /// Create the physically-based attachments that shadows are rendered to and filtered with.
+    let createPhysicallyBasedShadowAttachments (geometryViewport : Viewport) context =
+
+        // create shadow texture array attachments
+        let shadowTextureArrayAttachments =
+            let shadowResolution = geometryViewport.ShadowTextureResolution
+            Attachment.createShadowTextureArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowTexturesMax context
+
+        // create shadow map array attachments
+        let shadowMapArrayAttachments =
+            let shadowResolution = geometryViewport.ShadowMapResolution
+            Attachment.createShadowMapArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowMapsMax context
+
+        // create shadow cascade array attachments array
+        let shadowCascadeArrayAttachmentsArray =
+            [|for _ in 0 .. dec Constants.Render.ShadowCascadesMax do
+                let shadowResolution = geometryViewport.ShadowCascadeResolution
+                Attachment.createShadowCascadeArrayAttachments shadowResolution.X shadowResolution.Y Constants.Render.ShadowCascadeLevels context|]
+
+        // create gaussian esm attachment
+        let gaussianEsmResolution = geometryViewport.ShadowTextureResolution
+        let gaussianEsmAttachment = Attachment.createColorAttachment "Gaussian Esm" Texture2d VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmResolution.X gaussianEsmResolution.Y context
+
+        // create gaussian esm array attachments
+        let gaussianEsmArrayResolution = geometryViewport.ShadowCascadeResolution
+        let gaussianEsmArrayAttachment = Attachment.createColorAttachment "Gaussian Esm Array" (Texture2dArray Constants.Render.ShadowCascadeLevels) VkImageUsageFlags.Sampled Rg32f Rg gaussianEsmArrayResolution.X gaussianEsmArrayResolution.Y context
+
+        // make record
+        { ShadowTextureArrayAttachments = shadowTextureArrayAttachments
+          ShadowMapArrayAttachments = shadowMapArrayAttachments
+          ShadowCascadeArrayAttachmentsArray = shadowCascadeArrayAttachmentsArray
+          GaussianEsmAttachment = gaussianEsmAttachment
+          GaussianEsmArrayAttachment = gaussianEsmArrayAttachment }
+
+    /// Update the size of the physically-based attachments that shadows are rendered to and filtered with.
+    let updatePhysicallyBasedShadowAttachmentsSize (geometryViewport : Viewport) (attachments : PhysicallyBasedShadowAttachments3d) context =
+        let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
+        Attachment.updateShadowTextureArrayAttachmentsSize geometryViewport.ShadowTextureResolution.X geometryViewport.ShadowTextureResolution.Y colorTexture zTexture context
+        let (colorTexture, zTexture) = attachments.ShadowMapArrayAttachments
+        Attachment.updateShadowMapArrayAttachmentsSize geometryViewport.ShadowMapResolution.X geometryViewport.ShadowMapResolution.Y colorTexture zTexture context
+        for i in 0 .. dec attachments.ShadowCascadeArrayAttachmentsArray.Length do
+            let (colorTexture, zTexture) = attachments.ShadowCascadeArrayAttachmentsArray[i]
+            Attachment.updateShadowCascadeArrayAttachmentsSize geometryViewport.ShadowCascadeResolution.X geometryViewport.ShadowCascadeResolution.Y colorTexture zTexture context
+        Attachment.updateColorAttachmentSize geometryViewport.ShadowTextureResolution.X geometryViewport.ShadowTextureResolution.Y attachments.GaussianEsmAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.ShadowCascadeResolution.X geometryViewport.ShadowCascadeResolution.Y attachments.GaussianEsmArrayAttachment context
+
+    /// Destroy the physically-based attachments that shadows are rendered to and filtered with.
+    let destroyPhysicallyBasedShadowAttachments (attachments : PhysicallyBasedShadowAttachments3d) context =
+        let (colorTexture, zTexture) = attachments.ShadowTextureArrayAttachments
+        Attachment.destroyShadowTextureArrayAttachments colorTexture zTexture context
+        let (colorTexture, zTexture) = attachments.ShadowMapArrayAttachments
+        Attachment.destroyShadowMapArrayAttachments colorTexture zTexture context
+        for i in 0 .. dec attachments.ShadowCascadeArrayAttachmentsArray.Length do
+            let (colorTexture, zTexture) = attachments.ShadowCascadeArrayAttachmentsArray[i]
+            Attachment.destroyShadowCascadeArrayAttachments colorTexture zTexture context
+        Attachment.destroyColorAttachment attachments.GaussianEsmAttachment context
+        Attachment.destroyColorAttachment attachments.GaussianEsmArrayAttachment context
+
+    /// Create the physically-based attachments that are rendered to only from the eye.
+    let createPhysicallyBasedEyeAttachments (geometryViewport : Viewport) context =
+
+        // create fogging attachment
+        let foggingAttachment = Attachment.createFoggingAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
+        // create down/up-sample attachments
+        let sampleUsageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
+        let downSampleColorAttachment = Attachment.createColorAttachment "Down Sample Color" Texture2d sampleUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let downSampleDepthAttachment = Attachment.createColorAttachment "Down Sample Depth" Texture2d sampleUsageFlags R16f Red (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let upSampleColorAttachment = Attachment.createColorAttachment "Up Sample Color" Texture2d sampleUsageFlags Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
+        // create ssgi temporal attachments, each a history and the eye distances it was found at
+        let ssgiResolution = geometryViewport.SsgiResolution
+        let ssgiTemporalAttachments =
+            Array.init 2 (fun i ->
+                (Attachment.createColorAttachment ("Ssgi Temporal Color " + string i) Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba ssgiResolution.X ssgiResolution.Y context,
+                 Attachment.createColorAttachment ("Ssgi Temporal Distance " + string i) Texture2d VkImageUsageFlags.Sampled R32f Red ssgiResolution.X ssgiResolution.Y context))
+
+        // create ssrl temporal attachments
+        let ssrlTemporalAttachments = Attachment.createSsrlTemporalAttachments geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
+        // create bloom attachments
+        let bloomExtractAttachment = Attachment.createColorAttachment "Bloom Extract" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+        let bloomSampleAttachments = Attachment.createBloomSampleAttachments (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let bloomApplyAttachment = Attachment.createColorAttachment "Bloom Apply" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rgba16f Rgba geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
+        // create depth-of-field attachments, which keep their resolutions so the adapted focal depth survives resizing
+        let depthOfFieldAdaptationAttachment = Attachment.createColorAttachment "Depth Of Field Adaptation" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) R32f Red 1 1 context
+        let depthOfFieldFocalDepthAttachment = Attachment.createColorAttachment "Depth Of Field Focal Depth" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
+
+        // create color half attachments
+        let colorHalfUsageFlags = VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst
+        let colorHalf0Attachment = Attachment.createColorAttachment "Color Half0" Texture2d colorHalfUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+        let colorHalf1Attachment = Attachment.createColorAttachment "Color Half1" Texture2d colorHalfUsageFlags Rgba16f Rgba (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) context
+
+        // create auto-exposure attachments, which keep their resolutions so the adapted luminance survives resizing
+        let autoExposureMeteringAttachment =
+            Attachment.createColorAttachment
+                "Auto Exposure Metering" Texture2d VkImageUsageFlags.Sampled R16f Red
+                Constants.Render.AutoExposureMeteringResolution Constants.Render.AutoExposureMeteringResolution context
+        let autoExposureAdaptationAttachment = Attachment.createColorAttachment "Auto Exposure Adaptation" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc) Rg32f Rg 1 1 context
+        let autoExposureLuminanceAttachment = Attachment.createColorAttachment "Auto Exposure Luminance" Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferDst) R32f Red 1 1 context
+
+        // create gamma-correction attachment
+        let gammaCorrectionAttachment = Attachment.createGammaCorrectionAttachment geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y context
+
+        // make record
+        { FoggingAttachment = foggingAttachment
+          DownSampleColorAttachment = downSampleColorAttachment
+          DownSampleDepthAttachment = downSampleDepthAttachment
+          UpSampleColorAttachment = upSampleColorAttachment
+          SsgiTemporalAttachments = ssgiTemporalAttachments
+          SsrlTemporalAttachments = ssrlTemporalAttachments
+          BloomExtractAttachment = bloomExtractAttachment
+          BloomSampleAttachments = bloomSampleAttachments
+          BloomApplyAttachment = bloomApplyAttachment
+          DepthOfFieldAdaptationAttachment = depthOfFieldAdaptationAttachment
+          DepthOfFieldFocalDepthAttachment = depthOfFieldFocalDepthAttachment
+          ColorHalf0Attachment = colorHalf0Attachment
+          ColorHalf1Attachment = colorHalf1Attachment
+          AutoExposureMeteringAttachment = autoExposureMeteringAttachment
+          AutoExposureAdaptationAttachment = autoExposureAdaptationAttachment
+          AutoExposureLuminanceAttachment = autoExposureLuminanceAttachment
+          GammaCorrectionAttachment = gammaCorrectionAttachment }
+
+    /// Update the size of the physically-based attachments that are rendered to only from the eye.
+    let updatePhysicallyBasedEyeAttachmentsSize (geometryViewport : Viewport) (attachments : PhysicallyBasedEyeAttachments3d) context =
+        Attachment.updateFoggingAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.FoggingAttachment context
+        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.DownSampleColorAttachment context
+        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.DownSampleDepthAttachment context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.UpSampleColorAttachment context
+        for (historyTexture, historyDistanceTexture) in attachments.SsgiTemporalAttachments do
+            Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y historyTexture context
+            Attachment.updateColorAttachmentSize geometryViewport.SsgiResolution.X geometryViewport.SsgiResolution.Y historyDistanceTexture context
+        Attachment.updateSsrlTemporalAttachmentsSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.SsrlTemporalAttachments context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.BloomExtractAttachment context
+        Attachment.updateBloomSampleAttachmentsSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.BloomSampleAttachments context
+        Attachment.updateColorAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.BloomApplyAttachment context
+        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.ColorHalf0Attachment context
+        Attachment.updateColorAttachmentSize (geometryViewport.Bounds.Size.X / 2) (geometryViewport.Bounds.Size.Y / 2) attachments.ColorHalf1Attachment context
+        Attachment.updateGammaCorrectionAttachmentSize geometryViewport.Bounds.Size.X geometryViewport.Bounds.Size.Y attachments.GammaCorrectionAttachment context
+
+    /// Destroy the physically-based attachments that are rendered to only from the eye.
+    let destroyPhysicallyBasedEyeAttachments (attachments : PhysicallyBasedEyeAttachments3d) context =
+        Attachment.destroyFoggingAttachment attachments.FoggingAttachment context
+        Attachment.destroyColorAttachment attachments.DownSampleColorAttachment context
+        Attachment.destroyColorAttachment attachments.DownSampleDepthAttachment context
+        Attachment.destroyColorAttachment attachments.UpSampleColorAttachment context
         for (historyTexture, historyDistanceTexture) in attachments.SsgiTemporalAttachments do
             Attachment.destroyColorAttachment historyTexture context
             Attachment.destroyColorAttachment historyDistanceTexture context
-        Attachment.destroySsrlAttachments attachments.SsrlAttachments context
         Attachment.destroySsrlTemporalAttachments attachments.SsrlTemporalAttachments context
-        Attachment.destroyColoringAttachments attachments.ColoringAttachments context
-        Attachment.destroyCompositionAttachment attachments.CompositionAttachment context
+        Attachment.destroyColorAttachment attachments.BloomExtractAttachment context
+        Attachment.destroyBloomSampleAttachments attachments.BloomSampleAttachments context
+        Attachment.destroyColorAttachment attachments.BloomApplyAttachment context
+        Attachment.destroyColorAttachment attachments.DepthOfFieldAdaptationAttachment context
+        Attachment.destroyColorAttachment attachments.DepthOfFieldFocalDepthAttachment context
+        Attachment.destroyColorAttachment attachments.ColorHalf0Attachment context
+        Attachment.destroyColorAttachment attachments.ColorHalf1Attachment context
+        Attachment.destroyColorAttachment attachments.AutoExposureMeteringAttachment context
+        Attachment.destroyColorAttachment attachments.AutoExposureAdaptationAttachment context
+        Attachment.destroyColorAttachment attachments.AutoExposureLuminanceAttachment context
+        Attachment.destroyGammaCorrectionAttachment attachments.GammaCorrectionAttachment context
 
     /// Create a mesh for physically-based full screen rendering, a single triangle overhanging the screen, which spares the
     /// duplicate shading that two triangles' shared diagonal causes.
@@ -8371,7 +8402,7 @@ module PhysicallyBased =
         // report draw scope
         Hl.reportDrawScope ()
 
-    let createPhysicallyBasedPipelines lightMapsMax lightsMax attachments context =
+    let createPhysicallyBasedPipelines lightMapsMax lightsMax (shadowAttachments : PhysicallyBasedShadowAttachments3d) (eyeAttachments : PhysicallyBasedEyeAttachments3d) (passAttachments : PhysicallyBasedPassAttachments3d) context =
 
         // create 1d box filter pipeline
         let filterBox1dPipeline = createFilterBoxPipeline Constants.Paths.FilterBox1dShaderFilePath R16f
@@ -8380,14 +8411,14 @@ module PhysicallyBased =
         let filterBilateralDownSamplePipeline =
             createFilterDownSamplePipeline
                 Constants.Paths.FilterBilateralDownSample4dShaderFilePath
-                [|attachments.DownSampleColorAttachment.ImageFormat
-                  attachments.DownSampleDepthAttachment.ImageFormat|]
+                [|eyeAttachments.DownSampleColorAttachment.ImageFormat
+                  eyeAttachments.DownSampleDepthAttachment.ImageFormat|]
 
         // create bilateral up-sample pipeline
         let filterBilateralUpSamplePipeline =
             createFilterUpSamplePipeline
                 Constants.Paths.FilterBilateralUpSample4dShaderFilePath
-                attachments.UpSampleColorAttachment.ImageFormat
+                eyeAttachments.UpSampleColorAttachment.ImageFormat
 
         // create esm gaussian filter pipeline
         let filterGaussianEsmPipeline = createFilterGaussianEsmPipeline Rg32f context
@@ -8396,44 +8427,44 @@ module PhysicallyBased =
         let filterGaussianDofPipeline = createFilterGaussianDofPipeline Rgba16f context
 
         // create depth-of-field filter pipelines
-        let filterDepthOfFieldAdaptationPipeline = createFilterDepthOfFieldAdaptationPipeline attachments.DepthOfFieldAdaptationAttachment.ImageFormat context
+        let filterDepthOfFieldAdaptationPipeline = createFilterDepthOfFieldAdaptationPipeline eyeAttachments.DepthOfFieldAdaptationAttachment.ImageFormat context
         let filterDepthOfFieldPipeline = createFilterDepthOfFieldPipeline Rgba16f context
 
         // create bloom extract filter pipeline
-        let filterBloomExtractPipeline = createFilterBloomExtractPipeline attachments.BloomExtractAttachment.ImageFormat context
+        let filterBloomExtractPipeline = createFilterBloomExtractPipeline eyeAttachments.BloomExtractAttachment.ImageFormat context
 
         // create bloom down-sample filter pipeline
-        let filterBloomDownSamplePipeline = createFilterBloomDownSamplePipeline attachments.BloomSampleAttachments[0].ImageFormat context
+        let filterBloomDownSamplePipeline = createFilterBloomDownSamplePipeline eyeAttachments.BloomSampleAttachments[0].ImageFormat context
 
         // create bloom up-sample filter pipeline
-        let filterBloomUpSamplePipeline = createFilterBloomUpSamplePipeline attachments.BloomSampleAttachments[0].ImageFormat context
+        let filterBloomUpSamplePipeline = createFilterBloomUpSamplePipeline eyeAttachments.BloomSampleAttachments[0].ImageFormat context
 
         // create bloom apply filter pipeline
-        let filterBloomApplyPipeline = createFilterBloomApplyPipeline attachments.BloomApplyAttachment.ImageFormat context
+        let filterBloomApplyPipeline = createFilterBloomApplyPipeline eyeAttachments.BloomApplyAttachment.ImageFormat context
 
         // create auto-exposure filter pipelines
-        let filterAutoExposureMeteringPipeline = createFilterAutoExposureMeteringPipeline attachments.AutoExposureMeteringAttachment.ImageFormat
-        let filterAutoExposureAdaptationPipeline = createFilterAutoExposureAdaptationPipeline attachments.AutoExposureAdaptationAttachment.ImageFormat context
+        let filterAutoExposureMeteringPipeline = createFilterAutoExposureMeteringPipeline eyeAttachments.AutoExposureMeteringAttachment.ImageFormat
+        let filterAutoExposureAdaptationPipeline = createFilterAutoExposureAdaptationPipeline eyeAttachments.AutoExposureAdaptationAttachment.ImageFormat context
 
         // create tone-mapping filter pipeline
-        let filterToneMappingPipeline = createFilterToneMappingPipeline attachments.ToneMappingAttachment.ImageFormat context
+        let filterToneMappingPipeline = createFilterToneMappingPipeline passAttachments.ToneMappingAttachment.ImageFormat context
 
         // create smaa filter pipelines
-        let filterSmaaEdgeDetectionPipeline = createFilterSmaaEdgeDetectionPipeline attachments.SmaaEdgeAttachment.ImageFormat context
-        let filterSmaaBlendingWeightPipeline = createFilterSmaaBlendingWeightPipeline attachments.SmaaBlendingWeightAttachment.ImageFormat context
-        let filterSmaaNeighborhoodBlendingPipeline = createFilterSmaaNeighborhoodBlendingPipeline attachments.ColorFull0Attachment.ImageFormat
+        let filterSmaaEdgeDetectionPipeline = createFilterSmaaEdgeDetectionPipeline passAttachments.SmaaEdgeAttachment.ImageFormat context
+        let filterSmaaBlendingWeightPipeline = createFilterSmaaBlendingWeightPipeline passAttachments.SmaaBlendingWeightAttachment.ImageFormat context
+        let filterSmaaNeighborhoodBlendingPipeline = createFilterSmaaNeighborhoodBlendingPipeline passAttachments.ColorFull0Attachment.ImageFormat
 
         // create fxaa filter pipeline
-        let filterFxaaPipeline = createFilterFxaaPipeline attachments.ColorFull0Attachment.ImageFormat context
+        let filterFxaaPipeline = createFilterFxaaPipeline passAttachments.ColorFull0Attachment.ImageFormat context
 
         // create chromatic aberration filter pipeline
         let filterChromaticAberrationPipeline = createFilterChromaticAberrationPipeline Rgba16f context
 
         // create gamma-correction filter pipeline
-        let filterGammaCorrectionPipeline = createFilterGammaCorrectionPipeline attachments.GammaCorrectionAttachment.ImageFormat context
+        let filterGammaCorrectionPipeline = createFilterGammaCorrectionPipeline eyeAttachments.GammaCorrectionAttachment.ImageFormat context
 
         // create shadow static point pipeline
-        let (shadowMapArrayColorAttachment, shadowMapArrayZAttachment) = attachments.ShadowMapArrayAttachments
+        let (shadowMapArrayColorAttachment, shadowMapArrayZAttachment) = shadowAttachments.ShadowMapArrayAttachments
         let shadowStaticPointPipeline =
             createPhysicallyBasedShadowPipeline
                 Constants.Paths.PhysicallyBasedShadowStaticPointShaderFilePath
@@ -8443,7 +8474,7 @@ module PhysicallyBased =
                 context
 
         // create shadow static spot pipeline
-        let (shadowTextureArrayColorAttachment, shadowTextureArrayZAttachment) = attachments.ShadowTextureArrayAttachments
+        let (shadowTextureArrayColorAttachment, shadowTextureArrayZAttachment) = shadowAttachments.ShadowTextureArrayAttachments
         let shadowStaticSpotPipeline =
             createPhysicallyBasedShadowPipeline
                 Constants.Paths.PhysicallyBasedShadowStaticSpotShaderFilePath
@@ -8568,7 +8599,7 @@ module PhysicallyBased =
 
         // create deferred static pipeline
         let (depth, albedoPlus, material, normalPlus, subdermalPlus, scatterPlus, clearCoatPlus, userDefinedBuffer, depthBuffer) =
-            attachments.GeometryAttachments
+            passAttachments.GeometryAttachments
         let deferredColorAttachmentFormats =
             [|depth.ImageFormat; albedoPlus.ImageFormat; material.ImageFormat; normalPlus.ImageFormat; subdermalPlus.ImageFormat; scatterPlus.ImageFormat; clearCoatPlus.ImageFormat; userDefinedBuffer.ImageFormat|]
         let deferredStaticPipeline =
@@ -8644,25 +8675,25 @@ module PhysicallyBased =
                 context
         
         // create deferred lighting pipelines
-        let deferredLightingPipeline = createPhysicallyBasedDeferredLighting3dPipeline attachments.LightingAttachment.ImageFormat context
-        let deferredFoggingPipeline = createPhysicallyBasedDeferredFogging3dPipeline attachments.FoggingAttachment.ImageFormat context
-        let deferredLightMappingPipeline = createPhysicallyBasedDeferredLightMappingPipeline attachments.LightMappingAttachment.ImageFormat context
-        let deferredAmbientPipeline = createPhysicallyBasedDeferredAmbientPipeline attachments.AmbientAttachment.ImageFormat context
-        let deferredIrradiancePipeline = createPhysicallyBasedDeferredIrradiancePipeline attachments.IrradianceAttachment.ImageFormat context
-        let deferredEnvironmentFilterPipeline = createPhysicallyBasedDeferredEnvironmentFilterPipeline attachments.EnvironmentFilterAttachment.ImageFormat context
-        let deferredSsaoPipeline = createPhysicallyBasedDeferredSsaoPipeline attachments.SsaoUnfilteredAttachment.ImageFormat context
-        let deferredSsgiPipeline = createPhysicallyBasedDeferredSsgiPipeline attachments.SsgiUnfilteredAttachment.ImageFormat context
-        let deferredSsgiFilterPipeline = createPhysicallyBasedDeferredSsgiFilterPipeline attachments.SsgiFilteredAttachment.ImageFormat context
-        let deferredSsgiTemporalPipeline = createPhysicallyBasedDeferredSsgiTemporalPipeline [|(fst attachments.SsgiTemporalAttachments[0]).ImageFormat; (snd attachments.SsgiTemporalAttachments[0]).ImageFormat|] context
-        let deferredSsrlPipeline = createPhysicallyBasedDeferredSsrlPipeline [|(fst attachments.SsrlAttachments).ImageFormat; (snd attachments.SsrlAttachments).ImageFormat|] context
-        let deferredSsrlTemporalPipeline = createPhysicallyBasedDeferredSsrlTemporalPipeline [|(fst attachments.SsrlTemporalAttachments[0]).ImageFormat; (snd attachments.SsrlTemporalAttachments[0]).ImageFormat|] context
-        let deferredColoringPipeline = createPhysicallyBasedDeferredColoringPipeline [|(fst attachments.ColoringAttachments).ImageFormat; (snd attachments.ColoringAttachments).ImageFormat|] context
-        let deferredCompositionPipeline = createPhysicallyBasedDeferredCompositionPipeline attachments.CompositionAttachment.ImageFormat context
-        let deferredAtmospherePipeline = createPhysicallyBasedDeferredAtmospherePipeline attachments.CompositionAttachment.ImageFormat context
-        let deferredUnderwaterPipeline = createPhysicallyBasedDeferredUnderwaterPipeline attachments.ColorFull0Attachment.ImageFormat context
+        let deferredLightingPipeline = createPhysicallyBasedDeferredLighting3dPipeline passAttachments.LightingAttachment.ImageFormat context
+        let deferredFoggingPipeline = createPhysicallyBasedDeferredFogging3dPipeline eyeAttachments.FoggingAttachment.ImageFormat context
+        let deferredLightMappingPipeline = createPhysicallyBasedDeferredLightMappingPipeline passAttachments.LightMappingAttachment.ImageFormat context
+        let deferredAmbientPipeline = createPhysicallyBasedDeferredAmbientPipeline passAttachments.AmbientAttachment.ImageFormat context
+        let deferredIrradiancePipeline = createPhysicallyBasedDeferredIrradiancePipeline passAttachments.IrradianceAttachment.ImageFormat context
+        let deferredEnvironmentFilterPipeline = createPhysicallyBasedDeferredEnvironmentFilterPipeline passAttachments.EnvironmentFilterAttachment.ImageFormat context
+        let deferredSsaoPipeline = createPhysicallyBasedDeferredSsaoPipeline passAttachments.SsaoUnfilteredAttachment.ImageFormat context
+        let deferredSsgiPipeline = createPhysicallyBasedDeferredSsgiPipeline passAttachments.SsgiUnfilteredAttachment.ImageFormat context
+        let deferredSsgiFilterPipeline = createPhysicallyBasedDeferredSsgiFilterPipeline passAttachments.SsgiFilteredAttachment.ImageFormat context
+        let deferredSsgiTemporalPipeline = createPhysicallyBasedDeferredSsgiTemporalPipeline [|(fst eyeAttachments.SsgiTemporalAttachments[0]).ImageFormat; (snd eyeAttachments.SsgiTemporalAttachments[0]).ImageFormat|] context
+        let deferredSsrlPipeline = createPhysicallyBasedDeferredSsrlPipeline [|(fst passAttachments.SsrlAttachments).ImageFormat; (snd passAttachments.SsrlAttachments).ImageFormat|] context
+        let deferredSsrlTemporalPipeline = createPhysicallyBasedDeferredSsrlTemporalPipeline [|(fst eyeAttachments.SsrlTemporalAttachments[0]).ImageFormat; (snd eyeAttachments.SsrlTemporalAttachments[0]).ImageFormat|] context
+        let deferredColoringPipeline = createPhysicallyBasedDeferredColoringPipeline [|(fst passAttachments.ColoringAttachments).ImageFormat; (snd passAttachments.ColoringAttachments).ImageFormat|] context
+        let deferredCompositionPipeline = createPhysicallyBasedDeferredCompositionPipeline passAttachments.CompositionAttachment.ImageFormat context
+        let deferredAtmospherePipeline = createPhysicallyBasedDeferredAtmospherePipeline passAttachments.CompositionAttachment.ImageFormat context
+        let deferredUnderwaterPipeline = createPhysicallyBasedDeferredUnderwaterPipeline passAttachments.ColorFull0Attachment.ImageFormat context
         
         // create forward static pipeline
-        let composition = attachments.CompositionAttachment
+        let composition = passAttachments.CompositionAttachment
         let forwardStaticPipeline =
             createPhysicallyBasedPipeline
                 Constants.Render.LightMapsMaxForward

@@ -2800,6 +2800,21 @@ module SkyBoxFacetExtensions =
         member this.GetAmbientBrightness world : single = this.Get (nameof this.AmbientBrightness) world
         member this.SetAmbientBrightness (value : single) world = this.Set (nameof this.AmbientBrightness) value world
         member this.AmbientBrightness = lens (nameof this.AmbientBrightness) this this.GetAmbientBrightness this.SetAmbientBrightness
+        member this.GetLightMapDynamic world : bool = this.Get (nameof this.LightMapDynamic) world
+        member this.SetLightMapDynamic (value : bool) world = this.Set (nameof this.LightMapDynamic) value world
+        member this.LightMapDynamic = lens (nameof this.LightMapDynamic) this this.GetLightMapDynamic this.SetLightMapDynamic
+        member this.GetLightMapCutoff world : single = this.Get (nameof this.LightMapCutoff) world
+        member this.SetLightMapCutoff (value : single) world = this.Set (nameof this.LightMapCutoff) value world
+        member this.LightMapCutoff = lens (nameof this.LightMapCutoff) this this.GetLightMapCutoff this.SetLightMapCutoff
+        member this.GetLightMapOriginOverride world : Vector3 option = this.Get (nameof this.LightMapOriginOverride) world
+        member this.SetLightMapOriginOverride (value : Vector3 option) world = this.Set (nameof this.LightMapOriginOverride) value world
+        member this.LightMapOriginOverride = lens (nameof this.LightMapOriginOverride) this this.GetLightMapOriginOverride this.SetLightMapOriginOverride
+        member this.GetLightMapTemporal world : bool = this.Get (nameof this.LightMapTemporal) world
+        member this.SetLightMapTemporal (value : bool) world = this.Set (nameof this.LightMapTemporal) value world
+        member this.LightMapTemporal = lens (nameof this.LightMapTemporal) this this.GetLightMapTemporal this.SetLightMapTemporal
+        member this.GetLightMapFacesPerFrame world : int = this.Get (nameof this.LightMapFacesPerFrame) world
+        member this.SetLightMapFacesPerFrame (value : int) world = this.Set (nameof this.LightMapFacesPerFrame) value world
+        member this.LightMapFacesPerFrame = lens (nameof this.LightMapFacesPerFrame) this this.GetLightMapFacesPerFrame this.SetLightMapFacesPerFrame
         member this.GetBrightness world : single = this.Get (nameof this.Brightness) world
         member this.SetBrightness (value : single) world = this.Set (nameof this.Brightness) value world
         member this.Brightness = lens (nameof this.Brightness) this this.GetBrightness this.SetBrightness
@@ -2895,6 +2910,13 @@ module SkyBoxFacetExtensions =
             | Some _ | None -> ()
 
 /// Augments an entity with a sky box that dims and tints with its time of day and drives its sun and moon lights.
+/// NOTE: where no light probe applies, the scene is lit by the light map of the sky alone. A sky with LightMapDynamic
+/// replaces that with one of the sky and the static entities within LightMapCutoff of the eye, or of any
+/// LightMapOriginOverride, capturing LightMapFacesPerFrame of its faces each frame, filtering it once all six are
+/// captured, then fading it in, or replacing the previous one at once without LightMapTemporal. This costs time on
+/// every frame, more so with more faces, though the light map then follows changes sooner. Counts that don't divide six
+/// evenly capture only what's left of the six on the last frame. A count of 6 updates the light map entirely each
+/// frame, leaving nothing to blend. A count of 0 captures it once, then holds it as is, however far the eye moves.
 type SkyBoxFacet () =
     inherit Facet (false)
 
@@ -2928,6 +2950,11 @@ type SkyBoxFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White
          define Entity.AmbientBrightness 0.5f
+         define Entity.LightMapDynamic false
+         define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
+         define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.Color Color.White
          define Entity.Brightness 1.0f
          define Entity.CubeMap Assets.Default.SkyBoxMap
@@ -3005,6 +3032,9 @@ module AtmosphereFacetExtensions =
 
 /// Augments an entity with a physically-based atmosphere that draws the sky, sun, moon, and stars in place of any sky
 /// box, fogs the scene with aerial perspective, and drives its sun and moon lights as its time of day passes.
+/// NOTE: see SkyBoxFacet for what LightMapDynamic, LightMapCutoff, LightMapOriginOverride, LightMapTemporal, and
+/// LightMapFacesPerFrame do. When its light map isn't dynamic, it's rendered from the entity's position, or from any
+/// LightMapOriginOverride.
 type AtmosphereFacet () =
     inherit Facet (false)
 
@@ -3023,6 +3053,11 @@ type AtmosphereFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White // tints the atmosphere's light map, lighting where no probe applies
          define Entity.AmbientBrightness 0.5f // scales the atmosphere's light map, lighting where no probe applies
+         define Entity.LightMapDynamic false
+         define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
+         define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.AtmosphereProperties AtmosphereProperties.defaultProperties
          define Entity.TimeOfDay 10.0f // in hours, from 0 to 24
          define Entity.DayOfYear 172.0f // in days, from 0 to 365, with 172 being the northern summer solstice
@@ -3071,9 +3106,14 @@ type AtmosphereFacet () =
 
     override this.Render (renderPass, entity, world) =
         let (sunDirection, moonDirection, starRotation) = entity.ComputeCelestials world
+        let origin =
+            match entity.GetLightMapOriginOverride world with
+            | Some origin -> origin
+            | None -> if entity.GetLightMapDynamic world then World.getEye3dCenter world else entity.GetPosition world
         World.enqueueRenderMessage3d
             (RenderAtmosphere
-                { AmbientColor = entity.GetAmbientColor world
+                { Origin = origin
+                  AmbientColor = entity.GetAmbientColor world
                   AmbientBrightness = entity.GetAmbientBrightness world
                   AtmosphereProperties = entity.GetAtmosphereProperties world
                   SunDirection = sunDirection
@@ -6447,7 +6487,7 @@ type WaterFacet () =
 
     override this.Render (renderPass, entity, world) =
         match renderPass with
-        | NormalPass ->
+        | NormalPass | LightMapPass (_, _) ->
 
             // measure the shore map if it was discarded, doing so when rendering rather than updating so that water can
             // be static
@@ -7206,6 +7246,12 @@ module WorldLighting =
         static member getLightProbes (group : Group) (world : World) : Entity seq =
             World.getEntitiesWith<LightProbeFacet> group world
 
+        /// Get all the sky boxes and atmospheres in a group.
+        static member getSkies (group : Group) (world : World) : Entity seq =
+            Seq.append
+                (World.getEntitiesWith<SkyBoxFacet> group world)
+                (World.getEntitiesWith<AtmosphereFacet> group world)
+
         /// Get all the 3d lights in a group.
         static member getLights3d (group : Group) (world : World) : Entity seq =
             World.getEntitiesWith<Light3dFacet> group world
@@ -7220,6 +7266,12 @@ module WorldLighting =
         /// Get all viewable light probe entities in the current 3d view, including all uncullable light probes.
         static member getLightProbesInView world =
             World.getEntitiesInSelectedScreen World.getLightProbes (fun entity ->
+                World.getEntityVisibleInView entity world)
+                world
+
+        /// Get all viewable sky box and atmosphere entities.
+        static member getSkiesInView world =
+            World.getEntitiesInSelectedScreen World.getSkies (fun entity ->
                 World.getEntityVisibleInView entity world)
                 world
 

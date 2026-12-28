@@ -1781,8 +1781,28 @@ module WorldModule2 =
                     World.enqueueRenderMessage3d (RenderLightMap (RenderSkyBoxLightMap { LightProbeId = id; RenderPass = renderPass })) world
                     lightProbe.SetProbeStale false world
 
-            // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them
+            // render the dynamic light map from static simulants around the eye, or around any origin override, when a
+            // sky's light map is dynamic, unless light mapping is disabled
+            let lightMappingEnabled = (World.getRenderer3dConfig world).LightMappingEnabled
             let eyeCenter = World.getEye3dCenter world
+            match Seq.tryFind (fun (sky : Entity) -> sky.GetLightMapDynamic world) (World.getSkiesInView world) with
+            | Some sky when lightMappingEnabled ->
+                let lightMapOrigin = Option.defaultValue eyeCenter (sky.GetLightMapOriginOverride world)
+                let lightMapExtent = v3Dup (max 0.0f (sky.GetLightMapCutoff world))
+                let lightMapBounds = box3 (lightMapOrigin - lightMapExtent) (lightMapExtent * 2.0f)
+                let renderPass = LightMapPass (sky.GetId world, lightMapBounds)
+                World.renderSimulantsInternal false renderPass world
+                World.enqueueRenderMessage3d
+                    (RenderLightMap
+                        (RenderDynamicLightMap
+                            { Origin = lightMapOrigin
+                              Temporal = sky.GetLightMapTemporal world
+                              FacesPerFrame = sky.GetLightMapFacesPerFrame world
+                              RenderPass = renderPass }))
+                    world
+            | Some _ | None -> ()
+
+            // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them
             let lightShadowingEnabled = (World.getRenderer3dConfig world).LightShadowingEnabled
             let lights = World.getLights3dInView world
             let shadowPassDescriptorsSortable =
