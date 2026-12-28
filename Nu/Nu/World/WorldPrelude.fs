@@ -1152,7 +1152,14 @@ module internal AmbientState =
     let internal clearTasklets state =
         { state with Tasklets = OMap.makeEmpty HashIdentity.Structural (OMap.config state.Tasklets) }
 
-    let internal restoreTasklets tasklets state =
+    let internal restoreTasklets (tasklets : OMap<Simulant, 'w Tasklet UList>) (state : 'w AmbientState) =
+        let tasklets =
+            OMap.fold (fun (tasklets : OMap<Simulant, 'w Tasklet UList>) simulant taskletsAdded ->
+                match tasklets.TryGetValue simulant with
+                | (true, taskletList) -> OMap.add simulant (UList.addMany taskletsAdded taskletList) tasklets
+                | (false, _) -> OMap.add simulant taskletsAdded tasklets)
+                tasklets
+                state.Tasklets
         { state with Tasklets = tasklets }
 
     let internal addTasklet (simulant : Simulant) tasklet state =

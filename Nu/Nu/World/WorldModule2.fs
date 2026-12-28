@@ -2245,6 +2245,7 @@ module WorldModule2 =
                                                 world.Timers.TaskletsTimer.Restart ()
                                                 World.setEndFrameProcessingStarted true world
                                                 World.processTasklets world
+                                                World.setEndFrameProcessingStarted false world
                                                 world.Timers.TaskletsTimer.Stop ()
                                                 if world.Alive then
 
@@ -2379,7 +2380,6 @@ module WorldModule2 =
                                                                 // that they used, and follows rendering and imgui so that everything in a frame is drawn
                                                                 // from the poses that its updates saw. Coming after submission also keeps it from
                                                                 // delaying the frame while overlapping it with the render thread.
-                                                                World.setEndFrameProcessingStarted false world // physics event handlers defer to the next frame
                                                                 world.Timers.PhysicsTimer.Restart ()
                                                                 World.processPhysics world
                                                                 world.Timers.PhysicsTimer.Stop ()
