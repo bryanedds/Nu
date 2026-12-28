@@ -1648,6 +1648,7 @@ type Nav3dConfigDispatcher () =
 
     override this.Register (entity, world) =
         World.monitor (nameof handleNav3dConfigChange) (entity.ChangeEvent (nameof entity.Nav3dConfig)) entity world
+        propagateNav3dConfig entity world
 
     override this.Edit (op, entity, world) =
         match op with

@@ -246,8 +246,9 @@ module SdlDeps =
         if NativePtr.notNullPtr resource
         then Right (resource, (fun () -> destroy resource; destroyParent ()))
         else
+            let error = SDL3.SDL_GetError ()
             destroyParent ()
-            Left ("SDL3# resource creation failed due to '" + SDL3.SDL_GetError () + "'.")
+            Left ("SDL3# resource creation failed due to '" + error + "'.")
 
     /// Attempt to initalize a global SDL resource.
     let private tryMakeSdlGlobalResource create destroy destroyParent =
@@ -255,8 +256,9 @@ module SdlDeps =
         if SDLBool.op_Implicit result
         then Right (fun () -> destroy (); destroyParent ())
         else
+            let error = SDL3.SDL_GetError ()
             destroyParent ()
-            Left ("SDL3# global resource creation failed due to '" + SDL3.SDL_GetError () + "'.")
+            Left ("SDL3# global resource creation failed due to '" + error + "'.")
 
     /// Get the display mode for the desktop occupied by the given window.
     let internal getDisplayModeInternal window =

@@ -11,13 +11,15 @@ open Nu
 module Program =
 
     let [<EntryPoint; STAThread>] main argv =
+        Log.init None
         match argv with
         | [|inputDirectory; outputDirectory; refinementDirectory; blockCompressionStr; fullBuildStr|] ->
             let blockCompression = scvalue blockCompressionStr
             let fullBuild = fullBuildStr = string true
             let assetGraph = AssetGraph.makeFromFileOpt Assets.Global.AssetGraphFilePath
+            Log.info "Processing assets with Nu.Pipe..."
             AssetGraph.buildAssets inputDirectory outputDirectory refinementDirectory blockCompression fullBuild assetGraph
             Constants.Engine.ExitCodeSuccess
         | _ ->
-            Console.WriteLine "NuPipe.exe requires five parameters: inputDirectory, outputDirectory, refinementDirectory, blockCompression, and fullBuild."
+            Log.error "NuPipe.exe requires five parameters: inputDirectory, outputDirectory, refinementDirectory, blockCompression, and fullBuild."
             Constants.Engine.ExitCodeFailure

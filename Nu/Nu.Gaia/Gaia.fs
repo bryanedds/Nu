@@ -2136,10 +2136,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let outStr = string FsiOutStream
                 let outStr =
                     if initialEval then
-                        let outStr = outStr.Replace ("\r\n> ", "") // TODO: ensure the use of \r\n also works on linux.
-                        let outStrLines = outStr.Split "\r\n"
+                        let outStr = outStr.Replace (Environment.NewLine + "> ", "")
+                        let outStrLines = outStr.Split Environment.NewLine
                         let outStrLines = Array.filter (fun (line : string) -> not (line.Contains "--> Referenced '")) outStrLines
-                        String.join "\r\n" outStrLines
+                        String.join Environment.NewLine outStrLines
                     else outStr
                 if errorStr.Length > 0
                 then InteractiveOutputStr <- InteractiveOutputStr + errorStr
@@ -4726,6 +4726,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             | _ -> true
                         | nameof Entity.Terrain
                         | nameof Entity.VariantName
+                        | nameof Entity.VistaBounds
                         | nameof Entity.VistaShadowsStale ->
                             match simulant with
                             | :? Entity as entity ->
@@ -5210,7 +5211,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if  ImGui.IsItemActive () && selected.Contains "\r\n" &&
             ((io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) ||
              io.KeyShift && ImGui.IsKeyPressed ImGuiKey.Delete) then
-            SDL3.SDL_SetClipboardText (unwrapText selected) |> ignore<SDLBool> // NOTE: unlike ImGui's, retries when the clipboard is in use.
+            SDL3.SDL_SetClipboardText (unwrapText selected) |> ignore<SDLBool>
 
     /// Show selectable, read-only text.
     /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
@@ -7009,7 +7010,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ImGui.Text "Edit Mode:"
             ImGui.SameLine ()
             ImGui.InputText ("##openProjectEditMode", &OpenProjectEditMode, 4096u) |> ignore<bool>
-            if ImGui.Button "Open" || ImGui.IsKeyReleased ImGuiKey.Enter then
+            if (ImGui.Button "Open" || ImGui.IsKeyReleased ImGuiKey.Enter) && OpenProjectIndex >= 0 then
                 ShowOpenProjectDialog <- false
                 let gaiaState = makeGaiaState openProjectDlls[OpenProjectIndex] (Some OpenProjectEditMode) true world
                 try File.WriteAllText (gaiaDir + Constants.Gaia.StateFilePath, printGaiaState gaiaState)
@@ -7809,34 +7810,35 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                       Flip = Unflipped
                                       UserDefinedSettings = UserDefinedSettings.defaultSettings }})
                         world
-                else
-                    let bounds = entity.GetBounds world
-                    let bounds = box3 (bounds.Min - v3Dup 0.005f) (bounds.Size + v3Dup 0.01f) // slightly bigger to eye to prevent z-fighting with selected entity
-                    for i in 0 .. dec 6 do
-                        let (translation, rotation, scale) =
-                            match i with
-                            | 0 -> (v3Forward * bounds.Depth * 0.5f, quatIdentity, v3 bounds.Width bounds.Height 0.01f) // back face
-                            | 1 -> (v3Back * bounds.Depth * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI), v3 bounds.Width bounds.Height 0.01f) // front face
-                            | 2 -> (v3Left * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // left face
-                            | 3 -> (v3Right * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, -MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // right face
-                            | 5 -> (v3Down * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, -MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // bottom face
-                            | 4 -> (v3Up * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // top face
-                            | _ -> failwithumf ()
-                        let position = bounds.Center + translation
-                        let mutable boundsMatrix = Matrix4x4.CreateAffine (position, rotation, scale)
-                        World.enqueueRenderMessage3d
-                            (RenderStaticModel
-                                { ModelMatrix = boundsMatrix
-                                  CastShadow = false
-                                  Static = false
-                                  Presence = Omnipresent
-                                  InsetOpt = None
-                                  Material = { Material.empty with ClippedOpt = ValueSome true }
-                                  MaterialProperties = { MaterialProperties.defaultProperties with SpecularScalarOpt = ValueSome 0.0f }
-                                  StaticModel = Assets.Default.HighlightModel
-                                  RenderType = DeferredRenderType
-                                  RenderPass = NormalPass })
-                            world
+                else // 3d
+                    if not (entity.Is<Light3dDispatcher> world) then
+                        let bounds = entity.GetBounds world
+                        let bounds = box3 (bounds.Min - v3Dup 0.005f) (bounds.Size + v3Dup 0.01f) // slightly bigger to eye to prevent z-fighting with selected entity
+                        for i in 0 .. dec 6 do
+                            let (translation, rotation, scale) =
+                                match i with
+                                | 0 -> (v3Forward * bounds.Depth * 0.5f, quatIdentity, v3 bounds.Width bounds.Height 0.01f) // back face
+                                | 1 -> (v3Back * bounds.Depth * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI), v3 bounds.Width bounds.Height 0.01f) // front face
+                                | 2 -> (v3Left * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // left face
+                                | 3 -> (v3Right * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, -MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // right face
+                                | 5 -> (v3Down * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, -MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // bottom face
+                                | 4 -> (v3Up * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // top face
+                                | _ -> failwithumf ()
+                            let position = bounds.Center + translation
+                            let mutable boundsMatrix = Matrix4x4.CreateAffine (position, rotation, scale)
+                            World.enqueueRenderMessage3d
+                                (RenderStaticModel
+                                    { ModelMatrix = boundsMatrix
+                                      CastShadow = false
+                                      Static = false
+                                      Presence = Omnipresent
+                                      InsetOpt = None
+                                      Material = { Material.empty with ClippedOpt = ValueSome true }
+                                      MaterialProperties = { MaterialProperties.defaultProperties with SpecularScalarOpt = ValueSome 0.0f }
+                                      StaticModel = Assets.Default.HighlightModel
+                                      RenderType = DeferredRenderType
+                                      RenderPass = NormalPass })
+                                world
 
     let private imGuiPostProcess (world : World) =
 

@@ -1042,6 +1042,8 @@ module WorldModule2 =
             | KeyboardKey.Escape -> [ImGuiKey.Escape]
             | KeyboardKey.LCtrl -> [ImGuiKey.LeftCtrl; ImGuiKey.ModCtrl]
             | KeyboardKey.RCtrl -> [ImGuiKey.RightCtrl; ImGuiKey.ModCtrl]
+            | KeyboardKey.LGui -> [ImGuiKey.LeftSuper; ImGuiKey.ModSuper]
+            | KeyboardKey.RGui -> [ImGuiKey.RightSuper; ImGuiKey.ModSuper]
             | KeyboardKey.LAlt -> [ImGuiKey.LeftAlt; ImGuiKey.ModAlt]
             | KeyboardKey.RAlt -> [ImGuiKey.RightAlt; ImGuiKey.ModAlt]
             | KeyboardKey.LShift -> [ImGuiKey.LeftShift; ImGuiKey.ModShift]
@@ -1116,7 +1118,7 @@ module WorldModule2 =
                 let pixelDensity = World.tryGetWindowPixelDensity world |> Option.defaultValue 1.0f
                 let viewport = World.getWindowViewport world
                 io.AddMousePosEvent // scale by pixel density because SDL IO comes in from unscale window coords and offset by bounds min
-                    (evt.button.x * pixelDensity + single viewport.Bounds.Min.X,
+                    (evt.button.x * pixelDensity - single viewport.Bounds.Min.X,
                      evt.button.y * pixelDensity - single viewport.Bounds.Min.Y)
                 let mousePosition = v2 (single evt.button.x) (single evt.button.y)
                 if World.isMouseButtonDown MouseLeft world then
@@ -1894,14 +1896,34 @@ module WorldModule2 =
                         let eyeFov = World.getEye3dFieldOfView world
                         let eyeAspectRatio = World.getEye3dAspectRatio world
 
+                        // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
+                        // doesn't change as the eye rotates (which would make shadows swim and change resolution)
+                        let sections =
+                            [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
+                                let sectionNear =
+                                    match i with
+                                    | 0 -> Constants.Render.NearPlaneDistanceInterior
+                                    | _ -> Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, dec i, Constants.Render.ShadowCascadeLevels)
+                                let sectionFar = Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, i, Constants.Render.ShadowCascadeLevels)
+                                let sectionProjection = Matrix4x4.CreatePerspectiveFieldOfView (eyeFov, eyeAspectRatio, sectionNear, sectionFar)
+                                let sectionFrustum = Frustum (eyeView * sectionProjection)
+                                let sectionCornersWorld = sectionFrustum.Corners
+                                let sectionCenterWorld = Array.sum sectionCornersWorld / single sectionCornersWorld.Length
+                                let mutable sectionRadius = 0.0f
+                                for corner in sectionCornersWorld do
+                                    sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
+                                let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
+                                (sectionCenterWorld, sectionRadius)|]
+
                         // compute cull frustum
-                        // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, and casters toward
-                        // the light (which get pancaked onto cascade near planes) must be included, so the cull volume
-                        // is padded.
+                        // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, so the cull volume reaches
+                        // as far as they do, and further in depth to include casters toward the light (which get pancaked onto
+                        // cascade near planes).
                         let cascadeDepthExtension = shadowFarDistance * Constants.Render.ShadowCascadeDepthExtension
-                        let cullWidth = (shadowFarDistance + shadowFarDistance * Constants.Render.ShadowCascadeCullExtension) * 2.0f
+                        let cullReach = sections |> Array.map (fun (center, radius) -> (center - shadowOrigin).Magnitude + radius) |> Array.max
+                        let cullWidth = cullReach * 2.0f
                         let cullView = Matrix4x4.CreateLookAt (shadowOrigin, shadowOrigin + shadowForward, shadowUp)
-                        let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - shadowFarDistance, cascadeDepthExtension + shadowFarDistance)
+                        let cullProjection = Matrix4x4.CreateOrthographic (cullWidth, cullWidth, -cascadeDepthExtension - cullReach, cascadeDepthExtension + cullReach)
                         let cullFrustum = Frustum (cullView * cullProjection)
 
                         // use a finally block to free cached values
@@ -1920,25 +1942,6 @@ module WorldModule2 =
                             World.getElements3dInFrustum (fun element -> element.CastShadow && Octelement.visibleInView shadowInterior true element) cullFrustum WorldModuleInternal2.HashSet3dNormalCached world
                             World.getElements2dInView WorldModuleInternal2.HashSet2dNormalCached world
                             world.Timers.RenderGatherTimer.Stop ()
-
-                            // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
-                            // doesn't change as the eye rotates (which would make shadows swim and change resolution)
-                            let sections =
-                                [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
-                                    let sectionNear =
-                                        match i with
-                                        | 0 -> Constants.Render.NearPlaneDistanceInterior
-                                        | _ -> Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, dec i, Constants.Render.ShadowCascadeLevels)
-                                    let sectionFar = Math.ShadowCascadeSplit (Constants.Render.ShadowCascadeSplitLambda, Constants.Render.NearPlaneDistanceInterior, shadowFarDistance, i, Constants.Render.ShadowCascadeLevels)
-                                    let sectionProjection = Matrix4x4.CreatePerspectiveFieldOfView (eyeFov, eyeAspectRatio, sectionNear, sectionFar)
-                                    let sectionFrustum = Frustum (eyeView * sectionProjection)
-                                    let sectionCornersWorld = sectionFrustum.Corners
-                                    let sectionCenterWorld = Array.sum sectionCornersWorld / single sectionCornersWorld.Length
-                                    let mutable sectionRadius = 0.0f
-                                    for corner in sectionCornersWorld do
-                                        sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
-                                    let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
-                                    (sectionCenterWorld, sectionRadius)|]
 
                             // every cascade maps depth with the same scale so that exponential shadow depths (and thus
                             // shadow darkness) match across cascades; the scale spans the largest cascade plus the gather
@@ -2010,24 +2013,31 @@ module WorldModule2 =
             // finish sending static shadow passes
             staticShadowPasses.Finish ()
 
-            // render the vista shadows of cascaded lights as requested, each covering its terrain as seen along the
-            // light from static casters alone, so that a static scene stays shadowed past the light's cascades
+            // render the vista shadows of cascaded lights as requested, each covering its terrain's vista bounds
+            // override or else its terrain, or its own vista bounds when it has no terrain, as seen along the light
+            // from static casters alone, so that a static scene stays shadowed past the light's cascades
             if vistaShadowRenderRequested then
                 for light in lights do
                     if light.GetVistaShadowsStale world then
                         if (light.GetLightType world).IsCascadedLight then
-                            match tryResolve (light.GetTerrain world) light with
-                            | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world ->
-                                let terrainBounds = terrain.GetBounds world
-                                if terrainBounds.Size.X > 0.0f && terrainBounds.Size.Z > 0.0f then
+                            let shadowingType = light.GetShadowingType world
+                            if shadowingType.IsShadowing then // otherwise left stale until it's shadowing
+                                let vistaBounds =
+                                    match tryResolve (light.GetTerrain world) light with
+                                    | Some terrain when terrain.GetExists world && terrain.Has<TerrainFacet> world ->
+                                        match terrain.GetVistaBoundsOverride world with
+                                        | Some vistaBoundsOverride -> vistaBoundsOverride
+                                        | None -> terrain.GetBounds world
+                                    | Some _ | None -> light.GetVistaBounds world
+                                if vistaBounds.Size.X > 0.0f && vistaBounds.Size.Z > 0.0f then
                                     let lightId = light.GetId world
-                                    let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow terrainBounds world
+                                    let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow vistaBounds world
                                     let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
                                     let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
                                     World.renderSimulantsInternal false renderPass world
                                     World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
-                            | Some _ | None -> ()
-                        light.SetVistaShadowsStale false world
+                                light.SetVistaShadowsStale false world
+                        else light.SetVistaShadowsStale false world
 
             // render the obstruction pass looking straight down when requested while rendering the last frame,
             // centered ahead of the eye by a portion of its span as the eye faces horizontally, leading less as it
@@ -2266,8 +2276,8 @@ module WorldModule2 =
                                                                     // resolve texture by to fit the viewport
                                                                     let windowProperties =
                                                                         let windowProperties = Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
-                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Bounds.Width ||
-                                                                            windowProperties.HeightPixels < world.WindowViewport.Bounds.Height ||
+                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Outer.Width ||
+                                                                            windowProperties.HeightPixels < world.WindowViewport.Outer.Height ||
                                                                             world.WindowViewport.Inner.Width > world.WindowViewport.Bounds.Width ||
                                                                             world.WindowViewport.Inner.Height > world.WindowViewport.Bounds.Height ||
                                                                             world.WindowViewport.Bounds.Width > world.WindowViewport.Outer.Width ||

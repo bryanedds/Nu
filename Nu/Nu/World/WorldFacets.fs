@@ -7,6 +7,7 @@
 namespace Nu
 open System
 open System.Collections.Generic
+open System.IO
 open System.Numerics
 open ImGuiNET
 open TiledSharp
@@ -3109,6 +3110,12 @@ module RenderCacheExtensions =
             | Some groupFilePath -> Some (World.getCacheResourceFilePath groupFilePath this variantName)
             | None -> None
 
+        /// Check that the entity's render result is cached in an existing file for its variant name.
+        member this.GetCacheFileExists world =
+            match this.GetCacheFilePathOpt (this.GetVariantName world) world with
+            | Some filePath -> File.Exists filePath
+            | None -> false
+
 [<AutoOpen>]
 module LightProbeFacetExtensions =
     type Entity with
@@ -3234,7 +3241,7 @@ type LightProbeFacet () =
         World.sense (nameof handlePositionChange) entity.Position.ChangeEvent entity (nameof LightProbeFacet) world
         World.sense (nameof handleMountOptChange) entity.MountOpt.ChangeEvent entity (nameof LightProbeFacet) world
         subscribeMount entity (entity.GetMountOpt world) world // NOTE: unsubscribed in Unregister.
-        if (entity.GetGroupFilePathOpt world).IsNone then entity.SetProbeStale true world // an uncached light map renders on register
+        if not (entity.GetCacheFileExists world) then entity.SetProbeStale true world
         if entity.GetProbeStale world then World.requestLightMapRender world
 
     override this.Unregister (entity, world) =
@@ -3292,7 +3299,7 @@ module Light3dModule =
         let shadowForward = lightRotation.Down
         let shadowUp = shadowForward.OrthonormalUp
         let shadowView = Matrix4x4.CreateLookAt (v3Zero, shadowForward, shadowUp)
-        let shadowWidth = max (lightCutoff * 2.0f) (Constants.Render.NearPlaneDistanceInterior * 2.0f)
+        let shadowWidth = max lightCutoff (Constants.Render.NearPlaneDistanceInterior * 2.0f) * 2.0f
         let shadowTexelSize = shadowWidth / single world.GeometryViewport.ShadowTextureResolution.X
         let originShadow = shadowOrigin + world.Eye3dRotation.Forward * offsetForwardScalar
         let originShadow = originShadow.Transform shadowView
@@ -3336,6 +3343,9 @@ module Light3dFacetExtensions =
         member this.GetTerrain world : Entity Address = this.Get (nameof this.Terrain) world
         member this.SetTerrain (value : Entity Address) world = this.Set (nameof this.Terrain) value world
         member this.Terrain = lens (nameof this.Terrain) this this.GetTerrain this.SetTerrain
+        member this.GetVistaBounds world : Box3 = this.Get (nameof this.VistaBounds) world
+        member this.SetVistaBounds (value : Box3) world = this.Set (nameof this.VistaBounds) value world
+        member this.VistaBounds = lens (nameof this.VistaBounds) this this.GetVistaBounds this.SetVistaBounds
         member this.GetVistaShadowsStale world : bool = this.Get (nameof this.VistaShadowsStale) world
         member this.SetVistaShadowsStale (value : bool) world = this.Set (nameof this.VistaShadowsStale) value world
         member this.VistaShadowsStale = lens (nameof this.VistaShadowsStale) this this.GetVistaShadowsStale this.SetVistaShadowsStale
@@ -3389,22 +3399,23 @@ module Light3dFacetExtensions =
             let coneCutoff = max (this.GetLightCutoff world) (Constants.Render.NearPlaneDistanceInterior * 2.0f)
             let coneProjection = Matrix4x4.CreatePerspectiveFieldOfView (coneFov, 1.0f, Constants.Render.NearPlaneDistanceInterior, coneCutoff)
             Frustum (coneView * coneProjection)
+
         /// Compute the view, projection, and cull frustum of a cascaded light's vista shadow, which covers the given bounds
-        /// of its terrain as seen along the light. The cull frustum reaches toward the light as far as the exterior can be
-        /// seen so that casters between the light and the terrain are gathered, then pancaked onto the near plane.
-        member this.ComputeVistaShadow (terrainBounds : Box3) world =
+        /// as seen along the light. The cull frustum reaches toward the light as far as the exterior can be seen so that
+        /// casters between the light and the bounds are gathered, then pancaked onto the near plane.
+        member this.ComputeVistaShadow (vistaBounds : Box3) world =
             let vistaForward = (this.GetRotation world).Down
             let vistaUp = vistaForward.OrthonormalUp
-            let vistaCenter = terrainBounds.Center
+            let vistaCenter = vistaBounds.Center
             let vistaView = Matrix4x4.CreateLookAt (vistaCenter, vistaCenter + vistaForward, vistaUp)
             let mutable vistaMin = v3Dup Single.MaxValue
             let mutable vistaMax = v3Dup Single.MinValue
-            for corner in terrainBounds.Corners do
+            for corner in vistaBounds.Corners do
                 let cornerView = corner.Transform vistaView
                 vistaMin <- Vector3.Min (vistaMin, cornerView)
                 vistaMax <- Vector3.Max (vistaMax, cornerView)
             let vistaDepthNear = -vistaMax.Z // the view looks down negative z
-            let vistaDepthFar = // keeping some depth for a flat terrain seen straight along the light
+            let vistaDepthFar = // keeping some depth for flat bounds seen straight along the light
                 max (-vistaMin.Z) (vistaDepthNear + Constants.Render.NearPlaneDistanceInterior)
             let vistaProjection = Matrix4x4.CreateOrthographicOffCenter (vistaMin.X, vistaMax.X, vistaMin.Y, vistaMax.Y, vistaDepthNear, vistaDepthFar)
             let vistaCullProjection =
@@ -3421,10 +3432,12 @@ module Light3dFacetExtensions =
                 this.SetAttenuationQuadratic (1.0f / (brightness * lightCutoff * lightCutoff)) world
 
 /// Augments an entity with a 3d light.
-/// NOTE: a cascaded light renders a vista shadow of its terrain's whole extent from static casters when it's created
-/// and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing the lighting config's vista
-/// shadow exponent also calls for), shadowing a static scene past its cascades so that its light cutoff can be small. A
-/// vista shadow is rendered and used only while the renderer config and lighting config both enable it.
+/// NOTE: a cascaded light that's shadowing renders a vista shadow from static casters, covering its terrain's vista
+/// bounds override or else its terrain's whole extent, or its own vista bounds only when it has no terrain, when it's
+/// created and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing any of those
+/// bounds or the lighting config's vista shadow exponent also calls for), shadowing a static scene past its cascades so
+/// that its light cutoff can be small. A vista shadow is rendered and used only while the renderer config and lighting
+/// config both enable it.
 type Light3dFacet () =
     inherit Facet (false)
 
@@ -3456,6 +3469,15 @@ type Light3dFacet () =
         | PointLight _ | SpotLight (_, _, _) -> ()
         Cascade
 
+    static let handleShadowingTypeChange (evt : Event<ChangeData, Entity>) world =
+        let entity = evt.Subscriber
+        let shadowingType = entity.GetShadowingType world
+        if  shadowingType.IsShadowing &&
+            (entity.GetLightType world).IsCascadedLight &&
+            entity.GetVistaShadowsStale world then
+            World.requestVistaShadowRender world // its vista shadow is left stale while it isn't shadowing
+        Cascade
+
     static let handleVisibleChange (evt : Event<ChangeData, Entity>) world =
         let entity = evt.Subscriber
         if evt.Data.Value :?> bool && (entity.GetLightType world).IsCascadedLight then
@@ -3483,6 +3505,7 @@ type Light3dFacet () =
          define Entity.DesireFog false
          define Entity.OcclusionFade true
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
+         define Entity.VistaBounds Constants.Render.VistaBoundsDefault
          define Entity.VistaShadowsStale true
          define Entity.VariantName ""
          define Entity.GroupFilePathOpt (None : string option)]
@@ -3491,10 +3514,11 @@ type Light3dFacet () =
         World.sense (nameof handleLightingChange) entity.Brightness.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightingChange) entity.LightCutoff.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightTypeChange) entity.LightType.ChangeEvent entity (nameof Light3dFacet) world
+        World.sense (nameof handleShadowingTypeChange) entity.ShadowingType.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVisibleChange) entity.Visible.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVistaShadowsStaleChange) entity.VistaShadowsStale.ChangeEvent entity (nameof Light3dFacet) world
         if (entity.GetLightType world).IsCascadedLight then
-            if (entity.GetGroupFilePathOpt world).IsNone then entity.SetVistaShadowsStale true world // an uncached vista shadow renders on register
+            if not (entity.GetCacheFileExists world) then entity.SetVistaShadowsStale true world
             if entity.GetVistaShadowsStale world then World.requestVistaShadowRender world
 
     override this.Render (renderPass, entity, world) =
@@ -4695,6 +4719,9 @@ module TerrainFacetExtensions =
         member this.GetHeightMap world : HeightMap = this.Get (nameof this.HeightMap) world
         member this.SetHeightMap (value : HeightMap) world = this.Set (nameof this.HeightMap) value world
         member this.HeightMap = lens (nameof this.HeightMap) this this.GetHeightMap this.SetHeightMap
+        member this.GetVistaBoundsOverride world : Box3 option = this.Get (nameof this.VistaBoundsOverride) world
+        member this.SetVistaBoundsOverride (value : Box3 option) world = this.Set (nameof this.VistaBoundsOverride) value world
+        member this.VistaBoundsOverride = lens (nameof this.VistaBoundsOverride) this this.GetVistaBoundsOverride this.SetVistaBoundsOverride
 
         /// Attempt to get the resolution of the terrain.
         member this.TryGetTerrainResolution world =
@@ -4758,6 +4785,7 @@ type TerrainFacet () =
          define Entity.NormalImageOpt None
          define Entity.Tiles (v2 256.0f 256.0f)
          define Entity.HeightMap (RawHeightMap { Resolution = v2i 513 513; RawFormat = RawUInt16 LittleEndian; RawAsset = Assets.Default.HeightMap })
+         define Entity.VistaBoundsOverride (None : Box3 option)
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
          computed Entity.BodyId (fun (entity : Entity) _ -> { BodySource = entity; BodyIndex = 0 }) None]
@@ -4882,11 +4910,14 @@ module FoliageFacetExtensions =
         member this.GetLeanMax world : single = this.Get (nameof this.LeanMax) world
         member this.SetLeanMax (value : single) world = this.Set (nameof this.LeanMax) value world
         member this.LeanMax = lens (nameof this.LeanMax) this this.GetLeanMax this.SetLeanMax
-        member this.GetTerrainLean world : single = this.Get (nameof this.TerrainLean) world
-        member this.SetTerrainLean (value : single) world = this.Set (nameof this.TerrainLean) value world
-        member this.TerrainLean = lens (nameof this.TerrainLean) this this.GetTerrainLean this.SetTerrainLean
-        member this.GetSlopeFade world : Vector2 = this.Get (nameof this.SlopeFade) world
-        member this.SetSlopeFade (value : Vector2) world = this.Set (nameof this.SlopeFade) value world
+        member this.GetLeanFromTerrain world : single = this.Get (nameof this.LeanFromTerrain) world
+        member this.SetLeanFromTerrain (value : single) world = this.Set (nameof this.LeanFromTerrain) value world
+        member this.LeanFromTerrain = lens (nameof this.LeanFromTerrain) this this.GetLeanFromTerrain this.SetLeanFromTerrain
+        member this.GetSlopeMax world : single = this.Get (nameof this.SlopeMax) world
+        member this.SetSlopeMax (value : single) world = this.Set (nameof this.SlopeMax) value world
+        member this.SlopeMax = lens (nameof this.SlopeMax) this this.GetSlopeMax this.SetSlopeMax
+        member this.GetSlopeFade world : single = this.Get (nameof this.SlopeFade) world
+        member this.SetSlopeFade (value : single) world = this.Set (nameof this.SlopeFade) value world
         member this.SlopeFade = lens (nameof this.SlopeFade) this this.GetSlopeFade this.SetSlopeFade
         member this.GetVariationTileSize world : single = this.Get (nameof this.VariationTileSize) world
         member this.SetVariationTileSize (value : single) world = this.Set (nameof this.VariationTileSize) value world
@@ -5365,7 +5396,8 @@ type FoliageFacet () =
         let heightRange = entity.GetHeightRange world
         let widthScalar = entity.GetWidthScalar world
         let leanMaxAngle = entity.GetLeanMax world
-        let terrainLean = entity.GetTerrainLean world
+        let leanFromTerrain = entity.GetLeanFromTerrain world
+        let slopeMax = entity.GetSlopeMax world
         let slopeFade = entity.GetSlopeFade world
         let variationTileSize = entity.GetVariationTileSize world
         let densityVariation = entity.GetDensityVariation world
@@ -5510,8 +5542,6 @@ type FoliageFacet () =
 
                     // compute placement constants
                     let leanMax = sin (Math.Clamp (leanMaxAngle, 0.0f, MathF.PI_OVER_2))
-                    let slopeFadeMin = min slopeFade.X slopeFade.Y
-                    let slopeFadeMax = max slopeFade.X slopeFade.Y
                     let modelBounds = field.ModelBounds
                     let modelRadius = [|modelBounds.Min.X; modelBounds.Max.X; modelBounds.Min.Z; modelBounds.Max.Z|] |> Array.map abs |> Array.max
                     let modelHeight = max modelBounds.Max.Y 0.01f
@@ -5544,9 +5574,8 @@ type FoliageFacet () =
                                 let struct (height, terrainNormal) = sampleTerrain field x z
                                 let slope = acos (Math.Clamp (terrainNormal.Y, -1.0f, 1.0f))
                                 let slopeDensity =
-                                    if slopeFadeMax > slopeFadeMin
-                                    then 1.0f - Math.Clamp ((slope - slopeFadeMin) / (slopeFadeMax - slopeFadeMin), 0.0f, 1.0f)
-                                    elif slope < slopeFadeMin then 1.0f
+                                    if slope <= slopeMax then 1.0f
+                                    elif slopeFade > 0.0f then max 0.0f (1.0f - (slope - slopeMax) / slopeFade)
                                     else 0.0f
                                 let density = control.Z * Math.Lerp (1.0f, variation.Z, Math.Clamp (densityVariation, 0.0f, 1.0f)) * slopeDensity
                                 if acceptance < density then
@@ -5558,7 +5587,7 @@ type FoliageFacet () =
                                     let lean = leanControl + leanVariation + leanRandom * leanMax * 0.35f
                                     let lean = if lean.Magnitude > 0.95f then lean.Normalized * 0.95f else lean
                                     let up = v3 lean.X (sqrt (1.0f - lean.MagnitudeSquared)) lean.Y
-                                    let up = (Vector3.Lerp (up, terrainNormal, Math.Clamp (terrainLean, 0.0f, 1.0f))).Normalized
+                                    let up = (Vector3.Lerp (up, terrainNormal, Math.Clamp (leanFromTerrain, 0.0f, 1.0f))).Normalized
 
                                     // compute height
                                     let heightScalar = control.W * (1.0f + Math.Clamp (heightVariation, 0.0f, 1.0f) * (variation.W * 2.0f - 1.0f))
@@ -5772,8 +5801,9 @@ type FoliageFacet () =
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
          define Entity.WidthScalar 1.0f // horizontal scale of instances as a multiple of their height
          define Entity.LeanMax 0.34906585f // maximum generated lean
-         define Entity.TerrainLean 0.5f // portion of lean taken from the terrain normal, from 0 to 1
-         define Entity.SlopeFade (v2 0.61086524f 0.7853982f) // terrain slopes over which density fades out
+         define Entity.LeanFromTerrain 0.5f // portion of lean taken from the terrain normal, from 0 to 1
+         define Entity.SlopeMax 0.61086524f // steepest terrain slope with full density
+         define Entity.SlopeFade 0.17453293f // span of slope beyond the maximum over which density fades out
          define Entity.VariationTileSize 64.0f // span covered by one tile of the generated variation texture
          define Entity.DensityVariation 0.5f // how much the variation texture thins density, from 0 to 1
          define Entity.HeightVariation 0.5f // how much the variation texture scales height, from 0 to 1
@@ -5815,7 +5845,8 @@ type FoliageFacet () =
         World.sense (nameof handleGenerationChange) entity.HeightRange.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.WidthScalar.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.LeanMax.ChangeEvent entity (nameof FoliageFacet) world
-        World.sense (nameof handleGenerationChange) entity.TerrainLean.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.LeanFromTerrain.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.SlopeMax.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.SlopeFade.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.VariationTileSize.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.DensityVariation.ChangeEvent entity (nameof FoliageFacet) world
