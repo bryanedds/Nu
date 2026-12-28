@@ -5458,7 +5458,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if  ImGui.IsItemActive () && selected.Contains "\r\n" &&
             ((io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) ||
              io.KeyShift && ImGui.IsKeyPressed ImGuiKey.Delete) then
-            SDL3.SDL_SetClipboardText (unwrapText selected) |> ignore<SDLBool> // NOTE: unlike ImGui's, retries when the clipboard is in use.
+            SDL3.SDL_SetClipboardText (unwrapText selected) |> ignore<SDLBool>
 
     /// Show selectable, read-only text.
     /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
