@@ -1785,12 +1785,12 @@ module WorldModule2 =
             // light mapping isn't baked, including only static ones when it's static, unless light mapping is disabled
             let lightMappingEnabled = (World.getRenderer3dConfig world).LightMappingEnabled
             let eyeCenter = World.getEye3dCenter world
-            match Seq.tryFind (fun (sky : Entity) -> not (sky.GetLightMappingType world).IsBakedLightMapping) (World.getSkiesInView world) with
+            match Seq.tryFind (fun (sky : Entity) -> sky.GetLightMappingType world <> BakedLightMapping) (World.getSkiesInView world) with
             | Some sky when lightMappingEnabled ->
                 let lightMapOrigin = Option.defaultValue eyeCenter (sky.GetLightMapOriginOverride world)
                 let lightMapExtent = v3Dup (max 0.0f (sky.GetLightMapCutoff world))
                 let lightMapBounds = box3 (lightMapOrigin - lightMapExtent) (lightMapExtent * 2.0f)
-                let dynamicLightMapping = (sky.GetLightMappingType world).IsDynamicLightMapping
+                let dynamicLightMapping = sky.GetLightMappingType world = DynamicLightMapping
                 let renderPass = LightMapPass (sky.GetId world, lightMapBounds)
                 World.renderSimulantsInternal false dynamicLightMapping renderPass world
                 World.enqueueRenderMessage3d

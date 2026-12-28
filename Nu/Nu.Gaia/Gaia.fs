@@ -3922,7 +3922,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             frameEntities (List.ofSeq SelectedEntities) world
             McpFrameEnded <- true // NOTE: the eye moves at the frame's end, so later calls await the next.
             McpText ("Eye 3d center: " + scstring DesiredEye3dCenter + ", eye 2d center: " + scstring DesiredEye2dCenter + ".")), false)
-         (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and either its rotation or a point for it to face." McpWrite (fun args world ->
+         (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and either its rotation or a point for it to face." McpWrite (fun args _ ->
             match (args.Rotation3d, args.LookAt3d) with
             | (Some _, Some _) -> McpError "Give either a 3d rotation or a point to face, not both."
             | (_, _) ->
