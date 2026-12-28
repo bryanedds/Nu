@@ -2325,8 +2325,8 @@ module WorldModule2 =
                                                                     // resolve texture by to fit the viewport
                                                                     let windowProperties =
                                                                         let windowProperties = Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
-                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Bounds.Width ||
-                                                                            windowProperties.HeightPixels < world.WindowViewport.Bounds.Height ||
+                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Outer.Width ||
+                                                                            windowProperties.HeightPixels < world.WindowViewport.Outer.Height ||
                                                                             world.WindowViewport.Inner.Width > world.WindowViewport.Bounds.Width ||
                                                                             world.WindowViewport.Inner.Height > world.WindowViewport.Bounds.Height ||
                                                                             world.WindowViewport.Bounds.Width > world.WindowViewport.Outer.Width ||
