@@ -94,6 +94,9 @@ module Gaia =
     let mutable private DesiredEye2dCenter = v2Zero
     let mutable private DesiredEye3dCenter = v3Zero
     let mutable private DesiredEye3dRotation = quatIdentity
+    let mutable private SynchronizedEye2dCenter = v2Zero // the world's eyes as last synchronized with the desired eyes
+    let mutable private SynchronizedEye3dCenter = v3Zero
+    let mutable private SynchronizedEye3dRotation = quatIdentity
     let mutable private EyeChangedElsewhere = false
     let mutable private ResetEyeRequested = false
     let mutable private FpsStartDateTime = DateTimeOffset.Now
@@ -999,19 +1002,19 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ((min + max) * 0.5f, (max - min).Length () * 0.5f)
         match entities2d with
         | [] -> ()
-        | [entity] -> World.setEye2dCenter (entity.GetBounds world).Center.V2 world
+        | [entity] -> DesiredEye2dCenter <- (entity.GetBounds world).Center.V2
         | entities ->
             let (center, _) = getCenter (List.map (fun (entity : Entity) -> entity.GetBounds world) entities)
-            World.setEye2dCenter center.V2 world
+            DesiredEye2dCenter <- center.V2
         match entities3d with
         | [] -> ()
         | [entity] ->
             let eyeCenterOffset = (v3Back * NewEntityDistance).Transform world.Eye3dRotation
-            World.setEye3dCenter (entity.GetPosition world + eyeCenterOffset) world
+            DesiredEye3dCenter <- entity.GetPosition world + eyeCenterOffset
         | entities ->
             let (center, radius) = getCenter (List.map (fun (entity : Entity) -> entity.GetBounds world) entities)
             let distance = max NewEntityDistance (radius / tan (world.Eye3dFieldOfView * 0.5f)) // far enough to see all
-            World.setEye3dCenter (center + (v3Back * distance).Transform world.Eye3dRotation) world
+            DesiredEye3dCenter <- center + (v3Back * distance).Transform world.Eye3dRotation
 
     let private getHierarchyDragEntities (entity : Entity) world =
         if SelectedEntities.Contains entity
@@ -1221,12 +1224,18 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
           ToSymbolMemo = ToSymbolMemo
           OfSymbolMemo = OfSymbolMemo }
 
+    // detect whether the world's eyes were changed since they were last synchronized with the desired eyes, which
+    // changes that are only desired so far don't count as
     let private detectEyeChangedElsewhere (world : World) =
-        if  world.Eye2dCenter <> DesiredEye2dCenter ||
-            world.Eye3dCenter <> DesiredEye3dCenter ||
-            world.Eye3dRotation <> DesiredEye3dRotation then
+        if  world.Eye2dCenter <> SynchronizedEye2dCenter ||
+            world.Eye3dCenter <> SynchronizedEye3dCenter ||
+            world.Eye3dRotation <> SynchronizedEye3dRotation then
             EyeChangedElsewhere <- true
 
+    // synchronize the world's eyes with the desired eyes
+    // NOTE: gaia should change only the desired eyes while processing imgui, leaving this to change the world's once
+    // the frame is submitted for rendering. What's in view has already been gathered by then, so changing the world's
+    // eyes sooner would render the frame from where nothing was gathered for.
     let private synchronizeLocalDesiredEyeChanges (world : World) =
         if EyeChangedElsewhere then
             DesiredEye2dCenter <- world.Eye2dCenter
@@ -1237,6 +1246,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             World.setEye2dCenter DesiredEye2dCenter world
             World.setEye3dCenter DesiredEye3dCenter world
             World.setEye3dRotation DesiredEye3dRotation world
+        SynchronizedEye2dCenter <- world.Eye2dCenter
+        SynchronizedEye3dCenter <- world.Eye3dCenter
+        SynchronizedEye3dRotation <- world.Eye3dRotation
 
     let private freezeEntities world =
         snapshot FreezeEntities world
@@ -3908,23 +3920,25 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | Left error -> McpError error), false)
          (McpTool.make<unit> "frame_selection" "Move the eye to look at the selected entities." McpWrite (fun () world ->
             frameEntities (List.ofSeq SelectedEntities) world
-            McpText ("Eye 3d center: " + scstring world.Eye3dCenter + ", eye 2d center: " + scstring world.Eye2dCenter + ".")), false)
+            McpFrameEnded <- true // NOTE: the eye moves at the frame's end, so later calls await the next.
+            McpText ("Eye 3d center: " + scstring DesiredEye3dCenter + ", eye 2d center: " + scstring DesiredEye2dCenter + ".")), false)
          (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and either its rotation or a point for it to face." McpWrite (fun args world ->
             match (args.Rotation3d, args.LookAt3d) with
             | (Some _, Some _) -> McpError "Give either a 3d rotation or a point to face, not both."
             | (_, _) ->
-                match args.Center2d with Some center -> World.setEye2dCenter center world | None -> ()
-                match args.Center3d with Some center -> World.setEye3dCenter center world | None -> ()
-                match args.Rotation3d with Some rotation -> World.setEye3dRotation rotation world | None -> ()
+                match args.Center2d with Some center -> DesiredEye2dCenter <- center | None -> ()
+                match args.Center3d with Some center -> DesiredEye3dCenter <- center | None -> ()
+                match args.Rotation3d with Some rotation -> DesiredEye3dRotation <- rotation | None -> ()
                 match args.LookAt3d with
                 | Some target ->
-                    let direction = target - world.Eye3dCenter
+                    let direction = target - DesiredEye3dCenter
                     if direction.MagnitudeSquared > 0.0f then
                         let direction = direction.Normalized
                         let pitch = MathF.Asin (Math.Clamp (direction.Y, -1.0f, 1.0f))
                         let yaw = MathF.Atan2 (-direction.X, -direction.Z) // the eye's unrotated forward being -z
-                        World.setEye3dRotation (v3 pitch yaw 0.0f).YawPitchRoll world
+                        DesiredEye3dRotation <- (v3 pitch yaw 0.0f).YawPitchRoll
                 | None -> ()
+                McpFrameEnded <- true // NOTE: the eye moves at the frame's end, so later calls await the next.
                 McpText "Set the eye."), false)
          (McpTool.make<McpArguments.SetTimeAdvancing> "set_time_advancing" "Advance or halt time, as Gaia's Advance and Halt buttons do." McpWrite (fun args world ->
             if world.TimeAdvancing <> args.Advancing then toggleTimeAdvancing world
@@ -4670,7 +4684,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if ImGui.IsMouseDoubleClicked ImGuiMouseButton.Left && ImGui.IsItemHovered () then
             let entities = if SelectedEntities.Contains entity then getSelectedEntityRoots false world else [entity]
             frameEntities entities world // the selection when it's among it
-            detectEyeChangedElsewhere world
         let mutable openPopupContextItemWhenUnselected = false
         let popupContextItemTitle = "##popupContextItem" + scstringMemo entity
         if ImGui.BeginPopupContextItem popupContextItemTitle then
@@ -5416,7 +5429,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                 eyeRotationOld.Up.Dot eyeRotation.Up >= 0.0f &&
                                 eyeUpright then
                                 DesiredEye3dRotation <- eyeRotation
-                                World.setEye3dRotation DesiredEye3dRotation world // NOTE: we also set directly to fix #1361.
                             io.SwallowMouse ()
 
             // clear editing states that this code otherwise affects
