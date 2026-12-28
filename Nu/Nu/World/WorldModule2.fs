@@ -1089,6 +1089,8 @@ module WorldModule2 =
             | KeyboardKey.Escape -> [ImGuiKey.Escape]
             | KeyboardKey.LCtrl -> [ImGuiKey.LeftCtrl; ImGuiKey.ModCtrl]
             | KeyboardKey.RCtrl -> [ImGuiKey.RightCtrl; ImGuiKey.ModCtrl]
+            | KeyboardKey.LGui -> [ImGuiKey.LeftSuper; ImGuiKey.ModSuper]
+            | KeyboardKey.RGui -> [ImGuiKey.RightSuper; ImGuiKey.ModSuper]
             | KeyboardKey.LAlt -> [ImGuiKey.LeftAlt; ImGuiKey.ModAlt]
             | KeyboardKey.RAlt -> [ImGuiKey.RightAlt; ImGuiKey.ModAlt]
             | KeyboardKey.LShift -> [ImGuiKey.LeftShift; ImGuiKey.ModShift]
@@ -1163,7 +1165,7 @@ module WorldModule2 =
                 let pixelDensity = World.tryGetWindowPixelDensity world |> Option.defaultValue 1.0f
                 let viewport = World.getWindowViewport world
                 io.AddMousePosEvent // scale by pixel density because SDL IO comes in from unscale window coords and offset by bounds min
-                    (evt.button.x * pixelDensity + single viewport.Bounds.Min.X,
+                    (evt.button.x * pixelDensity - single viewport.Bounds.Min.X,
                      evt.button.y * pixelDensity - single viewport.Bounds.Min.Y)
                 let mousePosition = v2 (single evt.button.x) (single evt.button.y)
                 if World.isMouseButtonDown MouseLeft world then
@@ -2323,8 +2325,8 @@ module WorldModule2 =
                                                                     // resolve texture by to fit the viewport
                                                                     let windowProperties =
                                                                         let windowProperties = Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
-                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Bounds.Width ||
-                                                                            windowProperties.HeightPixels < world.WindowViewport.Bounds.Height ||
+                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Outer.Width ||
+                                                                            windowProperties.HeightPixels < world.WindowViewport.Outer.Height ||
                                                                             world.WindowViewport.Inner.Width > world.WindowViewport.Bounds.Width ||
                                                                             world.WindowViewport.Inner.Height > world.WindowViewport.Bounds.Height ||
                                                                             world.WindowViewport.Bounds.Width > world.WindowViewport.Outer.Width ||

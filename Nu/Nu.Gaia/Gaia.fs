@@ -2300,10 +2300,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let outStr = string FsiOutStream
                 let outStr =
                     if initialEval then
-                        let outStr = outStr.Replace ("\r\n> ", "") // TODO: ensure the use of \r\n also works on linux.
-                        let outStrLines = outStr.Split "\r\n"
+                        let outStr = outStr.Replace (Environment.NewLine + "> ", "")
+                        let outStrLines = outStr.Split Environment.NewLine
                         let outStrLines = Array.filter (fun (line : string) -> not (line.Contains "--> Referenced '")) outStrLines
-                        String.join "\r\n" outStrLines
+                        String.join Environment.NewLine outStrLines
                     else outStr
                 if errorStr.Length > 0
                 then InteractiveOutputStr <- InteractiveOutputStr + errorStr
