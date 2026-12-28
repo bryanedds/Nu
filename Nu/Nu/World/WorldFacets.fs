@@ -7005,13 +7005,13 @@ module TraversalInterpolatedFacetExtensions =
             else rotation
 
 /// Tracks interpolated values typically used for traversal. Requires LinearVelocity and AngularVelocity properties,
-/// for example from RigidBodyFacet. MotionType should be PhysicsMotion when the entity is moved by physics rather
-/// than by code so that its current values are interpolated as of physics time.
+/// for example from RigidBodyFacet. MotionType should be PhysicsMotion when the entity is moved by code rather than by
+/// physics so that its current values are interpolated as of the current time.
 type TraversalInterpolatedFacet () =
     inherit Facet (false)
 
     static member Properties =
-        [define Entity.MotionType ManualMotion
+        [define Entity.MotionType PhysicsMotion
          nonPersistent Entity.PositionHistory FQueue.empty
          nonPersistent Entity.RotationHistory FQueue.empty
          nonPersistent Entity.LinearVelocityHistory FQueue.empty
