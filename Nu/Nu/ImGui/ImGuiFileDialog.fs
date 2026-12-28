@@ -123,8 +123,7 @@ module ImGui =
             if not (ImGui.IsPopupOpen dialogState.Title) then ImGui.OpenPopup dialogState.Title
             if ImGui.BeginPopupModal (dialogState.Title, &opened, ImGuiWindowFlags.NoDocking) then
             
-                if  ImGui.IsWindowAppearing () || dialogState.RefreshInfo ||
-                    (dialogState.CurrentFiles.Length = 0 && dialogState.CurrentDirectories.Length = 0) then
+                if  ImGui.IsWindowAppearing () || dialogState.RefreshInfo then
                     refreshInfo dialogState
 
                 // Draw path
