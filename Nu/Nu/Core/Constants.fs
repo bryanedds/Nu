@@ -319,6 +319,7 @@ module Render =
     let [<Uniform>] mutable ShadowVistaResolution = match ConfigurationManager.AppSettings["ShadowVistaResolution"] with null -> 4096 | value -> max 512 (scvalue value)
     let [<Literal>] ShadowMatricesMax = ShadowTexturesMax + ShadowCascadesMax * ShadowCascadeLevels + ShadowCascadesMax // NOTE: remember to update SHADOW_MATRICES_MAX in shaders when changing this!
     let [<Literal>] ShadowFovMax = 2.1f // NOTE: remember to update SHADOW_FOV_MAX in shaders when changing this!
+    let [<Literal>] LightMapInvalidationDistance = 128.0f
     let [<Literal>] ReflectionMapResolution = 512
     let [<Literal>] IrradianceMapCoefficients = 9 // NOTE: the spherical harmonic coefficients of bands 0 through 2, which shaders assume.
     let [<Literal>] IrradianceSampleResolution = 8 // samples along each side of each cube face from the mip of that size, each its texels' average

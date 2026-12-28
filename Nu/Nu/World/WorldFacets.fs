@@ -2809,6 +2809,9 @@ module SkyBoxFacetExtensions =
         member this.GetLightMapOriginOverride world : Vector3 option = this.Get (nameof this.LightMapOriginOverride) world
         member this.SetLightMapOriginOverride (value : Vector3 option) world = this.Set (nameof this.LightMapOriginOverride) value world
         member this.LightMapOriginOverride = lens (nameof this.LightMapOriginOverride) this this.GetLightMapOriginOverride this.SetLightMapOriginOverride
+        member this.GetLightMapFacesPerFrame world : int = this.Get (nameof this.LightMapFacesPerFrame) world
+        member this.SetLightMapFacesPerFrame (value : int) world = this.Set (nameof this.LightMapFacesPerFrame) value world
+        member this.LightMapFacesPerFrame = lens (nameof this.LightMapFacesPerFrame) this this.GetLightMapFacesPerFrame this.SetLightMapFacesPerFrame
         member this.GetBrightness world : single = this.Get (nameof this.Brightness) world
         member this.SetBrightness (value : single) world = this.Set (nameof this.Brightness) value world
         member this.Brightness = lens (nameof this.Brightness) this this.GetBrightness this.SetBrightness
@@ -2906,8 +2909,10 @@ module SkyBoxFacetExtensions =
 /// Augments an entity with a sky box that dims and tints with its time of day and drives its sun and moon lights.
 /// NOTE: where no light probe applies, the scene is lit by the light map of the sky alone. A sky with LightMapDynamic
 /// replaces that with one of the sky and the static entities within LightMapCutoff of the eye, or of any
-/// LightMapOriginOverride, capturing a face of it each frame, filtering it once all six are captured, then fading it
-/// in. This costs time on every frame.
+/// LightMapOriginOverride, capturing LightMapFacesPerFrame of its faces each frame, filtering it once all six are
+/// captured, then fading it in. This costs time on every frame, more so with more faces, though the light map then
+/// follows changes sooner. Counts that don't divide six evenly capture only what's left of the six on the last frame.
+/// A count of 0 captures the light map once, then holds it as is, however far the eye moves.
 type SkyBoxFacet () =
     inherit Facet (false)
 
@@ -2944,6 +2949,7 @@ type SkyBoxFacet () =
          define Entity.LightMapDynamic false
          define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
          define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.Color Color.White
          define Entity.Brightness 1.0f
          define Entity.CubeMap Assets.Default.SkyBoxMap
@@ -3021,8 +3027,8 @@ module AtmosphereFacetExtensions =
 
 /// Augments an entity with a physically-based atmosphere that draws the sky, sun, moon, and stars in place of any sky
 /// box, fogs the scene with aerial perspective, and drives its sun and moon lights as its time of day passes.
-/// NOTE: see SkyBoxFacet for what LightMapDynamic, LightMapCutoff, and LightMapOriginOverride do. When its light map
-/// isn't dynamic, it's rendered from the entity's position, or from any LightMapOriginOverride.
+/// NOTE: see SkyBoxFacet for what LightMapDynamic, LightMapCutoff, LightMapOriginOverride, and LightMapFacesPerFrame
+/// do. When its light map isn't dynamic, it's rendered from the entity's position, or from any LightMapOriginOverride.
 type AtmosphereFacet () =
     inherit Facet (false)
 
@@ -3044,6 +3050,7 @@ type AtmosphereFacet () =
          define Entity.LightMapDynamic false
          define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
          define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.AtmosphereProperties AtmosphereProperties.defaultProperties
          define Entity.TimeOfDay 10.0f // in hours, from 0 to 24
          define Entity.DayOfYear 172.0f // in days, from 0 to 365, with 172 being the northern summer solstice

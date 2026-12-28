@@ -1792,7 +1792,13 @@ module WorldModule2 =
                 let lightMapBounds = box3 (lightMapOrigin - lightMapExtent) (lightMapExtent * 2.0f)
                 let renderPass = LightMapPass (sky.GetId world, lightMapBounds)
                 World.renderSimulantsInternal false renderPass world
-                World.enqueueRenderMessage3d (RenderLightMap (RenderDynamicLightMap { Origin = lightMapOrigin; RenderPass = renderPass })) world
+                World.enqueueRenderMessage3d
+                    (RenderLightMap
+                        (RenderDynamicLightMap
+                            { Origin = lightMapOrigin
+                              FacesPerFrame = sky.GetLightMapFacesPerFrame world
+                              RenderPass = renderPass }))
+                    world
             | Some _ | None -> ()
 
             // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them

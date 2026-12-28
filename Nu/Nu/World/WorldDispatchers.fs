@@ -644,11 +644,10 @@ module EnvironmentDispatcherExtensions =
 
 /// Gives an entity the base behavior of an environment that controls a time of day and a weather state. It drives its
 /// time of day and the look of its sky, sun, moon, and stars into its atmosphere and sky box, its ground height into
-/// its atmosphere and fog, and its ambient lighting and whether its light map is dynamic into its atmosphere,
-/// transitions its weather state toward a target state, and drives from its weather state the precipitation, wind,
-/// surfaces, and lightning of its weather, the clouds and haze of its atmosphere, its fog, its sky box, the wind of its
-/// foliages, and the waves of its water, along with the light that its weather's precipitation scatters and the ceiling
-/// that it falls from.
+/// its atmosphere and fog, and its ambient lighting into its atmosphere, transitions its weather state toward a target
+/// state, and drives from its weather state the precipitation, wind, surfaces, and lightning of its weather, the clouds
+/// and haze of its atmosphere, its fog, its sky box, the wind of its foliages, and the waves of its water, along with
+/// the light that its weather's precipitation scatters and the ceiling that it falls from.
 type EnvironmentDispatcher () =
     inherit Entity3dDispatcher (false)
 
@@ -768,8 +767,8 @@ type EnvironmentDispatcher () =
 
     // drive the environment's time of day, the color and brightness of its sun, and the brightness of its moon into
     // its atmosphere and sky box, along with the brightness of its sky, the brightness and density of its stars, the
-    // ground height, the ambient lighting, and whether the light map is dynamic into its atmosphere, and its night
-    // brightness into its sky box, which keep their own for when they stand alone
+    // ground height, and the ambient lighting into its atmosphere, and its night brightness into its sky box, which keep
+    // their own for when they stand alone
     static let driveTimeOfDay (entity : Entity) world =
         let timeOfDay = entity.GetTimeOfDay world
         let dayOfYear = entity.GetDayOfYear world
@@ -805,7 +804,6 @@ type EnvironmentDispatcher () =
             atmosphere.SetGroundHeight (entity.GetGroundHeight world) world
             atmosphere.SetAmbientColor (entity.GetAtmosphereAmbientColor world) world
             atmosphere.SetAmbientBrightness (entity.GetAtmosphereAmbientBrightness world) world
-            atmosphere.SetLightMapDynamic (entity.GetLightMapDynamic world) world
         | None -> ()
         match tryGetSkyBox entity world with
         | Some skyBox ->
@@ -951,7 +949,6 @@ type EnvironmentDispatcher () =
          define Entity.Atmosphere (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Atmosphere"|])
          define Entity.AtmosphereAmbientColor Color.White // tints the atmosphere's light map where no probe applies
          define Entity.AtmosphereAmbientBrightness 0.5f // scales the atmosphere's light map where no probe applies
-         define Entity.LightMapDynamic false // whether the atmosphere's light map is dynamic
          define Entity.Lighting3dConfigEntity (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Lighting3dConfig"|])
          define Entity.SkyBox (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "SkyBox"|])
          define Entity.Foliages ([] : Entity Address list)
@@ -980,7 +977,6 @@ type EnvironmentDispatcher () =
         World.monitor (nameof handleTimeOfDayDriveChange) entity.Atmosphere.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientColor.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.AtmosphereAmbientBrightness.ChangeEvent entity world
-        World.monitor (nameof handleTimeOfDayDriveChange) entity.LightMapDynamic.ChangeEvent entity world
         World.monitor (nameof handleTimeOfDayDriveChange) entity.SkyBox.ChangeEvent entity world
         World.monitor (nameof handleWeatherDriveChange) entity.GroundHeight.ChangeEvent entity world
         World.monitor (nameof handleWeatherDriveChange) entity.WeatherState.ChangeEvent entity world
