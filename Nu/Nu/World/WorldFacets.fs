@@ -6889,8 +6889,17 @@ module TraversalInterpolatedFacetExtensions =
         member this.GetTraversalHistoryMax world : GameTime = this.Get (nameof this.TraversalHistoryMax) world
         member this.SetTraversalHistoryMax (value : GameTime) world = this.Set (nameof this.TraversalHistoryMax) value world
         member this.TraversalHistoryMax = lens (nameof this.TraversalHistoryMax) this this.GetTraversalHistoryMax this.SetTraversalHistoryMax
+        member this.GetTraversalTime world : GameTime = this.Get (nameof this.TraversalTime) world
+        member this.SetTraversalTime (value : GameTime) world = this.Set (nameof this.TraversalTime) value world
+        member this.TraversalTime = lens (nameof this.TraversalTime) this this.GetTraversalTime this.SetTraversalTime
 
-        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current (world : World) =
+        /// Get the time that passes on the entity's traversal time each frame (scaled or unscaled per TimeScaled).
+        member this.GetTraversalDelta (world : World) =
+            if this.GetTimeScaled world
+            then world.ScaledDelta
+            else world.UnscaledDelta
+
+        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current =
             if FQueue.notEmpty history then
 
                 // the time-averaged position is defined as the integral of the position over time divided by the total
@@ -6898,15 +6907,16 @@ module TraversalInterpolatedFacetExtensions =
                 // points and computing the integral as the sum of areas under the curve (trapezoids). The integral is
                 // taken of the deviation from the current value so that an unchanging value averages to exactly
                 // itself rather than to a rounding of it that varies with the durations between data points. Each
-                // past value is first carried along with the given ground velocity since then.
-                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current value
-                // as a virtual last data point rather than conjoining it, so that interpolating allocates no history,
-                // enumerators or accumulators.
-                let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let struct (sum, totalTime, previousFound, previousTime, previousDeviation) =
+                // past value is first carried along with the given ground velocity up to the latest one.
+                // NOTE: the current value is not itself a data point since the time it's as of depends on whether it's
+                // been set yet this frame.
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating so that interpolating allocates
+                // no enumerators or accumulators.
+                let latestTime = FQueue.fold (fun _ (struct (time : GameTime, _ : Vector3)) -> time) GameTime.zero history
+                let struct (sum, totalTime, _, _, _) =
                     FQueue.fold
                         (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousDeviation)) (struct (time : GameTime, value : Vector3)) ->
-                            let localTime = gameTime - time
+                            let localTime = latestTime - time
                             let value = if groundVelocity <> v3Zero then value + groundVelocity * localTime.SecondsF else value
                             let deviation = value - current
                             let deltaTime = time - previousTime
@@ -6916,14 +6926,6 @@ module TraversalInterpolatedFacetExtensions =
                             else struct (sum, totalTime, true, time, deviation))
                         (struct (v3Zero, 0.0f, false, GameTime.zero, v3Zero))
                         history
-
-                // close with the current value, which deviates from itself by nothing
-                let deltaTime = gameTime - previousTime
-                let deltaTime = deltaTime.SecondsF
-                let struct (sum, totalTime) =
-                    if previousFound && deltaTime > 0.0f
-                    then struct (sum + 0.5f * previousDeviation * deltaTime, totalTime + deltaTime)
-                    else struct (sum, totalTime)
                 if totalTime > 0.0f && sum <> Vector3.Zero then current + sum / totalTime else current
 
             else current
@@ -6938,13 +6940,13 @@ module TraversalInterpolatedFacetExtensions =
                     let bodyId = this.GetBodyId world
                     if World.getBodyExists bodyId world then World.getBodyGroundVelocity bodyId world else v3Zero
                 else v3Zero
-            this.InterpolateVector3 (this.GetPositionHistory world) groundVelocity (this.GetPosition world) world
+            this.InterpolateVector3 (this.GetPositionHistory world) groundVelocity (this.GetPosition world)
 
         member this.GetLinearVelocityInterpolated world =
-            this.InterpolateVector3 (this.GetLinearVelocityHistory world) v3Zero (this.GetLinearVelocity world) world
+            this.InterpolateVector3 (this.GetLinearVelocityHistory world) v3Zero (this.GetLinearVelocity world)
 
         member this.GetAngularVelocityInterpolated world =
-            this.InterpolateVector3 (this.GetAngularVelocityHistory world) v3Zero (this.GetAngularVelocity world) world
+            this.InterpolateVector3 (this.GetAngularVelocityHistory world) v3Zero (this.GetAngularVelocity world)
 
         member this.GetRotationInterpolated world =
             let rotation = this.GetRotation world
@@ -6955,12 +6957,12 @@ module TraversalInterpolatedFacetExtensions =
                 // from the current rotation so that an unchanging rotation averages to exactly itself
                 // NOTE: q and -q describe the same rotation, so each one is first brought into the current rotation's
                 // hemisphere since summing midpoints of opposite signs would partially cancel them out.
-                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current
-                // rotation as a virtual last data point rather than conjoining it, so that interpolating allocates no
-                // history, enumerators or accumulators.
-                let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+                // NOTE: the current rotation is not itself a data point since the time it's as of depends on whether
+                // it's been set yet this frame.
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating so that interpolating allocates
+                // no enumerators or accumulators.
                 let current = rotation
-                let struct (sum, totalTime, previousFound, previousTime, previousRotation) =
+                let struct (sum, totalTime, _, _, _) =
                     FQueue.fold
                         (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousRotation)) (struct (time : GameTime, rotation : Quaternion)) ->
                             let rotation = if Quaternion.Dot (rotation, current) < 0.0f then -rotation else rotation
@@ -6972,15 +6974,6 @@ module TraversalInterpolatedFacetExtensions =
                             else struct (sum, totalTime, true, time, rotation))
                         (struct (Quaternion.Zero, 0.0f, false, GameTime.zero, Quaternion.Identity))
                         rotationHistory
-
-                // close with the current rotation
-                let deltaTime = gameTime - previousTime
-                let deltaTime = deltaTime.SecondsF
-                let struct (sum, totalTime) =
-                    if previousFound && deltaTime > 0.0f then
-                        let midpoint = Quaternion.Slerp (previousRotation, current, 0.5f)
-                        struct (sum + (midpoint - current) * deltaTime, totalTime + deltaTime)
-                    else struct (sum, totalTime)
                 if totalTime > 0.0f && sum <> Quaternion.Zero
                 then (current + sum * (1.0f / totalTime)).Normalized // normalize to guard against floating point drift.
                 else rotation
@@ -6997,25 +6990,35 @@ type TraversalInterpolatedFacet () =
          nonPersistent Entity.RotationHistory FQueue.empty
          nonPersistent Entity.LinearVelocityHistory FQueue.empty
          nonPersistent Entity.AngularVelocityHistory FQueue.empty
-         define Entity.TraversalHistoryMax (GameTime.ofUpdates 4)]
+         define Entity.TraversalHistoryMax (GameTime.ofUpdates 4)
+         nonPersistent Entity.TraversalTime GameTime.zero]
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
 
-        // update history for interposation at the end of frame
-        World.defer (fun world ->
-            let historyMax = entity.GetTraversalHistoryMax world
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let filterFQueue (history : FQueue<struct (GameTime * 'a)>) =
+        // record the values that the previous frame ended with before advancing past the time that they're as of. By
+        // then, both the updates and the physics of that frame have been processed, so this time is right for a value
+        // whether it was set by code, by physics, or by a mount.
+        let traversalTime = entity.GetTraversalTime world
+        let historyMax = entity.GetTraversalHistoryMax world
+        let record value (history : FQueue<struct (GameTime * 'a)>) =
+            let history =
                 if FQueue.notEmpty history then
                     let (head, tail) = FQueue.uncons history
                     let struct (headTime, _) = head
-                    if headTime <= gameTime - historyMax then tail else history // OPTIMIZATION: only filter oldest item instead of all items.
+                    let latestTime = FQueue.fold (fun _ (struct (time : GameTime, _ : 'a)) -> time) headTime history
+                    if latestTime = traversalTime then // no time has passed, so replace the latest item
+                        FQueue.filter (fun (struct (time : GameTime, _ : 'a)) -> time < traversalTime) history
+                    elif latestTime - headTime >= historyMax then tail // OPTIMIZATION: only filter oldest item instead of all items.
+                    else history
                 else history
-            entity.PositionHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetPosition world))) world
-            entity.RotationHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetRotation world))) world
-            entity.LinearVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetLinearVelocity world))) world
-            entity.AngularVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetAngularVelocity world))) world)
-            entity world
+            FQueue.conj (struct (traversalTime, value)) history
+        entity.PositionHistory.Map (record (entity.GetPosition world)) world
+        entity.RotationHistory.Map (record (entity.GetRotation world)) world
+        entity.LinearVelocityHistory.Map (record (entity.GetLinearVelocity world)) world
+        entity.AngularVelocityHistory.Map (record (entity.GetAngularVelocity world)) world
+
+        // advance traversal time
+        entity.SetTraversalTime (traversalTime + entity.GetTraversalDelta world) world
 
     override this.Edit (op, entity, world) =
 
@@ -7024,8 +7027,7 @@ type TraversalInterpolatedFacet () =
         | ViewportOverlay _ when world.TimeHalted ->
             let position = entity.GetPosition world
             if Seq.exists (fun struct (_, positionPast) -> positionPast <> position) (entity.GetPositionHistory world) then
-                let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let positionHistory = FQueue.singleton (struct (gameTime, position))
+                let positionHistory = FQueue.singleton (struct (entity.GetTraversalTime world, position))
                 entity.SetPositionHistory positionHistory world
         | _ -> ()
 
