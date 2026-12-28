@@ -1699,7 +1699,7 @@ module WorldModule2 =
                         World.renderEntity renderPass element.Entry world
             world.Timers.RenderEntityMessagesTimer.Stop ()
 
-        static member private renderSimulantsInternal excludeGlobalLights renderPass (world : World) =
+        static member private renderSimulantsInternal excludeGlobalLights dynamicLightMapping renderPass (world : World) =
 
             // use a finally block to free cached values
             try
@@ -1718,7 +1718,7 @@ module WorldModule2 =
                     World.getElements3dInBounds
                         (fun element ->
                             element.VisibleInView &&
-                            element.Static &&
+                            (dynamicLightMapping || element.Static) &&
                             not (excludeGlobalLights && element.Entry.Has<Light3dFacet> world && (element.Entry.GetLightType world).IsGlobalLight))
                         lightMapBounds WorldModuleInternal2.HashSet3dNormalCached world
                 | ShadowPass (_, _, lightType, dynamicShadowing, _, shadowFrustum) ->
@@ -1761,7 +1761,7 @@ module WorldModule2 =
                     let bounds = lightProbe.GetProbeBounds world
                     let boundsPlus = bounds.ScaleUniform 4.0f // TODO: allow user to specify bounds scalar?
                     let renderPass = LightMapPass (id, boundsPlus)
-                    World.renderSimulantsInternal excludeGlobalLights renderPass world
+                    World.renderSimulantsInternal excludeGlobalLights false renderPass world
 
                     // render the probe's obstruction pass looking straight down over its capture bounds when
                     // surface weather wants obstruction so that what the probe captures is sheltered like the scene
@@ -1774,24 +1774,25 @@ module WorldModule2 =
                         let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
                         let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
                         let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
-                        World.renderSimulantsInternal false (ObstructionPass (Some id, obstructionView, obstructionProjection, obstructionFrustum)) world
+                        World.renderSimulantsInternal false false (ObstructionPass (Some id, obstructionView, obstructionProjection, obstructionFrustum)) world
                     | None -> ()
 
                     // render the light map
                     World.enqueueRenderMessage3d (RenderLightMap (RenderSkyBoxLightMap { LightProbeId = id; RenderPass = renderPass })) world
                     lightProbe.SetProbeStale false world
 
-            // render the dynamic light map from static simulants around the eye, or around any origin override, when a
-            // sky's light map is dynamic, unless light mapping is disabled
+            // render the dynamic light map from simulants around the eye, or around any origin override, when a sky's
+            // light mapping isn't baked, including only static ones when it's static, unless light mapping is disabled
             let lightMappingEnabled = (World.getRenderer3dConfig world).LightMappingEnabled
             let eyeCenter = World.getEye3dCenter world
-            match Seq.tryFind (fun (sky : Entity) -> sky.GetLightMapDynamic world) (World.getSkiesInView world) with
+            match Seq.tryFind (fun (sky : Entity) -> not (sky.GetLightMappingType world).IsBakedLightMapping) (World.getSkiesInView world) with
             | Some sky when lightMappingEnabled ->
                 let lightMapOrigin = Option.defaultValue eyeCenter (sky.GetLightMapOriginOverride world)
                 let lightMapExtent = v3Dup (max 0.0f (sky.GetLightMapCutoff world))
                 let lightMapBounds = box3 (lightMapOrigin - lightMapExtent) (lightMapExtent * 2.0f)
+                let dynamicLightMapping = (sky.GetLightMappingType world).IsDynamicLightMapping
                 let renderPass = LightMapPass (sky.GetId world, lightMapBounds)
-                World.renderSimulantsInternal false renderPass world
+                World.renderSimulantsInternal false dynamicLightMapping renderPass world
                 World.enqueueRenderMessage3d
                     (RenderLightMap
                         (RenderDynamicLightMap
@@ -1936,12 +1937,12 @@ module WorldModule2 =
                         let shadowPass = ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)
                         if not shadowingType.IsDynamicShadowing && staticShadowPasses.Send shadowPass
                         then World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
-                        else World.renderSimulantsInternal false shadowPass world
+                        else World.renderSimulantsInternal false false shadowPass world
                         shadowTexturesCount <- inc shadowTexturesCount
 
                 | DirectionalLight _ ->
                     if shadowTexturesCount < Constants.Render.ShadowTexturesMax then
-                        World.renderSimulantsInternal false (ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)) world
+                        World.renderSimulantsInternal false false (ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)) world
                         shadowTexturesCount <- inc shadowTexturesCount
 
                 | CascadedLight ->
@@ -2103,7 +2104,7 @@ module WorldModule2 =
                                     let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow vistaBounds world
                                     let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
                                     let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
-                                    World.renderSimulantsInternal false renderPass world
+                                    World.renderSimulantsInternal false false renderPass world
                                     World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
                                 light.SetVistaShadowsStale false world
                         else light.SetVistaShadowsStale false world
@@ -2128,11 +2129,11 @@ module WorldModule2 =
                 let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
                 let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
                 let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
-                World.renderSimulantsInternal false (ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum)) world
+                World.renderSimulantsInternal false false (ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum)) world
             | None -> ()
 
             // render simulants normally
-            World.renderSimulantsInternal false NormalPass world
+            World.renderSimulantsInternal false false NormalPass world
 
         static member private processInput (world : World) =
             if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_EVENTS <> LanguagePrimitives.EnumOfValue 0u then

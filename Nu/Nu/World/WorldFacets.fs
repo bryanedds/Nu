@@ -2800,9 +2800,9 @@ module SkyBoxFacetExtensions =
         member this.GetAmbientBrightness world : single = this.Get (nameof this.AmbientBrightness) world
         member this.SetAmbientBrightness (value : single) world = this.Set (nameof this.AmbientBrightness) value world
         member this.AmbientBrightness = lens (nameof this.AmbientBrightness) this this.GetAmbientBrightness this.SetAmbientBrightness
-        member this.GetLightMapDynamic world : bool = this.Get (nameof this.LightMapDynamic) world
-        member this.SetLightMapDynamic (value : bool) world = this.Set (nameof this.LightMapDynamic) value world
-        member this.LightMapDynamic = lens (nameof this.LightMapDynamic) this this.GetLightMapDynamic this.SetLightMapDynamic
+        member this.GetLightMappingType world : LightMappingType = this.Get (nameof this.LightMappingType) world
+        member this.SetLightMappingType (value : LightMappingType) world = this.Set (nameof this.LightMappingType) value world
+        member this.LightMappingType = lens (nameof this.LightMappingType) this this.GetLightMappingType this.SetLightMappingType
         member this.GetLightMapCutoff world : single = this.Get (nameof this.LightMapCutoff) world
         member this.SetLightMapCutoff (value : single) world = this.Set (nameof this.LightMapCutoff) value world
         member this.LightMapCutoff = lens (nameof this.LightMapCutoff) this this.GetLightMapCutoff this.SetLightMapCutoff
@@ -2910,13 +2910,14 @@ module SkyBoxFacetExtensions =
             | Some _ | None -> ()
 
 /// Augments an entity with a sky box that dims and tints with its time of day and drives its sun and moon lights.
-/// NOTE: where no light probe applies, the scene is lit by the light map of the sky alone. A sky with LightMapDynamic
-/// replaces that with one of the sky and the static entities within LightMapCutoff of the eye, or of any
-/// LightMapOriginOverride, capturing LightMapFacesPerFrame of its faces each frame, filtering it once all six are
-/// captured, then fading it in, or replacing the previous one at once without LightMapTemporal. This costs time on
-/// every frame, more so with more faces, though the light map then follows changes sooner. Counts that don't divide six
-/// evenly capture only what's left of the six on the last frame. A count of 6 updates the light map entirely each
-/// frame, leaving nothing to blend. A count of 0 captures it once, then holds it as is, however far the eye moves.
+/// NOTE: where no light probe applies, the scene is lit by the light map of the sky alone with BakedLightMapping. With
+/// StaticLightMapping, that's replaced with one of the sky and the static entities within LightMapCutoff of the eye,
+/// or of any LightMapOriginOverride. With DynamicLightMapping, the non-static entities there are included as well.
+/// Either captures LightMapFacesPerFrame of the light map's faces each frame, filtering it once all six are captured,
+/// then fading it in, or replacing the previous one at once without LightMapTemporal. This costs time on every frame,
+/// more so with more faces, though the light map then follows changes sooner. Counts that don't divide six evenly
+/// capture only what's left of the six on the last frame. A count of 6 updates the light map entirely each frame,
+/// leaving nothing to blend. A count of 0 captures it once, then holds it as is, however far the eye moves.
 type SkyBoxFacet () =
     inherit Facet (false)
 
@@ -2950,7 +2951,7 @@ type SkyBoxFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White
          define Entity.AmbientBrightness 0.5f
-         define Entity.LightMapDynamic false
+         define Entity.LightMappingType BakedLightMapping
          define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
          define Entity.LightMapOriginOverride (None : Vector3 option)
          define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
@@ -3032,8 +3033,8 @@ module AtmosphereFacetExtensions =
 
 /// Augments an entity with a physically-based atmosphere that draws the sky, sun, moon, and stars in place of any sky
 /// box, fogs the scene with aerial perspective, and drives its sun and moon lights as its time of day passes.
-/// NOTE: see SkyBoxFacet for what LightMapDynamic, LightMapCutoff, LightMapOriginOverride, LightMapTemporal, and
-/// LightMapFacesPerFrame do. When its light map isn't dynamic, it's rendered from the entity's position, or from any
+/// NOTE: see SkyBoxFacet for what LightMappingType, LightMapCutoff, LightMapOriginOverride, LightMapTemporal, and
+/// LightMapFacesPerFrame do. With BakedLightMapping, its light map is rendered from the entity's position, or from any
 /// LightMapOriginOverride.
 type AtmosphereFacet () =
     inherit Facet (false)
@@ -3053,7 +3054,7 @@ type AtmosphereFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White // tints the atmosphere's light map, lighting where no probe applies
          define Entity.AmbientBrightness 0.5f // scales the atmosphere's light map, lighting where no probe applies
-         define Entity.LightMapDynamic false
+         define Entity.LightMappingType BakedLightMapping
          define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
          define Entity.LightMapOriginOverride (None : Vector3 option)
          define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
@@ -3109,7 +3110,10 @@ type AtmosphereFacet () =
         let origin =
             match entity.GetLightMapOriginOverride world with
             | Some origin -> origin
-            | None -> if entity.GetLightMapDynamic world then World.getEye3dCenter world else entity.GetPosition world
+            | None ->
+                match entity.GetLightMappingType world with
+                | BakedLightMapping -> entity.GetPosition world
+                | StaticLightMapping | DynamicLightMapping -> World.getEye3dCenter world
         World.enqueueRenderMessage3d
             (RenderAtmosphere
                 { Origin = origin
