@@ -1796,6 +1796,7 @@ module WorldModule2 =
                     (RenderLightMap
                         (RenderDynamicLightMap
                             { Origin = lightMapOrigin
+                              Temporal = sky.GetLightMapTemporal world
                               FacesPerFrame = sky.GetLightMapFacesPerFrame world
                               RenderPass = renderPass }))
                     world
