@@ -1310,7 +1310,7 @@ module WorldModule2 =
                             let center = bodyTransformMessage.Center
                             if not (Single.IsNaN center.X) then
                                 entity.SetXtensionPropertyWithoutEvent "AwakeTimeStamp" world.UpdateTime world
-                                if  (entity.GetPhysicsMotion world).IsManualMotion ||
+                                if  (entity.GetMotionType world).IsManualMotion ||
                                     bodyId.BodyIndex <> Constants.Physics.InternalIndex then
                                     let transformData =
                                         { BodyId = bodyId

@@ -257,8 +257,8 @@ module TraversalInterpolatedFacetTests =
             World.beginEntity "Simulated" [Entity.FacetNames .= Set.add (nameof RigidBodyFacet) facetNames] world
             World.doEntity "Mounted" [Entity.FacetNames .= facetNames; Entity.LinearVelocity .= v3Zero; Entity.AngularVelocity .= v3Zero] world
             World.endEntity world
-            World.doEntity "Coded" [Entity.FacetNames .= facetNames; Entity.LinearVelocity .= v3Zero; Entity.AngularVelocity .= v3Zero] world
-            World.doEntity "Unscaled" [Entity.FacetNames .= facetNames; Entity.TimeScaled .= false; Entity.LinearVelocity .= v3Zero; Entity.AngularVelocity .= v3Zero] world
+            World.doEntity "Coded" [Entity.FacetNames .= facetNames; Entity.MotionType .= ManualMotion; Entity.LinearVelocity .= v3Zero; Entity.AngularVelocity .= v3Zero] world
+            World.doEntity "Unscaled" [Entity.FacetNames .= facetNames; Entity.MotionType .= ManualMotion; Entity.TimeScaled .= false; Entity.LinearVelocity .= v3Zero; Entity.AngularVelocity .= v3Zero] world
             World.endGroup world
             World.endScreen world
             World.endGame world
@@ -278,9 +278,11 @@ module TraversalInterpolatedFacetTests =
                 for struct (time, position) in history do
                     Assert.AreEqual (time.SecondsF, position.X)
 
-                // values moving at a constant rate average to the middle of the recorded time no matter how uneven
-                if times.Length > 1 then
-                    let expected = ((Array.head times).SecondsF + (Array.last times).SecondsF) * 0.5f
+                // values moving at a constant rate average to the middle of the interpolated time no matter how uneven,
+                // which reaches the current time only for manual motion since physics is yet to be processed
+                let latestTime = if entity.GetMotionType world = ManualMotion then gameTime else Array.last times
+                if latestTime > Array.head times then
+                    let expected = ((Array.head times).SecondsF + latestTime.SecondsF) * 0.5f
                     Assert.AreEqual (expected, (entity.GetPositionInterpolated world).X)
 
         let imGuiPostProcess (world : World) =

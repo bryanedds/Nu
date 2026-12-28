@@ -1492,9 +1492,9 @@ module RigidBodyFacetExtensions =
         member this.GetCollisionMask world : string = this.Get (nameof this.CollisionMask) world
         member this.SetCollisionMask (value : string) world = this.Set (nameof this.CollisionMask) value world
         member this.CollisionMask = lens (nameof this.CollisionMask) this this.GetCollisionMask this.SetCollisionMask
-        member this.GetPhysicsMotion world : PhysicsMotion = this.Get (nameof this.PhysicsMotion) world
-        member this.SetPhysicsMotion (value : PhysicsMotion) world = this.Set (nameof this.PhysicsMotion) value world
-        member this.PhysicsMotion = lens (nameof this.PhysicsMotion) this this.GetPhysicsMotion this.SetPhysicsMotion
+        member this.GetMotionType world : MotionType = this.Get (nameof this.MotionType) world
+        member this.SetMotionType (value : MotionType) world = this.Set (nameof this.MotionType) value world
+        member this.MotionType = lens (nameof this.MotionType) this this.GetMotionType this.SetMotionType
         member this.GetSensor world : bool = this.Get (nameof this.Sensor) world
         member this.SetSensor (value : bool) world = this.Set (nameof this.Sensor) value world
         member this.Sensor = lens (nameof this.Sensor) this this.GetSensor this.SetSensor
@@ -1524,7 +1524,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsCenter (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let center = if entity.GetIs2d world then entity.GetPerimeterCenter world else entity.GetPosition world
             World.setBodyCenter center bodyId world
@@ -1533,7 +1533,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsRotation (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let rotation = evt.Data.Value :?> Quaternion
             World.setBodyRotation rotation bodyId world
@@ -1542,7 +1542,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsLinearVelocity (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let linearVelocity = evt.Data.Value :?> Vector3
             World.setBodyLinearVelocity linearVelocity bodyId world
@@ -1551,7 +1551,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsAngularVelocity (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let angularVelocity = evt.Data.Value :?> Vector3
             World.setBodyAngularVelocity angularVelocity bodyId world
@@ -1593,7 +1593,7 @@ type RigidBodyFacet () =
          define Entity.CollisionGroup 0
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.Sensor false
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
@@ -1915,7 +1915,7 @@ type TileMapFacet () =
          define Entity.CollisionDetection Discrete
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
@@ -2054,7 +2054,7 @@ type TmxMapFacet () =
          define Entity.CollisionDetection Discrete
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
@@ -6899,7 +6899,15 @@ module TraversalInterpolatedFacetExtensions =
             then world.ScaledDelta
             else world.UnscaledDelta
 
-        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current =
+        /// Get the time that the current values are as of. During updates, those of a physics motion are still as of the
+        /// latest history since physics is yet to be processed, whereas those of a manual motion are as of the traversal
+        /// time.
+        member private this.GetTraversalLatestTime (history : FQueue<struct (GameTime * 'a)>) world =
+            match this.GetMotionType world with
+            | PhysicsMotion -> FQueue.fold (fun _ (struct (time : GameTime, _ : 'a)) -> time) GameTime.zero history
+            | ManualMotion -> this.GetTraversalTime world
+
+        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current world =
             if FQueue.notEmpty history then
 
                 // the time-averaged position is defined as the integral of the position over time divided by the total
@@ -6908,12 +6916,11 @@ module TraversalInterpolatedFacetExtensions =
                 // taken of the deviation from the current value so that an unchanging value averages to exactly
                 // itself rather than to a rounding of it that varies with the durations between data points. Each
                 // past value is first carried along with the given ground velocity up to the latest one.
-                // NOTE: the current value is not itself a data point since the time it's as of depends on whether it's
-                // been set yet this frame.
-                // OPTIMIZATION: folds with a struct accumulator rather than enumerating so that interpolating allocates
-                // no enumerators or accumulators.
-                let latestTime = FQueue.fold (fun _ (struct (time : GameTime, _ : Vector3)) -> time) GameTime.zero history
-                let struct (sum, totalTime, _, _, _) =
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current value of
+                // a manual motion as a virtual last data point rather than conjoining it, so that interpolating
+                // allocates no history, enumerators or accumulators.
+                let latestTime = this.GetTraversalLatestTime history world
+                let struct (sum, totalTime, previousFound, previousTime, previousDeviation) =
                     FQueue.fold
                         (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousDeviation)) (struct (time : GameTime, value : Vector3)) ->
                             let localTime = latestTime - time
@@ -6926,6 +6933,14 @@ module TraversalInterpolatedFacetExtensions =
                             else struct (sum, totalTime, true, time, deviation))
                         (struct (v3Zero, 0.0f, false, GameTime.zero, v3Zero))
                         history
+
+                // close with the current value when it's later than the history, deviating from itself by nothing
+                let deltaTime = latestTime - previousTime
+                let deltaTime = deltaTime.SecondsF
+                let struct (sum, totalTime) =
+                    if previousFound && deltaTime > 0.0f
+                    then struct (sum + 0.5f * previousDeviation * deltaTime, totalTime + deltaTime)
+                    else struct (sum, totalTime)
                 if totalTime > 0.0f && sum <> Vector3.Zero then current + sum / totalTime else current
 
             else current
@@ -6940,13 +6955,13 @@ module TraversalInterpolatedFacetExtensions =
                     let bodyId = this.GetBodyId world
                     if World.getBodyExists bodyId world then World.getBodyGroundVelocity bodyId world else v3Zero
                 else v3Zero
-            this.InterpolateVector3 (this.GetPositionHistory world) groundVelocity (this.GetPosition world)
+            this.InterpolateVector3 (this.GetPositionHistory world) groundVelocity (this.GetPosition world) world
 
         member this.GetLinearVelocityInterpolated world =
-            this.InterpolateVector3 (this.GetLinearVelocityHistory world) v3Zero (this.GetLinearVelocity world)
+            this.InterpolateVector3 (this.GetLinearVelocityHistory world) v3Zero (this.GetLinearVelocity world) world
 
         member this.GetAngularVelocityInterpolated world =
-            this.InterpolateVector3 (this.GetAngularVelocityHistory world) v3Zero (this.GetAngularVelocity world)
+            this.InterpolateVector3 (this.GetAngularVelocityHistory world) v3Zero (this.GetAngularVelocity world) world
 
         member this.GetRotationInterpolated world =
             let rotation = this.GetRotation world
@@ -6957,12 +6972,12 @@ module TraversalInterpolatedFacetExtensions =
                 // from the current rotation so that an unchanging rotation averages to exactly itself
                 // NOTE: q and -q describe the same rotation, so each one is first brought into the current rotation's
                 // hemisphere since summing midpoints of opposite signs would partially cancel them out.
-                // NOTE: the current rotation is not itself a data point since the time it's as of depends on whether
-                // it's been set yet this frame.
-                // OPTIMIZATION: folds with a struct accumulator rather than enumerating so that interpolating allocates
-                // no enumerators or accumulators.
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current
+                // rotation of a manual motion as a virtual last data point rather than conjoining it, so that
+                // interpolating allocates no history, enumerators or accumulators.
+                let latestTime = this.GetTraversalLatestTime rotationHistory world
                 let current = rotation
-                let struct (sum, totalTime, _, _, _) =
+                let struct (sum, totalTime, previousFound, previousTime, previousRotation) =
                     FQueue.fold
                         (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousRotation)) (struct (time : GameTime, rotation : Quaternion)) ->
                             let rotation = if Quaternion.Dot (rotation, current) < 0.0f then -rotation else rotation
@@ -6974,6 +6989,15 @@ module TraversalInterpolatedFacetExtensions =
                             else struct (sum, totalTime, true, time, rotation))
                         (struct (Quaternion.Zero, 0.0f, false, GameTime.zero, Quaternion.Identity))
                         rotationHistory
+
+                // close with the current rotation when it's later than the history
+                let deltaTime = latestTime - previousTime
+                let deltaTime = deltaTime.SecondsF
+                let struct (sum, totalTime) =
+                    if previousFound && deltaTime > 0.0f then
+                        let midpoint = Quaternion.Slerp (previousRotation, current, 0.5f)
+                        struct (sum + (midpoint - current) * deltaTime, totalTime + deltaTime)
+                    else struct (sum, totalTime)
                 if totalTime > 0.0f && sum <> Quaternion.Zero
                 then (current + sum * (1.0f / totalTime)).Normalized // normalize to guard against floating point drift.
                 else rotation
@@ -6981,12 +7005,14 @@ module TraversalInterpolatedFacetExtensions =
             else rotation
 
 /// Tracks interpolated values typically used for traversal. Requires LinearVelocity and AngularVelocity properties,
-/// for example from RigidBodyFacet.
+/// for example from RigidBodyFacet. MotionType should be PhysicsMotion when the entity is moved by physics rather
+/// than by code so that its current values are interpolated as of physics time.
 type TraversalInterpolatedFacet () =
     inherit Facet (false)
 
     static member Properties =
-        [nonPersistent Entity.PositionHistory FQueue.empty
+        [define Entity.MotionType ManualMotion
+         nonPersistent Entity.PositionHistory FQueue.empty
          nonPersistent Entity.RotationHistory FQueue.empty
          nonPersistent Entity.LinearVelocityHistory FQueue.empty
          nonPersistent Entity.AngularVelocityHistory FQueue.empty
