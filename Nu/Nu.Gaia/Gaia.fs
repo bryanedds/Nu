@@ -2088,7 +2088,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                           """<PackageReference Include="JoltPhysicsSharp" Version="2.24.0" />"""
                           """<PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.0" />"""
                           """<PackageReference Include="Pfim" Version="0.11.4" />"""
-                          """<PackageReference Include="Prime" Version="11.6.1" />"""
+                          """<PackageReference Include="Prime" Version="11.6.2" />"""
                           """<PackageReference Include="System.Configuration.ConfigurationManager" Version="11.0.0" />"""
                           """<PackageReference Include="System.Drawing.Common" Version="11.0.0" />"""
                           """<PackageReference Include="Twizzle.ImGui-Bundle.NET" Version="1.91.5.2" />"""

@@ -1156,7 +1156,7 @@ module internal AmbientState =
         let tasklets =
             OMap.fold (fun (tasklets : OMap<Simulant, 'w Tasklet UList>) simulant taskletsAdded ->
                 match tasklets.TryGetValue simulant with
-                | (true, taskletList) -> OMap.add simulant (UList.fold (flip UList.add) taskletList taskletsAdded) tasklets
+                | (true, taskletList) -> OMap.add simulant (UList.addMany taskletsAdded taskletList) tasklets
                 | (false, _) -> OMap.add simulant taskletsAdded tasklets)
                 tasklets
                 state.Tasklets
