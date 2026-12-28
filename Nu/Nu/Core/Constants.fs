@@ -478,6 +478,7 @@ module Render =
     let [<Uniform>] ChromaticAberrationChannelOffsetsDefault = Vector3 (0.003f, 0.002f, -0.002f)
     let [<Uniform>] ChromaticAberrationFocalPointDefault = Vector2.Zero
     let [<Literal>] LightProbeSizeDefault = 3.0f
+    let [<Literal>] LightMapCutoffDefault = 16.0f
     let [<Literal>] BrightnessDefault = 3.0f
     let [<Literal>] LightCutoffDefault = 3.0f
     let [<Uniform>] VistaBoundsDefault = Box3 (Vector3 (-256.0f), Vector3 (512.0f))

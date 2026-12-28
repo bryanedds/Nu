@@ -804,7 +804,8 @@ type RenderSkyBox =
 
 /// Describes how to render a physically-based atmosphere, which draws the sky in place of any sky box.
 type RenderAtmosphere =
-    { AmbientColor : Color // tints the atmosphere's light map, which lights where no light probe applies
+    { Origin : Vector3 // where the atmosphere's light map is rendered from
+      AmbientColor : Color // tints the atmosphere's light map, which lights where no light probe applies
       AmbientBrightness : single // scales the atmosphere's light map, which lights where no light probe applies
       AtmosphereProperties : AtmosphereProperties
       SunDirection : Vector3
@@ -905,10 +906,16 @@ type RenderSkyBoxLightMap =
     { LightProbeId : uint64
       RenderPass : RenderPass }
 
+/// Describes how to render a dynamic light map, which is captured in place of the sky box's or atmosphere's light map.
+type RenderDynamicLightMap =
+    { Origin : Vector3
+      RenderPass : RenderPass }
+
 /// Describes how to render a light map.
 type RenderLightMap =
     | RenderSkyBoxLightMap of RenderSkyBoxLightMap
     | RenderAtmosphereLightMap // the atmosphere's light map, which lights where no light probe applies
+    | RenderDynamicLightMap of RenderDynamicLightMap
 
 /// Describes how to render a cascaded light's vista shadow, which shadows the scene past the light's cascades.
 type RenderShadowVista =
@@ -1686,6 +1693,20 @@ type [<CustomEquality; NoComparison; Struct>] private AnimatedModelSurfaceKey =
         | :? AnimatedModelSurfaceKey as that -> AnimatedModelSurfaceKey.equals this that
         | _ -> false
 
+/// A dynamic light map along with the maps that it's brought up to date from. Each frame, a face of the next reflection
+/// map is captured, a face of the next environment filter map is filtered from the finished reflection map, and the
+/// light map is blended further toward the finished maps, reaching them as all faces are done and the next maps become
+/// the finished ones. Each reflection map is captured from what the origin was at its first face so that its faces
+/// agree.
+type [<ReferenceEquality>] private DynamicLightMap =
+    { LightMap : LightMap
+      mutable EnvironmentFilterMap : Texture
+      mutable EnvironmentFilterMapNext : Texture
+      mutable ReflectionMap : Texture
+      mutable ReflectionMapNext : Texture
+      mutable ReflectionMapNextOrigin : Vector3
+      mutable FaceNext : int }
+
 /// A collection of tasks in a render pass.
 type [<ReferenceEquality>] private RenderTasks =
     { SkyBoxes : (Color * single * Color * single * CubeMap AssetTag) List
@@ -2263,10 +2284,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           EnvironmentFilterMap : Texture
           PhysicallyBasedMaterial : PhysicallyBasedMaterial
           mutable PhysicallyBasedAttachments : PhysicallyBasedAttachments3d
-          LightMaps : Dictionary<uint64, LightMap>
-          LightMapFilePathOpts : Dictionary<uint64, string option>
+          StaticLightMaps : Dictionary<uint64, LightMap>
+          StaticLightMapFilePathOpts : Dictionary<uint64, string option>
           mutable AtmosphereLightMapOpt : LightMap option
           mutable AtmosphereLightMapRequested : bool
+          mutable DynamicLightMapOpt : DynamicLightMap option
+          mutable DynamicLightMapRequestOpt : RenderDynamicLightMap option
           mutable LightingConfig : Lighting3dConfig
           mutable LightShadowConfigChanged : bool
           mutable RendererConfig : Renderer3dConfig
@@ -4566,6 +4589,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderTasks.LightMapRenders.Add rsblm.LightProbeId |> ignore<bool>
                 | RenderAtmosphereLightMap ->
                     renderer.AtmosphereLightMapRequested <- true
+                | RenderDynamicLightMap rdlm ->
+                    renderer.DynamicLightMapRequestOpt <- Some rdlm
             | RenderLight3d rl ->
                 let direction = rl.Rotation.Down
                 let renderTasks = VulkanRenderer3d.getRenderTasks rl.RenderPass renderer
@@ -5549,11 +5574,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     /// Toss a light probe's light map, if it has one.
     static member private tossLightMap lightProbeId renderer =
-        match renderer.LightMaps.TryGetValue lightProbeId with
+        match renderer.StaticLightMaps.TryGetValue lightProbeId with
         | (true, lightMap) ->
             ResourceDumpster<_>.toss lightMap.IrradianceMap renderer.TextureDumpster
             ResourceDumpster<_>.toss lightMap.EnvironmentFilterMap renderer.TextureDumpster
-            renderer.LightMaps.Remove lightProbeId |> ignore<bool>
+            renderer.StaticLightMaps.Remove lightProbeId |> ignore<bool>
         | (false, _) -> ()
 
     /// Load a light probe's light map from its file in raw form, replacing any existing one, which is tossed even when
@@ -5590,7 +5615,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 match (VulkanRenderer3d.getRenderTasks NormalPass renderer).LightProbes.TryGetValue lightProbeId with
                 | (true, lightProbe) -> lightProbe
                 | (false, _) -> struct (true, v3Zero, Color.White, 1.0f, box3Zero)
-            renderer.LightMaps[lightProbeId] <-
+            renderer.StaticLightMaps[lightProbeId] <-
                 LightMap.createLightMap
                     lightProbeEnabled lightProbeOrigin lightProbeAmbientColor lightProbeAmbientBrightness lightProbeBounds
                     irradianceMap environmentFilterMap
@@ -5604,7 +5629,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     /// Save a light probe's light map to its file in raw form, if it has one.
     static member private saveLightMap lightProbeId (filePath : string) renderer =
-        match renderer.LightMaps.TryGetValue lightProbeId with
+        match renderer.StaticLightMaps.TryGetValue lightProbeId with
         | (true, lightMap) ->
 
             // copy light map to a readback buffer in raw form, flushing so the device finishes copying it
@@ -5653,17 +5678,163 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead renderer.ObstructionDepthTexture renderer.VulkanContext.RenderCommandBuffer
         renderer.ObstructionOpt <- ValueSome struct (obstructionView * obstructionProjection.Flipped, obstructionDepth)
 
-    static member private renderLightMaps
-        frustumInterior
-        frustumExterior
-        (eyeCenter : Vector3)
-        renderer =
+    /// Render the next face of the dynamic light map when requested, or all of it when there's none captured near its
+    /// origin, such as when it's first requested or after its origin moves far away at once.
+    static member private renderDynamicLightMap frustumInterior frustumExterior renderer =
 
-        // render the atmosphere's light map from the eye when requested, when any light map rerenders, or when an
+        // toss any existing dynamic light map that's no longer requested or near its origin
+        match renderer.DynamicLightMapOpt with
+        | Some dynamicLightMap ->
+            let keep =
+                match renderer.DynamicLightMapRequestOpt with
+                | Some request -> (dynamicLightMap.ReflectionMapNextOrigin - request.Origin).Magnitude <= Constants.Render.LightMapCutoffDefault
+                | None -> false
+            if not keep then
+                ResourceDumpster<_>.toss dynamicLightMap.LightMap.IrradianceMap renderer.TextureDumpster
+                ResourceDumpster<_>.toss dynamicLightMap.LightMap.EnvironmentFilterMap renderer.TextureDumpster
+                ResourceDumpster<_>.toss dynamicLightMap.EnvironmentFilterMap renderer.TextureDumpster
+                ResourceDumpster<_>.toss dynamicLightMap.EnvironmentFilterMapNext renderer.TextureDumpster
+                ResourceDumpster<_>.toss dynamicLightMap.ReflectionMap renderer.TextureDumpster
+                ResourceDumpster<_>.toss dynamicLightMap.ReflectionMapNext renderer.TextureDumpster
+                renderer.DynamicLightMapOpt <- None
+        | None -> ()
+
+        // render either the next face or everything
+        match renderer.DynamicLightMapRequestOpt with
+        | Some request ->
+            VulkanRenderer3d.beginTiming "Dynamic Light Map" true renderer
+            let origin = request.Origin
+            let renderPass = request.RenderPass
+            let renderTasks = VulkanRenderer3d.getRenderTasks renderPass renderer
+            match renderer.DynamicLightMapOpt with
+            | Some dynamicLightMap ->
+
+                // capture face of next reflection map
+                let face = dynamicLightMap.FaceNext
+                if face = 0 then dynamicLightMap.ReflectionMapNextOrigin <- origin
+                LightMap.renderReflectionMapFace
+                    (VulkanRenderer3d.renderGeometry frustumInterior frustumExterior renderPass renderTasks renderer)
+                    None
+                    dynamicLightMap.ReflectionMapNextOrigin
+                    face
+                    dynamicLightMap.ReflectionMapNext
+                    (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+
+                // filter face of next environment filter map
+                let reflectionMapSurface = CubeMapSurface.make dynamicLightMap.ReflectionMap renderer.CubeMapGeometry
+                LightMap.renderEnvironmentFilterMapFace
+                    reflectionMapSurface
+                    renderer.FilteredSampler
+                    face
+                    dynamicLightMap.EnvironmentFilterMapNext
+                    renderer.EnvironmentFilterPipeline
+                    (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+                    renderer.VulkanContext
+
+                // blend light map toward the finished maps in even steps that reach them at the last face
+                let alpha = 1.0f / single (6 - face)
+                LightMap.renderIrradianceMap
+                    reflectionMapSurface
+                    renderer.FilteredSampler
+                    alpha
+                    dynamicLightMap.LightMap.IrradianceMap
+                    renderer.IrradiancePipeline
+                    (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+                    renderer.VulkanContext
+                LightMap.blendEnvironmentFilterMap
+                    (CubeMapSurface.make dynamicLightMap.EnvironmentFilterMap renderer.CubeMapGeometry)
+                    renderer.FilteredSampler
+                    alpha
+                    dynamicLightMap.LightMap.EnvironmentFilterMap
+                    renderer.EnvironmentFilterPipeline
+                    (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+                    renderer.VulkanContext
+
+                // advance to next face, swapping finished and next maps when every face is done
+                dynamicLightMap.FaceNext <- inc face % 6
+                if dynamicLightMap.FaceNext = 0 then
+                    let environmentFilterMap = dynamicLightMap.EnvironmentFilterMap
+                    dynamicLightMap.EnvironmentFilterMap <- dynamicLightMap.EnvironmentFilterMapNext
+                    dynamicLightMap.EnvironmentFilterMapNext <- environmentFilterMap
+                    let reflectionMap = dynamicLightMap.ReflectionMap
+                    dynamicLightMap.ReflectionMap <- dynamicLightMap.ReflectionMapNext
+                    dynamicLightMap.ReflectionMapNext <- reflectionMap
+
+            | None ->
+
+                // capture reflection map
+                let reflectionMap = LightMap.allocateReflectionMap Constants.Render.ReflectionMapResolution renderer.VulkanContext
+                for face in 0 .. dec 6 do
+                    LightMap.renderReflectionMapFace
+                        (VulkanRenderer3d.renderGeometry frustumInterior frustumExterior renderPass renderTasks renderer)
+                        None
+                        origin
+                        face
+                        reflectionMap
+                        (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+
+                // filter light map from it
+                let reflectionMapSurface = CubeMapSurface.make reflectionMap renderer.CubeMapGeometry
+                let irradianceMap =
+                    LightMap.createIrradianceMap
+                        reflectionMapSurface
+                        renderer.FilteredSampler
+                        renderer.IrradianceMap.ImageFormat
+                        renderer.IrradiancePipeline
+                        (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+                        renderer.VulkanContext
+                let environmentFilterMap =
+                    LightMap.createEnvironmentFilterMap
+                        Constants.Render.EnvironmentFilterResolution
+                        reflectionMapSurface
+                        renderer.FilteredSampler
+                        renderer.EnvironmentFilterMap.ImageFormat
+                        renderer.EnvironmentFilterPipeline
+                        (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+                        renderer.VulkanContext
+
+                // copy environment filter map for the light map to blend toward at first
+                let environmentFilterMapFinished =
+                    LightMap.allocateEnvironmentFilterMap
+                        Constants.Render.EnvironmentFilterResolution renderer.EnvironmentFilterMap.ImageFormat renderer.VulkanContext
+                LightMap.blendEnvironmentFilterMap
+                    (CubeMapSurface.make environmentFilterMap renderer.CubeMapGeometry)
+                    renderer.FilteredSampler
+                    1.0f
+                    environmentFilterMapFinished
+                    renderer.EnvironmentFilterPipeline
+                    (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+                    renderer.VulkanContext
+
+                // allocate next maps
+                let environmentFilterMapNext =
+                    LightMap.allocateEnvironmentFilterMap
+                        Constants.Render.EnvironmentFilterResolution renderer.EnvironmentFilterMap.ImageFormat renderer.VulkanContext
+                let reflectionMapNext = LightMap.allocateReflectionMap Constants.Render.ReflectionMapResolution renderer.VulkanContext
+
+                // set dynamic light map, its ambient lighting being taken from the sky when used
+                renderer.DynamicLightMapOpt <-
+                    Some
+                        { LightMap = LightMap.createLightMap true origin Color.White 1.0f box3Zero irradianceMap environmentFilterMap
+                          EnvironmentFilterMap = environmentFilterMapFinished
+                          EnvironmentFilterMapNext = environmentFilterMapNext
+                          ReflectionMap = reflectionMap
+                          ReflectionMapNext = reflectionMapNext
+                          ReflectionMapNextOrigin = origin
+                          FaceNext = 0 }
+
+            renderer.DynamicLightMapRequestOpt <- None
+            VulkanRenderer3d.endTiming true renderer
+
+        | None -> ()
+
+    static member private renderStaticLightMaps frustumInterior frustumExterior renderer =
+
+        // render the atmosphere's light map from its origin when requested, when any light map rerenders, or when an
         // atmosphere first appears, doing so before light maps render since it lights them where they have no probe
         let lightMapRendersRequested = renderer.RenderPasses.Pairs |> Seq.exists (fun (_, renderTasks) -> renderTasks.LightMapRenders.Count > 0)
         match VulkanRenderer3d.getLastAtmosphereOpt NormalPass renderer with
-        | Some _ when renderer.AtmosphereLightMapRequested || lightMapRendersRequested || renderer.AtmosphereLightMapOpt.IsNone ->
+        | Some atmosphere when renderer.AtmosphereLightMapRequested || lightMapRendersRequested || renderer.AtmosphereLightMapOpt.IsNone ->
 
             // render the atmosphere alone into a reflection map from the normal pass's atmosphere, with no geometry
             VulkanRenderer3d.beginTiming "Atmosphere Light Map" true renderer
@@ -5672,7 +5843,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 LightMap.createReflectionMap
                     (VulkanRenderer3d.renderGeometry frustumInterior frustumExterior NormalPass atmosphereRenderTasks renderer)
                     Constants.Render.ReflectionMapResolution
-                    eyeCenter
+                    atmosphere.Origin
                     Color.White
                     1.0f
                     (fun () -> renderer.VulkanContext.RenderCommandBuffer)
@@ -5715,7 +5886,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let normalPassRenderTasks = VulkanRenderer3d.getRenderTasks NormalPass renderer
         for (lightProbeId, lightMapFilePathOpt) in normalPassRenderTasks.LightMapFilePathOpts.Pairs do
             let lightMapFilePathOptOldOpt =
-                match renderer.LightMapFilePathOpts.TryGetValue lightProbeId with
+                match renderer.StaticLightMapFilePathOpts.TryGetValue lightProbeId with
                 | (true, lightMapFilePathOptOld) -> Some lightMapFilePathOptOld
                 | (false, _) -> None
             if lightMapFilePathOptOldOpt <> Some lightMapFilePathOpt then
@@ -5723,7 +5894,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     renderer.RenderPasses.Pairs
                     |> Seq.exists (fun (_, renderTasks) -> renderTasks.LightMapRenders.Contains lightProbeId)
                 if not lightMapRendering then
-                    renderer.LightMapFilePathOpts[lightProbeId] <- lightMapFilePathOpt
+                    renderer.StaticLightMapFilePathOpts[lightProbeId] <- lightMapFilePathOpt
                     match lightMapFilePathOpt with
                     | Some filePath ->
                         if File.Exists filePath then VulkanRenderer3d.loadLightMap lightProbeId filePath renderer
@@ -5829,8 +6000,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         let lightMap = LightMap.createLightMap lightProbeEnabled lightProbeOrigin lightProbeAmbientColor lightProbeAmbientBrightness lightProbeBounds irradianceMap environmentFilterMap
 
                         // add light map to cache
-                        renderer.LightMaps[lightProbeId] <- lightMap
-                        renderer.LightMapFilePathOpts[lightProbeId] <- lightMapFilePathOpt
+                        renderer.StaticLightMaps[lightProbeId] <- lightMap
+                        renderer.StaticLightMapFilePathOpts[lightProbeId] <- lightMapFilePathOpt
 
                         // be rid of reflection map
                         ResourceDumpster<_>.toss reflectionMap renderer.TextureDumpster
@@ -6876,7 +7047,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         targetImage =
 
         // get ambient lighting, sky box opt, and fallback light map, taking the ambient lighting from the atmosphere
-        // when there is one since its light map replaces the sky box's
+        // when there is one since its light map replaces the sky box's. Any dynamic light map replaces either, but only
+        // at top-level so that what light maps capture never depends on where the eye was.
         let atmosphereOpt = VulkanRenderer3d.getLastAtmosphereOpt renderPass renderer
         let (lightAmbientColor, lightAmbientBrightness, skyBoxOpt) = VulkanRenderer3d.getLastSkyBoxOpt renderPass renderer
         let (lightAmbientColor, lightAmbientBrightness) =
@@ -6885,10 +7057,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | None -> (lightAmbientColor, lightAmbientBrightness)
         let (lightAmbientColor, lightAmbientBrightness) = Option.defaultValue (lightAmbientColor, lightAmbientBrightness) lightAmbientOverride
         let lightMapFallback =
-            match (atmosphereOpt, renderer.AtmosphereLightMapOpt) with
-            | (Some _, Some atmosphereLightMap) ->
+            match (renderer.DynamicLightMapOpt, atmosphereOpt, renderer.AtmosphereLightMapOpt) with
+            | (Some dynamicLightMap, _, _) when topLevelRender ->
+                { dynamicLightMap.LightMap with AmbientColor = lightAmbientColor; AmbientBrightness = lightAmbientBrightness }
+            | (_, Some _, Some atmosphereLightMap) ->
                 { atmosphereLightMap with AmbientColor = lightAmbientColor; AmbientBrightness = lightAmbientBrightness }
-            | (_, _) ->
+            | (_, _, _) ->
                 match skyBoxOpt with
                 | Some (_, _, _, (irradianceAndEnvironmentMapsOptRef : (Texture * Texture) option ref)) ->
                     let (irradianceMap, environmentFilterMap) =
@@ -6900,17 +7074,17 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // destroy cached light maps whose originating probe no longer exists (top-level only)
         if topLevelRender then
-            for lightMapKvp in renderer.LightMaps do
+            for lightMapKvp in renderer.StaticLightMaps do
                 if not (renderTasks.LightProbes.ContainsKey lightMapKvp.Key) then
                     ResourceDumpster<_>.toss lightMapKvp.Value.IrradianceMap renderer.TextureDumpster
                     ResourceDumpster<_>.toss lightMapKvp.Value.EnvironmentFilterMap renderer.TextureDumpster
-                    renderer.LightMaps.Remove lightMapKvp.Key |> ignore<bool>
-            for lightMapFilePathOptKvp in renderer.LightMapFilePathOpts do
+                    renderer.StaticLightMaps.Remove lightMapKvp.Key |> ignore<bool>
+            for lightMapFilePathOptKvp in renderer.StaticLightMapFilePathOpts do
                 if not (renderTasks.LightProbes.ContainsKey lightMapFilePathOptKvp.Key) then
-                    renderer.LightMapFilePathOpts.Remove lightMapFilePathOptKvp.Key |> ignore<bool>
+                    renderer.StaticLightMapFilePathOpts.Remove lightMapFilePathOptKvp.Key |> ignore<bool>
 
         // ensure light maps are synchronized with any light probe changes
-        for (lightMapId, lightMap) in renderer.LightMaps.Pairs do
+        for (lightMapId, lightMap) in renderer.StaticLightMaps.Pairs do
             match renderTasks.LightProbes.TryGetValue lightMapId with
             | (true, (lightProbeEnabled, lightProbeOrigin, lightProbeAmbientColor, lightProbeAmbientBrightness, lightProbeBounds)) ->
                 if  lightMap.Enabled <> lightProbeEnabled ||
@@ -6925,11 +7099,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             AmbientColor = lightProbeAmbientColor
                             AmbientBrightness = lightProbeAmbientBrightness
                             Bounds = lightProbeBounds }
-                    renderer.LightMaps[lightMapId] <- lightMap
+                    renderer.StaticLightMaps[lightMapId] <- lightMap
             | _ -> ()
 
         // collect light maps from cached light maps and ensure they're up to date with their light probes
-        for lightMapKvp in renderer.LightMaps do
+        for lightMapKvp in renderer.StaticLightMaps do
             let lightMap =
                 { SortableLightMapEnabled = lightMapKvp.Value.Enabled
                   SortableLightMapOrigin = lightMapKvp.Value.Origin
@@ -8300,7 +8474,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // render light maps
         VulkanRenderer3d.beginTiming "Light Map Passes" true renderer
-        VulkanRenderer3d.renderLightMaps frustumInterior frustumExterior eyeCenter renderer
+        VulkanRenderer3d.renderStaticLightMaps frustumInterior frustumExterior renderer
+        VulkanRenderer3d.renderDynamicLightMap frustumInterior frustumExterior renderer
         VulkanRenderer3d.endTiming true renderer
 
         // render shadows
@@ -8783,10 +8958,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
               EnvironmentFilterMap = environmentFilterMap
               PhysicallyBasedMaterial = physicallyBasedMaterial
               PhysicallyBasedAttachments = physicallyBasedAttachments
-              LightMaps = dictPlus HashIdentity.Structural []
-              LightMapFilePathOpts = dictPlus HashIdentity.Structural []
+              StaticLightMaps = dictPlus HashIdentity.Structural []
+              StaticLightMapFilePathOpts = dictPlus HashIdentity.Structural []
               AtmosphereLightMapOpt = None
               AtmosphereLightMapRequested = false
+              DynamicLightMapOpt = None
+              DynamicLightMapRequestOpt = None
               LightingConfig = Lighting3dConfig.defaultConfig
               LightShadowConfigChanged = false
               RendererConfig = Renderer3dConfig.defaultConfig
@@ -8942,14 +9119,23 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanBuffer.destroy renderer.AutoExposureReadbackBuffer renderer.VulkanContext
 
             // destroy light maps
-            for lightMap in renderer.LightMaps.Values do
-                LightMap.destroyLightMap lightMap renderer.VulkanContext
-            renderer.LightMaps.Clear ()
-            renderer.LightMapFilePathOpts.Clear ()
+            for staticLightMap in renderer.StaticLightMaps.Values do
+                LightMap.destroyLightMap staticLightMap renderer.VulkanContext
+            renderer.StaticLightMaps.Clear ()
+            renderer.StaticLightMapFilePathOpts.Clear ()
             match renderer.AtmosphereLightMapOpt with
             | Some atmosphereLightMap ->
                 LightMap.destroyLightMap atmosphereLightMap renderer.VulkanContext
                 renderer.AtmosphereLightMapOpt <- None
+            | None -> ()
+            match renderer.DynamicLightMapOpt with
+            | Some dynamicLightMap ->
+                LightMap.destroyLightMap dynamicLightMap.LightMap renderer.VulkanContext
+                Texture.destroy dynamicLightMap.EnvironmentFilterMap renderer.VulkanContext
+                Texture.destroy dynamicLightMap.EnvironmentFilterMapNext renderer.VulkanContext
+                Texture.destroy dynamicLightMap.ReflectionMap renderer.VulkanContext
+                Texture.destroy dynamicLightMap.ReflectionMapNext renderer.VulkanContext
+                renderer.DynamicLightMapOpt <- None
             | None -> ()
 
             // destroy loaded assets
