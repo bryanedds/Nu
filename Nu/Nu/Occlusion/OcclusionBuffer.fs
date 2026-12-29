@@ -38,6 +38,7 @@ type OcclusionBuffer (resolution : Vector2i) =
     let mutable groupMax = v2iZero
     let mutable viewProjection = m4Identity
     let mutable orthographic = true
+    let mutable empty = true
 
     // gets how far a vertex is inside of one of the planes that polygons are clipped to, those being the near plane and
     // planes past each side of the screen that keep screen coordinates small enough to be precise
@@ -240,7 +241,8 @@ type OcclusionBuffer (resolution : Vector2i) =
 
     /// Clear the buffer to be drawn into and queried with the given view projection.
     member this.Clear (viewProjection' : Matrix4x4) =
-        Array.Clear depths
+        if not empty then Array.Clear depths
+        empty <- true
         viewProjection <- viewProjection'
         orthographic <- viewProjection'.M14 = 0.0f && viewProjection'.M24 = 0.0f && viewProjection'.M34 = 0.0f
 
@@ -325,35 +327,40 @@ type OcclusionBuffer (resolution : Vector2i) =
                     if verticesCount > 2 then
                         for j in 0 .. dec verticesCount do vertices[j] <- projectVertex vertices[j]
                         drawPolygon ()
+                        empty <- false
                 start <- start + length
                 polygon <- inc polygon
             finishGroup ()
 
     /// Check that bounds are entirely hidden behind what's drawn in the buffer.
     member this.IsOccluded (bounds : Box3) =
-        let struct (screenMin, screenMax, depthNearest) = projectBounds bounds
-        if depthNearest <> Single.PositiveInfinity then
-            let columnStart = max 0 (int (MathF.Floor (max (screenMin.X - Constants.Render.OcclusionPixelTolerance) 0.0f)))
-            let columnFinish = int (MathF.Ceiling (min (screenMax.X + Constants.Render.OcclusionPixelTolerance) (single width)))
-            let rowStart = max 0 (int (MathF.Floor (max (screenMin.Y - Constants.Render.OcclusionPixelTolerance) 0.0f)))
-            let rowFinish = int (MathF.Ceiling (min (screenMax.Y + Constants.Render.OcclusionPixelTolerance) (single height)))
-            if columnStart < columnFinish && rowStart < rowFinish then
+        if empty then false
+        else
 
-                // look for any pixel that doesn't hold something nearer
-                let depth = depthNearest * (1.0f + Constants.Render.OcclusionDepthTolerance)
-                let depthVector = Vector<single> depth
-                let mutable occluded = true
-                let mutable row = rowStart
-                while occluded && row < rowFinish do
-                    let mutable i = row * width + columnStart
-                    let finish = row * width + columnFinish
-                    while occluded && i <= finish - Vector<single>.Count do
-                        if not (Vector.GreaterThanAll (Vector<single> (depths, i), depthVector)) then occluded <- false
-                        i <- i + Vector<single>.Count
-                    while occluded && i < finish do
-                        if depths[i] <= depth then occluded <- false
-                        i <- inc i
-                    row <- inc row
-                occluded
+            // find where the bounds are on the screen
+            let struct (screenMin, screenMax, depthNearest) = projectBounds bounds
+            if depthNearest <> Single.PositiveInfinity then
+                let columnStart = max 0 (int (MathF.Floor (max (screenMin.X - Constants.Render.OcclusionPixelTolerance) 0.0f)))
+                let columnFinish = int (MathF.Ceiling (min (screenMax.X + Constants.Render.OcclusionPixelTolerance) (single width)))
+                let rowStart = max 0 (int (MathF.Floor (max (screenMin.Y - Constants.Render.OcclusionPixelTolerance) 0.0f)))
+                let rowFinish = int (MathF.Ceiling (min (screenMax.Y + Constants.Render.OcclusionPixelTolerance) (single height)))
+                if columnStart < columnFinish && rowStart < rowFinish then
+
+                    // look for any pixel that doesn't hold something nearer
+                    let depth = depthNearest * (1.0f + Constants.Render.OcclusionDepthTolerance)
+                    let depthVector = Vector<single> depth
+                    let mutable occluded = true
+                    let mutable row = rowStart
+                    while occluded && row < rowFinish do
+                        let mutable i = row * width + columnStart
+                        let finish = row * width + columnFinish
+                        while occluded && i <= finish - Vector<single>.Count do
+                            if not (Vector.GreaterThanAll (Vector<single> (depths, i), depthVector)) then occluded <- false
+                            i <- i + Vector<single>.Count
+                        while occluded && i < finish do
+                            if depths[i] <= depth then occluded <- false
+                            i <- inc i
+                        row <- inc row
+                    occluded
+                else false
             else false
-        else false
