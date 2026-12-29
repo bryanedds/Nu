@@ -1787,9 +1787,9 @@ type [<ReferenceEquality>] private RenderTasks =
       ShadowVistaFilePathOpts : Dictionary<uint64, string option>
       Lights : SortableLight List
       DeferredStatic : Dictionary<string, Dictionary<StaticModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box3 * Box2 * MaterialProperties) List>>
-      DeferredStaticPreBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
+      DeferredStaticPreBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * Box3)>>
       DeferredStaticClipped : Dictionary<string, Dictionary<StaticModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box3 * Box2 * MaterialProperties) List>>
-      DeferredStaticClippedPreBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>
+      DeferredStaticClippedPreBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * Box3)>>
       DeferredFoliage : Dictionary<string, Dictionary<Guid, struct (PhysicallyBasedSurface * MaterialProperties voption * StaticModelSurfacePreBatchItem array * Box3)>>
       DeferredAnimated : Dictionary<string, Dictionary<AnimatedModelSurfaceKey, struct (Matrix4x4 * bool * bool * Presence * Box3 * Box2 * MaterialProperties) List>>
       DeferredTerrains : Dictionary<string, struct (TerrainDescriptor * TerrainGeometry) List>
@@ -2231,7 +2231,7 @@ type [<ReferenceEquality>] private OcclusionView =
       mutable EyeCenterOpt : Vector3 voption // where the eye is when the view is its own, terrain only occluding from there
       OcclusionBuffer : OcclusionBuffer
       OcclusionHorizon : OcclusionHorizon
-      PreBatchesVisible : Dictionary<StaticModelSurfacePreBatchItem array, struct (int * int)> // start and count
+      PreBatchesVisible : Dictionary<StaticModelSurfacePreBatchItem array, struct (Box3 * int * int)> // bounds, start and count
       PreBatchItemsVisible : int List // the items of each pre-batch in view, or -1 where occluded
       Occluders : struct (Matrix4x4 * bool * CullMode * Box3 * Occluder * int) List
       OccludersChosen : int List
@@ -2288,7 +2288,7 @@ type [<ReferenceEquality>] private OcclusionView =
         match occlusionViewOpt with
         | ValueSome occlusionView ->
             match occlusionView.PreBatchesVisible.TryGetValue preBatch with
-            | (true, struct (start, count)) -> ValueSome struct (occlusionView.PreBatchItemsVisible, start, count)
+            | (true, struct (_, start, count)) -> ValueSome struct (occlusionView.PreBatchItemsVisible, start, count)
             | (false, _) -> ValueNone
         | ValueNone -> ValueNone
 
@@ -4087,6 +4087,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
          staticModel : StaticModel AssetTag,
          surfaceIndex : int,
          renderType : RenderType,
+         bounds : Box3,
          frustumInterior : Frustum,
          frustumExterior : Frustum,
          renderPass : RenderPass,
@@ -4120,7 +4121,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                         item
                                 if item.ContainsKey preBatchId then
                                     Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
-                                item[preBatchId] <- struct (mirrored, surface, preBatchItems)
+                                item[preBatchId] <- struct (mirrored, surface, preBatchItems, bounds)
                             else
                                 let item =
                                     match renderTasks.DeferredStaticClippedPreBatches.TryGetValue surface.SurfaceMaterial.PipelineName with
@@ -4131,7 +4132,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                                         item
                                 if item.ContainsKey preBatchId then
                                     Log.warnOnce "Multiple pre-batches with the same PreBatchId may indicate undesired usage. Only the last submitted deferred pre-batch will be rendered."
-                                item[preBatchId] <- struct (mirrored, surface, preBatchItems)
+                                item[preBatchId] <- struct (mirrored, surface, preBatchItems, bounds)
                     | ForwardRenderType (subsort, sort) ->
                         let surface = VulkanRenderer3d.applyMaterialToSurface material surface renderer
                         for i in 0 .. dec preBatchItems.Length do
@@ -4805,12 +4806,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | RenderStaticModelSurfacePreBatch rsmsb ->
                 let renderPass = rsmsb.RenderPass
                 let renderTasks = VulkanRenderer3d.getRenderTasks renderPass renderer
-                VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (rsmsb.StaticModelSurfacePreBatch.PreBatchId, rsmsb.StaticModelSurfacePreBatch.PreBatchItems, rsmsb.StaticModelSurfacePreBatch.Mirrored, rsmsb.StaticModelSurfacePreBatch.Material, rsmsb.StaticModelSurfacePreBatch.StaticModel, rsmsb.StaticModelSurfacePreBatch.SurfaceIndex, rsmsb.StaticModelSurfacePreBatch.RenderType, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
+                VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (rsmsb.StaticModelSurfacePreBatch.PreBatchId, rsmsb.StaticModelSurfacePreBatch.PreBatchItems, rsmsb.StaticModelSurfacePreBatch.Mirrored, rsmsb.StaticModelSurfacePreBatch.Material, rsmsb.StaticModelSurfacePreBatch.StaticModel, rsmsb.StaticModelSurfacePreBatch.SurfaceIndex, rsmsb.StaticModelSurfacePreBatch.RenderType, rsmsb.StaticModelSurfacePreBatch.Bounds, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
             | RenderStaticModelSurfacePreBatches rsmsbs ->
                 let renderPass = rsmsbs.RenderPass
                 let renderTasks = VulkanRenderer3d.getRenderTasks renderPass renderer
                 for preBatch in rsmsbs.StaticModelSurfacePreBatches do
-                    VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (preBatch.PreBatchId, preBatch.PreBatchItems, preBatch.Mirrored, preBatch.Material, preBatch.StaticModel, preBatch.SurfaceIndex, preBatch.RenderType, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
+                    VulkanRenderer3d.categorizeStaticModelSurfacePreBatch (preBatch.PreBatchId, preBatch.PreBatchItems, preBatch.Mirrored, preBatch.Material, preBatch.StaticModel, preBatch.SurfaceIndex, preBatch.RenderType, preBatch.Bounds, frustumInterior, frustumExterior, renderPass, renderTasks, renderer)
             | RenderFoliage rf ->
                 let renderTasks = VulkanRenderer3d.getRenderTasks rf.RenderPass renderer
                 for preBatch in rf.FoliagePreBatches do
@@ -5007,7 +5008,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     /// Find the items of pre-batches that are in view, gathering occluders from them when they may occlude.
     /// NOTE: pre-batches with user-defined pipelines never occlude for the same reason other surfaces with them don't.
     static member private gatherPreBatchItems
-        occluding (preBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>>) occlusionView =
+        occluding (preBatches : Dictionary<string, Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * Box3)>>) occlusionView =
         let struct (shadowing, obstruction, shadowLightType, shadowFrustum) =
             match occlusionView.RenderPass with
             | ShadowPass (_, _, shadowLightType, _, _, shadowFrustum) -> struct (true, false, shadowLightType, shadowFrustum)
@@ -5016,7 +5017,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         for item in preBatches do
             let occluding = occluding && item.Key = Constants.Render.PipelineNameDefault
             for entry in item.Value do
-                let struct (mirrored, surface, preBatch) = entry.Value
+                let struct (mirrored, surface, preBatch, bounds) = entry.Value
                 let occluderOpt = if occluding then surface.PhysicallyBasedGeometry.OccluderOpt else ValueNone
                 let start = occlusionView.PreBatchItemsVisible.Count
                 for i in 0 .. dec preBatch.Length do
@@ -5034,7 +5035,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                             VulkanRenderer3d.tryAddOccluder
                                 (&item.ModelMatrix, mirrored, surface.SurfaceMaterial.CullMode, item.Bounds, occluder, occlusionView)
                         | ValueNone -> ()
-                occlusionView.PreBatchesVisible[preBatch] <- struct (start, occlusionView.PreBatchItemsVisible.Count - start)
+                occlusionView.PreBatchesVisible[preBatch] <- struct (bounds, start, occlusionView.PreBatchItemsVisible.Count - start)
 
     /// Draw the polygons of the gathered occluders that cover the most of the view into the occlusion buffer, passing
     /// over any occluder that others already hide.
@@ -5068,12 +5069,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 occlusionView.OcclusionHorizon.Finish ()
             | (false, _) -> ()
 
-    /// Leave out the items of pre-batches that are hidden behind occluders.
+    /// Leave out the items of pre-batches that are hidden behind occluders, checking them one by one only when their
+    /// pre-batch isn't hidden as a whole.
     static member private cullOccludedPreBatchItems occlusionView =
         for entry in occlusionView.PreBatchesVisible do
-            let struct (start, count) = entry.Value
+            let struct (bounds, start, count) = entry.Value
+            let occluded = count > 1 && OcclusionView.occludes bounds occlusionView
             for i in start .. dec (start + count) do
-                if OcclusionView.occludes entry.Key[occlusionView.PreBatchItemsVisible[i]].Bounds occlusionView then
+                if occluded || OcclusionView.occludes entry.Key[occlusionView.PreBatchItemsVisible[i]].Bounds occlusionView then
                     occlusionView.PreBatchItemsVisible[i] <- -1
 
     /// Cull what an occlusion view is of, removing the surfaces hidden from the eye. What's hidden in a shadow isn't
@@ -5606,7 +5609,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     /// items, so that early depth testing rejects more of the fragments hidden behind what's already drawn.
     static member private renderPhysicallyBasedDeferredSurfacePreBatchesSorted
         frustumInterior frustumExterior renderPass occlusionViewOpt (eyeCenter : Vector3) (eyeForward : Vector3)
-        (preBatches : Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array)>)
+        (preBatches : Dictionary<Guid, struct (bool * PhysicallyBasedSurface * StaticModelSurfacePreBatchItem array * Box3)>)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
         // sort the visible items of each pre-batch by depth
@@ -5614,7 +5617,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         sortBuffer.Clear ()
         let mutable itemCount = 0
         for entry in preBatches do
-            let struct (mirrored, surface, preBatch) = entry.Value
+            let struct (mirrored, surface, preBatch, _) = entry.Value
 
             // ensure we have large enough item order and depth arrays
             let mutable length = renderer.DeferredPreBatchItemsOrder.Length
@@ -6563,7 +6566,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // deferred render static surface pre-batches shadows
         for item in renderTasks.DeferredStaticPreBatches.Values do
             for entry in item do
-                let struct (mirrored, surface, preBatch) = entry.Value
+                let struct (mirrored, surface, preBatch, _) = entry.Value
                 if preBatch.Length > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum occlusionViewOpt [||] [||] preBatch mirrored surface uniformsDescriptorSet shadowStaticPipeline renderer
         VulkanRenderer3d.endTiming true renderer
@@ -6578,7 +6581,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // deferred render static surface pre-batches clipped shadows (TODO: consider implementing clipped shadow rendering.)
         for item in renderTasks.DeferredStaticClippedPreBatches.Values do
             for entry in item do
-                let struct (mirrored, surface, preBatch) = entry.Value
+                let struct (mirrored, surface, preBatch, _) = entry.Value
                 if preBatch.Length > 0 then
                     VulkanRenderer3d.renderPhysicallyBasedShadowSurfacePreBatch obstruction lightType lightFrustum occlusionViewOpt [||] [||] preBatch mirrored surface uniformsDescriptorSet shadowStaticPipeline renderer
         VulkanRenderer3d.endTiming true renderer
