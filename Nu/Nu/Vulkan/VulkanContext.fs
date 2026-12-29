@@ -6,6 +6,7 @@
 
 namespace Nu.Vulkan
 open System
+open System.Diagnostics
 open System.Runtime.InteropServices
 open System.Collections.Generic
 open System.Reflection
@@ -314,8 +315,8 @@ type [<ReferenceEquality>] VulkanContext =
           RenderTimestampPools_ : VkQueryPool array // per frame in flight, empty when render timing is unavailable
           RenderTimestampPeriod_ : single // nanoseconds per timestamp tick
           RenderTimestampCounts_ : int array // timestamps written per frame in flight
-          RenderTimings_ : struct (string * int * int * int) List array // name, depth and timestamps of render timings
-          RenderTimingsOpen_ : struct (string * int) Stack // name and start timestamp of each timing begun but not ended
+          RenderTimings_ : struct (string * int * TimeSpan * int * int) List array // name, depth, cpu time, gpu timestamps
+          RenderTimingsOpen_ : struct (string * int64 * int) Stack // name, cpu and gpu start of those not ended
           mutable FrameAbandoned_ : bool }
 
     /// The physical device.
@@ -723,32 +724,37 @@ type [<ReferenceEquality>] VulkanContext =
                      unativeint (timestampCount * sizeof<uint64>), NativePtr.toVoidPtr timestampsPin.Pointer, uint64 sizeof<uint64>,
                      VkQueryResultFlags.Bit64)
             if result = VkResult.Success then // NOTE: an abandoned frame's timestamps may never have been written.
-                let timingsOrdered = Seq.sortBy (fun struct (_, _, timestampStart, _) -> timestampStart) timings // parents first
+                let timingsOrdered = Seq.sortBy (fun struct (_, _, _, timestampStart, _) -> timestampStart) timings // parents first
                 let renderTimings =
-                    [|for struct (name, depth, timestampStart, timestampEnd) in timingsOrdered ->
+                    [|for struct (name, depth, cpuTime, timestampStart, timestampEnd) in timingsOrdered ->
                         let ticks = timestamps[timestampEnd] - timestamps[timestampStart]
-                        { Name = name; Depth = depth; Milliseconds = single ticks * context.RenderTimestampPeriod_ / 1000000.0f }|]
+                        { Name = name
+                          Depth = depth
+                          CpuMilliseconds = single cpuTime.TotalMilliseconds
+                          GpuMilliseconds = single ticks * context.RenderTimestampPeriod_ / 1000000.0f }|]
                 Hl.setRenderTimings renderTimings
         timings.Clear ()
         context.RenderTimestampCounts_[Hl.FrameIndex] <- 0
 
-    /// Begin a timing of the current frame's gpu work, labeled for debugging and profiling tools when render debugging
-    /// and timed when render timing. Timings may nest, and every one begun must be ended in the same frame.
+    /// Begin a timing of the current frame's gpu work and the cpu work that records it, labeled for debugging and
+    /// profiling tools when render debugging and timed when render timing. Timings may nest, and every one begun must be
+    /// ended in the same frame.
     static member beginTiming name (context : VulkanContext) =
         if Hl.DebugUtilsEnabled || context.RenderTimestampPools_.Length > 0 then
             Hl.beginDebugLabel name context.RenderCommandBuffer
             let timestampStart = VulkanContext.writeRenderTimestamp context
-            context.RenderTimingsOpen_.Push struct (name, timestampStart)
+            context.RenderTimingsOpen_.Push struct (name, Stopwatch.GetTimestamp (), timestampStart)
 
-    /// End the innermost timing of the current frame's gpu work.
+    /// End the innermost timing of the current frame.
     static member endTiming (context : VulkanContext) =
         if Hl.DebugUtilsEnabled || context.RenderTimestampPools_.Length > 0 then
             match context.RenderTimingsOpen_.TryPop () with
-            | (true, struct (name, timestampStart)) ->
+            | (true, struct (name, cpuStart, timestampStart)) ->
                 if timestampStart > -1 then
+                    let cpuTime = Stopwatch.GetElapsedTime cpuStart
                     let timestampEnd = VulkanContext.writeRenderTimestamp context
                     if timestampEnd > -1 then
-                        context.RenderTimings_[Hl.FrameIndex].Add struct (name, context.RenderTimingsOpen_.Count, timestampStart, timestampEnd)
+                        context.RenderTimings_[Hl.FrameIndex].Add struct (name, context.RenderTimingsOpen_.Count, cpuTime, timestampStart, timestampEnd)
                 Hl.endDebugLabel context.RenderCommandBuffer
             | (false, _) -> Log.warn "Render timing ended without one begun."
 
@@ -839,7 +845,7 @@ type [<ReferenceEquality>] VulkanContext =
         DeviceApi.vkBeginCommandBuffer (commandBuffer, &&beginInfo) |> Hl.check
 
         // reopen the debug labels of the timings still open since debug labels can't span command buffers
-        for struct (name, _) in Seq.rev context.RenderTimingsOpen_ do
+        for struct (name, _, _) in Seq.rev context.RenderTimingsOpen_ do
             Hl.beginDebugLabel name commandBuffer
 
     /// Submit the current render command buffer.

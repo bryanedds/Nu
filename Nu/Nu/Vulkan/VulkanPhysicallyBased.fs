@@ -612,6 +612,7 @@ type PhysicallyBasedGeometry =
       VertexBuffer : VulkanBuffer
       InstanceBuffer : VulkanBuffer
       IndexBuffer : VulkanBuffer
+      OccluderOpt : Occluder voption // present on renderable static geometry that can hide what's behind it
       MorphTargetsOpt : PhysicallyBasedMorphTargets voption } // present on animated geometry, even without targets
 
     /// Lazily access triangles, building them from Vertices and Indices if needed.
@@ -2371,8 +2372,18 @@ module PhysicallyBased =
     /// Create physically-based static geometry from a mesh.
     let createPhysicallyBasedStaticGeometry primitiveTopology (vertexData : single Memory) (indexData : int Memory) bounds contextOpt =
 
+        // compute vertices
+        let vertices = Array.zeroCreate (vertexData.Length / StaticVertexFieldCount)
+        let vertexSpan = vertexData.Span
+        for i in 0 .. dec vertices.Length do
+            let j = i * StaticVertexFieldCount
+            vertices[i] <- v3 vertexSpan[j] vertexSpan[j+1] vertexSpan[j+2]
+
+        // create indices
+        let indices = indexData.ToArray ()
+
         // make buffers
-        let (vertices, indices, vertexBuffer, instanceBuffer, indexBuffer) =
+        let (vertices, indices, vertexBuffer, instanceBuffer, indexBuffer, occluderOpt) =
 
             // make renderable
             match contextOpt with
@@ -2388,25 +2399,14 @@ module PhysicallyBased =
                 m4Identity.ToArray (instanceData, 0)
                 VulkanBuffer.uploadArray instanceData instanceBuffer context
                 
+                // attempt to make occluder
+                let occluderOpt = if primitiveTopology = VkPrimitiveTopology.TriangleList then Occluder.tryMake vertices indices else ValueNone
+
                 // fin
-                ([||], [||], vertexBuffer, instanceBuffer, indexBuffer)
+                ([||], [||], vertexBuffer, instanceBuffer, indexBuffer, occluderOpt)
 
             // fake buffers
-            | None ->
-
-                // compute vertices
-                let vertices = Array.zeroCreate (vertexData.Length / StaticVertexFieldCount)
-                let vertexData = vertexData.Span
-                for i in 0 .. dec vertices.Length do
-                    let j = i * StaticVertexFieldCount
-                    let vertex = v3 vertexData[j] vertexData[j+1] vertexData[j+2]
-                    vertices[i] <- vertex
-
-                // create indices
-                let indices = indexData.ToArray ()
-
-                // fin
-                (vertices, indices, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>)
+            | None -> (vertices, indices, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>, Unchecked.defaultof<VulkanBuffer>, ValueNone)
 
         // make physically-based geometry
         let geometry =
@@ -2419,6 +2419,7 @@ module PhysicallyBased =
               VertexBuffer = vertexBuffer
               InstanceBuffer = instanceBuffer
               IndexBuffer = indexBuffer
+              OccluderOpt = occluderOpt
               MorphTargetsOpt = ValueNone }
 
         // fin
@@ -2550,6 +2551,7 @@ module PhysicallyBased =
               VertexBuffer = vertexBuffer
               InstanceBuffer = instanceBuffer
               IndexBuffer = indexBuffer
+              OccluderOpt = ValueNone
               MorphTargetsOpt = morphTargetsOpt }
 
         // fin
@@ -2658,6 +2660,7 @@ module PhysicallyBased =
               VertexBuffer = vertexBuffer
               InstanceBuffer = instanceBuffer
               IndexBuffer = indexBuffer
+              OccluderOpt = ValueNone
               MorphTargetsOpt = ValueNone }
 
         // fin

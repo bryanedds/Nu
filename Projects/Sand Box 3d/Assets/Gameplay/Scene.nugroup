@@ -160,7 +160,8 @@
      []]
     [Lighting3dConfigDispatcher
      [[Lighting3dConfig
-       [[LightCutoffMargin 0.4]
+       [[OcclusionCullingEnabled True]
+        [LightCutoffMargin 0.4]
         [LightAmbientBoostCutoff 0.3]
         [LightAmbientBoostIntensity 0.5]
         [LightShadowSamples 3]
@@ -358,6 +359,7 @@
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
         [CastShadow True]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandTreeControlUncompressed]]]
         [Density 0.05]
@@ -405,6 +407,7 @@
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
         [CastShadow True]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandPalmControlUncompressed]]]
         [Density 0.025]
@@ -455,6 +458,7 @@
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
         [CastShadow True]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandBushControlUncompressed]]]
         [Density 0.025]
@@ -505,6 +509,7 @@
       [FoliageDispatcher
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandFoliageControlUncompressed]]]
         [Density 0.75]

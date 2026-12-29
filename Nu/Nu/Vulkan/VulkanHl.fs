@@ -323,11 +323,13 @@ type BackgroundingResponseState =
     /// Presentation resources have been destroyed and restoration will commence when app is back in foreground.
     | PresentationTeardownComplete
 
-/// The GPU time a render timing of a frame took, as measured by timestamp queries under RenderTiming.
+/// The time a render timing of a frame took under RenderTiming, both on the CPU as spent recording it and on the GPU as
+/// measured by timestamp queries.
 type [<Struct>] RenderTiming =
     { Name : string
       Depth : int // how many timings the timing is nested in
-      Milliseconds : single }
+      CpuMilliseconds : single
+      GpuMilliseconds : single }
 
 /// Vulkan operations.
 [<AutoOpen>]

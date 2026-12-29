@@ -1920,6 +1920,7 @@ module WorldImGui =
                 (false, edited, layout)
             | :? Lighting3dConfig as lighting3dConfig ->
                 let mutable lighting3dEdited = false
+                let mutable occlusionCullingEnabled = lighting3dConfig.OcclusionCullingEnabled
                 let mutable lightCutoffMargin = lighting3dConfig.LightCutoffMargin
                 let mutable lightAmbientBoostCutoff = lighting3dConfig.LightAmbientBoostCutoff
                 let mutable lightAmbientBoostIntensity = lighting3dConfig.LightAmbientBoostIntensity
@@ -2027,6 +2028,8 @@ module WorldImGui =
                 let mutable chromaticAberrationChannelOffsets = lighting3dConfig.ChromaticAberrationChannelOffsets
                 let mutable chromaticAberrationFocalPoint = lighting3dConfig.ChromaticAberrationFocalPoint
                 ImGui.PushID name
+                if ImGui.CollapsingHeader "Occlusion Culling" then
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Occlusion Culling Enabled", &occlusionCullingEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Light and Shadows" then
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Cutoff Margin", &lightCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Ambient Boost Cutoff", &lightAmbientBoostCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2176,7 +2179,8 @@ module WorldImGui =
                 ImGui.PopID ()
                 if lighting3dEdited then
                     let lighting3dConfig =
-                        { LightCutoffMargin = lightCutoffMargin
+                        { OcclusionCullingEnabled = occlusionCullingEnabled
+                          LightCutoffMargin = lightCutoffMargin
                           LightAmbientBoostCutoff = lightAmbientBoostCutoff
                           LightAmbientBoostIntensity = lightAmbientBoostIntensity
                           LightShadowSamples = lightShadowSamples

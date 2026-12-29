@@ -6,6 +6,7 @@
 
 namespace Nu
 open System
+open System.Numerics
 open Prime
 
 /// Data token processing functions for the world.
@@ -14,7 +15,7 @@ module WorldDataToken =
 
     type World with
 
-        static member internal renderDataToken renderPass dataToken world =
+        static member internal renderDataToken renderPass (bounds : Box3) dataToken world =
 
             match dataToken with
             | SpriteToken (elevation, horizon, assetTag, sprite) ->
@@ -79,6 +80,7 @@ module WorldDataToken =
                       CastShadow = staticModel.CastShadow
                       Static = false
                       Presence = staticModel.Presence
+                      Bounds = bounds
                       InsetOpt = staticModel.InsetOpt
                       Material = staticModel.Material
                       MaterialProperties = staticModel.MaterialProperties
@@ -93,6 +95,7 @@ module WorldDataToken =
                       CastShadow = staticModelSurface.CastShadow
                       Static = false
                       Presence = staticModelSurface.Presence
+                      Bounds = bounds
                       InsetOpt = staticModelSurface.InsetOpt
                       Material = staticModelSurface.Material
                       MaterialProperties = staticModelSurface.MaterialProperties
@@ -110,4 +113,4 @@ module WorldDataToken =
 
             | DataTokens dataTokens ->
                 for dataToken in dataTokens do
-                    World.renderDataToken renderPass dataToken world
+                    World.renderDataToken renderPass bounds dataToken world

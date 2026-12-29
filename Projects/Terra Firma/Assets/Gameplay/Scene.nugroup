@@ -172,7 +172,8 @@
      []]
     [Lighting3dConfigDispatcher
      [[Lighting3dConfig
-       [[LightCutoffMargin 0.333]
+       [[OcclusionCullingEnabled True]
+        [LightCutoffMargin 0.333]
         [LightAmbientBoostCutoff 0.3]
         [LightAmbientBoostIntensity 0.5]
         [LightShadowSamples 3]

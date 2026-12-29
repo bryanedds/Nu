@@ -1394,7 +1394,7 @@ type EffectFacet () =
             // render effect data token
             let effectTime = entity.GetEffectTime world
             let dataToken = entity.GetEffectDataToken world
-            World.renderDataToken renderPass dataToken world
+            World.renderDataToken renderPass (entity.GetBounds world) dataToken world
 
             // render particles
             let presence = entity.GetPresence world
@@ -4238,6 +4238,7 @@ type StaticModelFacet () =
             let affineMatrix = transform.AffineMatrix
             let static_ = transform.Static
             let presence = transform.Presence
+            let bounds = transform.Bounds3d
             let insetOpt = ValueOption.ofOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
             let properties = entity.GetMaterialProperties world
@@ -4246,7 +4247,7 @@ type StaticModelFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderStaticModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, staticModel, renderType, renderPass, world)
+            World.renderStaticModelFast (&affineMatrix, castShadow, static_, presence, bounds, insetOpt, material, properties, staticModel, renderType, renderPass, world)
 
     override this.GetAttributesInferred (entity, world) =
         let staticModel = entity.GetStaticModel world
@@ -4310,6 +4311,7 @@ type StaticModelSurfaceFacet () =
             let affineMatrix = transform.AffineMatrix
             let static_ = transform.Static
             let presence = transform.Presence
+            let bounds = transform.Bounds3d
             let insetOpt = Option.toValueOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
             let properties = entity.GetMaterialProperties world
@@ -4319,7 +4321,7 @@ type StaticModelSurfaceFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderStaticModelSurfaceFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, staticModel, surfaceIndex, renderType, renderPass, world)
+            World.renderStaticModelSurfaceFast (&affineMatrix, castShadow, static_, presence, bounds, insetOpt, material, properties, staticModel, surfaceIndex, renderType, renderPass, world)
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetStaticModelMetadata (entity.GetStaticModel world) with
@@ -4679,6 +4681,7 @@ type AnimatedModelFacet () =
             let affineMatrix = transform.AffineMatrix
             let static_ = transform.Static
             let presence = transform.Presence
+            let bounds = transform.Bounds3d
             let insetOpt = Option.toValueOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
             let properties = entity.GetMaterialProperties world
@@ -4692,7 +4695,7 @@ type AnimatedModelFacet () =
             let morphTargetWeights = Option.defaultValue Array.empty (entity.GetMorphTargetWeightsOpt world)
             match entity.GetBoneTransformsOpt world with
             | Some boneTransforms ->
-                World.renderAnimatedModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, morphTargetWeights, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
+                World.renderAnimatedModelFast (&affineMatrix, castShadow, static_, presence, bounds, insetOpt, material, properties, morphTargetWeights, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
             | None -> ()
 
     override this.GetAttributesInferred (entity, world) =
@@ -5838,8 +5841,8 @@ type FoliageFacet () =
          define Entity.MaterialProperties { MaterialProperties.empty with ScatterTypeOpt = ValueSome FoliageScatter }
          define Entity.ControlImageOpt None
          define Entity.Density 1.0f // instances per square meter at full density
-         define Entity.CellSize 32.0f // edge length of the square cells that instances generate in
-         define Entity.DrawDistance 64.0f // distance at which instances have fully faded away
+         define Entity.CellSize 64.0f // edge length of the square cells that instances generate in
+         define Entity.DrawDistance 256.0f // distance at which instances have fully faded away
          define Entity.Layers 1 // layers sharing the instances at random, each drawing less far than the last
          define Entity.LayerDrawDistanceScalar 0.5f // multiple of the previous layer's draw distance a layer draws to
          define Entity.LodScreenSize 0.2f // fraction of the viewport height below which instances use coarser detail
@@ -6122,6 +6125,7 @@ type FoliageFacet () =
                                     preBatches.Add
                                         { PreBatchId = cell.PreBatchIds[layer].[lod].[surfaceIndex]
                                           PreBatchItems = items
+                                          Bounds = cell.Bounds
                                           Material = material
                                           MaterialPropertiesOverride = ValueSome properties
                                           StaticModel = staticModel

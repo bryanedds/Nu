@@ -3544,12 +3544,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
          "  ImGui: " + String.Format ("{0:f3}", timers.ImGuiTime.TotalMilliseconds)
          "  Main thread: " + String.Format ("{0:f3}", timers.MainThreadTime.TotalMilliseconds)
          match Vulkan.Hl.getRenderTimings () with
-         | [||] -> "Last frame render timing milliseconds: unavailable (measured only when RenderTiming is enabled)"
+         | [||] -> "Last frame render timing milliseconds (CPU, GPU): unavailable (measured only when RenderTiming is enabled)"
          | renderTimings ->
-            "Last frame render timing milliseconds:\n" +
+            "Last frame render timing milliseconds (CPU, GPU):\n" +
             (renderTimings
              |> Array.map (fun renderTiming ->
-                String (' ', 2 + renderTiming.Depth * 2) + renderTiming.Name + ": " + String.Format ("{0:f3}", renderTiming.Milliseconds))
+                String (' ', 2 + renderTiming.Depth * 2) + renderTiming.Name + ": " +
+                String.Format ("{0:f3}", renderTiming.CpuMilliseconds) + ", " + String.Format ("{0:f3}", renderTiming.GpuMilliseconds))
              |> String.join "\n")]
         |> String.join "\n"
 
@@ -6247,9 +6248,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             match Vulkan.Hl.getRenderTimings () with
             | [||] -> ImGui.TextWrapped "Render timings are measured only when RenderTiming is enabled."
             | renderTimings ->
-                if ImGui.BeginTable ("RenderTiming", 2, ImGuiTableFlags.RowBg ||| ImGuiTableFlags.SizingStretchProp) then
+                if ImGui.BeginTable ("RenderTiming", 3, ImGuiTableFlags.RowBg ||| ImGuiTableFlags.SizingStretchProp) then
                     ImGui.TableSetupColumn "Timing"
-                    ImGui.TableSetupColumn "Milliseconds"
+                    ImGui.TableSetupColumn "CPU ms"
+                    ImGui.TableSetupColumn "GPU ms"
                     ImGui.TableHeadersRow ()
                     let mutable index = 0
                     while index < renderTimings.Length do
@@ -6263,7 +6265,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             ImGuiTreeNodeFlags.SpanFullWidth
                         let expanded = ImGui.TreeNodeEx (renderTiming.Name, treeNodeFlags)
                         ImGui.TableNextColumn () |> ignore<bool>
-                        ImGui.Text (String.Format ("{0:f3}", renderTiming.Milliseconds))
+                        ImGui.Text (String.Format ("{0:f3}", renderTiming.CpuMilliseconds))
+                        ImGui.TableNextColumn () |> ignore<bool>
+                        ImGui.Text (String.Format ("{0:f3}", renderTiming.GpuMilliseconds))
                         index <- inc index
 
                         // skip the timings within a collapsed timing
@@ -6441,6 +6445,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
             let renderer3dConfig = World.getRenderer3dConfig world
             let mutable renderer3dEdited = false
+            let mutable occlusionCullingEnabled = renderer3dConfig.OcclusionCullingEnabled
             let mutable skyBoxEnabled = renderer3dConfig.SkyBoxEnabled
             let mutable lightMappingEnabled = renderer3dConfig.LightMappingEnabled
             let mutable lightShadowingEnabled = renderer3dConfig.LightShadowingEnabled
@@ -6468,6 +6473,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let mutable fxaaReduceMinDivisor = renderer3dConfig.FxaaReduceMinDivisor
             let mutable fxaaReduceMulDivisor = renderer3dConfig.FxaaReduceMulDivisor
             let mutable chromaticAberrationEnabled = renderer3dConfig.ChromaticAberrationEnabled
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Occlusion Culling Enabled", &occlusionCullingEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Sky Box / Atmos. Enabled", &skyBoxEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Mapping Enabled", &lightMappingEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Shadowing Enabled", &lightShadowingEnabled) || renderer3dEdited
@@ -6497,7 +6503,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
             if renderer3dEdited then
                 let renderer3dConfig =
-                    { SkyBoxEnabled = skyBoxEnabled
+                    { OcclusionCullingEnabled = occlusionCullingEnabled
+                      SkyBoxEnabled = skyBoxEnabled
                       LightMappingEnabled = lightMappingEnabled
                       LightShadowingEnabled = lightShadowingEnabled
                       LightShadowVistaEnabled = lightShadowVistaEnabled
@@ -8072,7 +8079,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let lightProbeModels =
                 entities
                 |> Seq.filter (fun entity -> entity.Group = SelectedGroup && entity.Group.GetEditing world && eyeFrustum.Intersects (entity.GetBounds world))
-                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, None, Material.empty, MaterialProperties.defaultProperties))
+                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, light.GetBounds world, None, Material.empty, MaterialProperties.defaultProperties))
                 |> SList.ofSeq
             if SList.notEmpty lightProbeModels then
                 World.enqueueRenderMessage3d
@@ -8088,7 +8095,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let lightModels =
                 entities
                 |> Seq.filter (fun entity -> entity.Group = SelectedGroup && entity.Group.GetEditing world && eyeFrustum.Intersects (entity.GetBounds world))
-                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, None, Material.empty, MaterialProperties.defaultProperties))
+                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, light.GetBounds world, None, Material.empty, MaterialProperties.defaultProperties))
                 |> SList.ofSeq
             if SList.notEmpty lightModels then
                 World.enqueueRenderMessage3d
@@ -8148,6 +8155,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                       CastShadow = false
                                       Static = false
                                       Presence = Omnipresent
+                                      Bounds = bounds
                                       InsetOpt = None
                                       Material = { Material.empty with ClippedOpt = ValueSome true }
                                       MaterialProperties = { MaterialProperties.defaultProperties with SpecularScalarOpt = ValueSome 0.0f }
