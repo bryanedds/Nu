@@ -79,7 +79,7 @@ type [<StructuralEquality; NoComparison>] HeightMap =
                     [|for y in 0 .. dec resolutionY do
                         for x in 0 .. dec resolutionX do
                             let index = (resolutionX * y + x) * 4 + 2 // extract r channel of pixel
-                            single bytes[index] * scalar|]
+                            single bytes.Span[index] * scalar|]
 
                 // compute positions and tex coordses
                 let quadSizeX = bounds.Size.X / single (dec resolutionX)

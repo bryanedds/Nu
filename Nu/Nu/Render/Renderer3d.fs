@@ -3375,11 +3375,10 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     if metadata.TextureWidth * metadata.TextureHeight = positionsAndTexCoordses.Length then
                         if not compressed then
                             let scalar = 1.0f / single Byte.MaxValue
-                            bytes
-                            |> Array.map (fun b -> single b * scalar)
-                            |> Array.chunkBySize 4
-                            |> Array.map (fun b ->
-                                let tangent = (v3 b[2] b[1] b[0] * 2.0f - v3One).Normalized
+                            Array.init positionsAndTexCoordses.Length (fun i ->
+                                let span = bytes.Span
+                                let color = v3 (single span[i * 4 + 2]) (single span[i * 4 + 1]) (single span[i * 4]) * scalar
+                                let tangent = (color * 2.0f - v3One).Normalized
                                 let normal = v3 tangent.X tangent.Z -tangent.Y
                                 normal)
                             |> Some
@@ -3397,10 +3396,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     if metadata.TextureWidth * metadata.TextureHeight = positionsAndTexCoordses.Length then
                         if not compressed then
                             let scalar = 1.0f / single Byte.MaxValue
-                            bytes
-                            |> Array.map (fun b -> single b * scalar)
-                            |> Array.chunkBySize 4
-                            |> Array.map (fun b -> v3 b[2] b[1] b[0])
+                            Array.init positionsAndTexCoordses.Length (fun i ->
+                                let span = bytes.Span
+                                v3 (single span[i * 4 + 2]) (single span[i * 4 + 1]) (single span[i * 4]) * scalar)
                             |> Some
                         else Log.info "Block-compressed images not supported for terrain tint images."; None
                     else Log.info "Tint image resolution does not match terrain resolution."; None
@@ -3423,14 +3421,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | Some (metadata, compressed, bytes) ->
                     if metadata.TextureWidth * metadata.TextureHeight = positionsAndTexCoordses.Length then
                         if not compressed then
+                            let span = bytes.Span
                             let scalar = 1.0f / single Byte.MaxValue
                             for i in 0 .. dec positionsAndTexCoordses.Length do
                                 // ARGB reverse byte order, from Drawing.Bitmap (windows).
                                 // TODO: confirm it is the same for SDL (linux).
-                                blendses[i, 0] <- single bytes[i * 4 + 2] * scalar
-                                blendses[i, 1] <- single bytes[i * 4 + 1] * scalar
-                                blendses[i, 2] <- single bytes[i * 4 + 0] * scalar
-                                blendses[i, 3] <- single bytes[i * 4 + 3] * scalar
+                                blendses[i, 0] <- single span[i * 4 + 2] * scalar
+                                blendses[i, 1] <- single span[i * 4 + 1] * scalar
+                                blendses[i, 2] <- single span[i * 4 + 0] * scalar
+                                blendses[i, 3] <- single span[i * 4 + 3] * scalar
                         else Log.info "Block-compressed images not supported for terrain blend iamges."
                     else Log.info "Blend image resolution does not match terrain resolution."
                 | None -> Log.info ("Could not locate texture data for blend image '" + scstring rgbaMap + "'.")
@@ -3442,8 +3441,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     | Some (metadata, compressed, bytes) ->
                         if metadata.TextureWidth * metadata.TextureHeight = positionsAndTexCoordses.Length then
                             if not compressed then
+                                let span = bytes.Span
                                 for j in 0 .. dec positionsAndTexCoordses.Length do
-                                    blendses[j, i] <- single bytes[j * 4 + 2] * scalar
+                                    blendses[j, i] <- single span[j * 4 + 2] * scalar
                             else Log.info "Block-compressed images not supported for terrain blend images."
                         else Log.info "Blend image resolution does not match terrain resolution."
                     | None -> Log.info ("Could not locate texture data for blend image '" + scstring red + "'.")

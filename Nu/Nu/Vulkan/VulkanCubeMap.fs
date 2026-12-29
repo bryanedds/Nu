@@ -106,7 +106,7 @@ module CubeMap =
                                     faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     Uncompressed.ImageFormat Uncompressed.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
-                        TextureInternal.uploadArray metadata 0 i bytes thread textureInternal context
+                        TextureInternal.uploadMemory metadata 0 i bytes thread textureInternal context
                     | TextureDataMipmap (metadata, _, _, _) when metadata.TextureDepth > 1 ->
                         errorOpt <- Some ("Could not use 3d texture '" + faceFilePath + "' as a cube map face.")
                     | TextureDataMipmap (metadata, compressed, bytes, _) ->
@@ -119,7 +119,7 @@ module CubeMap =
                                     faceFilePath MipmapNone AttachmentNone TextureCubeMap VkImageUsageFlags.None
                                     compression.ImageFormat compression.PixelFormat metadata context
                         textureInternalOpt <- Some textureInternal
-                        TextureInternal.uploadArray metadata 0 i bytes thread textureInternal context
+                        TextureInternal.uploadMemory metadata 0 i bytes thread textureInternal context
                     | TextureDataNative (metadata, bytesPtr, disposer) ->
                         use _ = disposer
                         let textureInternal =
