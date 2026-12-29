@@ -2485,7 +2485,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
           TextureDumpster : Texture ResourceDumpster
           GeometryDumpster : PhysicallyBasedGeometry ResourceDumpster }
 
-    /// Compute a light's inner and outer cones, which are full circles for lights that don't have cones.
     static member private computeLightCones lightType =
         match lightType with
         | PointLight (_, Some (coneInner, coneOuter)) | SpotLight (_, coneInner, coneOuter) ->
