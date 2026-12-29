@@ -669,15 +669,15 @@ module WorldModule =
         static member internal acknowledgeObstructionRenderRequest world =
             World.mapAmbientState AmbientState.acknowledgeObstructionRenderRequest world
 
-        /// Get the span of ground around the eye and the height above and below it that the next obstruction pass
-        /// covers, as requested while rendering the current frame, if any.
+        /// Get the span of ground around the eye and the height above and below it that the current frame's obstruction
+        /// pass covers, as requested so far, if any.
         static member getObstructionRenderRequestOpt (world : World) =
             AmbientState.getObstructionRenderRequestOpt world.AmbientState
 
-        /// Request that the next frame render an obstruction pass covering at least the given span around the eye and
-        /// the given height above and below it, looking straight down and giving the renderer a map of what shelters
-        /// each point from the sky. Call while rendering each frame that the obstruction map is wanted. A span or
-        /// height of zero or less requests nothing.
+        /// Request that the current frame render an obstruction pass covering at least the given span around the eye
+        /// and the given height above and below it, looking straight down and giving the renderer a map of what
+        /// shelters each point from the sky. Call while rendering the normal pass of each frame that the obstruction
+        /// map is wanted. A span or height of zero or less requests nothing.
         static member requestObstructionRender (span : single) (height : single) (world : World) =
             World.mapAmbientState (AmbientState.requestObstructionRender span height) world
 

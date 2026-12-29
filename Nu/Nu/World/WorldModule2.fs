@@ -1749,7 +1749,12 @@ module WorldModule2 =
                 WorldModuleInternal2.HashSet3dNormalCached.Clear ()
                 WorldModuleInternal2.HashSet2dNormalCached.Clear ()
 
-        static member private renderSimulants lightMapRenderRequested vistaShadowRenderRequested obstructionRenderRequestOpt world =
+        static member private renderSimulants lightMapRenderRequested vistaShadowRenderRequested world =
+
+            // render simulants normally, doing so first since rendering them is what requests the obstruction pass
+            // that this frame's light maps and surfaces need
+            World.renderSimulantsInternal false false NormalPass world
+            let obstructionRenderRequestOpt = World.getObstructionRenderRequestOpt world
 
             // render light maps
             if lightMapRenderRequested then
@@ -2109,10 +2114,10 @@ module WorldModule2 =
                                 light.SetVistaShadowsStale false world
                         else light.SetVistaShadowsStale false world
 
-            // render the obstruction pass looking straight down when requested while rendering the last frame,
-            // centered ahead of the eye by a portion of its span as the eye faces horizontally, leading less as it
-            // looks up or down, so that less of it is wasted behind the eye, and snapping its center to its texels
-            // in its own plane so that what it shelters doesn't shimmer as the eye moves
+            // render the obstruction pass looking straight down when requested, centered ahead of the eye by a portion
+            // of its span as the eye faces horizontally, leading less as it looks up or down, so that less of it is
+            // wasted behind the eye, and snapping its center to its texels in its own plane so that what it shelters
+            // doesn't shimmer as the eye moves
             match obstructionRenderRequestOpt with
             | Some (obstructionSpan, obstructionHeight) ->
                 let obstructionForward = v3Down
@@ -2132,8 +2137,8 @@ module WorldModule2 =
                 World.renderSimulantsInternal false false (ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum)) world
             | None -> ()
 
-            // render simulants normally
-            World.renderSimulantsInternal false false NormalPass world
+            // acknowledge the obstruction pass request, doing so last since rendering any pass may request it again
+            World.acknowledgeObstructionRenderRequest world
 
         static member private processInput (world : World) =
             if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_EVENTS <> LanguagePrimitives.EnumOfValue 0u then
@@ -2269,11 +2274,9 @@ module WorldModule2 =
                                                             let vistaShadowRenderRequested = // left pending while disabled so it's fulfilled once enabled
                                                                 World.getVistaShadowRenderRequested world &&
                                                                 (World.getRenderer3dConfig world).LightShadowVistaEnabled
-                                                            let obstructionRenderRequestOpt = World.getObstructionRenderRequestOpt world
                                                             World.acknowledgeLightMapRenderRequest world
                                                             if vistaShadowRenderRequested then World.acknowledgeVistaShadowRenderRequest world
-                                                            World.acknowledgeObstructionRenderRequest world
-                                                            World.renderSimulants lightMapRenderRequested vistaShadowRenderRequested obstructionRenderRequestOpt world
+                                                            World.renderSimulants lightMapRenderRequested vistaShadowRenderRequested world
                                                             world.Timers.RenderMessagesTimer.Stop ()
                                                             if world.Alive then
 
