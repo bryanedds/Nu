@@ -16,11 +16,38 @@
            BlockCompression  — BcCompression or AstcCompression
            NuPipeAssembly    — absolute path of the built Nu.Pipe.dll (the output of Nu.Pipe's Build target) -->
 
-    <Target Name="Run Nu Pipe">
+    <!-- Nu.Pipe is run from a copy of its output that's made for the run and removed after it. Were it run from its
+         output, it would lock the assemblies there, failing any other build that needs to replace them meanwhile. -->
+    <Target Name="Copy Nu Pipe">
 
-        <!-- Manual inclusions of '/' are required for " to not get escaped by '\' on Windows -->
-        <Exec Command="dotnet &quot;$(NuPipeAssembly)&quot; &quot;$(ProjectDirectory)/&quot; &quot;$(NuPipeOut)/&quot; &quot;$(ProjectDirectory)/refinement/$(BlockCompression)/&quot; &quot;$(BlockCompression)&quot; &quot;False&quot;"
-              WorkingDirectory="$(ProjectDirectory)" />
+        <PropertyGroup>
+            <NuPipeDirectory>$([System.IO.Path]::GetDirectoryName('$(NuPipeAssembly)'))/</NuPipeDirectory>
+            <NuPipeRunDirectory>$(MSBuildThisFileDirectory)obj/Run/$([System.Guid]::NewGuid())/</NuPipeRunDirectory>
+            <NuPipeRunAssembly>$(NuPipeRunDirectory)$([System.IO.Path]::GetFileName('$(NuPipeAssembly)'))</NuPipeRunAssembly>
+        </PropertyGroup>
+        <ItemGroup>
+            <NuPipeRuntimeFile Include="$(NuPipeDirectory)runtimes/**" />
+            <NuPipeFile Include="$(NuPipeDirectory)**" Exclude="$(NuPipeDirectory)runtimes/**" />
+        </ItemGroup>
+        <Copy SourceFiles="@(NuPipeFile)" DestinationFiles="@(NuPipeFile->'$(NuPipeRunDirectory)%(RecursiveDir)%(Filename)%(Extension)')" />
+
+        <!-- Runtime files come from packages rather than builds and are most of the output's size, so just link them. -->
+        <Copy SourceFiles="@(NuPipeRuntimeFile)" DestinationFiles="@(NuPipeRuntimeFile->'$(NuPipeRunDirectory)runtimes/%(RecursiveDir)%(Filename)%(Extension)')" UseHardlinksIfPossible="true" />
 
     </Target>
+
+    <Target Name="Run Nu Pipe" DependsOnTargets="Copy Nu Pipe">
+
+        <!-- Manual inclusions of '/' are required for " to not get escaped by '\' on Windows -->
+        <Exec Command="dotnet &quot;$(NuPipeRunAssembly)&quot; &quot;$(ProjectDirectory)/&quot; &quot;$(NuPipeOut)/&quot; &quot;$(ProjectDirectory)/refinement/$(BlockCompression)/&quot; &quot;$(BlockCompression)&quot; &quot;False&quot;"
+              WorkingDirectory="$(ProjectDirectory)" />
+        <CallTarget Targets="Remove Nu Pipe Copy" />
+        <OnError ExecuteTargets="Remove Nu Pipe Copy" />
+
+    </Target>
+
+    <Target Name="Remove Nu Pipe Copy">
+        <RemoveDir Directories="$(NuPipeRunDirectory)" ContinueOnError="true" />
+    </Target>
+
 </Project>

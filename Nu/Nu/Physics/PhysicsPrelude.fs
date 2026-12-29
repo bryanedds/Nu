@@ -394,13 +394,14 @@ type BodyType =
 /// The way in which an entity's motion is driven, either by the physics system or manually.
 type MotionType =
 
-    /// When a body transform message comes in from physics subsystem, the associated entity's transform will be set by
-    /// the game engine. When an entity's transform is set by the user, the associated body's transform message will be
+    /// If a body transform message comes in from physics subsystem, the associated entity's transform will be set by
+    /// the game engine. If an entity's transform is set by the user, the associated body's transform message will be
     /// sent to physics engine.
     | PhysicsMotion
 
-    /// When a body transform message comes in from physics subsystem, the associated entity's transform will not be
-    /// set by the game engine; instead an event will be published that can be handled manually. When an entity's
+    /// If a body transform message comes in from physics subsystem, the associated entity's transform will not be
+    /// set by the game engine; instead an event will be published that can be handled manually. If an entity's
+    /// set by the game engine; instead an event will be published that can be handled manually. If an entity's
     /// transform is set by the user, nothing will be sent to the physics engine.
     | ManualMotion
 
