@@ -5906,9 +5906,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     // finer level where it comes within that level's range.
     // NOTE: a level's range must exceed 2 * sqrt 2 patches of its cells so that each level borders only the next one,
     // whose vertices it morphs onto by the end of its range.
-    // Patches outside the frustum are culled along with the finer patches they'd subdivide into, their bounds reaching
-    // as far beyond water level as waves may displace the water.
-    static member private selectWaterPatches (eyeCenter : Vector3) (waterLevel : single) (waveHeight : single) (frustum : Frustum) =
+    // Patches outside the frustum or hidden behind occluders are culled along with the finer patches they'd subdivide
+    // into, their bounds reaching as far beyond water level as waves may displace the water.
+    static member private selectWaterPatches (eyeCenter : Vector3) (waterLevel : single) (waveHeight : single) (frustum : Frustum) occlusionViewOpt =
 
         // find whether a square at water level comes within a distance of the eye
         let eyeHeight = eyeCenter.Y - waterLevel
@@ -5917,12 +5917,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             let dz = max (max (min.Y - eyeCenter.Z) (eyeCenter.Z - min.Y - size)) 0.0f
             dx * dx + dz * dz + eyeHeight * eyeHeight <= distance * distance
 
-        // find whether a patch's bounds, reaching as far as waves may displace its water, meet the frustum
+        // find whether a patch's bounds, reaching as far as waves may displace its water, meet the frustum and aren't
+        // hidden
         let margin = Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max waveHeight 0.0f
         let visible (min : Vector2) (size : single) =
             let boundsMin = v3 (min.X - margin) (waterLevel - margin) (min.Y - margin)
             let boundsSize = v3 (size + margin * 2.0f) (margin * 2.0f) (size + margin * 2.0f)
-            frustum.Intersects (box3 boundsMin boundsSize)
+            let bounds = box3 boundsMin boundsSize
+            frustum.Intersects bounds && not (OcclusionView.isOccluded bounds occlusionViewOpt)
 
         // select the visible patches of a node, subdividing those within the next finer level's range
         let patchCells = single Constants.Water.GridPatchCells
@@ -5955,7 +5957,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Constants.Water.GridCullMargin + Constants.Water.GridCullMarginPerWaveHeight * max water.WaveHeight 0.0f
 
     static member private renderPhysicallyBasedWater
-        (eyeCenter : Vector3) (frustum : Frustum) (water : RenderWater)
+        (eyeCenter : Vector3) (frustum : Frustum) occlusionViewOpt (water : RenderWater)
         irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
         lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
         uniformsDescriptorSet samplersDescriptorSet pipeline renderer =
@@ -5971,7 +5973,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let material = if eyeCenter.Y < water.WaterLevel + VulkanRenderer3d.getWaterReach water then { material with CullMode = CullNone } else material
 
         // select the visible patches of the water's grid around the eye
-        let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.WaterLevel water.WaveHeight frustum
+        let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.WaterLevel water.WaveHeight frustum occlusionViewOpt
 
         // ensure we have a large enough instance fields array
         let mutable length = renderer.InstanceFields.Length
@@ -6662,19 +6664,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 lightType.ShadowsUseCubeMap eye3dCenter lightOrigin lightView lightProjection lightShadowExponent ditherOrigin
                 renderer.RenderPassIndex pipeline renderer
 
+        // get the occlusion view that tells what the light doesn't reach
+        let occlusionViewOpt =
+            VulkanRenderer3d.getOcclusionViewOpt lightFrustum lightFrustum renderPass renderTasks (lightView * lightProjection) ValueNone renderer
+
         // deferred render terrain shadows, ahead of other shadows so that it occludes what's behind it early, their
         // patches selected from the top-level eye so that they cast from the same geometry that's seen
         VulkanRenderer3d.beginTiming "Terrain" true renderer
         for struct (descriptor, terrainGeometry) in terrains do
             VulkanRenderer3d.renderPhysicallyBasedTerrain
-                lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection eye3dCenter lightFrustum
+                lightType.ShadowsUseCubeMap false lightOrigin lightView lightProjection eye3dCenter lightFrustum occlusionViewOpt
                 renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar lightShadowExponent renderer.LightingConfig.LightShadowDensity
                 descriptor renderer.MaterialSamplers terrainGeometry renderer.RenderPassIndex shadowTerrainPipeline renderer
         VulkanRenderer3d.endTiming true renderer
-
-        // get the occlusion view that tells what the light doesn't reach
-        let occlusionViewOpt =
-            VulkanRenderer3d.getOcclusionViewOpt lightFrustum lightFrustum renderPass renderTasks (lightView * lightProjection) ValueNone renderer
 
         // deferred render static surface shadows
         VulkanRenderer3d.beginTiming "Static" true renderer
@@ -7270,8 +7272,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     // finer level's patches where it comes within that level's range.
     // NOTE: a level's range must exceed 2 * sqrt 2 patches of its cells so that each level borders only the next one,
     // whose vertices it morphs onto by the end of its range.
-    // Patches outside the frustum are culled along with the finer patches they'd subdivide into.
-    static member private selectTerrainPatches (origin : Vector3) (frustum : Frustum) (bounds : Box3) (terrainGeometry : TerrainGeometry) =
+    // Patches outside the frustum or hidden behind occluders are culled along with the finer patches they'd subdivide
+    // into.
+    static member private selectTerrainPatches (origin : Vector3) (frustum : Frustum) occlusionViewOpt (bounds : Box3) (terrainGeometry : TerrainGeometry) =
 
         // find the bounds of a patch, reaching from its least to its greatest height
         let patchCells = Constants.Render.TerrainPatchCells
@@ -7291,7 +7294,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let patches = List<struct (Vector2i * int)> ()
         let rec selectPatch level (patch : Vector2i) =
             let patchBounds = getPatchBounds level patch
-            if frustum.Intersects patchBounds then
+            if frustum.Intersects patchBounds && not (OcclusionView.isOccluded patchBounds occlusionViewOpt) then
                 let rangeFiner = if level > 0 then range (dec level) else 0.0f
                 if level > 0 && patchBounds.DistanceSquared origin <= rangeFiner * rangeFiner then
                     let finerCounts = terrainGeometry.PatchCounts[dec level]
@@ -7308,7 +7311,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     // TODO: apply intention blocks to this function.
     static member private renderPhysicallyBasedTerrain
-        shadowCubeMapFace depthReversed eyeCenter view projection (morphOrigin : Vector3) (frustum : Frustum)
+        shadowCubeMapFace depthReversed eyeCenter view projection (morphOrigin : Vector3) (frustum : Frustum) occlusionViewOpt
         lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowDensity
         terrainDescriptor materialSamplers (terrainGeometry : TerrainGeometry) renderPassIndex pipeline renderer =
         let (texelWidth, texelHeight, materials, userDefinedImage0Texture, userDefinedImage1Texture) =
@@ -7500,7 +7503,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         instanceFields[51] <- materialProperties.UserDefinedSetting7
 
         // select the patches of the terrain's quadtree to draw by their distances from the morph origin
-        let patches = VulkanRenderer3d.selectTerrainPatches morphOrigin frustum terrainDescriptor.Bounds terrainGeometry
+        let patches = VulkanRenderer3d.selectTerrainPatches morphOrigin frustum occlusionViewOpt terrainDescriptor.Bounds terrainGeometry
         if patches.Count > 0 then
 
             // ensure we have a large enough instance fields array
@@ -7717,6 +7720,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             loadOperation <- LoadAttachments
             loadOperation'
 
+        // get the occlusion view that tells what's hidden from the eye
+        let occlusionViewOpt =
+            if topLevelRender
+            then VulkanRenderer3d.getOcclusionViewOpt frustumInterior frustumExterior renderPass renderTasks (view * geometryProjection) (ValueSome eyeCenter) renderer
+            else ValueNone
+
         // deferred terrain rendering, ahead of other geometry so that it occludes what's behind it early
         VulkanRenderer3d.beginTiming "Terrain" topLevelRender renderer
         let pipelineNames = hashSetPlus StringComparer.Ordinal renderTasks.DeferredTerrains.Keys
@@ -7738,7 +7747,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 VulkanRenderer3d.beginPhysicallyBasedTerrain (takeLoadOperation ()) geometryTextureViews depthBufferTexture geometryResolution renderer
                 for struct (descriptor, terrainGeometry) in terrains do
                     VulkanRenderer3d.renderPhysicallyBasedTerrain
-                        false true eyeCenter view geometryProjection eyeCenter geometryFrustum
+                        false true eyeCenter view geometryProjection eyeCenter geometryFrustum occlusionViewOpt
                         renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowDensity
                         descriptor renderer.MaterialSamplers terrainGeometry renderer.RenderPassIndex pipeline renderer
                 VulkanRenderer3d.endPhysicallyBasedTerrain pipeline renderer.VulkanContext
@@ -7746,14 +7755,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // end terrain timing
         VulkanRenderer3d.endTiming topLevelRender renderer
-
-        // get the occlusion view that tells what's hidden from the eye
-        let occlusionViewOpt =
-            if topLevelRender
-            then
-                VulkanRenderer3d.getOcclusionViewOpt
-                    frustumInterior frustumExterior renderPass renderTasks (view * geometryProjection) (ValueSome eyeCenter) renderer
-            else ValueNone
 
         // deferred static surface rendering
         // TODO: consider getting rid of frame-based allocation here.
@@ -8436,7 +8437,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 SortableLight.sortLightShadowIndices renderer.LightShadowIndices lightIds
             let (uniformsDescriptorSet, samplersDescriptorSet) = beginForwardSurfaces pipeline
             VulkanRenderer3d.renderPhysicallyBasedWater
-                eyeCenter geometryFrustum water
+                eyeCenter geometryFrustum occlusionViewOpt water
                 lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses (min lightMaps.Length Constants.Render.LightMapsMaxWater) renderer.LightingConfig.LightMapSingletonBlendMargin
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 uniformsDescriptorSet samplersDescriptorSet pipeline renderer
