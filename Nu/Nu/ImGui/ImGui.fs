@@ -349,7 +349,7 @@ type ImGui (stub : bool, displaySize : Vector2i) =
         positionInner
 
     // NOTE: I lazily dummied out this code until I feel like navigating through the metaphorical hedge maze required
-    // to convert its output to Inner space.
+    // to convert its output to inner space.
     // OPTIMIZATION: requiring window position and size to be passed in so that expensive calls to them not need be repeatedly made.
     // TODO: the calling convention here is very inconsistent with WindowToPosition2d, so let's see if we can converge them.
     //static member WindowToPosition3d (windowPosition : Vector2, windowSize : Vector2, model : Matrix4x4, view : Matrix4x4, projection : Matrix4x4) =
