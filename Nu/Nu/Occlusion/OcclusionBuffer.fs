@@ -7,6 +7,7 @@
 namespace Nu
 open System
 open System.Numerics
+open System.Runtime.InteropServices
 open Prime
 
 /// A small depth buffer that occluders are drawn into on the CPU to find what they hide from an eye or a light.
@@ -84,15 +85,18 @@ type OcclusionBuffer (resolution : Vector2i) =
              (if orthographic then 2.0f - vertex.Z else inverse),
              1.0f)
 
-    // lowers the group's depths along part of a row to those of a plane, though never below a minimum
+    // lowers the group's depths along part of a row to those of a plane, though never below a minimum.
+    // OPTIMIZATION: vectors are loaded and stored without bounds checks here and wherever else depths are gone through.
     let lowerSpan (start : int) (finish : int) (depthStart : single) (depthStep : single) (depthMin : single) =
         let mutable i = start
         if finish - start >= Vector<single>.Count then
+            let groupDepthsRef = &MemoryMarshal.GetArrayDataReference groupDepths
             let mins = Vector<single> depthMin
             let steps = Vector<single> (depthStep * single Vector<single>.Count)
             let mutable spanDepths = Vector<single> depthStart + Vector<single>.Indices * depthStep
             while i <= finish - Vector<single>.Count do
-                Vector.Min(Vector<single> (groupDepths, i), Vector.Max (spanDepths, mins)).CopyTo (groupDepths, i)
+                let current = Vector.LoadUnsafe (&groupDepthsRef, unativeint i)
+                Vector.StoreUnsafe (Vector.Min (current, Vector.Max (spanDepths, mins)), &groupDepthsRef, unativeint i)
                 spanDepths <- spanDepths + steps
                 i <- i + Vector<single>.Count
         while i < finish do
@@ -182,15 +186,18 @@ type OcclusionBuffer (resolution : Vector2i) =
     // finishes a group of polygons, raising the buffer's depths to those of the group and emptying it
     let finishGroup () =
         let empties = Vector<single> Single.PositiveInfinity
+        let depthsRef = &MemoryMarshal.GetArrayDataReference depths
+        let groupDepthsRef = &MemoryMarshal.GetArrayDataReference groupDepths
         for row in groupMin.Y .. dec groupMax.Y do
             let mutable i = row * width + groupMin.X
             let finish = row * width + groupMax.X
             while i <= finish - Vector<single>.Count do
-                let spanDepths = Vector<single> (groupDepths, i)
+                let spanDepths = Vector.LoadUnsafe (&groupDepthsRef, unativeint i)
                 let reached = Vector.LessThan (spanDepths, empties)
-                let current = Vector<single> (depths, i)
-                Vector.ConditionalSelect(reached, Vector.Max (current, spanDepths), current).CopyTo (depths, i)
-                empties.CopyTo (groupDepths, i)
+                let current = Vector.LoadUnsafe (&depthsRef, unativeint i)
+                let raised = Vector.ConditionalSelect (reached, Vector.Max (current, spanDepths), current)
+                Vector.StoreUnsafe (raised, &depthsRef, unativeint i)
+                Vector.StoreUnsafe (empties, &groupDepthsRef, unativeint i)
                 i <- i + Vector<single>.Count
             while i < finish do
                 if groupDepths[i] < Single.PositiveInfinity then depths[i] <- max depths[i] groupDepths[i]
@@ -349,13 +356,14 @@ type OcclusionBuffer (resolution : Vector2i) =
                     // look for any pixel that doesn't hold something nearer
                     let depth = depthNearest * (1.0f + Constants.Render.OcclusionDepthTolerance)
                     let depthVector = Vector<single> depth
+                    let depthsRef = &MemoryMarshal.GetArrayDataReference depths
                     let mutable occluded = true
                     let mutable row = rowStart
                     while occluded && row < rowFinish do
                         let mutable i = row * width + columnStart
                         let finish = row * width + columnFinish
                         while occluded && i <= finish - Vector<single>.Count do
-                            if not (Vector.GreaterThanAll (Vector<single> (depths, i), depthVector)) then occluded <- false
+                            if not (Vector.GreaterThanAll (Vector.LoadUnsafe (&depthsRef, unativeint i), depthVector)) then occluded <- false
                             i <- i + Vector<single>.Count
                         while occluded && i < finish do
                             if depths[i] <= depth then occluded <- false
