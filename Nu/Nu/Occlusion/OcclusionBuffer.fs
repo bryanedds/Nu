@@ -8,7 +8,44 @@ namespace Nu
 open System
 open System.Numerics
 open System.Runtime.InteropServices
+open System.Runtime.Intrinsics
 open Prime
+
+/// Operations on 8 rows of an occlusion buffer at a time.
+[<RequireQualifiedAccess>]
+module internal OcclusionRows =
+
+    /// Get the least and greatest X that an edge reaches in each of 8 rows from the given one onward, being infinitely
+    /// far apart the wrong way in rows that it isn't in.
+    let inline getEdgeSpans
+        (row : int) (edgeStart : int) (edgeFinish : int) (low : Vector4) (high : Vector4) (slope : single)
+        (xMin : byref<Vector256<single>>) (xMax : byref<Vector256<single>>) =
+        let rows = Vector256.Create (single row) + Vector256.Create (0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f)
+        let rowsNext = rows + Vector256<single>.One
+        let lowXs = Vector256.Create low.X
+        let lowYs = Vector256.Create low.Y
+        let slopes = Vector256.Create slope
+        let tolerance = Vector256.Create Constants.Render.OcclusionPixelTolerance
+        let x = Vector256.ConditionalSelect (Vector256.LessThanOrEqual (rows, lowYs), lowXs, lowXs + (rows - lowYs) * slopes)
+        let x2 =
+            Vector256.ConditionalSelect
+                (Vector256.GreaterThanOrEqual (rowsNext, Vector256.Create high.Y),
+                 Vector256.Create high.X,
+                 lowXs + (rowsNext - lowYs) * slopes)
+        let active =
+            Vector256.BitwiseAnd
+                (Vector256.GreaterThanOrEqual (rows, Vector256.Create (single edgeStart)),
+                 Vector256.LessThan (rows, Vector256.Create (single edgeFinish)))
+        xMin <- Vector256.ConditionalSelect (active, Vector256.Min (x, x2) - tolerance, Vector256.Create Single.PositiveInfinity)
+        xMax <- Vector256.ConditionalSelect (active, Vector256.Max (x, x2) + tolerance, Vector256.Create Single.NegativeInfinity)
+
+    /// Get the first column that each of 8 rows reaches.
+    let inline getColumnStarts (xMin : Vector256<single>, width : single) =
+        Vector256.ConvertToInt32 (Vector256.Floor (Vector256.Min (Vector256.Max (xMin, Vector256<single>.Zero), Vector256.Create width)))
+
+    /// Get the column that each of 8 rows ends before.
+    let inline getColumnFinishes (xMax : Vector256<single>, width : single) =
+        Vector256.ConvertToInt32 (Vector256.Ceiling (Vector256.Min (Vector256.Max (xMax, Vector256<single>.Zero), Vector256.Create width)))
 
 /// A small depth buffer that occluders are drawn into on the CPU to find what they hide from an eye or a light.
 ///
@@ -27,8 +64,10 @@ type OcclusionBuffer (resolution : Vector2i) =
     let height = resolution.Y
     let depths = Array.zeroCreate<single> (width * height)
     let groupDepths = Array.create<single> (width * height) Single.PositiveInfinity // 0 at outer edges
-    let rowMins = Array.zeroCreate<single> height // the least X that the polygon being drawn reaches in each row
-    let rowMaxes = Array.zeroCreate<single> height // the greatest X that the polygon being drawn reaches in each row
+    let rowMins = Array.zeroCreate<single> (height + 8) // the least X that the polygon being drawn reaches in each row, padded
+    let rowMaxes = Array.zeroCreate<single> (height + 8) // the greatest X that the polygon being drawn reaches in each row
+    let columnStarts = Array.zeroCreate<int> (height + 8) // the first column that the polygon being drawn reaches in each row
+    let columnFinishes = Array.zeroCreate<int> (height + 8) // the column that the polygon being drawn ends before in each row
     let mutable vertices = Array.zeroCreate<Vector4> 64
     let mutable verticesClipped = Array.zeroCreate<Vector4> 64
     let mutable outers = Array.zeroCreate<bool> 64 // whether the edge that each vertex begins is an outer one
@@ -129,6 +168,10 @@ type OcclusionBuffer (resolution : Vector2i) =
         let rowStart = Math.Max (0, int (MathF.Floor (Math.Max (polygonMin.Y - Constants.Render.OcclusionPixelTolerance, 0.0f))))
         let rowFinish = int (MathF.Ceiling (Math.Min (polygonMax.Y + Constants.Render.OcclusionPixelTolerance, single height)))
         if rowStart < rowFinish && polygonMax.X > 0.0f && polygonMin.X < single width then
+            let rowMinsRef = &MemoryMarshal.GetArrayDataReference rowMins
+            let rowMaxesRef = &MemoryMarshal.GetArrayDataReference rowMaxes
+            let columnStartsRef = &MemoryMarshal.GetArrayDataReference columnStarts
+            let columnFinishesRef = &MemoryMarshal.GetArrayDataReference columnFinishes
             Array.Fill (rowMins, Single.PositiveInfinity, rowStart, rowFinish - rowStart)
             Array.Fill (rowMaxes, Single.NegativeInfinity, rowStart, rowFinish - rowStart)
             for i in 0 .. dec verticesCount do
@@ -139,22 +182,26 @@ type OcclusionBuffer (resolution : Vector2i) =
                 let edgeStart = Math.Max (rowStart, int (MathF.Floor (Math.Max (low.Y - Constants.Render.OcclusionPixelTolerance, 0.0f))))
                 let edgeFinish = Math.Min (rowFinish, int (MathF.Ceiling (Math.Min (high.Y + Constants.Render.OcclusionPixelTolerance, single height))))
                 let slope = if high.Y > low.Y then (high.X - low.X) / (high.Y - low.Y) else 0.0f
-                for row in edgeStart .. dec edgeFinish do
+                let mutable row = edgeStart
+                while row < edgeFinish do
 
-                    // find the part of the edge in the row
-                    let x = if single row <= low.Y || slope = 0.0f then low.X else low.X + (single row - low.Y) * slope
-                    let x2 = if single (inc row) >= high.Y || slope = 0.0f then high.X else low.X + (single (inc row) - low.Y) * slope
-                    let xMin = Math.Min (x, x2) - Constants.Render.OcclusionPixelTolerance
-                    let xMax = Math.Max (x, x2) + Constants.Render.OcclusionPixelTolerance
-                    rowMins[row] <- Math.Min (rowMins[row], xMin)
-                    rowMaxes[row] <- Math.Max (rowMaxes[row], xMax)
+                    // widen what the polygon reaches by the part of the edge in each of the next 8 rows
+                    let mutable xMin = Vector256<single>.Zero
+                    let mutable xMax = Vector256<single>.Zero
+                    OcclusionRows.getEdgeSpans row edgeStart edgeFinish low high slope &xMin &xMax
+                    Vector256.Min(Vector256.LoadUnsafe (&rowMinsRef, unativeint row), xMin).StoreUnsafe (&rowMinsRef, unativeint row)
+                    Vector256.Max(Vector256.LoadUnsafe (&rowMaxesRef, unativeint row), xMax).StoreUnsafe (&rowMaxesRef, unativeint row)
 
                     // mark the pixels an outer edge touches as empty
                     if outers[i] then
-                        let columnStart = int (MathF.Floor (Math.Clamp (xMin, 0.0f, single width)))
-                        let columnFinish = int (MathF.Ceiling (Math.Clamp (xMax, 0.0f, single width)))
-                        if columnStart < columnFinish then
-                            Array.Clear (groupDepths, row * width + columnStart, columnFinish - columnStart)
+                        OcclusionRows.getColumnStarts(xMin, single width).StoreUnsafe (&columnStartsRef, unativeint row)
+                        OcclusionRows.getColumnFinishes(xMax, single width).StoreUnsafe (&columnFinishesRef, unativeint row)
+                        for row in row .. dec (Math.Min (row + 8, edgeFinish)) do
+                            let columnStart = columnStarts[row]
+                            let columnFinish = columnFinishes[row]
+                            if columnStart < columnFinish then
+                                Array.Clear (groupDepths, row * width + columnStart, columnFinish - columnStart)
+                    row <- row + 8
 
             // compute how depth changes from the first vertex, staying small rather than going from the screen's
             // origin since that would lose precision for a polygon seen nearly edge-on. pixels take the depth of their
@@ -169,9 +216,16 @@ type OcclusionBuffer (resolution : Vector2i) =
             let depthOrigin = origin.Z + depthOffset + Math.Min (depthStepX, 0.0f) + Math.Min (depthStepY, 0.0f)
 
             // lower the group's depth in every pixel that the polygon reaches
+            let mutable row = rowStart
+            while row < rowFinish do
+                let xMin = Vector256.LoadUnsafe (&rowMinsRef, unativeint row)
+                let xMax = Vector256.LoadUnsafe (&rowMaxesRef, unativeint row)
+                OcclusionRows.getColumnStarts(xMin, single width).StoreUnsafe (&columnStartsRef, unativeint row)
+                OcclusionRows.getColumnFinishes(xMax, single width).StoreUnsafe (&columnFinishesRef, unativeint row)
+                row <- row + 8
             for row in rowStart .. dec rowFinish do
-                let columnStart = int (MathF.Floor (Math.Clamp (rowMins[row], 0.0f, single width)))
-                let columnFinish = int (MathF.Ceiling (Math.Clamp (rowMaxes[row], 0.0f, single width)))
+                let columnStart = columnStarts[row]
+                let columnFinish = columnFinishes[row]
                 if columnStart < columnFinish then
                     let depthStart = depthOrigin + (single columnStart - origin.X) * depthStepX + (single row - origin.Y) * depthStepY
                     lowerSpan (row * width + columnStart) (row * width + columnFinish) depthStart depthStepX polygonMin.Z
