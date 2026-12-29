@@ -1263,7 +1263,7 @@ module WorldModule2 =
                             let center = bodyTransformMessage.Center
                             if not (Single.IsNaN center.X) then
                                 entity.SetXtensionPropertyWithoutEvent "AwakeTimeStamp" world.UpdateTime world
-                                if  (entity.GetPhysicsMotion world).IsManualMotion ||
+                                if  (entity.GetMotionType world).IsManualMotion ||
                                     bodyId.BodyIndex <> Constants.Physics.InternalIndex then
                                     let transformData =
                                         { BodyId = bodyId
@@ -1650,7 +1650,7 @@ module WorldModule2 =
                         World.renderEntity renderPass element.Entry world
             world.Timers.RenderEntityMessagesTimer.Stop ()
 
-        static member private renderSimulantsInternal excludeGlobalLights renderPass (world : World) =
+        static member private renderSimulantsInternal excludeGlobalLights dynamicLightMapping renderPass (world : World) =
 
             // use a finally block to free cached values
             try
@@ -1669,7 +1669,7 @@ module WorldModule2 =
                     World.getElements3dInBounds
                         (fun element ->
                             element.VisibleInView &&
-                            element.Static &&
+                            (dynamicLightMapping || element.Static) &&
                             not (excludeGlobalLights && element.Entry.Has<Light3dFacet> world && (element.Entry.GetLightType world).IsGlobalLight))
                         lightMapBounds WorldModuleInternal2.HashSet3dNormalCached world
                 | ShadowPass (_, _, lightType, dynamicShadowing, _, shadowFrustum) ->
@@ -1712,7 +1712,7 @@ module WorldModule2 =
                     let bounds = lightProbe.GetProbeBounds world
                     let boundsPlus = bounds.ScaleUniform 4.0f // TODO: allow user to specify bounds scalar?
                     let renderPass = LightMapPass (id, boundsPlus)
-                    World.renderSimulantsInternal excludeGlobalLights renderPass world
+                    World.renderSimulantsInternal excludeGlobalLights false renderPass world
 
                     // render the probe's obstruction pass looking straight down over its capture bounds when
                     // surface weather wants obstruction so that what the probe captures is sheltered like the scene
@@ -1725,15 +1725,36 @@ module WorldModule2 =
                         let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
                         let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
                         let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
-                        World.renderSimulantsInternal false (ObstructionPass (Some id, obstructionView, obstructionProjection, obstructionFrustum)) world
+                        World.renderSimulantsInternal false false (ObstructionPass (Some id, obstructionView, obstructionProjection, obstructionFrustum)) world
                     | None -> ()
 
                     // render the light map
                     World.enqueueRenderMessage3d (RenderLightMap (RenderSkyBoxLightMap { LightProbeId = id; RenderPass = renderPass })) world
                     lightProbe.SetProbeStale false world
 
-            // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them
+            // render the dynamic light map from simulants around the eye, or around any origin override, when a sky's
+            // light mapping isn't baked, including only static ones when it's static, unless light mapping is disabled
+            let lightMappingEnabled = (World.getRenderer3dConfig world).LightMappingEnabled
             let eyeCenter = World.getEye3dCenter world
+            match Seq.tryFind (fun (sky : Entity) -> sky.GetLightMappingType world <> BakedLightMapping) (World.getSkiesInView world) with
+            | Some sky when lightMappingEnabled ->
+                let lightMapOrigin = Option.defaultValue eyeCenter (sky.GetLightMapOriginOverride world)
+                let lightMapExtent = v3Dup (max 0.0f (sky.GetLightMapCutoff world))
+                let lightMapBounds = box3 (lightMapOrigin - lightMapExtent) (lightMapExtent * 2.0f)
+                let dynamicLightMapping = sky.GetLightMappingType world = DynamicLightMapping
+                let renderPass = LightMapPass (sky.GetId world, lightMapBounds)
+                World.renderSimulantsInternal false dynamicLightMapping renderPass world
+                World.enqueueRenderMessage3d
+                    (RenderLightMap
+                        (RenderDynamicLightMap
+                            { Origin = lightMapOrigin
+                              Temporal = sky.GetLightMapTemporal world
+                              FacesPerFrame = sky.GetLightMapFacesPerFrame world
+                              RenderPass = renderPass }))
+                    world
+            | Some _ | None -> ()
+
+            // create shadow pass descriptors, none when shadowing is disabled since the renderer wouldn't draw them
             let lightShadowingEnabled = (World.getRenderer3dConfig world).LightShadowingEnabled
             let lights = World.getLights3dInView world
             let shadowPassDescriptorsSortable =
@@ -1867,12 +1888,12 @@ module WorldModule2 =
                         let shadowPass = ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)
                         if not shadowingType.IsDynamicShadowing && staticShadowPasses.Send shadowPass
                         then World.enqueueRenderMessage3d (RenderKeptShadowPass shadowPass) world
-                        else World.renderSimulantsInternal false shadowPass world
+                        else World.renderSimulantsInternal false false shadowPass world
                         shadowTexturesCount <- inc shadowTexturesCount
 
                 | DirectionalLight _ ->
                     if shadowTexturesCount < Constants.Render.ShadowTexturesMax then
-                        World.renderSimulantsInternal false (ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)) world
+                        World.renderSimulantsInternal false false (ShadowPass (light.GetId world, None, lightType, shadowingType.IsDynamicShadowing, light.GetRotation world, shadowFrustum)) world
                         shadowTexturesCount <- inc shadowTexturesCount
 
                 | CascadedLight ->
@@ -2034,7 +2055,7 @@ module WorldModule2 =
                                     let struct (vistaView, vistaProjection, vistaCullFrustum) = light.ComputeVistaShadow vistaBounds world
                                     let vistaFaceInfo = (Constants.Render.ShadowVistaLevel, vistaView, vistaProjection)
                                     let renderPass = ShadowPass (lightId, Some vistaFaceInfo, CascadedLight, false, light.GetRotation world, vistaCullFrustum)
-                                    World.renderSimulantsInternal false renderPass world
+                                    World.renderSimulantsInternal false false renderPass world
                                     World.enqueueRenderMessage3d (RenderShadowVista { LightId = lightId; RenderPass = renderPass }) world
                                 light.SetVistaShadowsStale false world
                         else light.SetVistaShadowsStale false world
@@ -2059,11 +2080,11 @@ module WorldModule2 =
                 let obstructionView = Matrix4x4.CreateLookAt (obstructionCenter, obstructionCenter + obstructionForward, obstructionUp)
                 let obstructionProjection = Matrix4x4.CreateOrthographic (obstructionSpan, obstructionSpan, -obstructionHeight, obstructionHeight)
                 let obstructionFrustum = Frustum (obstructionView * obstructionProjection)
-                World.renderSimulantsInternal false (ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum)) world
+                World.renderSimulantsInternal false false (ObstructionPass (None, obstructionView, obstructionProjection, obstructionFrustum)) world
             | None -> ()
 
             // render simulants normally
-            World.renderSimulantsInternal false NormalPass world
+            World.renderSimulantsInternal false false NormalPass world
 
         static member private processInput (world : World) =
             if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_EVENTS <> LanguagePrimitives.EnumOfValue 0u then
@@ -2138,185 +2159,188 @@ module WorldModule2 =
                         world.Timers.InputTimer.Stop ()
                         if world.Alive then
 
-                            // process physics
-                            world.Timers.PhysicsTimer.Restart ()
-                            World.processPhysics world
-                            world.Timers.PhysicsTimer.Stop ()
+                            // pre-update simulants
+                            world.Timers.PreUpdateTimer.Restart ()
+                            World.preUpdateSimulants world
+                            world.Timers.PreUpdateTimer.Stop ()
                             if world.Alive then
 
-                                // pre-update simulants
-                                world.Timers.PreUpdateTimer.Restart ()
-                                World.preUpdateSimulants world
-                                world.Timers.PreUpdateTimer.Stop ()
+                                // update simulants
+                                world.Timers.UpdateTimer.Restart ()
+                                World.setUpdatingSimulants true world
+                                World.updateSimulants world
+                                World.setUpdatingSimulants false world
+                                world.Timers.UpdateTimer.Stop ()
                                 if world.Alive then
 
-                                    // update simulants
-                                    world.Timers.UpdateTimer.Restart ()
-                                    World.setUpdatingSimulants true world
-                                    World.updateSimulants world
-                                    World.setUpdatingSimulants false world
-                                    world.Timers.UpdateTimer.Stop ()
+                                    // post-update simulants
+                                    world.Timers.PostUpdateTimer.Restart ()
+                                    World.postUpdateSimulants world
+                                    world.Timers.PostUpdateTimer.Stop ()
                                     if world.Alive then
 
-                                        // post-update simulants
-                                        world.Timers.PostUpdateTimer.Restart ()
-                                        World.postUpdateSimulants world
-                                        world.Timers.PostUpdateTimer.Stop ()
+                                        // run user-defined per-process callbacks
+                                        world.Timers.PerProcessTimer.Restart ()
+                                        World.perProcess world
+                                        perProcess world
+                                        world.Timers.PerProcessTimer.Stop ()
                                         if world.Alive then
 
-                                            // run user-defined per-process callbacks
-                                            world.Timers.PerProcessTimer.Restart ()
-                                            World.perProcess world
-                                            perProcess world
-                                            world.Timers.PerProcessTimer.Stop ()
+                                            // process coroutines
+                                            world.Timers.CoroutinesTimer.Restart ()
+                                            World.processCoroutines world
+                                            world.Timers.CoroutinesTimer.Stop ()
                                             if world.Alive then
 
-                                                // process coroutines
-                                                world.Timers.CoroutinesTimer.Restart ()
-                                                World.processCoroutines world
-                                                world.Timers.CoroutinesTimer.Stop ()
+                                                // process tasklets that have been scheduled and are ready to run
+                                                world.Timers.TaskletsTimer.Restart ()
+                                                World.setEndFrameProcessingStarted true world
+                                                World.processTasklets world
+                                                World.setEndFrameProcessingStarted false world
+                                                world.Timers.TaskletsTimer.Stop ()
                                                 if world.Alive then
 
-                                                    // process tasklets that have been scheduled and are ready to run
-                                                    world.Timers.TaskletsTimer.Restart ()
-                                                    World.setEndFrameProcessingStarted true world
-                                                    World.processTasklets world
-                                                    world.Timers.TaskletsTimer.Stop ()
+                                                    // destroy simulants that have been marked for destruction at the end of frame
+                                                    world.Timers.DestructionTimer.Restart ()
+                                                    World.processImSim world
+                                                    World.destroySimulants world
+                                                    world.Timers.DestructionTimer.Stop ()
                                                     if world.Alive then
 
-                                                        // destroy simulants that have been marked for destruction at the end of frame
-                                                        world.Timers.DestructionTimer.Restart ()
-                                                        World.processImSim world
-                                                        World.destroySimulants world
-                                                        world.Timers.DestructionTimer.Stop ()
+                                                        // run engine and user-defined post-process callbacks
+                                                        world.Timers.PostProcessTimer.Restart ()
+                                                        World.postProcess world
+                                                        postProcess world
+                                                        world.Timers.PostProcessTimer.Stop ()
                                                         if world.Alive then
 
-                                                            // run engine and user-defined post-process callbacks
-                                                            world.Timers.PostProcessTimer.Restart ()
-                                                            World.postProcess world
-                                                            postProcess world
-                                                            world.Timers.PostProcessTimer.Stop ()
+                                                            // render simulants, skipping culling upon request (like when a light probe needs to be rendered)
+                                                            world.Timers.RenderMessagesTimer.Restart ()
+                                                            let lightMapRenderRequested = World.getLightMapRenderRequested world
+                                                            let vistaShadowRenderRequested = // left pending while disabled so it's fulfilled once enabled
+                                                                World.getVistaShadowRenderRequested world &&
+                                                                (World.getRenderer3dConfig world).LightShadowVistaEnabled
+                                                            let obstructionRenderRequestOpt = World.getObstructionRenderRequestOpt world
+                                                            World.acknowledgeLightMapRenderRequest world
+                                                            if vistaShadowRenderRequested then World.acknowledgeVistaShadowRenderRequest world
+                                                            World.acknowledgeObstructionRenderRequest world
+                                                            World.renderSimulants lightMapRenderRequested vistaShadowRenderRequested obstructionRenderRequestOpt world
+                                                            world.Timers.RenderMessagesTimer.Stop ()
                                                             if world.Alive then
 
-                                                                // render simulants, skipping culling upon request (like when a light probe needs to be rendered)
-                                                                world.Timers.RenderMessagesTimer.Restart ()
-                                                                let lightMapRenderRequested = World.getLightMapRenderRequested world
-                                                                let vistaShadowRenderRequested = // left pending while disabled so it's fulfilled once enabled
-                                                                    World.getVistaShadowRenderRequested world &&
-                                                                    (World.getRenderer3dConfig world).LightShadowVistaEnabled
-                                                                let obstructionRenderRequestOpt = World.getObstructionRenderRequestOpt world
-                                                                World.acknowledgeLightMapRenderRequest world
-                                                                if vistaShadowRenderRequested then World.acknowledgeVistaShadowRenderRequest world
-                                                                World.acknowledgeObstructionRenderRequest world
-                                                                World.renderSimulants lightMapRenderRequested vistaShadowRenderRequested obstructionRenderRequestOpt world
-                                                                world.Timers.RenderMessagesTimer.Stop ()
-                                                                if world.Alive then
+                                                                // process audio
+                                                                world.Timers.AudioTimer.Restart ()
+                                                                if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_AUDIO <> LanguagePrimitives.EnumOfValue 0u then
+                                                                    let audioPlayer = World.getAudioPlayer world
+                                                                    let audioMessages = audioPlayer.PopMessages ()
+                                                                    audioPlayer.Play audioMessages
+                                                                world.Timers.AudioTimer.Stop ()
 
-                                                                    // process audio
-                                                                    world.Timers.AudioTimer.Restart ()
-                                                                    if SDL3.SDL_WasInit SDL_InitFlags.SDL_INIT_AUDIO <> LanguagePrimitives.EnumOfValue 0u then
-                                                                        let audioPlayer = World.getAudioPlayer world
-                                                                        let audioMessages = audioPlayer.PopMessages ()
-                                                                        audioPlayer.Play audioMessages
-                                                                    world.Timers.AudioTimer.Stop ()
+                                                                // process main thread time recording
+                                                                world.Timers.MainThreadTime <- world.Timers.MainThreadTimer.Elapsed
 
-                                                                    // process main thread time recording
-                                                                    world.Timers.MainThreadTime <- world.Timers.MainThreadTimer.Elapsed
+                                                                // process rendering (1/2)
+                                                                let rendererProcess = World.getRendererProcess world
+                                                                if Option.isNone firstFrameCallbackOpt then rendererProcess.RequestSwap ()
 
-                                                                    // process rendering (1/2)
-                                                                    let rendererProcess = World.getRendererProcess world
-                                                                    if Option.isNone firstFrameCallbackOpt then rendererProcess.RequestSwap ()
+                                                                // process frame pacing mechanics unless the tick delta is overridden
+                                                                if world.Timers.MainThreadTimer.IsRunning && world.TickDeltaOverride.IsNone then
 
-                                                                    // process frame pacing mechanics unless the tick delta is overridden
-                                                                    if world.Timers.MainThreadTimer.IsRunning && world.TickDeltaOverride.IsNone then
+                                                                    // automatically enable frame pacing when need is detected
+                                                                    if not world.FramePacing then
+                                                                        let frameTimeMinimum = GameTime.DesiredFrameTimeMinimum
+                                                                        if world.Timers.MainThreadTimer.Elapsed.TotalSeconds < frameTimeMinimum * 0.9 then
+                                                                            WorldModuleInternal2.FramePaceIssues <- inc WorldModuleInternal2.FramePaceIssues
+                                                                        WorldModuleInternal2.FramePaceChecks <- inc WorldModuleInternal2.FramePaceChecks
+                                                                        if WorldModuleInternal2.FramePaceIssues = 15 then World.setFramePacing true world
+                                                                        if WorldModuleInternal2.FramePaceChecks % 30 = 0 then WorldModuleInternal2.FramePaceIssues <- 0
 
-                                                                        // automatically enable frame pacing when need is detected
-                                                                        if not world.FramePacing then
-                                                                            let frameTimeMinimum = GameTime.DesiredFrameTimeMinimum
-                                                                            if world.Timers.MainThreadTimer.Elapsed.TotalSeconds < frameTimeMinimum * 0.9 then
-                                                                                WorldModuleInternal2.FramePaceIssues <- inc WorldModuleInternal2.FramePaceIssues
-                                                                            WorldModuleInternal2.FramePaceChecks <- inc WorldModuleInternal2.FramePaceChecks
-                                                                            if WorldModuleInternal2.FramePaceIssues = 15 then World.setFramePacing true world
-                                                                            if WorldModuleInternal2.FramePaceChecks % 30 = 0 then WorldModuleInternal2.FramePaceIssues <- 0
+                                                                    // pace frame when enabled
+                                                                    if world.FramePacing then
+                                                                        let frameTimeMinimum = GameTime.DesiredFrameTimeMinimum
+                                                                        GcStallProfiler.beginIdle ()
+                                                                        while world.Timers.MainThreadTimer.Elapsed.TotalSeconds < frameTimeMinimum do
+                                                                            let timeToSleep = frameTimeMinimum - world.Timers.MainThreadTimer.Elapsed.TotalSeconds
+                                                                            if timeToSleep > 0.008 then Thread.Sleep 7
+                                                                            elif timeToSleep > 0.004 then Thread.Sleep 3
+                                                                            elif timeToSleep > 0.002 then Thread.Sleep 1
+                                                                            else Thread.Yield () |> ignore<bool>
+                                                                        GcStallProfiler.endIdle ()
 
-                                                                        // pace frame when enabled
-                                                                        if world.FramePacing then
-                                                                            let frameTimeMinimum = GameTime.DesiredFrameTimeMinimum
-                                                                            GcStallProfiler.beginIdle ()
-                                                                            while world.Timers.MainThreadTimer.Elapsed.TotalSeconds < frameTimeMinimum do
-                                                                                let timeToSleep = frameTimeMinimum - world.Timers.MainThreadTimer.Elapsed.TotalSeconds
-                                                                                if timeToSleep > 0.008 then Thread.Sleep 7
-                                                                                elif timeToSleep > 0.004 then Thread.Sleep 3
-                                                                                elif timeToSleep > 0.002 then Thread.Sleep 1
-                                                                                else Thread.Yield () |> ignore<bool>
-                                                                            GcStallProfiler.endIdle ()
+                                                                // process main thread timer
+                                                                world.Timers.MainThreadTimer.Restart ()
 
-                                                                    // process main thread timer
-                                                                    world.Timers.MainThreadTimer.Restart ()
+                                                                // process additional frame time recording
+                                                                world.Timers.ImGuiTime <- world.Timers.ImGuiTimer.Elapsed
 
-                                                                    // process additional frame time recording
-                                                                    world.Timers.ImGuiTime <- world.Timers.ImGuiTimer.Elapsed
+                                                                // process imgui frame
+                                                                world.Timers.ImGuiTimer.Restart ()
+                                                                let imGui = World.getImGui world
+                                                                imGui.BeginFrame (single world.DateDelta.TotalSeconds)
+                                                                World.imGuiProcess world
+                                                                imGuiProcess world
+                                                                imGui.InputFrame ()
+                                                                let drawData = imGui.RenderFrame ()
+                                                                World.clearEditDeferrals world
+                                                                world.Timers.ImGuiTimer.Stop ()
 
-                                                                    // process imgui frame
-                                                                    world.Timers.ImGuiTimer.Restart ()
-                                                                    let imGui = World.getImGui world
-                                                                    imGui.BeginFrame (single world.DateDelta.TotalSeconds)
-                                                                    World.imGuiProcess world
-                                                                    imGuiProcess world
-                                                                    imGui.InputFrame ()
-                                                                    let drawData = imGui.RenderFrame ()
-                                                                    World.clearEditDeferrals world
-                                                                    world.Timers.ImGuiTimer.Stop ()
+                                                                // ensure window viewport is sensible before
+                                                                // rendering since SDL's window resize callback can
+                                                                // come in a frame late, computing the window
+                                                                // properties again since the resize may change the
+                                                                // window's size, which the renderer sizes its
+                                                                // resolve texture by to fit the viewport
+                                                                let windowProperties =
+                                                                    let windowProperties = Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
+                                                                    if  windowProperties.WidthPixels < world.WindowViewport.Outer.Width ||
+                                                                        windowProperties.HeightPixels < world.WindowViewport.Outer.Height ||
+                                                                        world.WindowViewport.Inner.Width > world.WindowViewport.Bounds.Width ||
+                                                                        world.WindowViewport.Inner.Height > world.WindowViewport.Bounds.Height ||
+                                                                        world.WindowViewport.Bounds.Width > world.WindowViewport.Outer.Width ||
+                                                                        world.WindowViewport.Bounds.Height > world.WindowViewport.Outer.Height then
+                                                                        World.processWindowResize world
+                                                                        Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
+                                                                    else windowProperties
 
-                                                                    // ensure window viewport is sensible before
-                                                                    // rendering since SDL's window resize callback can
-                                                                    // come in a frame late, computing the window
-                                                                    // properties again since the resize may change the
-                                                                    // window's size, which the renderer sizes its
-                                                                    // resolve texture by to fit the viewport
-                                                                    let windowProperties =
-                                                                        let windowProperties = Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
-                                                                        if  windowProperties.WidthPixels < world.WindowViewport.Outer.Width ||
-                                                                            windowProperties.HeightPixels < world.WindowViewport.Outer.Height ||
-                                                                            world.WindowViewport.Inner.Width > world.WindowViewport.Bounds.Width ||
-                                                                            world.WindowViewport.Inner.Height > world.WindowViewport.Bounds.Height ||
-                                                                            world.WindowViewport.Bounds.Width > world.WindowViewport.Outer.Width ||
-                                                                            world.WindowViewport.Bounds.Height > world.WindowViewport.Outer.Height then
-                                                                            World.processWindowResize world
-                                                                            Option.defaultValue WindowProperties.empty (World.tryGetWindowProperties world)
-                                                                        else windowProperties
+                                                                // process rendering (2/2)
+                                                                rendererProcess.SubmitMessages
+                                                                    world.DateTime
+                                                                    world.Eye3dFrustumInterior
+                                                                    world.Eye3dFrustumExterior
+                                                                    world.Eye3dCenter
+                                                                    world.Eye3dRotation
+                                                                    world.Eye3dFieldOfView
+                                                                    world.Eye2dCenter
+                                                                    world.Eye2dSize
+                                                                    world.GeometryViewport
+                                                                    world.WindowViewport
+                                                                    windowProperties
+                                                                    drawData
 
-                                                                    // process rendering (2/2)
-                                                                    rendererProcess.SubmitMessages
-                                                                        world.DateTime
-                                                                        world.Eye3dFrustumInterior
-                                                                        world.Eye3dFrustumExterior
-                                                                        world.Eye3dCenter
-                                                                        world.Eye3dRotation
-                                                                        world.Eye3dFieldOfView
-                                                                        world.Eye2dCenter
-                                                                        world.Eye2dSize
-                                                                        world.GeometryViewport
-                                                                        world.WindowViewport
-                                                                        windowProperties
-                                                                        drawData
+                                                                // post-process imgui frame
+                                                                World.imGuiPostProcess world
+                                                                imGuiPostProcess world
 
-                                                                    // post-process imgui frame
-                                                                    World.imGuiPostProcess world
-                                                                    imGuiPostProcess world
+                                                                // signal that rendering is ready when appropriate
+                                                                match firstFrameCallbackOpt with
+                                                                | Some firstFrameCallback -> firstFrameCallback ()
+                                                                | None -> ()
 
-                                                                    // signal that rendering is ready when appropriate
-                                                                    match firstFrameCallbackOpt with
-                                                                    | Some firstFrameCallback -> firstFrameCallback ()
-                                                                    | None -> ()
+                                                                // process physics at the very end of the frame, just before time advances. It follows all
+                                                                // updates so that it consumes what they requested while stepping by the same time delta
+                                                                // that they used, and follows rendering and imgui so that everything in a frame is drawn
+                                                                // from the poses that its updates saw. Coming after submission also keeps it from
+                                                                // delaying the frame while overlapping it with the render thread.
+                                                                world.Timers.PhysicsTimer.Restart ()
+                                                                World.processPhysics world
+                                                                world.Timers.PhysicsTimer.Stop ()
 
-                                                                    // process time and recur
-                                                                    world.Timers.FrameTimer.Stop ()
-                                                                    GcStallProfiler.endFrame world.Timers
-                                                                    World.setEndFrameProcessingStarted false world
-                                                                    World.processTime world
-                                                                    if world.TimeAdvancing then World.publish () (Events.TimeAdvanceEvent --> Game) Game world
-                                                                    World.runWithoutCleanUp runWhile preProcess perProcess postProcess imGuiProcess imGuiPostProcess None world
+                                                                // process time and recur
+                                                                world.Timers.FrameTimer.Stop ()
+                                                                GcStallProfiler.endFrame world.Timers
+                                                                World.processTime world
+                                                                if world.TimeAdvancing then World.publish () (Events.TimeAdvanceEvent --> Game) Game world
+                                                                World.runWithoutCleanUp runWhile preProcess perProcess postProcess imGuiProcess imGuiPostProcess None world
 
         /// Run the game engine using the given world and returning exit code upon termination.
         static member runWithCleanUp runWhile preProcess perProcess postProcess imGuiProcess imGuiPostProcess firstFrameCallbackOpt world =

@@ -64,7 +64,12 @@ module ImGui =
         let directory = DirectoryInfo dialogInfo.DirectoryPath.FullName
         dialogInfo.RefreshInfo <- false
         dialogInfo.CurrentIndex <- 0UL
-        dialogInfo.CurrentDirectories <- directory.GetDirectories () |> Array.filter (fun d -> d.EnumerateFiles (dialogInfo.FilePattern, SearchOption.AllDirectories) |> Seq.notEmpty)
+        let directories = directory.GetDirectories ()
+        dialogInfo.CurrentDirectories <-
+            match dialogInfo.FileDialogType with
+            | ImGuiFileDialogType.SaveFileDialog -> directories
+            | ImGuiFileDialogType.OpenFileDialog ->
+                directories |> Array.filter (fun d -> d.EnumerateFiles (dialogInfo.FilePattern, SearchOption.AllDirectories) |> Seq.notEmpty)
         dialogInfo.CurrentFiles <- directory.GetFiles dialogInfo.FilePattern |> Array.filter dialogInfo.FileFilter
 
     // NOTE: accessor param at the end to be more inference-friendly.
@@ -118,7 +123,7 @@ module ImGui =
             if not (ImGui.IsPopupOpen dialogState.Title) then ImGui.OpenPopup dialogState.Title
             if ImGui.BeginPopupModal (dialogState.Title, &opened, ImGuiWindowFlags.NoDocking) then
             
-                if dialogState.CurrentFiles.Length = 0 && dialogState.CurrentDirectories.Length = 0 || dialogState.RefreshInfo then
+                if  ImGui.IsWindowAppearing () || dialogState.RefreshInfo then
                     refreshInfo dialogState
 
                 // Draw path

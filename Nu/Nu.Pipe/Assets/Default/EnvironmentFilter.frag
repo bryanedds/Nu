@@ -7,6 +7,8 @@ struct EnvironmentFilterStruct
 {
     float roughness;
     float resolution; // resolution of cube map face
+    float sampleLod; // input mip that's reflected when not rough
+    float alpha; // how much to blend toward this filter from the previous one
 };
 
 layout(set = 0, binding = 1) uniform EnvironmentFilterUniform { EnvironmentFilterStruct environmentFilter; };
@@ -81,6 +83,14 @@ void main()
     float resolution = environmentFilter.resolution;
     vec3 normal = normalize(position);
 
+    // when not rough, take the one sample that every sample below would be
+    if (roughness == 0.0)
+    {
+        vec3 sampleColor = textureLod(samplerCube(inputCubeMap, inputSampler), normal, environmentFilter.sampleLod).rgb;
+        frag = vec4(any(isnan(sampleColor)) ? vec3(0.0) : sampleColor, environmentFilter.alpha);
+        return;
+    }
+
     // make the simplifying assumption that v equals r equals the normal
     vec3 r = normal;
     vec3 v = r;
@@ -120,5 +130,5 @@ void main()
     filterColor = filterColor / totalWeight;
 
     // write fragment
-    frag = vec4(filterColor, 1.0);
+    frag = vec4(filterColor, environmentFilter.alpha);
 }

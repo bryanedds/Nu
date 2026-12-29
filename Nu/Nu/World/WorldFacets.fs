@@ -1492,9 +1492,9 @@ module RigidBodyFacetExtensions =
         member this.GetCollisionMask world : string = this.Get (nameof this.CollisionMask) world
         member this.SetCollisionMask (value : string) world = this.Set (nameof this.CollisionMask) value world
         member this.CollisionMask = lens (nameof this.CollisionMask) this this.GetCollisionMask this.SetCollisionMask
-        member this.GetPhysicsMotion world : PhysicsMotion = this.Get (nameof this.PhysicsMotion) world
-        member this.SetPhysicsMotion (value : PhysicsMotion) world = this.Set (nameof this.PhysicsMotion) value world
-        member this.PhysicsMotion = lens (nameof this.PhysicsMotion) this this.GetPhysicsMotion this.SetPhysicsMotion
+        member this.GetMotionType world : MotionType = this.Get (nameof this.MotionType) world
+        member this.SetMotionType (value : MotionType) world = this.Set (nameof this.MotionType) value world
+        member this.MotionType = lens (nameof this.MotionType) this this.GetMotionType this.SetMotionType
         member this.GetSensor world : bool = this.Get (nameof this.Sensor) world
         member this.SetSensor (value : bool) world = this.Set (nameof this.Sensor) value world
         member this.Sensor = lens (nameof this.Sensor) this this.GetSensor this.SetSensor
@@ -1524,7 +1524,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsCenter (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let center = if entity.GetIs2d world then entity.GetPerimeterCenter world else entity.GetPosition world
             World.setBodyCenter center bodyId world
@@ -1533,7 +1533,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsRotation (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let rotation = evt.Data.Value :?> Quaternion
             World.setBodyRotation rotation bodyId world
@@ -1542,7 +1542,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsLinearVelocity (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let linearVelocity = evt.Data.Value :?> Vector3
             World.setBodyLinearVelocity linearVelocity bodyId world
@@ -1551,7 +1551,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsAngularVelocity (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let angularVelocity = evt.Data.Value :?> Vector3
             World.setBodyAngularVelocity angularVelocity bodyId world
@@ -1593,7 +1593,7 @@ type RigidBodyFacet () =
          define Entity.CollisionGroup 0
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.Sensor false
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
@@ -1915,7 +1915,7 @@ type TileMapFacet () =
          define Entity.CollisionDetection Discrete
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
@@ -2054,7 +2054,7 @@ type TmxMapFacet () =
          define Entity.CollisionDetection Discrete
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
@@ -2800,6 +2800,21 @@ module SkyBoxFacetExtensions =
         member this.GetAmbientBrightness world : single = this.Get (nameof this.AmbientBrightness) world
         member this.SetAmbientBrightness (value : single) world = this.Set (nameof this.AmbientBrightness) value world
         member this.AmbientBrightness = lens (nameof this.AmbientBrightness) this this.GetAmbientBrightness this.SetAmbientBrightness
+        member this.GetLightMappingType world : LightMappingType = this.Get (nameof this.LightMappingType) world
+        member this.SetLightMappingType (value : LightMappingType) world = this.Set (nameof this.LightMappingType) value world
+        member this.LightMappingType = lens (nameof this.LightMappingType) this this.GetLightMappingType this.SetLightMappingType
+        member this.GetLightMapCutoff world : single = this.Get (nameof this.LightMapCutoff) world
+        member this.SetLightMapCutoff (value : single) world = this.Set (nameof this.LightMapCutoff) value world
+        member this.LightMapCutoff = lens (nameof this.LightMapCutoff) this this.GetLightMapCutoff this.SetLightMapCutoff
+        member this.GetLightMapOriginOverride world : Vector3 option = this.Get (nameof this.LightMapOriginOverride) world
+        member this.SetLightMapOriginOverride (value : Vector3 option) world = this.Set (nameof this.LightMapOriginOverride) value world
+        member this.LightMapOriginOverride = lens (nameof this.LightMapOriginOverride) this this.GetLightMapOriginOverride this.SetLightMapOriginOverride
+        member this.GetLightMapTemporal world : bool = this.Get (nameof this.LightMapTemporal) world
+        member this.SetLightMapTemporal (value : bool) world = this.Set (nameof this.LightMapTemporal) value world
+        member this.LightMapTemporal = lens (nameof this.LightMapTemporal) this this.GetLightMapTemporal this.SetLightMapTemporal
+        member this.GetLightMapFacesPerFrame world : int = this.Get (nameof this.LightMapFacesPerFrame) world
+        member this.SetLightMapFacesPerFrame (value : int) world = this.Set (nameof this.LightMapFacesPerFrame) value world
+        member this.LightMapFacesPerFrame = lens (nameof this.LightMapFacesPerFrame) this this.GetLightMapFacesPerFrame this.SetLightMapFacesPerFrame
         member this.GetBrightness world : single = this.Get (nameof this.Brightness) world
         member this.SetBrightness (value : single) world = this.Set (nameof this.Brightness) value world
         member this.Brightness = lens (nameof this.Brightness) this this.GetBrightness this.SetBrightness
@@ -2895,6 +2910,14 @@ module SkyBoxFacetExtensions =
             | Some _ | None -> ()
 
 /// Augments an entity with a sky box that dims and tints with its time of day and drives its sun and moon lights.
+/// NOTE: where no light probe applies, the scene is lit by the light map of the sky alone with BakedLightMapping. With
+/// StaticLightMapping, that's replaced with one of the sky and the static entities within LightMapCutoff of the eye,
+/// or of any LightMapOriginOverride. With DynamicLightMapping, the non-static entities there are included as well.
+/// Either captures LightMapFacesPerFrame of the light map's faces each frame, filtering it once all six are captured,
+/// then fading it in, or replacing the previous one at once without LightMapTemporal. This costs time on every frame,
+/// more so with more faces, though the light map then follows changes sooner. Counts that don't divide six evenly
+/// capture only what's left of the six on the last frame. A count of 6 updates the light map entirely each frame,
+/// leaving nothing to blend. A count of 0 captures it once, then holds it as is, however far the eye moves.
 type SkyBoxFacet () =
     inherit Facet (false)
 
@@ -2928,6 +2951,11 @@ type SkyBoxFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White
          define Entity.AmbientBrightness 0.5f
+         define Entity.LightMappingType BakedLightMapping
+         define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
+         define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.Color Color.White
          define Entity.Brightness 1.0f
          define Entity.CubeMap Assets.Default.SkyBoxMap
@@ -3005,6 +3033,9 @@ module AtmosphereFacetExtensions =
 
 /// Augments an entity with a physically-based atmosphere that draws the sky, sun, moon, and stars in place of any sky
 /// box, fogs the scene with aerial perspective, and drives its sun and moon lights as its time of day passes.
+/// NOTE: see SkyBoxFacet for what LightMappingType, LightMapCutoff, LightMapOriginOverride, LightMapTemporal, and
+/// LightMapFacesPerFrame do. With BakedLightMapping, its light map is rendered from the entity's position, or from any
+/// LightMapOriginOverride.
 type AtmosphereFacet () =
     inherit Facet (false)
 
@@ -3023,6 +3054,11 @@ type AtmosphereFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White // tints the atmosphere's light map, lighting where no probe applies
          define Entity.AmbientBrightness 0.5f // scales the atmosphere's light map, lighting where no probe applies
+         define Entity.LightMappingType BakedLightMapping
+         define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
+         define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.AtmosphereProperties AtmosphereProperties.defaultProperties
          define Entity.TimeOfDay 10.0f // in hours, from 0 to 24
          define Entity.DayOfYear 172.0f // in days, from 0 to 365, with 172 being the northern summer solstice
@@ -3071,9 +3107,17 @@ type AtmosphereFacet () =
 
     override this.Render (renderPass, entity, world) =
         let (sunDirection, moonDirection, starRotation) = entity.ComputeCelestials world
+        let origin =
+            match entity.GetLightMapOriginOverride world with
+            | Some origin -> origin
+            | None ->
+                match entity.GetLightMappingType world with
+                | BakedLightMapping -> entity.GetPosition world
+                | StaticLightMapping | DynamicLightMapping -> World.getEye3dCenter world
         World.enqueueRenderMessage3d
             (RenderAtmosphere
-                { AmbientColor = entity.GetAmbientColor world
+                { Origin = origin
+                  AmbientColor = entity.GetAmbientColor world
                   AmbientBrightness = entity.GetAmbientBrightness world
                   AtmosphereProperties = entity.GetAtmosphereProperties world
                   SunDirection = sunDirection
@@ -6445,7 +6489,7 @@ type WaterFacet () =
 
     override this.Render (renderPass, entity, world) =
         match renderPass with
-        | NormalPass ->
+        | NormalPass | LightMapPass (_, _) ->
 
             // measure the shore map if it was discarded, doing so when rendering rather than updating so that water can
             // be static
@@ -6847,8 +6891,25 @@ module TraversalInterpolatedFacetExtensions =
         member this.GetTraversalHistoryMax world : GameTime = this.Get (nameof this.TraversalHistoryMax) world
         member this.SetTraversalHistoryMax (value : GameTime) world = this.Set (nameof this.TraversalHistoryMax) value world
         member this.TraversalHistoryMax = lens (nameof this.TraversalHistoryMax) this this.GetTraversalHistoryMax this.SetTraversalHistoryMax
+        member this.GetTraversalTime world : GameTime = this.Get (nameof this.TraversalTime) world
+        member this.SetTraversalTime (value : GameTime) world = this.Set (nameof this.TraversalTime) value world
+        member this.TraversalTime = lens (nameof this.TraversalTime) this this.GetTraversalTime this.SetTraversalTime
 
-        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current (world : World) =
+        /// Get the time that passes on the entity's traversal time each frame (scaled or unscaled per TimeScaled).
+        member this.GetTraversalDelta (world : World) =
+            if this.GetTimeScaled world
+            then world.ScaledDelta
+            else world.UnscaledDelta
+
+        /// Get the time that the current values are as of. During updates, those of a physics motion are still as of the
+        /// latest history since physics is yet to be processed, whereas those of a manual motion are as of the traversal
+        /// time.
+        member private this.GetTraversalLatestTime (history : FQueue<struct (GameTime * 'a)>) world =
+            match this.GetMotionType world with
+            | PhysicsMotion -> FQueue.fold (fun _ (struct (time : GameTime, _ : 'a)) -> time) GameTime.zero history
+            | ManualMotion -> this.GetTraversalTime world
+
+        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current world =
             if FQueue.notEmpty history then
 
                 // the time-averaged position is defined as the integral of the position over time divided by the total
@@ -6856,15 +6917,15 @@ module TraversalInterpolatedFacetExtensions =
                 // points and computing the integral as the sum of areas under the curve (trapezoids). The integral is
                 // taken of the deviation from the current value so that an unchanging value averages to exactly
                 // itself rather than to a rounding of it that varies with the durations between data points. Each
-                // past value is first carried along with the given ground velocity since then.
-                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current value
-                // as a virtual last data point rather than conjoining it, so that interpolating allocates no history,
-                // enumerators or accumulators.
-                let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+                // past value is first carried along with the given ground velocity up to the latest one.
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current value of
+                // a manual motion as a virtual last data point rather than conjoining it, so that interpolating
+                // allocates no history, enumerators or accumulators.
+                let latestTime = this.GetTraversalLatestTime history world
                 let struct (sum, totalTime, previousFound, previousTime, previousDeviation) =
                     FQueue.fold
                         (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousDeviation)) (struct (time : GameTime, value : Vector3)) ->
-                            let localTime = gameTime - time
+                            let localTime = latestTime - time
                             let value = if groundVelocity <> v3Zero then value + groundVelocity * localTime.SecondsF else value
                             let deviation = value - current
                             let deltaTime = time - previousTime
@@ -6875,8 +6936,8 @@ module TraversalInterpolatedFacetExtensions =
                         (struct (v3Zero, 0.0f, false, GameTime.zero, v3Zero))
                         history
 
-                // close with the current value, which deviates from itself by nothing
-                let deltaTime = gameTime - previousTime
+                // close with the current value when it's later than the history, deviating from itself by nothing
+                let deltaTime = latestTime - previousTime
                 let deltaTime = deltaTime.SecondsF
                 let struct (sum, totalTime) =
                     if previousFound && deltaTime > 0.0f
@@ -6914,9 +6975,9 @@ module TraversalInterpolatedFacetExtensions =
                 // NOTE: q and -q describe the same rotation, so each one is first brought into the current rotation's
                 // hemisphere since summing midpoints of opposite signs would partially cancel them out.
                 // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current
-                // rotation as a virtual last data point rather than conjoining it, so that interpolating allocates no
-                // history, enumerators or accumulators.
-                let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+                // rotation of a manual motion as a virtual last data point rather than conjoining it, so that
+                // interpolating allocates no history, enumerators or accumulators.
+                let latestTime = this.GetTraversalLatestTime rotationHistory world
                 let current = rotation
                 let struct (sum, totalTime, previousFound, previousTime, previousRotation) =
                     FQueue.fold
@@ -6931,8 +6992,8 @@ module TraversalInterpolatedFacetExtensions =
                         (struct (Quaternion.Zero, 0.0f, false, GameTime.zero, Quaternion.Identity))
                         rotationHistory
 
-                // close with the current rotation
-                let deltaTime = gameTime - previousTime
+                // close with the current rotation when it's later than the history
+                let deltaTime = latestTime - previousTime
                 let deltaTime = deltaTime.SecondsF
                 let struct (sum, totalTime) =
                     if previousFound && deltaTime > 0.0f then
@@ -6946,34 +7007,46 @@ module TraversalInterpolatedFacetExtensions =
             else rotation
 
 /// Tracks interpolated values typically used for traversal. Requires LinearVelocity and AngularVelocity properties,
-/// for example from RigidBodyFacet.
+/// for example from RigidBodyFacet. MotionType should be PhysicsMotion when the entity is moved by code rather than by
+/// physics so that its current values are interpolated as of the current time.
 type TraversalInterpolatedFacet () =
     inherit Facet (false)
 
     static member Properties =
-        [nonPersistent Entity.PositionHistory FQueue.empty
+        [define Entity.MotionType PhysicsMotion
+         nonPersistent Entity.PositionHistory FQueue.empty
          nonPersistent Entity.RotationHistory FQueue.empty
          nonPersistent Entity.LinearVelocityHistory FQueue.empty
          nonPersistent Entity.AngularVelocityHistory FQueue.empty
-         define Entity.TraversalHistoryMax (GameTime.ofUpdates 4)]
+         define Entity.TraversalHistoryMax (GameTime.ofUpdates 4)
+         nonPersistent Entity.TraversalTime GameTime.zero]
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
 
-        // update history for interposation at the end of frame
-        World.defer (fun world ->
-            let historyMax = entity.GetTraversalHistoryMax world
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let filterFQueue (history : FQueue<struct (GameTime * 'a)>) =
+        // record the values that the previous frame ended with before advancing past the time that they're as of. By
+        // then, both the updates and the physics of that frame have been processed, so this time is right for a value
+        // whether it was set by code, by physics, or by a mount.
+        let traversalTime = entity.GetTraversalTime world
+        let historyMax = entity.GetTraversalHistoryMax world
+        let record value (history : FQueue<struct (GameTime * 'a)>) =
+            let history =
                 if FQueue.notEmpty history then
                     let (head, tail) = FQueue.uncons history
                     let struct (headTime, _) = head
-                    if headTime <= gameTime - historyMax then tail else history // OPTIMIZATION: only filter oldest item instead of all items.
+                    let latestTime = FQueue.fold (fun _ (struct (time : GameTime, _ : 'a)) -> time) headTime history
+                    if latestTime = traversalTime then // no time has passed, so replace the latest item
+                        FQueue.filter (fun (struct (time : GameTime, _ : 'a)) -> time < traversalTime) history
+                    elif latestTime - headTime >= historyMax then tail // OPTIMIZATION: only filter oldest item instead of all items.
+                    else history
                 else history
-            entity.PositionHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetPosition world))) world
-            entity.RotationHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetRotation world))) world
-            entity.LinearVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetLinearVelocity world))) world
-            entity.AngularVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetAngularVelocity world))) world)
-            entity world
+            FQueue.conj (struct (traversalTime, value)) history
+        entity.PositionHistory.Map (record (entity.GetPosition world)) world
+        entity.RotationHistory.Map (record (entity.GetRotation world)) world
+        entity.LinearVelocityHistory.Map (record (entity.GetLinearVelocity world)) world
+        entity.AngularVelocityHistory.Map (record (entity.GetAngularVelocity world)) world
+
+        // advance traversal time
+        entity.SetTraversalTime (traversalTime + entity.GetTraversalDelta world) world
 
     override this.Edit (op, entity, world) =
 
@@ -6982,8 +7055,7 @@ type TraversalInterpolatedFacet () =
         | ViewportOverlay _ when world.TimeHalted ->
             let position = entity.GetPosition world
             if Seq.exists (fun struct (_, positionPast) -> positionPast <> position) (entity.GetPositionHistory world) then
-                let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let positionHistory = FQueue.singleton (struct (gameTime, position))
+                let positionHistory = FQueue.singleton (struct (entity.GetTraversalTime world, position))
                 entity.SetPositionHistory positionHistory world
         | _ -> ()
 
@@ -7204,6 +7276,12 @@ module WorldLighting =
         static member getLightProbes (group : Group) (world : World) : Entity seq =
             World.getEntitiesWith<LightProbeFacet> group world
 
+        /// Get all the sky boxes and atmospheres in a group.
+        static member getSkies (group : Group) (world : World) : Entity seq =
+            Seq.append
+                (World.getEntitiesWith<SkyBoxFacet> group world)
+                (World.getEntitiesWith<AtmosphereFacet> group world)
+
         /// Get all the 3d lights in a group.
         static member getLights3d (group : Group) (world : World) : Entity seq =
             World.getEntitiesWith<Light3dFacet> group world
@@ -7218,6 +7296,12 @@ module WorldLighting =
         /// Get all viewable light probe entities in the current 3d view, including all uncullable light probes.
         static member getLightProbesInView world =
             World.getEntitiesInSelectedScreen World.getLightProbes (fun entity ->
+                World.getEntityVisibleInView entity world)
+                world
+
+        /// Get all viewable sky box and atmosphere entities.
+        static member getSkiesInView world =
+            World.getEntitiesInSelectedScreen World.getSkies (fun entity ->
                 World.getEntityVisibleInView entity world)
                 world
 

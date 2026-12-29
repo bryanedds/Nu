@@ -23,13 +23,16 @@ type AtmosphereCloudsPipeline =
       AtmosphereUniform : VulkanBuffer
       Pipeline : Pipeline }
 
-/// The atmosphere's lookup tables, rendered each frame that an atmosphere is present, the clouds' 3d noise texture, loaded from its asset, and the clouds themselves along with their distances, rendered at a
-/// fraction of the screen's resolution by each pass that draws the atmosphere.
+/// The atmosphere's lookup tables, rendered each frame that an atmosphere is present, along with the clouds' 3d noise
+/// texture, loaded from its asset.
 type AtmosphereLookups =
     { TransmittanceTexture : Texture
       MultiScatteringTexture : Texture
-      CloudNoiseTexture : Texture
-      CloudTexture : Texture
+      CloudNoiseTexture : Texture }
+
+/// The clouds along with their distances, rendered at a fraction of a pass's resolution when it draws the atmosphere.
+type AtmosphereCloudAttachments =
+    { CloudTexture : Texture
       CloudDistanceTexture : Texture }
 
 /// Atmosphere operations.
@@ -49,22 +52,28 @@ module Atmosphere =
             | Left error -> failwith ("Could not load cloud noise texture due to: " + error)
         { TransmittanceTexture = transmittanceTexture
           MultiScatteringTexture = multiScatteringTexture
-          CloudNoiseTexture = cloudNoiseTexture
-          CloudTexture = Attachment.createColorAttachment "Cloud" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context
-          CloudDistanceTexture = Attachment.createColorAttachment "Cloud Distance" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba 1 1 context }
-
-    /// Update the size of the attachments the clouds render to.
-    let updateAtmosphereCloudAttachmentsSize resolutionX resolutionY lookups context =
-        Attachment.updateColorAttachmentSize resolutionX resolutionY lookups.CloudTexture context
-        Attachment.updateColorAttachmentSize resolutionX resolutionY lookups.CloudDistanceTexture context
+          CloudNoiseTexture = cloudNoiseTexture }
 
     /// Destroy the atmosphere's lookup tables.
     let destroyAtmosphereLookups lookups context =
         Texture.destroy lookups.TransmittanceTexture context
         Texture.destroy lookups.MultiScatteringTexture context
         Texture.destroy lookups.CloudNoiseTexture context
-        Texture.destroy lookups.CloudTexture context
-        Texture.destroy lookups.CloudDistanceTexture context
+
+    /// Create the attachments the clouds render to.
+    let createAtmosphereCloudAttachments resolutionX resolutionY context =
+        { CloudTexture = Attachment.createColorAttachment "Cloud" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context
+          CloudDistanceTexture = Attachment.createColorAttachment "Cloud Distance" Texture2d VkImageUsageFlags.Sampled Rgba16f Rgba resolutionX resolutionY context }
+
+    /// Update the size of the attachments the clouds render to.
+    let updateAtmosphereCloudAttachmentsSize resolutionX resolutionY (attachments : AtmosphereCloudAttachments) context =
+        Attachment.updateColorAttachmentSize resolutionX resolutionY attachments.CloudTexture context
+        Attachment.updateColorAttachmentSize resolutionX resolutionY attachments.CloudDistanceTexture context
+
+    /// Destroy the attachments the clouds render to.
+    let destroyAtmosphereCloudAttachments (attachments : AtmosphereCloudAttachments) context =
+        Texture.destroy attachments.CloudTexture context
+        Texture.destroy attachments.CloudDistanceTexture context
 
     /// Create the pipeline that renders the transmittance lookup table.
     let createAtmosphereTransmittancePipeline colorAttachmentFormat context : AtmosphereLookupPipeline =
@@ -227,6 +236,7 @@ module Atmosphere =
         (cloudSampler : Sampler)
         (renderPassIndex : int)
         (geometry : PhysicallyBasedGeometry)
+        (attachments : AtmosphereCloudAttachments)
         (pipeline : AtmosphereCloudsPipeline)
         (context : VulkanContext) =
 
@@ -257,8 +267,8 @@ module Atmosphere =
                 Pipeline.writeDescriptorSampler 1 0 cloudSampler vkSet
 
             // set up render
-            let cloudTexture = lookups.CloudTexture
-            let cloudDistanceTexture = lookups.CloudDistanceTexture
+            let cloudTexture = attachments.CloudTexture
+            let cloudDistanceTexture = attachments.CloudDistanceTexture
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite cloudTexture context.RenderCommandBuffer
             Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite cloudDistanceTexture context.RenderCommandBuffer
             let metadata = cloudTexture.TextureMetadata

@@ -193,7 +193,7 @@ type ImageLayout =
         | TransferSrc -> VkAccessFlags.TransferRead
         | TransferDst -> VkAccessFlags.TransferWrite
         | ColorAttachmentRead -> VkAccessFlags.ShaderRead
-        | ColorAttachmentWrite -> VkAccessFlags.ColorAttachmentWrite
+        | ColorAttachmentWrite -> VkAccessFlags.ColorAttachmentRead ||| VkAccessFlags.ColorAttachmentWrite
         | DepthAttachmentRead -> VkAccessFlags.DepthStencilAttachmentRead
         | DepthAttachmentWrite -> VkAccessFlags.DepthStencilAttachmentRead ||| VkAccessFlags.DepthStencilAttachmentWrite
         | Present -> VkAccessFlags.None
@@ -1191,15 +1191,16 @@ module Hl =
         barrier.dstQueueFamilyIndex <- Vulkan.VK_QUEUE_FAMILY_IGNORED
         barrier.image <- vkImage
 
-        // transition mipmap images from undefined as they haven't been touched yet
-        barrier.srcAccessMask <- Undefined.Access
+        // transition mipmap images from undefined as their contents will be replaced, awaiting any reads of them first
+        // since they may have been generated before
+        barrier.srcAccessMask <- ColorAttachmentRead.Access
         barrier.dstAccessMask <- TransferDst.Access
         barrier.oldLayout <- Undefined.VkImageLayout
         barrier.newLayout <- TransferDst.VkImageLayout
         barrier.subresourceRange <- makeSubresourceRange 1 (mipLevels - 1) layer 1 VkImageAspectFlags.Color
         DeviceApi.vkCmdPipelineBarrier
             (commandBuffer,
-             Undefined.PipelineStage,
+             ColorAttachmentRead.PipelineStage,
              TransferDst.PipelineStage,
              VkDependencyFlags.None,
              0u, nullPtr, 0u, nullPtr,
