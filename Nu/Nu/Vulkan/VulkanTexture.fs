@@ -8,7 +8,6 @@ namespace Nu.Vulkan
 open System
 open System.Collections.Concurrent
 open System.Collections.Generic
-open System.Diagnostics
 open System.IO
 open System.Numerics
 open System.Runtime.InteropServices
@@ -1166,16 +1165,13 @@ type TextureServer (lazyTextureQueues : ConcurrentDictionary<LazyTexture Concurr
     member private this.Run () =
         started <- true
         while not terminated do
-            let batchTime = Stopwatch.StartNew () // NOTE: we stop loading after 1/2 frame passed so far.
-            let desiredFrameTimeMinimumMs = GameTime.DesiredFrameTimeMinimum * 1000.0
-            let frameTimeOutMs = max 4L (int64 (desiredFrameTimeMinimumMs * 0.5))
             let lazyTextureQueueEnr = lazyTextureQueues.GetEnumerator ()
-            while not terminated && batchTime.ElapsedMilliseconds < frameTimeOutMs && lazyTextureQueueEnr.MoveNext () do
+            while not terminated && lazyTextureQueueEnr.MoveNext () do
                 let lazyTextureQueue = lazyTextureQueueEnr.Current.Key
                 let mutable lazyTexture = Unchecked.defaultof<_>
-                while not terminated && batchTime.ElapsedMilliseconds < frameTimeOutMs && lazyTextureQueue.TryDequeue &lazyTexture do
+                while not terminated && lazyTextureQueue.TryDequeue &lazyTexture do
                     lazyTexture.TryServe context
-            Thread.Sleep (max 1 (int desiredFrameTimeMinimumMs - int batchTime.ElapsedMilliseconds + 1))
+            Thread.Sleep (max 1 (int (GameTime.DesiredFrameTimeMinimum * 1000.0)))
 
     member this.Start () =
         if not started then

@@ -250,36 +250,34 @@ type [<ReferenceEquality>] ConcurrentCommandQueue =
     /// between threads!
     static member runTransient commandBuffer commandPool finishFence (commandQueue : ConcurrentCommandQueue) =
 
-        // lock to get access to vulkan queue then run commands
+        // end command buffer
+        DeviceApi.vkEndCommandBuffer commandBuffer |> Hl.check
+
+        // lock to get access to vulkan queue then submit commands
+        // NOTE: the lock isn't held while waiting so that other threads can submit to the queue in the meantime.
         ConcurrentCommandQueue.withLock commandQueue $ fun vkQueue ->
-
-            // make mutable local copies
             let mutable commandBuffer = commandBuffer
-            let mutable finishFence = finishFence
-
-            // end command buffer
-            DeviceApi.vkEndCommandBuffer commandBuffer |> Hl.check
-
-            // submit commands
             let mutable info = VkSubmitInfo ()
             info.commandBufferCount <- 1u
             info.pCommandBuffers <- &&commandBuffer
             Hl.insertQueueDebugLabel "Transient Submit" vkQueue
             DeviceApi.vkQueueSubmit (vkQueue, 1u, &&info, finishFence) |> Hl.check
 
-            // wait for run to finish
-            // NOTE: on Android on my A17, we have to put vkWaitForFences in a loop because it will return before the
-            // given timeout with a VkResult.Timeout result (which I'm not sure is standard-conformant).
-            let mutable waiting = true
-            while waiting do
-                let result = DeviceApi.vkWaitForFences (1u, &&finishFence, true, UInt64.MaxValue)
-                if result <> VkResult.Timeout then
-                    waiting <- false
-                    Hl.check result
-            DeviceApi.vkResetFences (1u, &&finishFence) |> Hl.check
+        // wait for run to finish
+        // NOTE: on Android on my A17, we have to put vkWaitForFences in a loop because it will return before the
+        // given timeout with a VkResult.Timeout result (which I'm not sure is standard-conformant).
+        let mutable finishFence = finishFence
+        let mutable waiting = true
+        while waiting do
+            let result = DeviceApi.vkWaitForFences (1u, &&finishFence, true, UInt64.MaxValue)
+            if result <> VkResult.Timeout then
+                waiting <- false
+                Hl.check result
+        DeviceApi.vkResetFences (1u, &&finishFence) |> Hl.check
 
-            // free command buffer
-            DeviceApi.vkFreeCommandBuffers (commandPool, 1u, &&commandBuffer)
+        // free command buffer
+        let mutable commandBuffer = commandBuffer
+        DeviceApi.vkFreeCommandBuffers (commandPool, 1u, &&commandBuffer)
 
     /// Create a ConcurrentCommandQueue.
     static member create name queueFamilyIndex queueIndex =
