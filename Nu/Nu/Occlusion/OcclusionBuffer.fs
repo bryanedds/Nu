@@ -263,6 +263,8 @@ type OcclusionBuffer (resolution : Vector2i) =
     /// Estimate the portion of the view that each polygon of an occluder covers, from 0 to 1, being 0 for those that
     /// are culled.
     /// NOTE: this takes a polygon to be all at its center and doesn't account for how much of it is out of view.
+    /// OPTIMIZATION: a vector's worth of polygons are gone through at a time, so coverages must have room for as many as
+    /// Occluder.padPolygonCount gives.
     member this.GetPolygonCoverages (model : Matrix4x4 inref, occluder : Occluder, cullMode, mirrored, coverages : single array) =
 
         // find how an area maps to one on the screen
@@ -277,18 +279,33 @@ type OcclusionBuffer (resolution : Vector2i) =
         // find the coverage of each polygon, using its distance rather than its depth when in perspective so that one
         // whose center is out of view is still ranked by how near it is
         let facing = getFacing cullMode mirrored
-        for i in 0 .. dec occluder.PolygonCenters.Length do
-            let center = Vector4.Transform (occluder.PolygonCenters[i], modelViewProjection)
-            let area = occluder.PolygonAreas[i]
+        let stride = occluder.PolygonCenters.Length / 3
+        let centersRef = &MemoryMarshal.GetArrayDataReference occluder.PolygonCenters
+        let areasRef = &MemoryMarshal.GetArrayDataReference occluder.PolygonAreas
+        let mutable i = 0
+        while i < stride do
+            let centerX = Vector.LoadUnsafe (&centersRef, unativeint i)
+            let centerY = Vector.LoadUnsafe (&centersRef, unativeint (stride + i))
+            let centerZ = Vector.LoadUnsafe (&centersRef, unativeint (stride * 2 + i))
+            let areaNormalX = Vector.LoadUnsafe (&areasRef, unativeint i)
+            let areaNormalY = Vector.LoadUnsafe (&areasRef, unativeint (stride + i))
+            let areaNormalZ = Vector.LoadUnsafe (&areasRef, unativeint (stride * 2 + i))
+            let screenX = centerX * x.X + centerY * x.Y + centerZ * x.Z + Vector<single> modelViewProjection.M41
+            let screenY = centerX * y.X + centerY * y.Y + centerZ * y.Z + Vector<single> modelViewProjection.M42
+            let screenW = centerX * w.X + centerY * w.Y + centerZ * w.Z + Vector<single> modelViewProjection.M44
             let areaScreen =
-                center.X * Vector3.Dot (area, areaX) + center.Y * Vector3.Dot (area, areaY) + center.W * Vector3.Dot (area, areaW)
-            let areaFacing = if facing = 0.0f then abs areaScreen else areaScreen * facing
-            let distance = if orthographic then 1.0f else (v3 center.X center.Y center.W).Magnitude
-            let distanceCubed = distance * distance * distance
-            coverages[i] <-
-                if areaFacing <= 0.0f then 0.0f
-                elif areaFacing >= distanceCubed * 4.0f then 1.0f // the view being 2 by 2
-                else areaFacing / (distanceCubed * 4.0f)
+                screenX * (areaNormalX * areaX.X + areaNormalY * areaX.Y + areaNormalZ * areaX.Z) +
+                screenY * (areaNormalX * areaY.X + areaNormalY * areaY.Y + areaNormalZ * areaY.Z) +
+                screenW * (areaNormalX * areaW.X + areaNormalY * areaW.Y + areaNormalZ * areaW.Z)
+            let areaFacing = if facing = 0.0f then Vector.Abs areaScreen else areaScreen * facing
+            let distanceCubed =
+                if orthographic then Vector<single>.One
+                else
+                    let distanceSquared = screenX * screenX + screenY * screenY + screenW * screenW
+                    distanceSquared * Vector.SquareRoot distanceSquared
+            let coverage = areaFacing / (distanceCubed * 4.0f) // the view being 2 by 2
+            Vector.Min(Vector.Max (coverage, Vector<single>.Zero), Vector<single>.One).CopyTo (coverages, i)
+            i <- i + Vector<single>.Count
 
     /// Draw the chosen polygons of an occluder, whether each is chosen being given from an index onward.
     member this.DrawOccluder (model : Matrix4x4 inref, occluder : Occluder, cullMode, mirrored, polygonsChosen : bool array, polygonsIndex) =

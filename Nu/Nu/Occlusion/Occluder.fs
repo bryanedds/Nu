@@ -16,13 +16,27 @@ type Occluder =
     { PolygonVertices : Vector3 array // the vertices of each polygon in turn, each beginning the edge to the next
       PolygonNeighbors : int array // the polygon on the other side of each vertex's edge, or -1 when there is none
       PolygonLengths : int array // the number of vertices in each polygon
-      PolygonCenters : Vector3 array // the average of each polygon's vertices
-      PolygonAreas : Vector3 array // the normal of each polygon scaled by its area
+      PolygonCenters : single array // the average of each polygon's vertices, every X, then every Y, then every Z
+      PolygonAreas : single array // the normal of each polygon scaled by its area, laid out like the centers
       GroupLengths : int array } // the number of polygons in each group of them that's joined by edges
 
 /// Occluder functions.
 [<RequireQualifiedAccess>]
 module Occluder =
+
+    /// Pad a number of polygons to fill whole vectors.
+    let padPolygonCount count =
+        (count + dec Vector<single>.Count) / Vector<single>.Count * Vector<single>.Count
+
+    // lays out a vector of each polygon as every X, then every Y, then every Z, each padded to fill whole vectors
+    let private layOutComponents (vectors : Vector3 array) =
+        let stride = padPolygonCount vectors.Length
+        let components = Array.zeroCreate<single> (stride * 3)
+        for i in 0 .. dec vectors.Length do
+            components[i] <- vectors[i].X
+            components[stride + i] <- vectors[i].Y
+            components[stride * 2 + i] <- vectors[i].Z
+        components
 
     let private getNormal (polygon : int List) (vertices : Vector3 List) =
         let origin = vertices[polygon[0]]
@@ -196,7 +210,7 @@ module Occluder =
                 { PolygonVertices = occluderVertices.ToArray ()
                   PolygonNeighbors = occluderNeighbors.ToArray ()
                   PolygonLengths = polygonLengths.ToArray ()
-                  PolygonCenters = polygonCenters
-                  PolygonAreas = polygonAreas
+                  PolygonCenters = layOutComponents polygonCenters
+                  PolygonAreas = layOutComponents polygonAreas
                   GroupLengths = order |> Array.countBy (fun i -> groups[i]) |> Array.map snd }
         else ValueNone
