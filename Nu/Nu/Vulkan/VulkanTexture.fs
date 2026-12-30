@@ -8,7 +8,6 @@ namespace Nu.Vulkan
 open System
 open System.Collections.Concurrent
 open System.Collections.Generic
-open System.Diagnostics
 open System.IO
 open System.Numerics
 open System.Runtime.InteropServices
@@ -23,7 +22,7 @@ open Prime
 open Nu
 
 ////////////////////////////////////////////
-// NOTE: on Nu's texturing nomenclature - //
+// Primer on Nu's texturing nomenclature: //
 // Texture | Texture2d =    2d texture    //
 // Texture3d =              3d texture    //
 // (Cube|_)Map =            cube map      //
@@ -400,8 +399,8 @@ module Texture3dData =
 /// Describes data loaded from a texture. Mipmap data is of a 3d texture when its metadata's depth is greater than 1,
 /// each of its mipmaps halving that depth.
 type TextureData =
-    | TextureDataDotNet of Metadata : TextureMetadata * Bytes : byte array
-    | TextureDataMipmap of Metadata : TextureMetadata * BlockCompressed : bool * Bytes : byte array * Mipmaps : (Vector2i * byte array) array
+    | TextureDataDotNet of Metadata : TextureMetadata * Bytes : byte Memory
+    | TextureDataMipmap of Metadata : TextureMetadata * BlockCompressed : bool * Bytes : byte Memory * Mipmaps : (Vector2i * byte Memory) array
     | TextureDataNative of Metadata : TextureMetadata * TextureDataPtr : nativeint * Disposer : IDisposable
     
     /// Whether the texture can be loaded lazily.
@@ -426,14 +425,14 @@ type TextureData =
         | TextureDataNative (metadata, textureDataPtr, _) ->
             let bytes = Array.zeroCreate<byte> (metadata.TextureWidth * metadata.TextureHeight * sizeof<uint>)
             Marshal.Copy (textureDataPtr, bytes, 0, bytes.Length)
-            (false, bytes)
+            (false, bytes.AsMemory ())
 
     /// Make uploadable mipmap texture data from 3d texture data, its metadata describing its largest mip level.
     static member makeFromTexture3dData (texture3d : Texture3dData) =
         let (resolution, bytes) = texture3d.Texture3dMips[0]
         let metadata = TextureMetadata.make3d resolution.X resolution.Y resolution.Z
-        let mipmaps = texture3d.Texture3dMips |> Array.tail |> Array.map (fun (resolution, bytes) -> (resolution.V2i, bytes))
-        TextureDataMipmap (metadata, false, bytes, mipmaps)
+        let mipmaps = texture3d.Texture3dMips |> Array.tail |> Array.map (fun (resolution, bytes) -> (resolution.V2i, bytes.AsMemory ()))
+        TextureDataMipmap (metadata, false, bytes.AsMemory (), mipmaps)
 
     static member private tryCreateFromBitmap (bitmap : Drawing.Bitmap) (source : IDisposable) =
         let data = bitmap.LockBits (Drawing.Rectangle (0, 0, bitmap.Width, bitmap.Height), Drawing.Imaging.ImageLockMode.ReadOnly, Drawing.Imaging.PixelFormat.Format32bppArgb)
@@ -515,7 +514,7 @@ type TextureData =
                         |> Array.ofSeq
                         |> Array.map (fun mip ->
                             let resolution = v2i (int mip.Width) (int mip.Height)
-                            let bytes = mip.Faces[0].Data
+                            let bytes = mip.Faces[0].Data.AsMemory ()
                             (resolution, bytes))
                     match bytesArray with
                     | [|(resolution, _)|] when compressed && (resolution.X > 4 || resolution.Y > 4) ->
@@ -566,10 +565,11 @@ type TextureData =
     /// decompressing it when it's a block-compressed dds.
     /// TODO: see if we can find a more appropriate place to put this function.
     static member tryGetPixels (filePath : string) =
-        let toPixels (resolution : Vector2i) (bytes : byte array) = // from bgra bytes
+        let toPixels (resolution : Vector2i) (bytes : byte Memory) = // from bgra bytes
             let scalar = 1.0f / single Byte.MaxValue
             let pixels = Array.init (resolution.X * resolution.Y) (fun i ->
-                v4 (single bytes[i * 4 + 2] * scalar) (single bytes[i * 4 + 1] * scalar) (single bytes[i * 4] * scalar) (single bytes[i * 4 + 3] * scalar))
+                let span = bytes.Span
+                v4 (single span[i * 4 + 2] * scalar) (single span[i * 4 + 1] * scalar) (single span[i * 4] * scalar) (single span[i * 4 + 3] * scalar))
             (resolution, pixels)
         match TextureData.tryCreate false filePath with
         | Some textureData ->
@@ -580,7 +580,7 @@ type TextureData =
             elif PathF.GetExtensionLower filePath = ".dds" then
                 try use fileStream = File.OpenRead filePath
                     use dds = Dds.Create (fileStream, PfimConfig (decompress = true))
-                    Hl.tryFormatUncompressedPfimageTexture dds.Format dds.Height dds.Stride dds.Data
+                    Hl.tryFormatUncompressedPfimagePixels dds.Format dds.Width dds.Height dds.Stride 0 dds.Data
                     |> Option.map (toPixels (v2i dds.Width dds.Height))
                 with exn -> Log.infoOnce ("Could not decompress image '" + filePath + "' due to: " + scstring exn); None
             else Log.infoOnce ("Image '" + filePath + "' must be uncompressed or dds."); None
@@ -818,7 +818,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
         | TextureDataDotNet (metadata, bytes) ->
             let mipmapMode = if mipmaps then MipmapAuto else MipmapNone
             let textureInternal = TextureInternal.create name mipmapMode AttachmentNone Texture2d VkImageUsageFlags.None compression.ImageFormat compression.PixelFormat metadata context
-            TextureInternal.uploadArray metadata 0 0 bytes thread textureInternal context
+            TextureInternal.uploadMemory metadata 0 0 bytes thread textureInternal context
             if mipmaps then TextureInternal.generateMipmaps metadata 0 thread textureInternal context
             textureInternal
         | TextureDataMipmap (metadata, blockCompressed, bytes, mipmapBytesArray) ->
@@ -848,7 +848,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
             // create texture and upload original image
             let pixelFormat = if textureType.IsTexture3d then Rgba else compression.PixelFormat // 3d data comes in as rgba
             let textureInternal = TextureInternal.create name mipmapMode AttachmentNone textureType VkImageUsageFlags.None compression.ImageFormat pixelFormat metadata context
-            TextureInternal.uploadArray metadata 0 0 bytes thread textureInternal context
+            TextureInternal.uploadMemory metadata 0 0 bytes thread textureInternal context
 
             // populate mipmaps as determined, each halving the depth of a 3d texture
             match mipmapMode with
@@ -859,7 +859,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
                     let (mipmapResolution, mipmapBytes) = mipmapBytesArray[mipmapIndex]
                     let mipmapDepth = max 1 (metadata.TextureDepth >>> inc mipmapIndex)
                     let metadata = TextureMetadata.make3d mipmapResolution.X mipmapResolution.Y mipmapDepth
-                    TextureInternal.uploadArray metadata (inc mipmapIndex) 0 mipmapBytes thread textureInternal context
+                    TextureInternal.uploadMemory metadata (inc mipmapIndex) 0 mipmapBytes thread textureInternal context
                     mipmapIndex <- inc mipmapIndex
             | MipmapAuto -> TextureInternal.generateMipmaps metadata 0 thread textureInternal context
         
@@ -907,8 +907,7 @@ type [<CustomEquality; NoComparison>] TextureInternal =
             if textureInternal.TextureType_.IsTexture3d
             then Hl.recordCopyBufferToImage3d commandBuffer metadata.TextureWidth metadata.TextureHeight metadata.TextureDepth mipLevel stagingBuffer.VkBuffer textureInternal.Image
             else Hl.recordCopyBufferToImage commandBuffer metadata.TextureWidth metadata.TextureHeight mipLevel layer 0UL stagingBuffer.VkBuffer textureInternal.Image
-        | AttachmentColor _
-        | AttachmentDepth _ -> Log.warn "Upload not supported for attachment texture."
+        | AttachmentColor _ | AttachmentDepth _ -> Log.warn "Upload not supported for attachment texture."
 
     /// Upload pixel data to TextureInternal. Can only be done once.
     static member upload metadata mipLevel layer pixels thread (textureInternal : TextureInternal) (context : VulkanContext) =
@@ -935,6 +934,16 @@ type [<CustomEquality; NoComparison>] TextureInternal =
     static member uploadArray metadata mipLevel layer (array : byte array) thread textureInternal context =
         use arrayPin = new ArrayPin<_> (array)
         TextureInternal.upload metadata mipLevel layer arrayPin.NativeInt thread textureInternal context
+
+    /// Record commands to upload memory of pixel data to TextureInternal. Can only be done once.
+    static member uploadMemoryAsync commandBuffer metadata mipLevel layer (memory : 'a Memory) textureInternal context =
+        use memoryPin = new ArrayPin<_> (memory)
+        TextureInternal.uploadAsync commandBuffer metadata mipLevel layer memoryPin.NativeInt textureInternal context
+
+    /// Upload memory of pixel data to TextureInternal. Can only be done once.
+    static member uploadMemory metadata mipLevel layer (memory : byte Memory) thread textureInternal context =
+        use memoryPin = new ArrayPin<_> (memory)
+        TextureInternal.upload metadata mipLevel layer memoryPin.NativeInt thread textureInternal context
 
     /// Generate mipmaps in TextureInternal. Can be done only once, after upload to (only) mip level 0.
     static member generateMipmaps metadata layer thread (textureInternal : TextureInternal) (context : VulkanContext) =
@@ -1166,16 +1175,13 @@ type TextureServer (lazyTextureQueues : ConcurrentDictionary<LazyTexture Concurr
     member private this.Run () =
         started <- true
         while not terminated do
-            let batchTime = Stopwatch.StartNew () // NOTE: we stop loading after 1/2 frame passed so far.
-            let desiredFrameTimeMinimumMs = GameTime.DesiredFrameTimeMinimum * 1000.0
-            let frameTimeOutMs = max 4L (int64 (desiredFrameTimeMinimumMs * 0.5))
             let lazyTextureQueueEnr = lazyTextureQueues.GetEnumerator ()
-            while not terminated && batchTime.ElapsedMilliseconds < frameTimeOutMs && lazyTextureQueueEnr.MoveNext () do
+            while not terminated && lazyTextureQueueEnr.MoveNext () do
                 let lazyTextureQueue = lazyTextureQueueEnr.Current.Key
                 let mutable lazyTexture = Unchecked.defaultof<_>
-                while not terminated && batchTime.ElapsedMilliseconds < frameTimeOutMs && lazyTextureQueue.TryDequeue &lazyTexture do
+                while not terminated && lazyTextureQueue.TryDequeue &lazyTexture do
                     lazyTexture.TryServe context
-            Thread.Sleep (max 1 (int desiredFrameTimeMinimumMs - int batchTime.ElapsedMilliseconds + 1))
+            Thread.Sleep (max 1 (int (GameTime.DesiredFrameTimeMinimum * 1000.0)))
 
     member this.Start () =
         if not started then

@@ -136,9 +136,10 @@ type BlockMapDispatcher () =
                         | Some color ->
                             let position = bounds.Center + positionI.V3 * blockMapScale - blockMapSize * 0.5f + blockMapScale * 0.5f
                             let modelMatrix = Matrix4x4.CreateTranslation position
+                            let blockBounds = box3 (position - v3Dup 0.5f) v3One
                             let properties = { MaterialProperties.empty with AlbedoOpt = ValueSome color }
                             World.renderStaticModelSurfaceFast
-                                (&modelMatrix, blockMap.Config.CastShadows, static_, Omnipresent, ValueNone, material, properties,
+                                (&modelMatrix, blockMap.Config.CastShadows, static_, Omnipresent, blockBounds, ValueNone, material, properties,
                                  Assets.Default.StaticModel, 0, DeferredRenderType, renderPass, world)
                         | None -> ()
 
@@ -166,8 +167,9 @@ type BlockMapDispatcher () =
                                     | ZNeg -> v3i 0 0 -i
                                 let offset = offsetI.V3 * blockMapScale
                                 let modelMatrix = Matrix4x4.CreateTranslation (position + offset)
+                                let blockBounds = box3 (position + offset - v3Dup 0.5f) v3One
                                 World.renderStaticModelSurfaceFast
-                                    (&modelMatrix, blockMap.Config.CastShadows, false, Omnipresent, ValueNone, material, properties,
+                                    (&modelMatrix, blockMap.Config.CastShadows, false, Omnipresent, blockBounds, ValueNone, material, properties,
                                      Assets.Default.StaticModel, 0, DeferredRenderType, renderPass, world)
                         | None -> ()
                     | None -> ()

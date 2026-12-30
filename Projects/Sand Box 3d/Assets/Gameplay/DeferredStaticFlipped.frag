@@ -32,11 +32,12 @@ layout(set = 1, binding = 12) uniform texture2D userDefinedImage0Texture;
 layout(set = 1, binding = 13) uniform texture2D userDefinedImage1Texture;
 layout(set = 1, binding = 14) uniform texture2D userDefinedImage2Texture;
 
-layout(set = 3, binding = 0) uniform sampler materialRepeatSampler;
-layout(set = 3, binding = 1) uniform sampler materialRepeatMirrorSampler;
-layout(set = 3, binding = 2) uniform sampler materialClampToEdge;
-layout(set = 3, binding = 3) uniform sampler materialClampToEdgeMirrorSampler;
-layout(set = 3, binding = 4) uniform sampler materialClampToBorder;
+layout(set = 3, binding = 0) uniform sampler unfilteredSampler;
+layout(set = 3, binding = 1) uniform sampler filteredSampler;
+layout(set = 3, binding = 2) uniform sampler materialRepeatSampler;
+layout(set = 3, binding = 3) uniform sampler materialRepeatMirrorSampler;
+layout(set = 3, binding = 4) uniform sampler materialClampToEdge;
+layout(set = 3, binding = 5) uniform sampler materialClampToBorder;
 
 layout(location = 0) in vec4 position;
 layout(location = 1) in vec2 texCoords;
@@ -61,9 +62,9 @@ layout(location = 7) out vec4 userDefinedBufferOut;
 // NOTE: algorithm from Chapter 16 of OpenGL Shading Language.
 vec3 saturate(vec3 rgb, float adjustment)
 {
-    const vec3 w = vec3(0.2125, 0.7154, 0.0721);
-    vec3 intensity = vec3(dot(rgb, w));
-    return mix(intensity, rgb, adjustment);
+    const vec3 w = vec3(0.2126, 0.7152, 0.0722);
+    vec3 luminance = vec3(dot(rgb, w));
+    return mix(luminance, rgb, adjustment);
 }
 
 vec3 decodeNormal(vec2 normalEncoded)
@@ -103,6 +104,13 @@ void main()
     vec3 normal = normalize(normal);
     vec3 tangent = normalize(tangentPlus.xyz);
     vec3 binormal = normalize(cross(normal, tangent)) * tangentPlus.w;
+    if (!gl_FrontFacing)
+    {
+        // a back face is the other side of the same surface, so it faces the opposite way
+        normal = -normal;
+        tangent = -tangent;
+        binormal = -binormal;
+    }
     mat3 toWorld = mat3(tangent, binormal, normal);
 
     // compute albedo, marking whether the surface accepts snow cover (only static surfaces do)

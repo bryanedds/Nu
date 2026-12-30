@@ -7,6 +7,7 @@
 namespace Nu
 open System
 open System.Collections.Generic
+open System.IO
 open System.Numerics
 open ImGuiNET
 open TiledSharp
@@ -1393,7 +1394,7 @@ type EffectFacet () =
             // render effect data token
             let effectTime = entity.GetEffectTime world
             let dataToken = entity.GetEffectDataToken world
-            World.renderDataToken renderPass dataToken world
+            World.renderDataToken renderPass (entity.GetBounds world) dataToken world
 
             // render particles
             let presence = entity.GetPresence world
@@ -1491,9 +1492,9 @@ module RigidBodyFacetExtensions =
         member this.GetCollisionMask world : string = this.Get (nameof this.CollisionMask) world
         member this.SetCollisionMask (value : string) world = this.Set (nameof this.CollisionMask) value world
         member this.CollisionMask = lens (nameof this.CollisionMask) this this.GetCollisionMask this.SetCollisionMask
-        member this.GetPhysicsMotion world : PhysicsMotion = this.Get (nameof this.PhysicsMotion) world
-        member this.SetPhysicsMotion (value : PhysicsMotion) world = this.Set (nameof this.PhysicsMotion) value world
-        member this.PhysicsMotion = lens (nameof this.PhysicsMotion) this this.GetPhysicsMotion this.SetPhysicsMotion
+        member this.GetMotionType world : MotionType = this.Get (nameof this.MotionType) world
+        member this.SetMotionType (value : MotionType) world = this.Set (nameof this.MotionType) value world
+        member this.MotionType = lens (nameof this.MotionType) this this.GetMotionType this.SetMotionType
         member this.GetSensor world : bool = this.Get (nameof this.Sensor) world
         member this.SetSensor (value : bool) world = this.Set (nameof this.Sensor) value world
         member this.Sensor = lens (nameof this.Sensor) this this.GetSensor this.SetSensor
@@ -1523,7 +1524,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsCenter (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let center = if entity.GetIs2d world then entity.GetPerimeterCenter world else entity.GetPosition world
             World.setBodyCenter center bodyId world
@@ -1532,7 +1533,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsRotation (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let rotation = evt.Data.Value :?> Quaternion
             World.setBodyRotation rotation bodyId world
@@ -1541,7 +1542,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsLinearVelocity (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let linearVelocity = evt.Data.Value :?> Vector3
             World.setBodyLinearVelocity linearVelocity bodyId world
@@ -1550,7 +1551,7 @@ type RigidBodyFacet () =
 
     static let propagatePhysicsAngularVelocity (evt : Event<ChangeData, Entity>) (world : World) =
         let entity = evt.Subscriber
-        if entity.GetPhysicsMotion world <> ManualMotion then
+        if entity.GetMotionType world <> ManualMotion then
             let bodyId = entity.GetBodyId world
             let angularVelocity = evt.Data.Value :?> Vector3
             World.setBodyAngularVelocity angularVelocity bodyId world
@@ -1592,7 +1593,7 @@ type RigidBodyFacet () =
          define Entity.CollisionGroup 0
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.Sensor false
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
@@ -1914,7 +1915,7 @@ type TileMapFacet () =
          define Entity.CollisionDetection Discrete
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
@@ -2053,7 +2054,7 @@ type TmxMapFacet () =
          define Entity.CollisionDetection Discrete
          define Entity.CollisionCategories "1"
          define Entity.CollisionMask Constants.Physics.CollisionWildcard
-         define Entity.PhysicsMotion SynchronizedMotion
+         define Entity.MotionType PhysicsMotion
          define Entity.ClipOpt None
          define Entity.Color Color.One
          define Entity.Emission Color.Zero
@@ -2799,6 +2800,21 @@ module SkyBoxFacetExtensions =
         member this.GetAmbientBrightness world : single = this.Get (nameof this.AmbientBrightness) world
         member this.SetAmbientBrightness (value : single) world = this.Set (nameof this.AmbientBrightness) value world
         member this.AmbientBrightness = lens (nameof this.AmbientBrightness) this this.GetAmbientBrightness this.SetAmbientBrightness
+        member this.GetLightMappingType world : LightMappingType = this.Get (nameof this.LightMappingType) world
+        member this.SetLightMappingType (value : LightMappingType) world = this.Set (nameof this.LightMappingType) value world
+        member this.LightMappingType = lens (nameof this.LightMappingType) this this.GetLightMappingType this.SetLightMappingType
+        member this.GetLightMapCutoff world : single = this.Get (nameof this.LightMapCutoff) world
+        member this.SetLightMapCutoff (value : single) world = this.Set (nameof this.LightMapCutoff) value world
+        member this.LightMapCutoff = lens (nameof this.LightMapCutoff) this this.GetLightMapCutoff this.SetLightMapCutoff
+        member this.GetLightMapOriginOverride world : Vector3 option = this.Get (nameof this.LightMapOriginOverride) world
+        member this.SetLightMapOriginOverride (value : Vector3 option) world = this.Set (nameof this.LightMapOriginOverride) value world
+        member this.LightMapOriginOverride = lens (nameof this.LightMapOriginOverride) this this.GetLightMapOriginOverride this.SetLightMapOriginOverride
+        member this.GetLightMapTemporal world : bool = this.Get (nameof this.LightMapTemporal) world
+        member this.SetLightMapTemporal (value : bool) world = this.Set (nameof this.LightMapTemporal) value world
+        member this.LightMapTemporal = lens (nameof this.LightMapTemporal) this this.GetLightMapTemporal this.SetLightMapTemporal
+        member this.GetLightMapFacesPerFrame world : int = this.Get (nameof this.LightMapFacesPerFrame) world
+        member this.SetLightMapFacesPerFrame (value : int) world = this.Set (nameof this.LightMapFacesPerFrame) value world
+        member this.LightMapFacesPerFrame = lens (nameof this.LightMapFacesPerFrame) this this.GetLightMapFacesPerFrame this.SetLightMapFacesPerFrame
         member this.GetBrightness world : single = this.Get (nameof this.Brightness) world
         member this.SetBrightness (value : single) world = this.Set (nameof this.Brightness) value world
         member this.Brightness = lens (nameof this.Brightness) this this.GetBrightness this.SetBrightness
@@ -2894,6 +2910,14 @@ module SkyBoxFacetExtensions =
             | Some _ | None -> ()
 
 /// Augments an entity with a sky box that dims and tints with its time of day and drives its sun and moon lights.
+/// NOTE: where no light probe applies, the scene is lit by the light map of the sky alone with BakedLightMapping. With
+/// StaticLightMapping, that's replaced with one of the sky and the static entities within LightMapCutoff of the eye,
+/// or of any LightMapOriginOverride. With DynamicLightMapping, the non-static entities there are included as well.
+/// Either captures LightMapFacesPerFrame of the light map's faces each frame, filtering it once all six are captured,
+/// then fading it in, or replacing the previous one at once without LightMapTemporal. This costs time on every frame,
+/// more so with more faces, though the light map then follows changes sooner. Counts that don't divide six evenly
+/// capture only what's left of the six on the last frame. A count of 6 updates the light map entirely each frame,
+/// leaving nothing to blend. A count of 0 captures it once, then holds it as is, however far the eye moves.
 type SkyBoxFacet () =
     inherit Facet (false)
 
@@ -2927,6 +2951,11 @@ type SkyBoxFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White
          define Entity.AmbientBrightness 0.5f
+         define Entity.LightMappingType BakedLightMapping
+         define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
+         define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.Color Color.White
          define Entity.Brightness 1.0f
          define Entity.CubeMap Assets.Default.SkyBoxMap
@@ -3004,6 +3033,9 @@ module AtmosphereFacetExtensions =
 
 /// Augments an entity with a physically-based atmosphere that draws the sky, sun, moon, and stars in place of any sky
 /// box, fogs the scene with aerial perspective, and drives its sun and moon lights as its time of day passes.
+/// NOTE: see SkyBoxFacet for what LightMappingType, LightMapCutoff, LightMapOriginOverride, LightMapTemporal, and
+/// LightMapFacesPerFrame do. With BakedLightMapping, its light map is rendered from the entity's position, or from any
+/// LightMapOriginOverride.
 type AtmosphereFacet () =
     inherit Facet (false)
 
@@ -3022,6 +3054,11 @@ type AtmosphereFacet () =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White // tints the atmosphere's light map, lighting where no probe applies
          define Entity.AmbientBrightness 0.5f // scales the atmosphere's light map, lighting where no probe applies
+         define Entity.LightMappingType BakedLightMapping
+         define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
+         define Entity.LightMapOriginOverride (None : Vector3 option)
+         define Entity.LightMapTemporal true // whether the light map blends into each update over multiple frames
+         define Entity.LightMapFacesPerFrame 1 // up to 6, with 0 holding the light map as is
          define Entity.AtmosphereProperties AtmosphereProperties.defaultProperties
          define Entity.TimeOfDay 10.0f // in hours, from 0 to 24
          define Entity.DayOfYear 172.0f // in days, from 0 to 365, with 172 being the northern summer solstice
@@ -3070,9 +3107,17 @@ type AtmosphereFacet () =
 
     override this.Render (renderPass, entity, world) =
         let (sunDirection, moonDirection, starRotation) = entity.ComputeCelestials world
+        let origin =
+            match entity.GetLightMapOriginOverride world with
+            | Some origin -> origin
+            | None ->
+                match entity.GetLightMappingType world with
+                | BakedLightMapping -> entity.GetPosition world
+                | StaticLightMapping | DynamicLightMapping -> World.getEye3dCenter world
         World.enqueueRenderMessage3d
             (RenderAtmosphere
-                { AmbientColor = entity.GetAmbientColor world
+                { Origin = origin
+                  AmbientColor = entity.GetAmbientColor world
                   AmbientBrightness = entity.GetAmbientBrightness world
                   AtmosphereProperties = entity.GetAtmosphereProperties world
                   SunDirection = sunDirection
@@ -3108,6 +3153,12 @@ module RenderCacheExtensions =
             match this.GetGroupFilePathOpt world with
             | Some groupFilePath -> Some (World.getCacheResourceFilePath groupFilePath this variantName)
             | None -> None
+
+        /// Check that the entity's render result is cached in an existing file for its variant name.
+        member this.GetCacheFileExists world =
+            match this.GetCacheFilePathOpt (this.GetVariantName world) world with
+            | Some filePath -> File.Exists filePath
+            | None -> false
 
 [<AutoOpen>]
 module LightProbeFacetExtensions =
@@ -3234,7 +3285,7 @@ type LightProbeFacet () =
         World.sense (nameof handlePositionChange) entity.Position.ChangeEvent entity (nameof LightProbeFacet) world
         World.sense (nameof handleMountOptChange) entity.MountOpt.ChangeEvent entity (nameof LightProbeFacet) world
         subscribeMount entity (entity.GetMountOpt world) world // NOTE: unsubscribed in Unregister.
-        if (entity.GetGroupFilePathOpt world).IsNone then entity.SetProbeStale true world // an uncached light map renders on register
+        if not (entity.GetCacheFileExists world) then entity.SetProbeStale true world
         if entity.GetProbeStale world then World.requestLightMapRender world
 
     override this.Unregister (entity, world) =
@@ -3292,7 +3343,7 @@ module Light3dModule =
         let shadowForward = lightRotation.Down
         let shadowUp = shadowForward.OrthonormalUp
         let shadowView = Matrix4x4.CreateLookAt (v3Zero, shadowForward, shadowUp)
-        let shadowWidth = max (lightCutoff * 2.0f) (Constants.Render.NearPlaneDistanceInterior * 2.0f)
+        let shadowWidth = max lightCutoff (Constants.Render.NearPlaneDistanceInterior * 2.0f) * 2.0f
         let shadowTexelSize = shadowWidth / single world.GeometryViewport.ShadowTextureResolution.X
         let originShadow = shadowOrigin + world.Eye3dRotation.Forward * offsetForwardScalar
         let originShadow = originShadow.Transform shadowView
@@ -3336,6 +3387,9 @@ module Light3dFacetExtensions =
         member this.GetTerrain world : Entity Address = this.Get (nameof this.Terrain) world
         member this.SetTerrain (value : Entity Address) world = this.Set (nameof this.Terrain) value world
         member this.Terrain = lens (nameof this.Terrain) this this.GetTerrain this.SetTerrain
+        member this.GetVistaBounds world : Box3 = this.Get (nameof this.VistaBounds) world
+        member this.SetVistaBounds (value : Box3) world = this.Set (nameof this.VistaBounds) value world
+        member this.VistaBounds = lens (nameof this.VistaBounds) this this.GetVistaBounds this.SetVistaBounds
         member this.GetVistaShadowsStale world : bool = this.Get (nameof this.VistaShadowsStale) world
         member this.SetVistaShadowsStale (value : bool) world = this.Set (nameof this.VistaShadowsStale) value world
         member this.VistaShadowsStale = lens (nameof this.VistaShadowsStale) this this.GetVistaShadowsStale this.SetVistaShadowsStale
@@ -3389,22 +3443,23 @@ module Light3dFacetExtensions =
             let coneCutoff = max (this.GetLightCutoff world) (Constants.Render.NearPlaneDistanceInterior * 2.0f)
             let coneProjection = Matrix4x4.CreatePerspectiveFieldOfView (coneFov, 1.0f, Constants.Render.NearPlaneDistanceInterior, coneCutoff)
             Frustum (coneView * coneProjection)
+
         /// Compute the view, projection, and cull frustum of a cascaded light's vista shadow, which covers the given bounds
-        /// of its terrain as seen along the light. The cull frustum reaches toward the light as far as the exterior can be
-        /// seen so that casters between the light and the terrain are gathered, then pancaked onto the near plane.
-        member this.ComputeVistaShadow (terrainBounds : Box3) world =
+        /// as seen along the light. The cull frustum reaches toward the light as far as the exterior can be seen so that
+        /// casters between the light and the bounds are gathered, then pancaked onto the near plane.
+        member this.ComputeVistaShadow (vistaBounds : Box3) world =
             let vistaForward = (this.GetRotation world).Down
             let vistaUp = vistaForward.OrthonormalUp
-            let vistaCenter = terrainBounds.Center
+            let vistaCenter = vistaBounds.Center
             let vistaView = Matrix4x4.CreateLookAt (vistaCenter, vistaCenter + vistaForward, vistaUp)
             let mutable vistaMin = v3Dup Single.MaxValue
             let mutable vistaMax = v3Dup Single.MinValue
-            for corner in terrainBounds.Corners do
+            for corner in vistaBounds.Corners do
                 let cornerView = corner.Transform vistaView
                 vistaMin <- Vector3.Min (vistaMin, cornerView)
                 vistaMax <- Vector3.Max (vistaMax, cornerView)
             let vistaDepthNear = -vistaMax.Z // the view looks down negative z
-            let vistaDepthFar = // keeping some depth for a flat terrain seen straight along the light
+            let vistaDepthFar = // keeping some depth for flat bounds seen straight along the light
                 max (-vistaMin.Z) (vistaDepthNear + Constants.Render.NearPlaneDistanceInterior)
             let vistaProjection = Matrix4x4.CreateOrthographicOffCenter (vistaMin.X, vistaMax.X, vistaMin.Y, vistaMax.Y, vistaDepthNear, vistaDepthFar)
             let vistaCullProjection =
@@ -3421,10 +3476,12 @@ module Light3dFacetExtensions =
                 this.SetAttenuationQuadratic (1.0f / (brightness * lightCutoff * lightCutoff)) world
 
 /// Augments an entity with a 3d light.
-/// NOTE: a cascaded light renders a vista shadow of its terrain's whole extent from static casters when it's created
-/// and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing the lighting config's vista
-/// shadow exponent also calls for), shadowing a static scene past its cascades so that its light cutoff can be small. A
-/// vista shadow is rendered and used only while the renderer config and lighting config both enable it.
+/// NOTE: a cascaded light that's shadowing renders a vista shadow from static casters, covering its terrain's vista
+/// bounds override or else its terrain's whole extent, or its own vista bounds only when it has no terrain, when it's
+/// created and otherwise only upon request (such as by Rerender Vista Shadows in Gaia, which changing any of those
+/// bounds or the lighting config's vista shadow exponent also calls for), shadowing a static scene past its cascades so
+/// that its light cutoff can be small. A vista shadow is rendered and used only while the renderer config and lighting
+/// config both enable it.
 type Light3dFacet () =
     inherit Facet (false)
 
@@ -3456,6 +3513,15 @@ type Light3dFacet () =
         | PointLight _ | SpotLight (_, _, _) -> ()
         Cascade
 
+    static let handleShadowingTypeChange (evt : Event<ChangeData, Entity>) world =
+        let entity = evt.Subscriber
+        let shadowingType = entity.GetShadowingType world
+        if  shadowingType.IsShadowing &&
+            (entity.GetLightType world).IsCascadedLight &&
+            entity.GetVistaShadowsStale world then
+            World.requestVistaShadowRender world // its vista shadow is left stale while it isn't shadowing
+        Cascade
+
     static let handleVisibleChange (evt : Event<ChangeData, Entity>) world =
         let entity = evt.Subscriber
         if evt.Data.Value :?> bool && (entity.GetLightType world).IsCascadedLight then
@@ -3483,6 +3549,7 @@ type Light3dFacet () =
          define Entity.DesireFog false
          define Entity.OcclusionFade true
          define Entity.Terrain (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Terrain"|])
+         define Entity.VistaBounds Constants.Render.VistaBoundsDefault
          define Entity.VistaShadowsStale true
          define Entity.VariantName ""
          define Entity.GroupFilePathOpt (None : string option)]
@@ -3491,10 +3558,11 @@ type Light3dFacet () =
         World.sense (nameof handleLightingChange) entity.Brightness.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightingChange) entity.LightCutoff.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleLightTypeChange) entity.LightType.ChangeEvent entity (nameof Light3dFacet) world
+        World.sense (nameof handleShadowingTypeChange) entity.ShadowingType.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVisibleChange) entity.Visible.ChangeEvent entity (nameof Light3dFacet) world
         World.sense (nameof handleVistaShadowsStaleChange) entity.VistaShadowsStale.ChangeEvent entity (nameof Light3dFacet) world
         if (entity.GetLightType world).IsCascadedLight then
-            if (entity.GetGroupFilePathOpt world).IsNone then entity.SetVistaShadowsStale true world // an uncached vista shadow renders on register
+            if not (entity.GetCacheFileExists world) then entity.SetVistaShadowsStale true world
             if entity.GetVistaShadowsStale world then World.requestVistaShadowRender world
 
     override this.Render (renderPass, entity, world) =
@@ -4170,6 +4238,7 @@ type StaticModelFacet () =
             let affineMatrix = transform.AffineMatrix
             let static_ = transform.Static
             let presence = transform.Presence
+            let bounds = transform.Bounds3d
             let insetOpt = ValueOption.ofOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
             let properties = entity.GetMaterialProperties world
@@ -4178,7 +4247,7 @@ type StaticModelFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderStaticModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, staticModel, renderType, renderPass, world)
+            World.renderStaticModelFast (&affineMatrix, castShadow, static_, presence, bounds, insetOpt, material, properties, staticModel, renderType, renderPass, world)
 
     override this.GetAttributesInferred (entity, world) =
         let staticModel = entity.GetStaticModel world
@@ -4242,6 +4311,7 @@ type StaticModelSurfaceFacet () =
             let affineMatrix = transform.AffineMatrix
             let static_ = transform.Static
             let presence = transform.Presence
+            let bounds = transform.Bounds3d
             let insetOpt = Option.toValueOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
             let properties = entity.GetMaterialProperties world
@@ -4251,7 +4321,7 @@ type StaticModelSurfaceFacet () =
                 match entity.GetRenderStyle world with
                 | Deferred -> DeferredRenderType
                 | Forward (subsort, sort) -> ForwardRenderType (subsort, sort)
-            World.renderStaticModelSurfaceFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, staticModel, surfaceIndex, renderType, renderPass, world)
+            World.renderStaticModelSurfaceFast (&affineMatrix, castShadow, static_, presence, bounds, insetOpt, material, properties, staticModel, surfaceIndex, renderType, renderPass, world)
 
     override this.GetAttributesInferred (entity, world) =
         match Metadata.tryGetStaticModelMetadata (entity.GetStaticModel world) with
@@ -4611,6 +4681,7 @@ type AnimatedModelFacet () =
             let affineMatrix = transform.AffineMatrix
             let static_ = transform.Static
             let presence = transform.Presence
+            let bounds = transform.Bounds3d
             let insetOpt = Option.toValueOption (entity.GetInsetOpt world)
             let material = entity.GetMaterial world
             let properties = entity.GetMaterialProperties world
@@ -4624,7 +4695,7 @@ type AnimatedModelFacet () =
             let morphTargetWeights = Option.defaultValue Array.empty (entity.GetMorphTargetWeightsOpt world)
             match entity.GetBoneTransformsOpt world with
             | Some boneTransforms ->
-                World.renderAnimatedModelFast (&affineMatrix, castShadow, static_, presence, insetOpt, material, properties, morphTargetWeights, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
+                World.renderAnimatedModelFast (&affineMatrix, castShadow, static_, presence, bounds, insetOpt, material, properties, morphTargetWeights, boneTransforms, animatedModel, subsortOffsets, dualRenderedSurfaces, renderType, renderPass, world)
             | None -> ()
 
     override this.GetAttributesInferred (entity, world) =
@@ -4697,6 +4768,9 @@ module TerrainFacetExtensions =
         member this.GetHeightMap world : HeightMap = this.Get (nameof this.HeightMap) world
         member this.SetHeightMap (value : HeightMap) world = this.Set (nameof this.HeightMap) value world
         member this.HeightMap = lens (nameof this.HeightMap) this this.GetHeightMap this.SetHeightMap
+        member this.GetVistaBoundsOverride world : Box3 option = this.Get (nameof this.VistaBoundsOverride) world
+        member this.SetVistaBoundsOverride (value : Box3 option) world = this.Set (nameof this.VistaBoundsOverride) value world
+        member this.VistaBoundsOverride = lens (nameof this.VistaBoundsOverride) this this.GetVistaBoundsOverride this.SetVistaBoundsOverride
 
         /// Attempt to get the resolution of the terrain.
         member this.TryGetTerrainResolution world =
@@ -4760,6 +4834,7 @@ type TerrainFacet () =
          define Entity.NormalImageOpt None
          define Entity.Tiles (v2 256.0f 256.0f)
          define Entity.HeightMap (RawHeightMap { Resolution = v2i 513 513; RawFormat = RawUInt16 LittleEndian; RawAsset = Assets.Default.HeightMap })
+         define Entity.VistaBoundsOverride (None : Box3 option)
          nonPersistent Entity.AwakeTimeStamp 0L
          computed Entity.Awake (fun (entity : Entity) world -> entity.GetAwakeTimeStamp world = world.UpdateTime) None
          computed Entity.BodyId (fun (entity : Entity) _ -> { BodySource = entity; BodyIndex = 0 }) None]
@@ -4884,11 +4959,14 @@ module FoliageFacetExtensions =
         member this.GetLeanMax world : single = this.Get (nameof this.LeanMax) world
         member this.SetLeanMax (value : single) world = this.Set (nameof this.LeanMax) value world
         member this.LeanMax = lens (nameof this.LeanMax) this this.GetLeanMax this.SetLeanMax
-        member this.GetTerrainLean world : single = this.Get (nameof this.TerrainLean) world
-        member this.SetTerrainLean (value : single) world = this.Set (nameof this.TerrainLean) value world
-        member this.TerrainLean = lens (nameof this.TerrainLean) this this.GetTerrainLean this.SetTerrainLean
-        member this.GetSlopeFade world : Vector2 = this.Get (nameof this.SlopeFade) world
-        member this.SetSlopeFade (value : Vector2) world = this.Set (nameof this.SlopeFade) value world
+        member this.GetLeanFromTerrain world : single = this.Get (nameof this.LeanFromTerrain) world
+        member this.SetLeanFromTerrain (value : single) world = this.Set (nameof this.LeanFromTerrain) value world
+        member this.LeanFromTerrain = lens (nameof this.LeanFromTerrain) this this.GetLeanFromTerrain this.SetLeanFromTerrain
+        member this.GetSlopeMax world : single = this.Get (nameof this.SlopeMax) world
+        member this.SetSlopeMax (value : single) world = this.Set (nameof this.SlopeMax) value world
+        member this.SlopeMax = lens (nameof this.SlopeMax) this this.GetSlopeMax this.SetSlopeMax
+        member this.GetSlopeFade world : single = this.Get (nameof this.SlopeFade) world
+        member this.SetSlopeFade (value : single) world = this.Set (nameof this.SlopeFade) value world
         member this.SlopeFade = lens (nameof this.SlopeFade) this this.GetSlopeFade this.SetSlopeFade
         member this.GetVariationTileSize world : single = this.Get (nameof this.VariationTileSize) world
         member this.SetVariationTileSize (value : single) world = this.Set (nameof this.VariationTileSize) value world
@@ -5367,7 +5445,8 @@ type FoliageFacet () =
         let heightRange = entity.GetHeightRange world
         let widthScalar = entity.GetWidthScalar world
         let leanMaxAngle = entity.GetLeanMax world
-        let terrainLean = entity.GetTerrainLean world
+        let leanFromTerrain = entity.GetLeanFromTerrain world
+        let slopeMax = entity.GetSlopeMax world
         let slopeFade = entity.GetSlopeFade world
         let variationTileSize = entity.GetVariationTileSize world
         let densityVariation = entity.GetDensityVariation world
@@ -5512,8 +5591,6 @@ type FoliageFacet () =
 
                     // compute placement constants
                     let leanMax = sin (Math.Clamp (leanMaxAngle, 0.0f, MathF.PI_OVER_2))
-                    let slopeFadeMin = min slopeFade.X slopeFade.Y
-                    let slopeFadeMax = max slopeFade.X slopeFade.Y
                     let modelBounds = field.ModelBounds
                     let modelRadius = [|modelBounds.Min.X; modelBounds.Max.X; modelBounds.Min.Z; modelBounds.Max.Z|] |> Array.map abs |> Array.max
                     let modelHeight = max modelBounds.Max.Y 0.01f
@@ -5546,9 +5623,8 @@ type FoliageFacet () =
                                 let struct (height, terrainNormal) = sampleTerrain field x z
                                 let slope = acos (Math.Clamp (terrainNormal.Y, -1.0f, 1.0f))
                                 let slopeDensity =
-                                    if slopeFadeMax > slopeFadeMin
-                                    then 1.0f - Math.Clamp ((slope - slopeFadeMin) / (slopeFadeMax - slopeFadeMin), 0.0f, 1.0f)
-                                    elif slope < slopeFadeMin then 1.0f
+                                    if slope <= slopeMax then 1.0f
+                                    elif slopeFade > 0.0f then max 0.0f (1.0f - (slope - slopeMax) / slopeFade)
                                     else 0.0f
                                 let density = control.Z * Math.Lerp (1.0f, variation.Z, Math.Clamp (densityVariation, 0.0f, 1.0f)) * slopeDensity
                                 if acceptance < density then
@@ -5560,7 +5636,7 @@ type FoliageFacet () =
                                     let lean = leanControl + leanVariation + leanRandom * leanMax * 0.35f
                                     let lean = if lean.Magnitude > 0.95f then lean.Normalized * 0.95f else lean
                                     let up = v3 lean.X (sqrt (1.0f - lean.MagnitudeSquared)) lean.Y
-                                    let up = (Vector3.Lerp (up, terrainNormal, Math.Clamp (terrainLean, 0.0f, 1.0f))).Normalized
+                                    let up = (Vector3.Lerp (up, terrainNormal, Math.Clamp (leanFromTerrain, 0.0f, 1.0f))).Normalized
 
                                     // compute height
                                     let heightScalar = control.W * (1.0f + Math.Clamp (heightVariation, 0.0f, 1.0f) * (variation.W * 2.0f - 1.0f))
@@ -5765,8 +5841,8 @@ type FoliageFacet () =
          define Entity.MaterialProperties { MaterialProperties.empty with ScatterTypeOpt = ValueSome FoliageScatter }
          define Entity.ControlImageOpt None
          define Entity.Density 1.0f // instances per square meter at full density
-         define Entity.CellSize 32.0f // edge length of the square cells that instances generate in
-         define Entity.DrawDistance 64.0f // distance at which instances have fully faded away
+         define Entity.CellSize 64.0f // edge length of the square cells that instances generate in
+         define Entity.DrawDistance 256.0f // distance at which instances have fully faded away
          define Entity.Layers 1 // layers sharing the instances at random, each drawing less far than the last
          define Entity.LayerDrawDistanceScalar 0.5f // multiple of the previous layer's draw distance a layer draws to
          define Entity.LodScreenSize 0.2f // fraction of the viewport height below which instances use coarser detail
@@ -5774,8 +5850,9 @@ type FoliageFacet () =
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
          define Entity.WidthScalar 1.0f // horizontal scale of instances as a multiple of their height
          define Entity.LeanMax 0.34906585f // maximum generated lean
-         define Entity.TerrainLean 0.5f // portion of lean taken from the terrain normal, from 0 to 1
-         define Entity.SlopeFade (v2 0.61086524f 0.7853982f) // terrain slopes over which density fades out
+         define Entity.LeanFromTerrain 0.5f // portion of lean taken from the terrain normal, from 0 to 1
+         define Entity.SlopeMax 0.61086524f // steepest terrain slope with full density
+         define Entity.SlopeFade 0.17453293f // span of slope beyond the maximum over which density fades out
          define Entity.VariationTileSize 64.0f // span covered by one tile of the generated variation texture
          define Entity.DensityVariation 0.5f // how much the variation texture thins density, from 0 to 1
          define Entity.HeightVariation 0.5f // how much the variation texture scales height, from 0 to 1
@@ -5817,7 +5894,8 @@ type FoliageFacet () =
         World.sense (nameof handleGenerationChange) entity.HeightRange.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.WidthScalar.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.LeanMax.ChangeEvent entity (nameof FoliageFacet) world
-        World.sense (nameof handleGenerationChange) entity.TerrainLean.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.LeanFromTerrain.ChangeEvent entity (nameof FoliageFacet) world
+        World.sense (nameof handleGenerationChange) entity.SlopeMax.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.SlopeFade.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.VariationTileSize.ChangeEvent entity (nameof FoliageFacet) world
         World.sense (nameof handleGenerationChange) entity.DensityVariation.ChangeEvent entity (nameof FoliageFacet) world
@@ -6047,6 +6125,7 @@ type FoliageFacet () =
                                     preBatches.Add
                                         { PreBatchId = cell.PreBatchIds[layer].[lod].[surfaceIndex]
                                           PreBatchItems = items
+                                          Bounds = cell.Bounds
                                           Material = material
                                           MaterialPropertiesOverride = ValueSome properties
                                           StaticModel = staticModel
@@ -6416,7 +6495,7 @@ type WaterFacet () =
 
     override this.Render (renderPass, entity, world) =
         match renderPass with
-        | NormalPass ->
+        | NormalPass | LightMapPass (_, _) ->
 
             // measure the shore map if it was discarded, doing so when rendering rather than updating so that water can
             // be static
@@ -6818,8 +6897,25 @@ module TraversalInterpolatedFacetExtensions =
         member this.GetTraversalHistoryMax world : GameTime = this.Get (nameof this.TraversalHistoryMax) world
         member this.SetTraversalHistoryMax (value : GameTime) world = this.Set (nameof this.TraversalHistoryMax) value world
         member this.TraversalHistoryMax = lens (nameof this.TraversalHistoryMax) this this.GetTraversalHistoryMax this.SetTraversalHistoryMax
+        member this.GetTraversalTime world : GameTime = this.Get (nameof this.TraversalTime) world
+        member this.SetTraversalTime (value : GameTime) world = this.Set (nameof this.TraversalTime) value world
+        member this.TraversalTime = lens (nameof this.TraversalTime) this this.GetTraversalTime this.SetTraversalTime
 
-        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current (world : World) =
+        /// Get the time that passes on the entity's traversal time each frame (scaled or unscaled per TimeScaled).
+        member this.GetTraversalDelta (world : World) =
+            if this.GetTimeScaled world
+            then world.ScaledDelta
+            else world.UnscaledDelta
+
+        /// Get the time that the current values are as of. During updates, those of a physics motion are still as of the
+        /// latest history since physics is yet to be processed, whereas those of a manual motion are as of the traversal
+        /// time.
+        member private this.GetTraversalLatestTime (history : FQueue<struct (GameTime * 'a)>) world =
+            match this.GetMotionType world with
+            | PhysicsMotion -> FQueue.fold (fun _ (struct (time : GameTime, _ : 'a)) -> time) GameTime.zero history
+            | ManualMotion -> this.GetTraversalTime world
+
+        member private this.InterpolateVector3 (history : FQueue<struct (GameTime * Vector3)>) (groundVelocity : Vector3) current world =
             if FQueue.notEmpty history then
 
                 // the time-averaged position is defined as the integral of the position over time divided by the total
@@ -6827,15 +6923,15 @@ module TraversalInterpolatedFacetExtensions =
                 // points and computing the integral as the sum of areas under the curve (trapezoids). The integral is
                 // taken of the deviation from the current value so that an unchanging value averages to exactly
                 // itself rather than to a rounding of it that varies with the durations between data points. Each
-                // past value is first carried along with the given ground velocity since then.
-                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current value
-                // as a virtual last data point rather than conjoining it, so that interpolating allocates no history,
-                // enumerators or accumulators.
-                let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+                // past value is first carried along with the given ground velocity up to the latest one.
+                // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current value of
+                // a manual motion as a virtual last data point rather than conjoining it, so that interpolating
+                // allocates no history, enumerators or accumulators.
+                let latestTime = this.GetTraversalLatestTime history world
                 let struct (sum, totalTime, previousFound, previousTime, previousDeviation) =
                     FQueue.fold
                         (fun (struct (sum, totalTime, previousFound, previousTime : GameTime, previousDeviation)) (struct (time : GameTime, value : Vector3)) ->
-                            let localTime = gameTime - time
+                            let localTime = latestTime - time
                             let value = if groundVelocity <> v3Zero then value + groundVelocity * localTime.SecondsF else value
                             let deviation = value - current
                             let deltaTime = time - previousTime
@@ -6846,8 +6942,8 @@ module TraversalInterpolatedFacetExtensions =
                         (struct (v3Zero, 0.0f, false, GameTime.zero, v3Zero))
                         history
 
-                // close with the current value, which deviates from itself by nothing
-                let deltaTime = gameTime - previousTime
+                // close with the current value when it's later than the history, deviating from itself by nothing
+                let deltaTime = latestTime - previousTime
                 let deltaTime = deltaTime.SecondsF
                 let struct (sum, totalTime) =
                     if previousFound && deltaTime > 0.0f
@@ -6885,9 +6981,9 @@ module TraversalInterpolatedFacetExtensions =
                 // NOTE: q and -q describe the same rotation, so each one is first brought into the current rotation's
                 // hemisphere since summing midpoints of opposite signs would partially cancel them out.
                 // OPTIMIZATION: folds with a struct accumulator rather than enumerating, and treats the current
-                // rotation as a virtual last data point rather than conjoining it, so that interpolating allocates no
-                // history, enumerators or accumulators.
-                let gameTime = if this.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
+                // rotation of a manual motion as a virtual last data point rather than conjoining it, so that
+                // interpolating allocates no history, enumerators or accumulators.
+                let latestTime = this.GetTraversalLatestTime rotationHistory world
                 let current = rotation
                 let struct (sum, totalTime, previousFound, previousTime, previousRotation) =
                     FQueue.fold
@@ -6902,8 +6998,8 @@ module TraversalInterpolatedFacetExtensions =
                         (struct (Quaternion.Zero, 0.0f, false, GameTime.zero, Quaternion.Identity))
                         rotationHistory
 
-                // close with the current rotation
-                let deltaTime = gameTime - previousTime
+                // close with the current rotation when it's later than the history
+                let deltaTime = latestTime - previousTime
                 let deltaTime = deltaTime.SecondsF
                 let struct (sum, totalTime) =
                     if previousFound && deltaTime > 0.0f then
@@ -6917,34 +7013,46 @@ module TraversalInterpolatedFacetExtensions =
             else rotation
 
 /// Tracks interpolated values typically used for traversal. Requires LinearVelocity and AngularVelocity properties,
-/// for example from RigidBodyFacet.
+/// for example from RigidBodyFacet. MotionType should be PhysicsMotion when the entity is moved by code rather than by
+/// physics so that its current values are interpolated as of the current time.
 type TraversalInterpolatedFacet () =
     inherit Facet (false)
 
     static member Properties =
-        [nonPersistent Entity.PositionHistory FQueue.empty
+        [define Entity.MotionType PhysicsMotion
+         nonPersistent Entity.PositionHistory FQueue.empty
          nonPersistent Entity.RotationHistory FQueue.empty
          nonPersistent Entity.LinearVelocityHistory FQueue.empty
          nonPersistent Entity.AngularVelocityHistory FQueue.empty
-         define Entity.TraversalHistoryMax (GameTime.ofUpdates 4)]
+         define Entity.TraversalHistoryMax (GameTime.ofUpdates 4)
+         nonPersistent Entity.TraversalTime GameTime.zero]
 
-    override this.Update (entity, world) =
+    override this.PreUpdate (entity, world) =
 
-        // update history for interposation at the end of frame
-        World.defer (fun world ->
-            let historyMax = entity.GetTraversalHistoryMax world
-            let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-            let filterFQueue (history : FQueue<struct (GameTime * 'a)>) =
+        // record the values that the previous frame ended with before advancing past the time that they're as of. By
+        // then, both the updates and the physics of that frame have been processed, so this time is right for a value
+        // whether it was set by code, by physics, or by a mount.
+        let traversalTime = entity.GetTraversalTime world
+        let historyMax = entity.GetTraversalHistoryMax world
+        let record value (history : FQueue<struct (GameTime * 'a)>) =
+            let history =
                 if FQueue.notEmpty history then
                     let (head, tail) = FQueue.uncons history
                     let struct (headTime, _) = head
-                    if headTime <= gameTime - historyMax then tail else history // OPTIMIZATION: only filter oldest item instead of all items.
+                    let latestTime = FQueue.fold (fun _ (struct (time : GameTime, _ : 'a)) -> time) headTime history
+                    if latestTime = traversalTime then // no time has passed, so replace the latest item
+                        FQueue.filter (fun (struct (time : GameTime, _ : 'a)) -> time < traversalTime) history
+                    elif latestTime - headTime >= historyMax then tail // OPTIMIZATION: only filter oldest item instead of all items.
+                    else history
                 else history
-            entity.PositionHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetPosition world))) world
-            entity.RotationHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetRotation world))) world
-            entity.LinearVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetLinearVelocity world))) world
-            entity.AngularVelocityHistory.Map (filterFQueue >> FQueue.conj (struct (gameTime, entity.GetAngularVelocity world))) world)
-            entity world
+            FQueue.conj (struct (traversalTime, value)) history
+        entity.PositionHistory.Map (record (entity.GetPosition world)) world
+        entity.RotationHistory.Map (record (entity.GetRotation world)) world
+        entity.LinearVelocityHistory.Map (record (entity.GetLinearVelocity world)) world
+        entity.AngularVelocityHistory.Map (record (entity.GetAngularVelocity world)) world
+
+        // advance traversal time
+        entity.SetTraversalTime (traversalTime + entity.GetTraversalDelta world) world
 
     override this.Edit (op, entity, world) =
 
@@ -6953,8 +7061,7 @@ type TraversalInterpolatedFacet () =
         | ViewportOverlay _ when world.TimeHalted ->
             let position = entity.GetPosition world
             if Seq.exists (fun struct (_, positionPast) -> positionPast <> position) (entity.GetPositionHistory world) then
-                let gameTime = if entity.GetTimeScaled world then world.ScaledTime else world.UnscaledTime
-                let positionHistory = FQueue.singleton (struct (gameTime, position))
+                let positionHistory = FQueue.singleton (struct (entity.GetTraversalTime world, position))
                 entity.SetPositionHistory positionHistory world
         | _ -> ()
 
@@ -7078,6 +7185,25 @@ type NavBodyFacet () =
         AttributesInferred.unimportant
 
 [<AutoOpen>]
+module NavObstacleFacetExtensions =
+    type Entity with
+        member this.GetNavObstacleRadius world : single = this.Get (nameof this.NavObstacleRadius) world
+        member this.SetNavObstacleRadius (value : single) world = this.Set (nameof this.NavObstacleRadius) value world
+        member this.NavObstacleRadius = lens (nameof this.NavObstacleRadius) this this.GetNavObstacleRadius this.SetNavObstacleRadius
+
+/// Augments an entity as something that others may avoid while navigating (currently for 3D entities only). It's found
+/// at the entity's position, moving at the entity's linear velocity when it has a rigid body. A radius of zero makes it
+/// nothing to avoid.
+type NavObstacleFacet () =
+    inherit Facet (false)
+
+    static member Properties =
+        [define Entity.NavObstacleRadius 0.4f] // slightly beyond the default radius of a character's capsule so that it avoids bumping into others
+
+    override this.GetAttributesInferred (_, _) =
+        AttributesInferred.unimportant
+
+[<AutoOpen>]
 module FollowerFacetExtensions =
     type Entity with
         member this.GetFollowing world : bool = this.Get (nameof this.Following) world
@@ -7095,9 +7221,24 @@ module FollowerFacetExtensions =
         member this.GetFollowDistanceMaxOpt world : single option = this.Get (nameof this.FollowDistanceMaxOpt) world
         member this.SetFollowDistanceMaxOpt (value : single option) world = this.Set (nameof this.FollowDistanceMaxOpt) value world
         member this.FollowDistanceMaxOpt = lens (nameof this.FollowDistanceMaxOpt) this this.GetFollowDistanceMaxOpt this.SetFollowDistanceMaxOpt
+        member this.GetFollowAvoiding world : bool = this.Get (nameof this.FollowAvoiding) world
+        member this.SetFollowAvoiding (value : bool) world = this.Set (nameof this.FollowAvoiding) value world
+        member this.FollowAvoiding = lens (nameof this.FollowAvoiding) this this.GetFollowAvoiding this.SetFollowAvoiding
         member this.GetFollowTargetOpt world : Entity option = this.Get (nameof this.FollowTargetOpt) world
         member this.SetFollowTargetOpt (value : Entity option) world = this.Set (nameof this.FollowTargetOpt) value world
         member this.FollowTargetOpt = lens (nameof this.FollowTargetOpt) this this.GetFollowTargetOpt this.SetFollowTargetOpt
+
+        member this.GetNav3dObstacles (ignored : Entity Set) (position : Vector3) (world : World) =
+            let entitiesIgnored = Set.add this ignored
+            [|for group in World.getGroups this.Screen world do
+                for entity in World.getEntitiesWith<NavObstacleFacet> group world do
+                    let obstaclePosition = entity.GetPosition world
+                    if obstaclePosition.Distance position < Constants.Nav.ObstacleCrowdDistanceMax && not (entitiesIgnored.Contains entity) then
+                        let radius = entity.GetNavObstacleRadius world
+                        if radius > 0.0f then
+                            { NavObstaclePosition = obstaclePosition
+                              NavObstacleVelocity = if entity.Has<RigidBodyFacet> world then entity.GetLinearVelocity world else v3Zero
+                              NavObstacleRadius = radius }|]
 
 /// Enables an entity to follow another entity (currently for 3D entities only).
 type FollowerFacet () =
@@ -7109,6 +7250,7 @@ type FollowerFacet () =
          define Entity.FollowTurnSpeed 3.0f
          define Entity.FollowDistanceMinOpt None
          define Entity.FollowDistanceMaxOpt None
+         define Entity.FollowAvoiding true
          define Entity.FollowTargetOpt None]
 
     override this.Update (entity, world) =
@@ -7132,7 +7274,6 @@ type FollowerFacet () =
                         // TODO: consider doing an offset physics ray cast to align nav position with near
                         // ground. Additionally, consider removing the CellHeight offset in the above query so
                         // that we don't need to do an offset here at all.
-                        let followOutput = World.nav3dFollow distanceMinOpt distanceMaxOpt moveSpeed turnSpeed position rotation destination entity.Screen world
                         let hasLinearVelocity =
                             match entity.TryGetProperty (nameof entity.LinearVelocity) world with
                             | Some property -> property.PropertyType = typeof<Vector3>
@@ -7141,6 +7282,16 @@ type FollowerFacet () =
                             match entity.TryGetProperty (nameof entity.AngularVelocity) world with
                             | Some property -> property.PropertyType = typeof<Vector3>
                             | None -> false
+                        let velocity =
+                            if hasLinearVelocity
+                            then entity.GetLinearVelocity world
+                            else rotation.Forward * moveSpeed
+                        let obstacles =
+                            if entity.GetFollowAvoiding world
+                            then entity.GetNav3dObstacles (Set.singleton target) position world
+                            else [||]
+                        let followOutput =
+                            World.nav3dFollow distanceMinOpt distanceMaxOpt moveSpeed turnSpeed position rotation velocity destination obstacles entity.Screen world
                         if hasLinearVelocity && hasAngularVelocity then
                             entity.SetLinearVelocity followOutput.NavLinearVelocity world
                             entity.SetAngularVelocity followOutput.NavAngularVelocity world
@@ -7175,6 +7326,12 @@ module WorldLighting =
         static member getLightProbes (group : Group) (world : World) : Entity seq =
             World.getEntitiesWith<LightProbeFacet> group world
 
+        /// Get all the sky boxes and atmospheres in a group.
+        static member getSkies (group : Group) (world : World) : Entity seq =
+            Seq.append
+                (World.getEntitiesWith<SkyBoxFacet> group world)
+                (World.getEntitiesWith<AtmosphereFacet> group world)
+
         /// Get all the 3d lights in a group.
         static member getLights3d (group : Group) (world : World) : Entity seq =
             World.getEntitiesWith<Light3dFacet> group world
@@ -7189,6 +7346,12 @@ module WorldLighting =
         /// Get all viewable light probe entities in the current 3d view, including all uncullable light probes.
         static member getLightProbesInView world =
             World.getEntitiesInSelectedScreen World.getLightProbes (fun entity ->
+                World.getEntityVisibleInView entity world)
+                world
+
+        /// Get all viewable sky box and atmosphere entities.
+        static member getSkiesInView world =
+            World.getEntitiesInSelectedScreen World.getSkies (fun entity ->
                 World.getEntityVisibleInView entity world)
                 world
 

@@ -20,6 +20,7 @@ open ImGuiNET
 open ImGuizmoNET
 open ImPlotNET
 open JoltPhysicsSharp
+open SDL
 open Prime
 open Nu
 open Nu.Gaia
@@ -93,6 +94,9 @@ module Gaia =
     let mutable private DesiredEye2dCenter = v2Zero
     let mutable private DesiredEye3dCenter = v3Zero
     let mutable private DesiredEye3dRotation = quatIdentity
+    let mutable private SynchronizedEye2dCenter = v2Zero // the world's eyes as last synchronized with the desired eyes
+    let mutable private SynchronizedEye3dCenter = v3Zero
+    let mutable private SynchronizedEye3dRotation = quatIdentity
     let mutable private EyeChangedElsewhere = false
     let mutable private ResetEyeRequested = false
     let mutable private FpsStartDateTime = DateTimeOffset.Now
@@ -121,6 +125,7 @@ module Gaia =
     let mutable private ChatServersShown = false
     let mutable private ChatResumeAttempted = false
     let mutable private ChatEntryCount = 0 // the transcript entries last shown, for scrolling to new ones
+    let mutable private ChatTranscriptSelection = (0, 0) // the utf-8 range of the transcript text last selected
     let private ChatEntriesWrapped = Dictionary<int, single * string * string * string> () // width, text, wrapped and unwrapped text by entry
     let private EntityHierarchyIndexed = List<Entity> () // indexed lookup of hierarchy's displayed entities
     let private PropagationSourcesIndexed = List<Entity> () // indexed lookup of the propagation sources displayed
@@ -696,7 +701,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ChatInputWrapped <- (width, text, wrapped)
             ChatInputSelected <- wrapped.Substring (min selectionStart selectionEnd, abs (selectionEnd - selectionStart))
             0)
-    
+
+    let private chatTranscriptCallback =
+        ImGuiInputTextCallback (fun data ->
+            let data = ImGuiInputTextCallbackDataPtr data
+            ChatTranscriptSelection <- (min data.SelectionStart data.SelectionEnd, max data.SelectionStart data.SelectionEnd)
+            0)
+
     let private propertyValueTextCallback =
         ImGuiInputTextCallback (fun data ->
             match PropertyValueSelectionRequestOpt with
@@ -991,19 +1002,19 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ((min + max) * 0.5f, (max - min).Length () * 0.5f)
         match entities2d with
         | [] -> ()
-        | [entity] -> World.setEye2dCenter (entity.GetBounds world).Center.V2 world
+        | [entity] -> DesiredEye2dCenter <- (entity.GetBounds world).Center.V2
         | entities ->
             let (center, _) = getCenter (List.map (fun (entity : Entity) -> entity.GetBounds world) entities)
-            World.setEye2dCenter center.V2 world
+            DesiredEye2dCenter <- center.V2
         match entities3d with
         | [] -> ()
         | [entity] ->
             let eyeCenterOffset = (v3Back * NewEntityDistance).Transform world.Eye3dRotation
-            World.setEye3dCenter (entity.GetPosition world + eyeCenterOffset) world
+            DesiredEye3dCenter <- entity.GetPosition world + eyeCenterOffset
         | entities ->
             let (center, radius) = getCenter (List.map (fun (entity : Entity) -> entity.GetBounds world) entities)
             let distance = max NewEntityDistance (radius / tan (world.Eye3dFieldOfView * 0.5f)) // far enough to see all
-            World.setEye3dCenter (center + (v3Back * distance).Transform world.Eye3dRotation) world
+            DesiredEye3dCenter <- center + (v3Back * distance).Transform world.Eye3dRotation
 
     let private getHierarchyDragEntities (entity : Entity) world =
         if SelectedEntities.Contains entity
@@ -1213,12 +1224,18 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
           ToSymbolMemo = ToSymbolMemo
           OfSymbolMemo = OfSymbolMemo }
 
+    // detect whether the world's eyes were changed since they were last synchronized with the desired eyes, which
+    // changes that are only desired so far don't count as
     let private detectEyeChangedElsewhere (world : World) =
-        if  world.Eye2dCenter <> DesiredEye2dCenter ||
-            world.Eye3dCenter <> DesiredEye3dCenter ||
-            world.Eye3dRotation <> DesiredEye3dRotation then
+        if  world.Eye2dCenter <> SynchronizedEye2dCenter ||
+            world.Eye3dCenter <> SynchronizedEye3dCenter ||
+            world.Eye3dRotation <> SynchronizedEye3dRotation then
             EyeChangedElsewhere <- true
 
+    // synchronize the world's eyes with the desired eyes
+    // NOTE: gaia should change only the desired eyes while processing imgui, leaving this to change the world's once
+    // the frame is submitted for rendering. What's in view has already been gathered by then, so changing the world's
+    // eyes sooner would render the frame from where nothing was gathered for.
     let private synchronizeLocalDesiredEyeChanges (world : World) =
         if EyeChangedElsewhere then
             DesiredEye2dCenter <- world.Eye2dCenter
@@ -1229,6 +1246,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             World.setEye2dCenter DesiredEye2dCenter world
             World.setEye3dCenter DesiredEye3dCenter world
             World.setEye3dRotation DesiredEye3dRotation world
+        SynchronizedEye2dCenter <- world.Eye2dCenter
+        SynchronizedEye3dCenter <- world.Eye3dCenter
+        SynchronizedEye3dRotation <- world.Eye3dRotation
 
     let private freezeEntities world =
         snapshot FreezeEntities world
@@ -2068,7 +2088,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                           """<PackageReference Include="JoltPhysicsSharp" Version="2.24.0" />"""
                           """<PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.0" />"""
                           """<PackageReference Include="Pfim" Version="0.11.4" />"""
-                          """<PackageReference Include="Prime" Version="11.6.1" />"""
+                          """<PackageReference Include="Prime" Version="11.6.2" />"""
                           """<PackageReference Include="System.Configuration.ConfigurationManager" Version="11.0.0" />"""
                           """<PackageReference Include="System.Drawing.Common" Version="11.0.0" />"""
                           """<PackageReference Include="Twizzle.ImGui-Bundle.NET" Version="1.91.5.2" />"""
@@ -2292,10 +2312,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 let outStr = string FsiOutStream
                 let outStr =
                     if initialEval then
-                        let outStr = outStr.Replace ("\r\n> ", "") // TODO: ensure the use of \r\n also works on linux.
-                        let outStrLines = outStr.Split "\r\n"
+                        let outStr = outStr.Replace (Environment.NewLine + "> ", "")
+                        let outStrLines = outStr.Split Environment.NewLine
                         let outStrLines = Array.filter (fun (line : string) -> not (line.Contains "--> Referenced '")) outStrLines
-                        String.join "\r\n" outStrLines
+                        String.join Environment.NewLine outStrLines
                     else outStr
                 if errorStr.Length > 0
                 then InteractiveOutputStr <- InteractiveOutputStr + errorStr
@@ -3524,12 +3544,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
          "  ImGui: " + String.Format ("{0:f3}", timers.ImGuiTime.TotalMilliseconds)
          "  Main thread: " + String.Format ("{0:f3}", timers.MainThreadTime.TotalMilliseconds)
          match Vulkan.Hl.getRenderTimings () with
-         | [||] -> "Last frame render timing milliseconds: unavailable (measured only when RenderTiming is enabled)"
+         | [||] -> "Last frame render timing milliseconds (CPU, GPU): unavailable (measured only when RenderTiming is enabled)"
          | renderTimings ->
-            "Last frame render timing milliseconds:\n" +
+            "Last frame render timing milliseconds (CPU, GPU):\n" +
             (renderTimings
              |> Array.map (fun renderTiming ->
-                String (' ', 2 + renderTiming.Depth * 2) + renderTiming.Name + ": " + String.Format ("{0:f3}", renderTiming.Milliseconds))
+                String (' ', 2 + renderTiming.Depth * 2) + renderTiming.Name + ": " +
+                String.Format ("{0:f3}", renderTiming.CpuMilliseconds) + ", " + String.Format ("{0:f3}", renderTiming.GpuMilliseconds))
              |> String.join "\n")]
         |> String.join "\n"
 
@@ -3900,23 +3921,25 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             | Left error -> McpError error), false)
          (McpTool.make<unit> "frame_selection" "Move the eye to look at the selected entities." McpWrite (fun () world ->
             frameEntities (List.ofSeq SelectedEntities) world
-            McpText ("Eye 3d center: " + scstring world.Eye3dCenter + ", eye 2d center: " + scstring world.Eye2dCenter + ".")), false)
-         (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and either its rotation or a point for it to face." McpWrite (fun args world ->
+            McpFrameEnded <- true // NOTE: the eye moves at the frame's end, so later calls await the next.
+            McpText ("Eye 3d center: " + scstring DesiredEye3dCenter + ", eye 2d center: " + scstring DesiredEye2dCenter + ".")), false)
+         (McpTool.make<McpArguments.SetEye> "set_eye" "Set the 2d eye's center, or the 3d eye's center and either its rotation or a point for it to face." McpWrite (fun args _ ->
             match (args.Rotation3d, args.LookAt3d) with
             | (Some _, Some _) -> McpError "Give either a 3d rotation or a point to face, not both."
             | (_, _) ->
-                match args.Center2d with Some center -> World.setEye2dCenter center world | None -> ()
-                match args.Center3d with Some center -> World.setEye3dCenter center world | None -> ()
-                match args.Rotation3d with Some rotation -> World.setEye3dRotation rotation world | None -> ()
+                match args.Center2d with Some center -> DesiredEye2dCenter <- center | None -> ()
+                match args.Center3d with Some center -> DesiredEye3dCenter <- center | None -> ()
+                match args.Rotation3d with Some rotation -> DesiredEye3dRotation <- rotation | None -> ()
                 match args.LookAt3d with
                 | Some target ->
-                    let direction = target - world.Eye3dCenter
+                    let direction = target - DesiredEye3dCenter
                     if direction.MagnitudeSquared > 0.0f then
                         let direction = direction.Normalized
                         let pitch = MathF.Asin (Math.Clamp (direction.Y, -1.0f, 1.0f))
                         let yaw = MathF.Atan2 (-direction.X, -direction.Z) // the eye's unrotated forward being -z
-                        World.setEye3dRotation (v3 pitch yaw 0.0f).YawPitchRoll world
+                        DesiredEye3dRotation <- (v3 pitch yaw 0.0f).YawPitchRoll
                 | None -> ()
+                McpFrameEnded <- true // NOTE: the eye moves at the frame's end, so later calls await the next.
                 McpText "Set the eye."), false)
          (McpTool.make<McpArguments.SetTimeAdvancing> "set_time_advancing" "Advance or halt time, as Gaia's Advance and Halt buttons do." McpWrite (fun args world ->
             if world.TimeAdvancing <> args.Advancing then toggleTimeAdvancing world
@@ -4603,7 +4626,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 elif ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown () then createEntity false false None None world |> ignore<Entity>
                 elif ImGui.IsKeyPressed ImGuiKey.Delete then tryDeleteSelectedEntity world |> ignore<bool>
                 elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then HighlightModifiedEntitiesRequested <- 1
-                elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then EntityModificationsOpt <- None
+                elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then fadeEntityModifications ()
                 elif ImGui.IsKeyPressed ImGuiKey.M && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ManipulationWorld <- not ManipulationWorld
                 elif ImGui.IsKeyPressed ImGuiKey.I && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () && not world.TimeAdvancing then ShowInputsDialog <- true
                 elif ImGui.IsKeyPressed ImGuiKey.Escape then
@@ -4662,7 +4685,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if ImGui.IsMouseDoubleClicked ImGuiMouseButton.Left && ImGui.IsItemHovered () then
             let entities = if SelectedEntities.Contains entity then getSelectedEntityRoots false world else [entity]
             frameEntities entities world // the selection when it's among it
-            detectEyeChangedElsewhere world
         let mutable openPopupContextItemWhenUnselected = false
         let popupContextItemTitle = "##popupContextItem" + scstringMemo entity
         if ImGui.BeginPopupContextItem popupContextItemTitle then
@@ -4821,7 +4843,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
     let private imGuiAppendPropertiesDispatcherExplicit simulant world =
         let ty = getType (World.getDispatcher simulant world)
-        if ImGui.CollapsingHeader (ty.Name.Spaced, ImGuiTreeNodeFlags.DefaultOpen ||| ImGuiTreeNodeFlags.OpenOnArrow ||| ImGuiTreeNodeFlags.AllowOverlap) then
+        if ImGui.CollapsingHeader (ty.Name.Spaced, ImGuiTreeNodeFlags.DefaultOpen ||| ImGuiTreeNodeFlags.AllowOverlap) then
             let y = ImGui.GetCursorPosY ()
             let unfocusProperty () = focusPropertyOpt None world
             let appendProperties : AppendProperties = { EditContext = makeEditContext None (Some unfocusProperty) }
@@ -4921,8 +4943,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     drawList.AddRectFilled (itemMin, itemMax, ImGui.ColorConvertFloat4ToU32 (Vector4 (0.4f, 0.4f, 0.4f, 1.0f)), 5.0f) // draw colored square to overwrite unutilized header
                     ImGui.SetCursorPosY yBeforeHeader // back up cursor Y if it didn't advance due to no dispatcher properties
             | Right _ | Left _ -> ()
+            let headerFlags =
+                match propertyCategory with
+                | Left "Material" -> ImGuiTreeNodeFlags.None // collapsed by default
+                | Left "Material Properties" -> ImGuiTreeNodeFlags.None // collapsed by default
+                | Left _ | Right _ -> ImGuiTreeNodeFlags.DefaultOpen
             if  (propertyCategoryName <> "Model" || modelUsed) &&
-                (propertyCategoryName = "Ambient" || ImGui.CollapsingHeader (propertyCategoryName + "##category", ImGuiTreeNodeFlags.DefaultOpen ||| ImGuiTreeNodeFlags.OpenOnArrow)) then
+                (propertyCategoryName = "Ambient" || ImGui.CollapsingHeader (propertyCategoryName + "##category", headerFlags)) then
                 let propertyDescriptors =
                     propertyDescriptors
                     |> Seq.filter (fun pd ->
@@ -4940,6 +4967,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | nameof Entity.ElevationLocal
                         | nameof Entity.EnabledLocal
                         | nameof Entity.VisibleLocal -> mountActive
+                        | nameof Entity.Absolute ->
+                            match simulant with
+                            | :? Entity as entity -> entity.GetIs2d world
+                            | _ -> true
+                        | nameof Entity.CastShadow
+                        | nameof Entity.ShadowObstructs ->
+                            match simulant with
+                            | :? Entity as entity -> entity.GetIs3d world
+                            | _ -> true
                         | nameof Entity.CharacterProperties ->
                             match simulant with
                             | :? Entity as entity ->
@@ -4965,6 +5001,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             | _ -> true
                         | nameof Entity.Terrain
                         | nameof Entity.VariantName
+                        | nameof Entity.VistaBounds
                         | nameof Entity.VistaShadowsStale ->
                             match simulant with
                             | :? Entity as entity ->
@@ -4989,7 +5026,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | nameof Entity.Offset -> "!11"
                         | nameof Entity.Overflow -> "!12"
                         | name -> name)
-                for propertyDescriptor in propertyDescriptors do
+                    |> Seq.toArray
+                let tabled = // two columns when properties are all checkboxes
+                    match propertyCategory with
+                    | Left "Configuration" -> ImGui.BeginTable ("##" + propertyCategoryName, 2, ImGuiTableFlags.SizingStretchSame)
+                    | Left _ | Right _ -> false
+                let columnLength = inc propertyDescriptors.Length / 2
+                for i in 0 .. dec propertyDescriptors.Length do
+                    let propertyDescriptor = propertyDescriptors.[i]
+                    if tabled && i % columnLength = 0 then ImGui.TableNextColumn () |> ignore<bool> // fill first column, then second
                     if containsProperty propertyDescriptor.PropertyName simulant world then // NOTE: this check is necessary because interaction with a property rollout can cause properties to be removed.
                         match propertyDescriptor.PropertyName with
                         | Constants.Engine.NamePropertyName -> // NOTE: name edit properties can't be replaced.
@@ -5069,6 +5114,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                       EditContext = makeEditContext (Some focusProperty) None }
                             World.edit tautology replaceProperty simulant world
                             if not replaced then imGuiEditProperty getPropertyValue setPropertyValue focusProperty propertyDescriptor simulant world
+                if tabled then ImGui.EndTable ()
                 match propertyCategory with
                 | Right ty ->
                     let unfocusProperty () = focusPropertyOpt None world
@@ -5407,7 +5453,6 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                 eyeRotationOld.Up.Dot eyeRotation.Up >= 0.0f &&
                                 eyeUpright then
                                 DesiredEye3dRotation <- eyeRotation
-                                World.setEye3dRotation DesiredEye3dRotation world // NOTE: we also set directly to fix #1361.
                             io.SwallowMouse ()
 
             // clear editing states that this code otherwise affects
@@ -5449,7 +5494,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         if  ImGui.IsItemActive () && selected.Contains "\r\n" &&
             ((io.KeyCtrl || io.KeySuper) && (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) ||
              io.KeyShift && ImGui.IsKeyPressed ImGuiKey.Delete) then
-            ImGui.SetClipboardText (unwrapText selected)
+            SDL3.SDL_SetClipboardText (unwrapText selected) |> ignore<SDLBool>
 
     /// Show selectable, read-only text.
     /// NOTE: before 1.91.7, an active read-only input text keeps the length of the text it was activated with, reading
@@ -5457,7 +5502,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
     /// changes, dropping its activation and selection. Only two are used because ImGui never frees the child window it
     /// makes for each.
     /// TODO: P1: get rid of this workaround along with ReadOnlyTexts once ImGui is updated.
-    let private imGuiReadOnlyText (name : string) (text : string) size flags =
+    let private imGuiReadOnlyText (name : string) (text : string) size flags callback =
         let alternate =
             match ReadOnlyTexts.TryGetValue name with
             | (true, (textShown, alternate)) -> if text = textShown then alternate else not alternate
@@ -5466,7 +5511,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let mutable text = text
         ImGui.PushStyleColor (ImGuiCol.FrameBg, 0u)
         ImGui.PushStyleColor (ImGuiCol.Border, 0u)
-        ImGui.InputTextMultiline ((if alternate then name + "Alternate" else name), &text, uint text.Length + 1u, size, ImGuiInputTextFlags.ReadOnly ||| flags) |> ignore<bool>
+        ImGui.InputTextMultiline ((if alternate then name + "Alternate" else name), &text, uint text.Length + 1u, size, ImGuiInputTextFlags.ReadOnly ||| flags, callback) |> ignore<bool>
         ImGui.PopStyleColor 2
 
     let private imGuiOutputText (name : string) (text : string) toBottom =
@@ -5474,7 +5519,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
         let framePadding = ImGui.GetStyle().FramePadding
         let textSize = ImGui.CalcTextSize text + framePadding * 2.0f + v2 (ImGui.GetFontSize ()) (ImGui.GetTextLineHeight ()) // NOTE: room for the cursor.
         let available = ImGui.GetContentRegionAvail ()
-        imGuiReadOnlyText (name + "Text") text (v2 (max textSize.X available.X) (max textSize.Y available.Y)) ImGuiInputTextFlags.None
+        imGuiReadOnlyText (name + "Text") text (v2 (max textSize.X available.X) (max textSize.Y available.Y)) ImGuiInputTextFlags.None null
         if toBottom then ImGui.SetScrollHereY 1.0f
         ImGui.EndChild ()
 
@@ -5571,7 +5616,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         else MessageBoxOpt <- Some "Cannot close protected or only group."
                     if world.Functional then
                         if ImGui.MenuItem ("Highlight Modified Entities", "H") then HighlightModifiedEntitiesRequested <- 1
-                        if ImGui.MenuItem ("Clear Highlighting", "Shift+H", false, EntityModificationsOpt.IsSome) then EntityModificationsOpt <- None
+                        if ImGui.MenuItem ("Clear Highlighting", "Shift+H", false, EntityModificationsOpt.IsSome) then fadeEntityModifications ()
                     ImGui.EndMenu ()
 
                 // entity menu
@@ -6226,9 +6271,10 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             match Vulkan.Hl.getRenderTimings () with
             | [||] -> ImGui.TextWrapped "Render timings are measured only when RenderTiming is enabled."
             | renderTimings ->
-                if ImGui.BeginTable ("RenderTiming", 2, ImGuiTableFlags.RowBg ||| ImGuiTableFlags.SizingStretchProp) then
+                if ImGui.BeginTable ("RenderTiming", 3, ImGuiTableFlags.RowBg ||| ImGuiTableFlags.SizingStretchProp) then
                     ImGui.TableSetupColumn "Timing"
-                    ImGui.TableSetupColumn "Milliseconds"
+                    ImGui.TableSetupColumn "CPU ms"
+                    ImGui.TableSetupColumn "GPU ms"
                     ImGui.TableHeadersRow ()
                     let mutable index = 0
                     while index < renderTimings.Length do
@@ -6242,7 +6288,9 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             ImGuiTreeNodeFlags.SpanFullWidth
                         let expanded = ImGui.TreeNodeEx (renderTiming.Name, treeNodeFlags)
                         ImGui.TableNextColumn () |> ignore<bool>
-                        ImGui.Text (String.Format ("{0:f3}", renderTiming.Milliseconds))
+                        ImGui.Text (String.Format ("{0:f3}", renderTiming.CpuMilliseconds))
+                        ImGui.TableNextColumn () |> ignore<bool>
+                        ImGui.Text (String.Format ("{0:f3}", renderTiming.GpuMilliseconds))
                         index <- inc index
 
                         // skip the timings within a collapsed timing
@@ -6420,6 +6468,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             if ImGui.IsWindowFocused () && SelectedWindowRestoreRequested = 0 then SelectedWindowOpt <- Some windowName
             let renderer3dConfig = World.getRenderer3dConfig world
             let mutable renderer3dEdited = false
+            let mutable occlusionCullingEnabled = renderer3dConfig.OcclusionCullingEnabled
             let mutable skyBoxEnabled = renderer3dConfig.SkyBoxEnabled
             let mutable lightMappingEnabled = renderer3dConfig.LightMappingEnabled
             let mutable lightShadowingEnabled = renderer3dConfig.LightShadowingEnabled
@@ -6447,7 +6496,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let mutable fxaaReduceMinDivisor = renderer3dConfig.FxaaReduceMinDivisor
             let mutable fxaaReduceMulDivisor = renderer3dConfig.FxaaReduceMulDivisor
             let mutable chromaticAberrationEnabled = renderer3dConfig.ChromaticAberrationEnabled
-            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Sky Box Enabled", &skyBoxEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Occlusion Culling Enabled", &occlusionCullingEnabled) || renderer3dEdited
+            renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Sky Box / Atmos. Enabled", &skyBoxEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Mapping Enabled", &lightMappingEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Shadowing Enabled", &lightShadowingEnabled) || renderer3dEdited
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Light Shadow Vista Enabled", &lightShadowVistaEnabled) || renderer3dEdited
@@ -6476,7 +6526,8 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             renderer3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Chromatic Aberration Enabled", &chromaticAberrationEnabled) || renderer3dEdited
             if renderer3dEdited then
                 let renderer3dConfig =
-                    { SkyBoxEnabled = skyBoxEnabled
+                    { OcclusionCullingEnabled = occlusionCullingEnabled
+                      SkyBoxEnabled = skyBoxEnabled
                       LightMappingEnabled = lightMappingEnabled
                       LightShadowingEnabled = lightShadowingEnabled
                       LightShadowVistaEnabled = lightShadowVistaEnabled
@@ -6868,11 +6919,11 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     // transcript
                     let inputHeight = ImGui.GetTextLineHeightWithSpacing () * 4.0f
                     if ImGui.BeginChild ("##chatTranscript", v2 -1.0f (-inputHeight - ImGui.GetStyle().ItemSpacing.Y * 2.0f), ImGuiChildFlags.FrameStyle, ImGuiWindowFlags.NoNavInputs) then
+
                         // the whole transcript, each entry wrapped to the width, as one read-only text box so any of it can be
                         // selected and copied
                         let style = ImGui.GetStyle ()
                         let width = ImGui.GetContentRegionAvail().X - style.FramePadding.X * 2.0f - style.ScrollbarSize
-
 
                         // show only the latest entries that fit within the transcript's character limit, always at
                         // least the last, so that a long conversation doesn't slow the window down, forgetting the
@@ -6920,17 +6971,17 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                             let text = entriesWrapped |> Seq.map fst |> String.join "\n\n"
                             let lineCount = text |> Seq.filter (fun chr -> chr = '\n') |> Seq.length |> inc
                             let height = single lineCount * ImGui.GetTextLineHeight () + style.FramePadding.Y * 2.0f
-                            imGuiReadOnlyText "##chatTranscriptText" text (v2 -1.0f height) ImGuiInputTextFlags.NoHorizontalScroll
+                            let flags = ImGuiInputTextFlags.NoHorizontalScroll ||| ImGuiInputTextFlags.CallbackAlways
+                            imGuiReadOnlyText "##chatTranscriptText" text (v2 -1.0f height) flags chatTranscriptCallback
                             // copy the selection without the line breaks of wrapping, putting back what they replaced
                             let io = ImGui.GetIO ()
-                            if  ImGui.IsItemActive () &&
+                            let (selectionStart, selectionEnd) = ChatTranscriptSelection
+                            if  ImGui.IsItemActive () && selectionStart < selectionEnd &&
                                 (io.KeyCtrl || io.KeySuper) &&
                                 (ImGui.IsKeyPressed ImGuiKey.C || ImGui.IsKeyPressed ImGuiKey.X || ImGui.IsKeyPressed ImGuiKey.Insert) then
-                                let copied = ImGui.GetClipboardText ()
-                                let copiedIndex = if String.IsNullOrEmpty copied then -1 else text.IndexOf (copied, StringComparison.Ordinal)
-                                if copiedIndex >= 0 then
-                                    let unwrapped = entriesWrapped |> Seq.map snd |> String.join "\n\n"
-                                    ImGui.SetClipboardText ((unwrapped.Substring (copiedIndex, copied.Length)).Replace ("\000", ""))
+                                let unwrapped = entriesWrapped |> Seq.map snd |> String.join "\n\n" |> Encoding.UTF8.GetBytes // NOTE: same length as text.
+                                let copied = Encoding.UTF8.GetString (unwrapped, selectionStart, selectionEnd - selectionStart)
+                                SDL3.SDL_SetClipboardText (copied.Replace ("\000", "")) |> ignore<SDLBool>
                         for permission in GaiaChat.getPermissions () do
                             ImGui.PushID (permission.PermissionRequestId.ToJsonString ())
                             ImGui.TextColored (Color.Yellow.V4, "Allow " + permission.PermissionTitle + "?")
@@ -7267,7 +7318,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             ImGui.SameLine ()
             ImGui.InputText ("##openProjectEditMode", &OpenProjectEditMode, 4096u) |> ignore<bool>
             ImGui.Checkbox ("Use Imperative Execution (faster, but no Undo / Redo)", &OpenProjectImperativeExecution) |> ignore<bool>
-            if ImGui.Button "Open" || ImGui.IsKeyReleased ImGuiKey.Enter then
+            if (ImGui.Button "Open" || ImGui.IsKeyReleased ImGuiKey.Enter) && OpenProjectIndex >= 0 then
                 ShowOpenProjectDialog <- false
                 let gaiaState = makeGaiaState openProjectDlls[OpenProjectIndex] (Some OpenProjectEditMode) true world
                 try File.WriteAllText (gaiaDir + Constants.Gaia.StateFilePath, printGaiaState gaiaState)
@@ -8051,7 +8102,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let lightProbeModels =
                 entities
                 |> Seq.filter (fun entity -> entity.Group = SelectedGroup && entity.Group.GetEditing world && eyeFrustum.Intersects (entity.GetBounds world))
-                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, None, Material.empty, MaterialProperties.defaultProperties))
+                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, light.GetBounds world, None, Material.empty, MaterialProperties.defaultProperties))
                 |> SList.ofSeq
             if SList.notEmpty lightProbeModels then
                 World.enqueueRenderMessage3d
@@ -8067,7 +8118,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
             let lightModels =
                 entities
                 |> Seq.filter (fun entity -> entity.Group = SelectedGroup && entity.Group.GetEditing world && eyeFrustum.Intersects (entity.GetBounds world))
-                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, None, Material.empty, MaterialProperties.defaultProperties))
+                |> Seq.map (fun light -> (light.GetAffineMatrix world, false, false, Omnipresent, light.GetBounds world, None, Material.empty, MaterialProperties.defaultProperties))
                 |> SList.ofSeq
             if SList.notEmpty lightModels then
                 World.enqueueRenderMessage3d
@@ -8105,34 +8156,36 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                       Flip = Unflipped
                                       UserDefinedSettings = UserDefinedSettings.defaultSettings }})
                         world
-                else
-                    let bounds = entity.GetBounds world
-                    let bounds = box3 (bounds.Min - v3Dup 0.005f) (bounds.Size + v3Dup 0.01f) // slightly bigger to eye to prevent z-fighting with selected entity
-                    for i in 0 .. dec 6 do
-                        let (translation, rotation, scale) =
-                            match i with
-                            | 0 -> (v3Forward * bounds.Depth * 0.5f, quatIdentity, v3 bounds.Width bounds.Height 0.01f) // back face
-                            | 1 -> (v3Back * bounds.Depth * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI), v3 bounds.Width bounds.Height 0.01f) // front face
-                            | 2 -> (v3Left * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // left face
-                            | 3 -> (v3Right * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, -MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // right face
-                            | 5 -> (v3Down * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, -MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // bottom face
-                            | 4 -> (v3Up * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // top face
-                            | _ -> failwithumf ()
-                        let position = bounds.Center + translation
-                        let mutable boundsMatrix = Matrix4x4.CreateAffine (position, rotation, scale)
-                        World.enqueueRenderMessage3d
-                            (RenderStaticModel
-                                { ModelMatrix = boundsMatrix
-                                  CastShadow = false
-                                  Static = false
-                                  Presence = Omnipresent
-                                  InsetOpt = None
-                                  Material = { Material.empty with ClippedOpt = ValueSome true }
-                                  MaterialProperties = { MaterialProperties.defaultProperties with SpecularScalarOpt = ValueSome 0.0f }
-                                  StaticModel = Assets.Default.HighlightModel
-                                  RenderType = DeferredRenderType
-                                  RenderPass = NormalPass })
-                            world
+                else // 3d
+                    if not (entity.Is<Light3dDispatcher> world) then
+                        let bounds = entity.GetBounds world
+                        let bounds = box3 (bounds.Min - v3Dup 0.005f) (bounds.Size + v3Dup 0.01f) // slightly bigger to eye to prevent z-fighting with selected entity
+                        for i in 0 .. dec 6 do
+                            let (translation, rotation, scale) =
+                                match i with
+                                | 0 -> (v3Forward * bounds.Depth * 0.5f, quatIdentity, v3 bounds.Width bounds.Height 0.01f) // back face
+                                | 1 -> (v3Back * bounds.Depth * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI), v3 bounds.Width bounds.Height 0.01f) // front face
+                                | 2 -> (v3Left * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // left face
+                                | 3 -> (v3Right * bounds.Width * 0.5f, Quaternion.CreateFromAxisAngle (v3Up, -MathF.PI_OVER_2), v3 bounds.Depth bounds.Height 0.01f) // right face
+                                | 5 -> (v3Down * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, -MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // bottom face
+                                | 4 -> (v3Up * bounds.Height * 0.5f, Quaternion.CreateFromAxisAngle (v3Right, MathF.PI_OVER_2), v3 bounds.Width bounds.Depth 0.01f) // top face
+                                | _ -> failwithumf ()
+                            let position = bounds.Center + translation
+                            let mutable boundsMatrix = Matrix4x4.CreateAffine (position, rotation, scale)
+                            World.enqueueRenderMessage3d
+                                (RenderStaticModel
+                                    { ModelMatrix = boundsMatrix
+                                      CastShadow = false
+                                      Static = false
+                                      Presence = Omnipresent
+                                      Bounds = bounds
+                                      InsetOpt = None
+                                      Material = { Material.empty with ClippedOpt = ValueSome true }
+                                      MaterialProperties = { MaterialProperties.defaultProperties with SpecularScalarOpt = ValueSome 0.0f }
+                                      StaticModel = Assets.Default.HighlightModel
+                                      RenderType = DeferredRenderType
+                                      RenderPass = NormalPass })
+                                world
 
     let private imGuiPostProcess (world : World) =
 

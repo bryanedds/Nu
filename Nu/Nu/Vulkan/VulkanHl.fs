@@ -193,7 +193,7 @@ type ImageLayout =
         | TransferSrc -> VkAccessFlags.TransferRead
         | TransferDst -> VkAccessFlags.TransferWrite
         | ColorAttachmentRead -> VkAccessFlags.ShaderRead
-        | ColorAttachmentWrite -> VkAccessFlags.ColorAttachmentWrite
+        | ColorAttachmentWrite -> VkAccessFlags.ColorAttachmentRead ||| VkAccessFlags.ColorAttachmentWrite
         | DepthAttachmentRead -> VkAccessFlags.DepthStencilAttachmentRead
         | DepthAttachmentWrite -> VkAccessFlags.DepthStencilAttachmentRead ||| VkAccessFlags.DepthStencilAttachmentWrite
         | Present -> VkAccessFlags.None
@@ -323,11 +323,13 @@ type BackgroundingResponseState =
     /// Presentation resources have been destroyed and restoration will commence when app is back in foreground.
     | PresentationTeardownComplete
 
-/// The GPU time a render timing of a frame took, as measured by timestamp queries under RenderTiming.
+/// The time a render timing of a frame took under RenderTiming, both on the CPU as spent recording it and on the GPU as
+/// measured by timestamp queries.
 type [<Struct>] RenderTiming =
     { Name : string
       Depth : int // how many timings the timing is nested in
-      Milliseconds : single }
+      CpuMilliseconds : single
+      GpuMilliseconds : single }
 
 /// Vulkan operations.
 [<AutoOpen>]
@@ -1191,15 +1193,16 @@ module Hl =
         barrier.dstQueueFamilyIndex <- Vulkan.VK_QUEUE_FAMILY_IGNORED
         barrier.image <- vkImage
 
-        // transition mipmap images from undefined as they haven't been touched yet
-        barrier.srcAccessMask <- Undefined.Access
+        // transition mipmap images from undefined as their contents will be replaced, awaiting any reads of them first
+        // since they may have been generated before
+        barrier.srcAccessMask <- ColorAttachmentRead.Access
         barrier.dstAccessMask <- TransferDst.Access
         barrier.oldLayout <- Undefined.VkImageLayout
         barrier.newLayout <- TransferDst.VkImageLayout
         barrier.subresourceRange <- makeSubresourceRange 1 (mipLevels - 1) layer 1 VkImageAspectFlags.Color
         DeviceApi.vkCmdPipelineBarrier
             (commandBuffer,
-             Undefined.PipelineStage,
+             ColorAttachmentRead.PipelineStage,
              TransferDst.PipelineStage,
              VkDependencyFlags.None,
              0u, nullPtr, 0u, nullPtr,
@@ -1439,72 +1442,55 @@ module Hl =
         | (true, mipmaps) -> Some mipmaps
         | (false, _) -> None
 
-    /// Attempt to format an uncompressed pfim image texture (non-mipmap).
-    let tryFormatUncompressedPfimageTexture format height stride (data : byte array) =
+    /// Attempt to format the pixels of an uncompressed pfim image that start at the given offset. Pixels that need no
+    /// formatting are a slice of the image's data.
+    /// NOTE: this goes by width rather than stride alone since rows may be padded.
+    let tryFormatUncompressedPfimagePixels format width height stride offset (data : byte array) =
         match format with
         | ImageFormat.Rgb24 ->
-            let converted =
-                [|let mutable y = 0
-                  while y < height do
-                    let mutable x = 0
-                    while x < stride - 2 do
-                        let i = x + stride * y
-                        data[i]; data[i+1]; data[i+2]; 255uy
-                        x <- x + 3
-                    y <- inc y|]
-            Some converted
+            let converted = Array.zeroCreate<byte> (width * height * 4)
+            for y in 0 .. dec height do
+                for x in 0 .. dec width do
+                    let i = offset + stride * y + x * 3
+                    let j = (width * y + x) * 4
+                    converted[j] <- data[i]
+                    converted[j+1] <- data[i+1]
+                    converted[j+2] <- data[i+2]
+                    converted[j+3] <- 255uy
+            Some (converted.AsMemory ())
         | ImageFormat.Rgba32 ->
-            let converted =
-                [|let mutable y = 0
-                  while y < height do
-                    let mutable x = 0
-                    while x < stride - 3 do
-                        let i = x + stride * y
-                        data[i]; data[i+1]; data[i+2]; data[i+3]
-                        x <- x + 4
-                    y <- inc y|]
-            Some converted
+            let rowSize = width * 4
+            if stride <> rowSize then
+                let converted = Array.zeroCreate<byte> (rowSize * height)
+                for y in 0 .. dec height do
+                    Buffer.BlockCopy (data, offset + stride * y, converted, rowSize * y, rowSize)
+                Some (converted.AsMemory ())
+            else Some (data.AsMemory (offset, rowSize * height))
         | _ -> Log.info ("Unsupported image format '" + scstring format + "'."); None
 
     /// Format an uncompressed pfim image mipmap.
     let formatUncompressedPfimageMipmap format (mipmap : MipMapOffset) (data : byte array) =
-        match format with
-        | ImageFormat.Rgb24 ->
-            let converted =
-                [|let mutable y = 0
-                  while y < mipmap.Height do
-                    let mutable x = 0
-                    while x < mipmap.Stride - 2 do
-                        let i = x + mipmap.Stride * y + mipmap.DataOffset
-                        data[i]; data[i+1]; data[i+2]; 255uy
-                        x <- x + 3
-                    y <- inc y|]
-            (v2i mipmap.Width mipmap.Height, converted)
-        | ImageFormat.Rgba32 ->
-            let converted =
-                [|let mutable y = 0
-                  while y < mipmap.Height do
-                    let mutable x = 0
-                    while x < mipmap.Stride - 3 do
-                        let i = x + mipmap.Stride * y + mipmap.DataOffset
-                        data[i]; data[i+1]; data[i+2]; data[i+3]
-                        x <- x + 4
-                    y <- inc y|]
-            (v2i mipmap.Width mipmap.Height, converted)
-        | _ -> failwithumf ()
+        match tryFormatUncompressedPfimagePixels format mipmap.Width mipmap.Height mipmap.Stride mipmap.DataOffset data with
+        | Some bytes -> (v2i mipmap.Width mipmap.Height, bytes)
+        | None -> failwithumf ()
+
+    /// Copy the mipmaps of a minimal load so that they don't keep the rest of the image's data alive.
+    let private copyMinimalMipmaps mipmapBytesArray =
+        Array.map (fun (resolution : Vector2i, bytes : byte Memory) -> (resolution, bytes.ToArray().AsMemory ())) mipmapBytesArray
 
     /// Attempt to format an uncompressed pfim image.
     let tryFormatUncompressedPfimage minimal (image : IImage) =
         let minimal = minimal && image.MipMaps.Length >= 1 // NOTE: at least one mipmap is needed for minimal load.
         let data = image.Data // OPTIMIZATION: pulling all values out of image to avoid slow property calls.
         let format = image.Format
+        let width = image.Width
         let height = image.Height
         let stride = image.Stride
         let mipmaps = image.MipMaps
         let bytesOpt =
             if not minimal
-            then tryFormatUncompressedPfimageTexture format height stride data
-            else Some [||]
+            then tryFormatUncompressedPfimagePixels format width height stride 0 data
+            else Some Memory.Empty
         match bytesOpt with
         | Some bytes ->
             let minimalMipmapIndex =
@@ -1515,10 +1501,11 @@ module Hl =
                 [|for i in minimalMipmapIndex .. dec mipmaps.Length do
                     formatUncompressedPfimageMipmap format mipmaps[i] data|]
             if minimal then
+                let mipmapBytesArray = copyMinimalMipmaps mipmapBytesArray
                 let (minimalMipmapResolution, minimalMipmapBytes) = mipmapBytesArray[0]
                 let remainingMipmapBytes = if minimalMipmapBytes.Length > 1 then Array.tail mipmapBytesArray else [||]
                 Some (minimalMipmapResolution, minimalMipmapBytes, remainingMipmapBytes)
-            else Some (v2i image.Width image.Height, bytes, mipmapBytesArray)
+            else Some (v2i width height, bytes, mipmapBytesArray)
         | None -> None
 
     /// Format compressed pfim image data.
@@ -1547,8 +1534,8 @@ module Hl =
         let mutable index = 0
         let bytes =
             if not minimal
-            then dds.Data.AsSpan(index, size).ToArray()
-            else [||]
+            then dds.Data.AsMemory (index, size)
+            else Memory.Empty
         let mipmapIndexStart = if minimal then minimalMipmapIndex else 1
         let mipmapBytesArray =
             [|for i in 1 .. dec mipmapCount do
@@ -1556,8 +1543,9 @@ module Hl =
                 dims <- getMipmapDims dims
                 size <- getMipmapSize dims
                 if i >= mipmapIndexStart && isMipmapValid dims then
-                    (dims, dds.Data.AsSpan(index, size).ToArray())|]
+                    (dims, dds.Data.AsMemory (index, size))|]
         if minimal then
+            let mipmapBytesArray = copyMinimalMipmaps mipmapBytesArray
             let (minimalMipmapResolution, minimalMipmapBytes) = mipmapBytesArray[0]
             let remainingMipmapBytes = if minimalMipmapBytes.Length > 1 then Array.tail mipmapBytesArray else [||]
             (minimalMipmapResolution, minimalMipmapBytes, remainingMipmapBytes)

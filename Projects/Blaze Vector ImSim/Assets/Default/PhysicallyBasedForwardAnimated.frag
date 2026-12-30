@@ -1294,9 +1294,17 @@ void main()
     vec3 irradianceRefractedSaturated = saturate(irradianceRefracted, ENVIRONMENT_FILTER_REFRACTED_SATURATION);
     vec3 ambientColorRefracted = irradianceRefractedSaturated * ambientBrightness * lighting.ssrrIntensity;
 
-    // compute diffuse term
+    // compute how much light the surface reflects specularly, with that which bounces between microfacets more than once
+    // added back (Fdez-Aguera 2019)
     vec3 f = fresnelSchlickRoughness(nDotV, f0, roughness);
-    vec3 kS = f;
+    vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
+    vec3 scatterSingle = f * environmentBrdf.x + environmentBrdf.y;
+    float scatterRemaining = 1.0 - (environmentBrdf.x + environmentBrdf.y);
+    vec3 fAverage = f0 + (1.0 - f0) / 21.0;
+    vec3 scatterMultiple = scatterRemaining * scatterSingle * fAverage / (1.0 - scatterRemaining * fAverage);
+
+    // compute diffuse term
+    vec3 kS = scatterSingle + scatterMultiple;
     vec3 kD = 1.0 - kS;
     kD *= 1.0 - metallic;
     vec3 diffuse = kD * irradiance * albedoPlus.rgb * ambientDiffuse;
@@ -1310,9 +1318,8 @@ void main()
         diffuse = mix(ambientColorRefracted, diffuse, diffuseScreenWeight);
     }
 
-    // compute specular term
-    vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
-    vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
+    // compute specular term, light that bounced more than once being spread out enough to come from irradiance
+    vec3 specular = (environmentFilter * scatterSingle + irradiance * scatterMultiple) * ambientSpecular;
 
     // compute alpha term
     float alpha = albedoPlus.a;

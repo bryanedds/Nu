@@ -5,7 +5,6 @@
   [Persistent True]]
  [[EnvironmentDispatcher
    [[Atmosphere ~/Atmosphere]
-    [AtmosphereAmbientBrightness 0.25]
     [AtmosphereAmbientColor [0.78431374 0.78431374 0.49803922 1]]
     [Foliages [~/Terrain/Trees ~/Terrain/Palms ~/Terrain/Bushes ~/Terrain/Grass]]
     [Lighting3dConfigEntity ~/Lighting3dConfig]
@@ -125,8 +124,7 @@
       [VisibleLocal False]]
      []]
     [AtmosphereDispatcher
-     [[AmbientBrightness 0.25]
-      [AmbientColor [0.78431374 0.78431374 0.49803922 1]]
+     [[AmbientColor [0.78431374 0.78431374 0.49803922 1]]
       [AtmosphereProperties
        [[PlanetRadius 6360000]
         [AtmosphereHeight 100000]
@@ -139,16 +137,16 @@
         [OzoneAbsorptionPerKm [0.00065 0.001881 8.5E-05]]
         [OzoneCenterAltitude 25000]
         [OzoneWidth 30000]
-        [AerialPerspectiveDistanceScalar 1]
+        [AerialPerspectiveDistanceScalar 2]
         [GroundAlbedo [0.3 0.3 0.3 1]]
         [GroundAltitude 0]
         [SkyBrightness 1]
         [StarBrightness 0.075]
         [StarDensity 0.005]
         [CloudsEnabled True]
-        [CloudAltitudeBottom 1500]
-        [CloudAltitudeTop 4000]
-        [CloudDensity 0.032]
+        [CloudAltitudeBottom 700]
+        [CloudAltitudeTop 8000]
+        [CloudDensity 0.05]
         [CloudScale 12000]
         [CloudDiffusion 1]
         [CloudAmbientBrightness 1]
@@ -162,7 +160,8 @@
      []]
     [Lighting3dConfigDispatcher
      [[Lighting3dConfig
-       [[LightCutoffMargin 0.4]
+       [[OcclusionCullingEnabled True]
+        [LightCutoffMargin 0.4]
         [LightAmbientBoostCutoff 0.3]
         [LightAmbientBoostIntensity 0.5]
         [LightShadowSamples 3]
@@ -225,7 +224,7 @@
         [SsvfSteps 8]
         [SsvfAsymmetry 0.1]
         [SsrlEnabled True]
-        [SsrlIntensity 0.5]
+        [SsrlIntensity 1]
         [SsrlTemporal False]
         [SsrlTemporalBlend 0]
         [SsrlDetail 0.21]
@@ -273,20 +272,25 @@
       [Name Lighting3dConfig]]
      []]
     [WeatherDispatcher
-     [[CelestialLight [1.4111756 1.2892159 1.1153302 1]]
+     [[AccumulatedWetness 1]
+      [CelestialLight [1.4111756 1.2892159 1.1153302 1]]
+      [LightningBrightness 40]
+      [LightningDistance [200 2000]]
       [LightningFrequency 6]
       [MeltingTime 30]
       [MountOpt [Some ^]]
       [Name Weather]
       [PrecipitationCeilingOpt
-       [Some [1500 2125]]]
+       [Some [700 2525]]]
       [Presence Omnipresent]
       [Rain 1]
+      [RainWidth 0.018]
       [Wetness 1]
       [WindVelocity [16 8]]]
      []]
     [WaterDispatcher
-     [[MaterialProperties
+     [[AlwaysUpdate True]
+      [MaterialProperties
        [[AlbedoOpt
          [Some [0.02 0.12 0.15 1]]]
         [RoughnessOpt [Some 0.05]]
@@ -352,8 +356,10 @@
          Default]]]
       [Tiles [1024 1024]]]
      [[FoliageDispatcher
-       [[BrightnessVariation 0.4]
+       [[AlwaysUpdate True]
+        [BrightnessVariation 0.4]
         [CastShadow True]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandTreeControlUncompressed]]]
         [Density 0.05]
@@ -398,8 +404,10 @@
         [WindStrength 0.8]]
        []]
       [FoliageDispatcher
-       [[BrightnessVariation 0.4]
+       [[AlwaysUpdate True]
+        [BrightnessVariation 0.4]
         [CastShadow True]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandPalmControlUncompressed]]]
         [Density 0.025]
@@ -447,8 +455,10 @@
         [WindStrength 0.8]]
        []]
       [FoliageDispatcher
-       [[BrightnessVariation 0.4]
+       [[AlwaysUpdate True]
+        [BrightnessVariation 0.4]
         [CastShadow True]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandBushControlUncompressed]]]
         [Density 0.025]
@@ -497,7 +507,9 @@
         [WindStrength 0.8]]
        []]
       [FoliageDispatcher
-       [[BrightnessVariation 0.4]
+       [[AlwaysUpdate True]
+        [BrightnessVariation 0.4]
+        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandFoliageControlUncompressed]]]
         [Density 0.75]

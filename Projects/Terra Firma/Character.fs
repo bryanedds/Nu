@@ -179,8 +179,10 @@ type CharacterDispatcher () =
                 then Sphere (playerPosition, 0.1f) // when above player
                 else Sphere (playerPosition, 0.7f) // when at or below player
             let nearest = sphere.Nearest position
-            let followOutput = World.nav3dFollow (Some 1.0f) (Some 12.0f) walkSpeed turnSpeed position rotation nearest Simulants.Gameplay world    
-            entity.SetLinearVelocity (followOutput.NavLinearVelocity.WithY 0.0f + entity.GetLinearVelocity world * v3Up) world
+            let velocity = entity.GetLinearVelocity world
+            let obstacles = entity.GetNav3dObstacles Set.empty position world
+            let followOutput = World.nav3dFollow (Some 1.0f) (Some 12.0f) walkSpeed turnSpeed position rotation velocity nearest obstacles Simulants.Gameplay world
+            entity.SetLinearVelocity (followOutput.NavLinearVelocity.WithY 0.0f + velocity * v3Up) world
             entity.SetAngularVelocity followOutput.NavAngularVelocity world
             entity.SetRotation followOutput.NavRotation world
         | None -> ()
@@ -419,6 +421,9 @@ type CharacterDispatcher () =
 
 type EnemyDispatcher () =
     inherit CharacterDispatcher ()
+
+    static member Facets =
+        [typeof<NavObstacleFacet>]
 
     static member Properties =
         let characterType = Enemy

@@ -1920,6 +1920,7 @@ module WorldImGui =
                 (false, edited, layout)
             | :? Lighting3dConfig as lighting3dConfig ->
                 let mutable lighting3dEdited = false
+                let mutable occlusionCullingEnabled = lighting3dConfig.OcclusionCullingEnabled
                 let mutable lightCutoffMargin = lighting3dConfig.LightCutoffMargin
                 let mutable lightAmbientBoostCutoff = lighting3dConfig.LightAmbientBoostCutoff
                 let mutable lightAmbientBoostIntensity = lighting3dConfig.LightAmbientBoostIntensity
@@ -2027,6 +2028,8 @@ module WorldImGui =
                 let mutable chromaticAberrationChannelOffsets = lighting3dConfig.ChromaticAberrationChannelOffsets
                 let mutable chromaticAberrationFocalPoint = lighting3dConfig.ChromaticAberrationFocalPoint
                 ImGui.PushID name
+                if ImGui.CollapsingHeader "Occlusion Culling" then
+                    lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Occlusion Culling Enabled", &occlusionCullingEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Light and Shadows" then
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Cutoff Margin", &lightCutoffMargin, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Light Ambient Boost Cutoff", &lightAmbientBoostCutoff, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2176,7 +2179,8 @@ module WorldImGui =
                 ImGui.PopID ()
                 if lighting3dEdited then
                     let lighting3dConfig =
-                        { LightCutoffMargin = lightCutoffMargin
+                        { OcclusionCullingEnabled = occlusionCullingEnabled
+                          LightCutoffMargin = lightCutoffMargin
                           LightAmbientBoostCutoff = lightAmbientBoostCutoff
                           LightAmbientBoostIntensity = lightAmbientBoostIntensity
                           LightShadowSamples = lightShadowSamples
@@ -2287,6 +2291,7 @@ module WorldImGui =
                 else (false, false, lighting3dConfig)
             | :? Nav3dConfig as nav3dConfig ->
                 let mutable nav3dConfigEdited = false
+                let mutable variantName = nav3dConfig.VariantName
                 let mutable boundsMin = nav3dConfig.Bounds.Min
                 let mutable boundsSize = nav3dConfig.Bounds.Size
                 let mutable cellSize = nav3dConfig.CellSize
@@ -2307,6 +2312,7 @@ module WorldImGui =
                 let mutable filterWalkableLowHeightSpans = nav3dConfig.FilterWalkableLowHeightSpans
                 let mutable partitionTypeStr = scstring nav3dConfig.PartitionType
                 ImGui.PushID name
+                if ImGui.InputText (ImGui.LabelLeft "VariantName", &variantName, 4096u) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.DragFloat3 (ImGui.LabelLeft "BoundsMin", &boundsMin, context.SnapDrag) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.DragFloat3 (ImGui.LabelLeft "BoundsSize", &boundsSize, context.SnapDrag) then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.SliderFloat (ImGui.LabelLeft "CellSize", &cellSize, 0.01f, 1.0f, "%.2f") then nav3dConfigEdited <- true; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2337,7 +2343,8 @@ module WorldImGui =
                 ImGui.PopID ()
                 if nav3dConfigEdited then
                     let nav3dConfig =
-                        { Bounds = box3 boundsMin boundsSize
+                        { VariantName = variantName
+                          Bounds = box3 boundsMin boundsSize
                           CellSize = cellSize
                           CellHeight = cellHeight
                           AgentHeight = agentHeight

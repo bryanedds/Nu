@@ -77,7 +77,8 @@ type RunMode =
 
 /// Configure the construction of 3d navigation meshes.
 type [<SymbolicExpansion>] Nav3dConfig =
-    { Bounds : Box3 // the box within which navigation is built
+    { VariantName : string // names the navigation file to use in place of the usual one, unless empty
+      Bounds : Box3 // the box within which navigation is built
       CellSize : single
       CellHeight : single
       AgentHeight : single
@@ -98,7 +99,8 @@ type [<SymbolicExpansion>] Nav3dConfig =
 
     /// The default 3d navigation configuration.
     static member val defaultConfig =
-        { Bounds = box3 (v3Dup -32.0f) (v3Dup 64.0f)
+        { VariantName = ""
+          Bounds = box3 (v3Dup -32.0f) (v3Dup 64.0f)
           CellSize = 0.1f
           CellHeight = 0.1f
           AgentHeight = 1.5f
@@ -141,6 +143,12 @@ type NavOutput =
       NavRotation : Quaternion
       NavLinearVelocity : Vector3
       NavAngularVelocity : Vector3 }
+
+/// Something to avoid while navigating, being a circle on the ground that may be moving.
+type [<Struct>] NavObstacle =
+    { NavObstaclePosition : Vector3
+      NavObstacleVelocity : Vector3
+      NavObstacleRadius : single }
 
 /// The data collected from a built navigation mesh for drawing it.
 type [<SymbolicExpansion>] NavDataCached =
@@ -1150,7 +1158,14 @@ module internal AmbientState =
     let internal clearTasklets state =
         { state with Tasklets = OMap.makeEmpty HashIdentity.Structural (OMap.config state.Tasklets) }
 
-    let internal restoreTasklets tasklets state =
+    let internal restoreTasklets (tasklets : OMap<Simulant, 'w Tasklet UList>) (state : 'w AmbientState) =
+        let tasklets =
+            OMap.fold (fun (tasklets : OMap<Simulant, 'w Tasklet UList>) simulant taskletsAdded ->
+                match tasklets.TryGetValue simulant with
+                | (true, taskletList) -> OMap.add simulant (UList.addMany taskletsAdded taskletList) tasklets
+                | (false, _) -> OMap.add simulant taskletsAdded tasklets)
+                tasklets
+                state.Tasklets
         { state with Tasklets = tasklets }
 
     let internal addTasklet (simulant : Simulant) tasklet state =

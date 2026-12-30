@@ -391,16 +391,17 @@ type BodyType =
         | Static | Kinematic | Dynamic | Vehicle -> false
         | KinematicCharacter | DynamicCharacter -> true
 
-/// The way in which an entity's motion is driven by a corresponding body.
-type PhysicsMotion =
+/// The way in which an entity's motion is driven, either by the physics system or manually.
+type MotionType =
 
-    /// When a body transform message comes in from physics subsystem, the associated entity's transform will be set by
-    /// the game engine. When an entity's transform is set by the user, the associated body's transform message will be
+    /// If a body transform message comes in from physics subsystem, the associated entity's transform will be set by
+    /// the game engine. If an entity's transform is set by the user, the associated body's transform message will be
     /// sent to physics engine.
-    | SynchronizedMotion
+    | PhysicsMotion
 
-    /// When a body transform message comes in from physics subsystem, the associated entity's transform will not be
-    /// set by the game engine; instead an event will be published that can be handled manually. When an entity's
+    /// If a body transform message comes in from physics subsystem, the associated entity's transform will not be
+    /// set by the game engine; instead an event will be published that can be handled manually. If an entity's
+    /// set by the game engine; instead an event will be published that can be handled manually. If an entity's
     /// transform is set by the user, nothing will be sent to the physics engine.
     | ManualMotion
 
@@ -442,10 +443,12 @@ type [<SymbolicExpansion>] PogoSpringCharacterProperties =
 /// The properties specific to the modeling a character body with discrete stair-stepping and slope physics, more
 /// commonly used in man-made, structured or grid-like environments with explicit stairs and slopes.
 /// PushForceMax is the most force in newtons with which the character pushes the dynamic bodies it walks into.
+/// Pushable is whether the character is moved by other characters that walk into it rather than holding its ground.
 type [<SymbolicExpansion>] StairSteppingCharacterProperties =
     { CollisionPadding : single
       CollisionTolerance : single
       PushForceMax : single
+      Pushable : bool
       SlopeMax : single
       StairStepUp : Vector3
       StairStepDownStickToFloor : Vector3
@@ -459,6 +462,7 @@ type [<SymbolicExpansion>] StairSteppingCharacterProperties =
         { CollisionPadding = 0.02f
           CollisionTolerance = 0.001f
           PushForceMax = 100.0f
+          Pushable = false
           SlopeMax = degToRadF 45.0f
           StairStepUp = v3 0.0f 0.25f 0.0f
           StairStepDownStickToFloor = v3 0.0f -0.25f 0.0f

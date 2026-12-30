@@ -8,6 +8,11 @@ namespace Nu
 open System
 open System.Collections.Generic
 open System.Numerics
+open System.Reflection
+open System.Runtime.CompilerServices
+open System.Runtime.InteropServices
+open FSharp.NativeInterop
+open SDL
 open ImGuiNET
 open ImGuizmoNET
 open ImPlotNET
@@ -17,6 +22,37 @@ open Prime
 type ImGuiEditResult =
     | ImGuiEditActive of Started : bool
     | ImGuiEditInactive
+
+/// Gives imgui the operating system's clipboard by way of SDL.
+/// NOTE: imgui's own clipboard functions only reach the operating system's clipboard on Windows (#1251).
+type private ImGuiClipboard private () =
+
+    static let mutable TextPtr = 0n // kept until the next get since imgui doesn't free it
+
+    /// Called by imgui's native code to get the clipboard's text, such as when pasting.
+#nowarn 202
+    [<UnmanagedCallersOnly (CallConvs = [|typeof<CallConvCdecl>|])>]
+#warnon 202
+    static member private GetText (_ : nativeint) : nativeint =
+        SDL3.SDL_free TextPtr
+        TextPtr <- NativePtr.toNativeInt (SDL3.Unsafe_SDL_GetClipboardText ())
+        TextPtr
+
+    /// Called by imgui's native code to set the clipboard's text, such as when copying.
+#nowarn 202
+    [<UnmanagedCallersOnly (CallConvs = [|typeof<CallConvCdecl>|])>]
+#warnon 202
+    static member private SetText (_ : nativeint, textPtr : nativeint) : unit =
+        SDL3.SDL_SetClipboardText (NativePtr.ofNativeInt<byte> textPtr) |> ignore<SDLBool>
+
+    /// Configure the current imgui context to use the operating system's clipboard.
+    static member configure () =
+        let bindingFlags = BindingFlags.Static ||| BindingFlags.Public ||| BindingFlags.NonPublic
+        let getTextMethod = typeof<ImGuiClipboard>.GetMethod(nameof ImGuiClipboard.GetText, bindingFlags).MethodHandle
+        let setTextMethod = typeof<ImGuiClipboard>.GetMethod(nameof ImGuiClipboard.SetText, bindingFlags).MethodHandle
+        let platformIO = ImGui.GetPlatformIO ()
+        platformIO.Platform_GetClipboardTextFn <- getTextMethod.GetFunctionPointer () // requires UnmanagedCallersOnly on the function!
+        platformIO.Platform_SetClipboardTextFn <- setTextMethod.GetFunctionPointer () // requires UnmanagedCallersOnly on the function!
 
 /// Wraps ImGui context, state, and calls. Also extends the ImGui interface with static methods.
 /// NOTE: API is primarily object-oriented / mutation-based because it's ported from a port.
@@ -67,6 +103,9 @@ type ImGui (stub : bool, displaySize : Vector2i) =
 
         // configure docking enabled
         io.ConfigFlags <- io.ConfigFlags ||| ImGuiConfigFlags.DockingEnable
+
+        // configure clipboard
+        ImGuiClipboard.configure ()
 
         // add default font with the configured font size
         let fontConfig = ImGuiNative.ImFontConfig_ImFontConfig ()
@@ -310,7 +349,7 @@ type ImGui (stub : bool, displaySize : Vector2i) =
         positionInner
 
     // NOTE: I lazily dummied out this code until I feel like navigating through the metaphorical hedge maze required
-    // to convert its output to Inner space.
+    // to convert its output to inner space.
     // OPTIMIZATION: requiring window position and size to be passed in so that expensive calls to them not need be repeatedly made.
     // TODO: the calling convention here is very inconsistent with WindowToPosition2d, so let's see if we can converge them.
     //static member WindowToPosition3d (windowPosition : Vector2, windowSize : Vector2, model : Matrix4x4, view : Matrix4x4, projection : Matrix4x4) =
@@ -346,15 +385,20 @@ type ImGui (stub : bool, displaySize : Vector2i) =
     //    (rayOrigin.V3, rayDir)
 
     /// Draw a property's label at the left, clipped to the label column, then place the next widget in the value column
-    /// at its full width, so that property values line up whatever their labels and nesting.
+    /// at its full width, so that property values line up whatever their labels and nesting. In a table, the columns are
+    /// those of the current cell, with values keeping only the width of a checkbox.
     static member LabelLeftText (text : string) =
         if text.StartsWith "##" then ImGui.SetNextItemWidth -1.0f // NOTE: a hidden label draws nothing.
         else
             let style = ImGui.GetStyle ()
             let textWidth = (ImGui.CalcTextSize text).X
             let textWidthMin = min textWidth (ImGui.GetFontSize () * Constants.ImGui.LabelWidthMinEms)
-            let valueX = style.WindowPadding.X + ImGui.GetFontSize () * Constants.ImGui.LabelWidthEms
-            let valueX = min valueX (ImGui.GetWindowWidth () - style.WindowPadding.X - ImGui.GetFontSize () * Constants.ImGui.ValueWidthMinEms)
+            let tabled = ImGui.TableGetColumnCount () > 0
+            let startX = if tabled then ImGui.GetCursorPosX () else style.WindowPadding.X
+            let finishX = if tabled then startX + ImGui.GetContentRegionAvail().X else ImGui.GetWindowWidth () - style.WindowPadding.X
+            let valueWidthMin = if tabled then ImGui.GetFrameHeight () else ImGui.GetFontSize () * Constants.ImGui.ValueWidthMinEms
+            let valueX = startX + ImGui.GetFontSize () * Constants.ImGui.LabelWidthEms
+            let valueX = min valueX (finishX - valueWidthMin)
             let valueX = max valueX (ImGui.GetCursorPosX () + textWidthMin + style.ItemSpacing.X) // NOTE: deep nesting pushes its values right.
             let textWidthMax = valueX - ImGui.GetCursorPosX () - style.ItemSpacing.X
             let mutable textShown = text
@@ -370,9 +414,8 @@ type ImGui (stub : bool, displaySize : Vector2i) =
             ImGui.AlignTextToFramePadding ()
             ImGui.TextUnformatted textShown
             if textShown <> text && ImGui.IsItemHovered () then ImGui.SetTooltip text // NOTE: shows a clipped label whole.
-            if ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + ImGui.GetScrollX () + style.ItemSpacing.X <= valueX
-            then ImGui.SameLine valueX
-            else ImGui.SameLine ()
+            ImGui.SameLine ()
+            if ImGui.GetCursorPosX () < valueX then ImGui.SetCursorPosX valueX
             ImGui.SetNextItemWidth -1.0f
 
     /// Draw a property's label at the left as by LabelLeftText, giving back the label hidden for the widget that

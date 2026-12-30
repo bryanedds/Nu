@@ -12,18 +12,22 @@ open Vortice.Vulkan
 open Prime
 open Nu
 
-/// Represents the environment filter data for a shader.
+/// Represents the environment filter data for a shader, including which mip of its input cube map is reflected when
+/// it's not rough and how much it's blended over the previous filter.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type EnvironmentFilterStruct =
     [<FieldOffset(0)>] val mutable roughness : single
     [<FieldOffset(4)>] val mutable resolution : single
+    [<FieldOffset(8)>] val mutable sampleLod : single
+    [<FieldOffset(12)>] val mutable alpha : single
 
 /// Represents the irradiance data for a shader - how many samples to take along each side of each of its input cube
-/// map's faces from which mip.
+/// map's faces from which mip, and how much it's blended over the previous irradiance.
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type IrradianceStruct =
     [<FieldOffset(0)>] val mutable sampleResolution : int
     [<FieldOffset(4)>] val mutable sampleLod : single
+    [<FieldOffset(8)>] val mutable alpha : single
 
 /// Describes an irradiance pipeline that's loaded into GPU.
 type IrradiancePipeline =
@@ -51,71 +55,76 @@ type [<Struct>] LightMap =
 [<RequireQualifiedAccess>]
 module LightMap =
 
-    /// Create a reflection map.
-    let createReflectionMap render resolution origin ambientColor ambientBrightness getCommandBuffer context =
-
-        // create reflection cube map, mipmapped so its irradiance can be projected from a small mip
-        let metadata = TextureMetadata.make resolution resolution
-        let mips = inc (int (MathF.Log2 (single resolution)))
-        let reflectionCubeMapInternal =
-            TextureInternal.create
-                "Reflection Map" (MipmapManual mips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst)
-                Rgba16f Rgba metadata context
-        let reflectionCubeMap = EagerTexture reflectionCubeMapInternal
+    /// Render a face of a reflection map, including its mipmaps.
+    let renderReflectionMapFace render lightAmbientOverride origin face (reflectionMap : Texture) getCommandBuffer =
 
         // construct geometry viewport
+        let resolution = reflectionMap.TextureMetadata.TextureWidth
         let bounds = box2i v2iZero (v2iDup resolution)
         let geometryViewport = Viewport.make Constants.Render.NearPlaneDistanceOmnipresent Constants.Render.FarPlaneDistanceOmnipresent bounds bounds bounds
 
-        // construct eye rotations
-        let eyeRotations =
-            [|(v3Right, v3Down)     // (+x)
-              (v3Left, v3Down)      // (-x)
-              (v3Up, v3Back)        // (+y)
-              (v3Down, v3Forward)   // (-y)
-              (v3Back, v3Down)      // (+z)
-              (v3Forward, v3Down)|] // (-z)
+        // compute eye directions
+        let (eyeForward, eyeUp) =
+            match face with
+            | 0 -> (v3Right, v3Down)    // (+x)
+            | 1 -> (v3Left, v3Down)     // (-x)
+            | 2 -> (v3Up, v3Back)       // (+y)
+            | 3 -> (v3Down, v3Forward)  // (-y)
+            | 4 -> (v3Back, v3Down)     // (+z)
+            | 5 -> (v3Forward, v3Down)  // (-z)
+            | _ -> failwithumf ()
 
-        // begin reflection rendering
-        Hl.recordTransitionLayout true 1 0 6 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite reflectionCubeMap.Image (getCommandBuffer ())
+        // compute views and projection
+        let eyeRotationMatrix = Matrix4x4.CreateLookAt (v3Zero, eyeForward, eyeUp)
+        let eyeRotation = (Quaternion.CreateFromRotationMatrix eyeRotationMatrix).Inverted // from world to view, so inverted
+        let view = Matrix4x4.CreateLookAt (origin, origin + eyeForward, eyeUp)
+        let viewSkyBox =
+            match face with
+            | 2 -> // NOTE: special case for sky box top.
+                let (eyeForward, eyeUp) = (v3Down, v3Forward)
+                let eyeRotationMatrix = Matrix4x4.CreateLookAt (v3Zero, eyeForward, eyeUp)
+                Matrix4x4.Transpose eyeRotationMatrix
+            | 3 -> // NOTE: special case for sky box bottom.
+                let (eyeForward, eyeUp) = (v3Up, v3Back)
+                let eyeRotationMatrix = Matrix4x4.CreateLookAt (v3Zero, eyeForward, eyeUp)
+                Matrix4x4.Transpose eyeRotationMatrix
+            | _ -> Matrix4x4.Transpose eyeRotationMatrix
+        let frustum = Viewport.getFrustum origin eyeRotation MathF.PI_OVER_2 geometryViewport
+        let projection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, geometryViewport.DistanceNear, geometryViewport.DistanceFar)
+        let bounds = VkRect2D (0, 0, uint resolution, uint resolution)
 
-        // render reflection cube map faces
+        // render to reflection map face
+        Hl.recordTransitionLayout true 1 face 1 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite reflectionMap.Image (getCommandBuffer ())
+        render false lightAmbientOverride origin view viewSkyBox frustum projection projection bounds face reflectionMap.Image
+        Hl.recordTransitionLayout true 1 face 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead reflectionMap.Image (getCommandBuffer ())
+
+        // take a snapshot for testing
+        //Hl.saveFramebufferRgbaToBitmap resolution resolution ("Reflection." + string reflectionCubeMapId + "." + string face + ".bmp")
+
+        // generate the face's mipmaps
+        Hl.recordGenerateMipmaps (getCommandBuffer ()) resolution resolution reflectionMap.MipLevels face reflectionMap.Image
+
+    /// Allocate a reflection map to be rendered, mipmapped so its irradiance can be projected from a small mip.
+    let allocateReflectionMap resolution context =
+        let metadata = TextureMetadata.make resolution resolution
+        let mips = inc (int (MathF.Log2 (single resolution)))
+        let reflectionMapInternal =
+            TextureInternal.create
+                "Reflection Map" (MipmapManual mips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc ||| VkImageUsageFlags.TransferDst)
+                Rgba16f Rgba metadata context
+        EagerTexture reflectionMapInternal
+
+    /// Create a reflection map.
+    let createReflectionMap render resolution origin ambientColor ambientBrightness getCommandBuffer context =
+
+        // render each face of an allocated reflection map
+        let reflectionMap = allocateReflectionMap resolution context
+        let lightAmbientOverride = Some (ambientColor, ambientBrightness)
         for i in 0 .. dec 6 do
-
-            // render to reflection cube map face
-            let lightAmbientOverride = Some (ambientColor, ambientBrightness)
-            let (eyeForward, eyeUp) = eyeRotations[i]
-            let eyeRotationMatrix = Matrix4x4.CreateLookAt (v3Zero, eyeForward, eyeUp)
-            let eyeRotation = Quaternion.CreateFromRotationMatrix eyeRotationMatrix
-            let view = Matrix4x4.CreateLookAt (origin, origin + eyeForward, eyeUp)
-            let viewSkyBox =
-                match i with
-                | 2 -> // NOTE: special case for sky box top.
-                    let (eyeForward, eyeUp) = (v3Down, v3Forward)
-                    let eyeRotationMatrix = Matrix4x4.CreateLookAt (v3Zero, eyeForward, eyeUp)
-                    Matrix4x4.Transpose eyeRotationMatrix
-                | 3 -> // NOTE: special case for sky box bottom.
-                    let (eyeForward, eyeUp) = (v3Up, v3Back)
-                    let eyeRotationMatrix = Matrix4x4.CreateLookAt (v3Zero, eyeForward, eyeUp)
-                    Matrix4x4.Transpose eyeRotationMatrix
-                | _ -> Matrix4x4.Transpose eyeRotationMatrix
-            let frustum = Viewport.getFrustum origin eyeRotation MathF.PI_OVER_2 geometryViewport
-            let projection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, geometryViewport.DistanceNear, geometryViewport.DistanceFar)
-            let bounds = VkRect2D (0, 0, uint resolution, uint resolution)
-            render false lightAmbientOverride origin view viewSkyBox frustum projection projection bounds i reflectionCubeMap.Image
-
-            // take a snapshot for testing
-            //Hl.saveFramebufferRgbaToBitmap resolution resolution ("Reflection." + string reflectionCubeMapId + "." + string i + ".bmp")
-
-        // end reflection rendering
-        Hl.recordTransitionLayout true 1 0 6 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead reflectionCubeMap.Image (getCommandBuffer ())
-
-        // generate reflection mipmaps
-        for i in 0 .. dec 6 do
-            Hl.recordGenerateMipmaps (getCommandBuffer ()) resolution resolution mips i reflectionCubeMap.Image
+            renderReflectionMapFace render lightAmbientOverride origin i reflectionMap getCommandBuffer
 
         // fin
-        reflectionCubeMap
+        reflectionMap
 
     /// Create an IrradiancePipeline.
     let createIrradiancePipeline shaderPath colorAttachmentFormat (context : VulkanContext) =
@@ -127,7 +136,7 @@ module LightMap =
         // create pipeline
         let pipeline =
             Pipeline.create
-                shaderPath [|VulkanUnblended|] [|CullNone|]
+                shaderPath [|VulkanUnblended; VulkanTransparent|] [|CullNone|]
                 [|Pipeline.vertex 0 CubeMap.VertexSize VkVertexInputRate.Vertex
                     [|Pipeline.attribute 0 Single3 0|]|]
                 [|Pipeline.descriptorSet<int>
@@ -154,6 +163,7 @@ module LightMap =
         (projection : Matrix4x4)
         (sampleResolution : int)
         (sampleLod : single)
+        (alpha : single)
         (cubeMap : Texture)
         (sampler : Sampler)
         (geometry : CubeMapGeometry)
@@ -169,7 +179,8 @@ module LightMap =
         let viewProjection = view * projection
 
         // only draw when required vkPipeline exists
-        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        let (blend, loadOperation) = if alpha < 1.0f then (VulkanTransparent, LoadAttachments) else (VulkanUnblended, DontCareAttachments)
+        match Pipeline.tryGetVkPipeline blend CullNone pipeline.Pipeline with
         | Some vkPipeline ->
 
             // specify uniforms
@@ -181,7 +192,7 @@ module LightMap =
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
 
                 // specify irradiance
-                let irradiance = IrradianceStruct (sampleResolution = sampleResolution, sampleLod = sampleLod)
+                let irradiance = IrradianceStruct (sampleResolution = sampleResolution, sampleLod = sampleLod, alpha = alpha)
                 VulkanBuffer.uploadValue irradiance pipeline.IrradianceUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.IrradianceUniform vkSet
 
@@ -197,7 +208,7 @@ module LightMap =
             let commandBuffer = getCommandBuffer ()
             let mutable renderArea = VkRect2D (0, 0, uint resolution.X, uint resolution.Y)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments true $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment|] None renderArea loadOperation true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (commandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (commandBuffer, 0u, 1u, &&vkViewport)
@@ -232,20 +243,11 @@ module LightMap =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
 
-    /// Create an irradiance map - the spherical harmonic coefficients (bands 0 through 2) of the irradiance a cube map's
+    /// Render an irradiance map - the spherical harmonic coefficients (bands 0 through 2) of the irradiance a cube map's
     /// radiance casts, convolved with the cosine lobe and divided by pi, one per texel of a 9x1 texture. They're
     /// projected from the cube map's mip of IrradianceSampleResolution if it has one, otherwise more densely from its
-    /// full resolution.
-    let createIrradianceMap (cubeMapSurface : CubeMapSurface) sampler colorFormat irradiancePipeline getCommandBuffer context =
-
-        // create irradiance map
-        let resolution = v2i Constants.Render.IrradianceMapCoefficients 1
-        let metadata = TextureMetadata.make resolution.X resolution.Y
-        let irradianceMapInternal =
-            TextureInternal.create
-                "Irradiance Map" MipmapNone (AttachmentColor false) Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
-                colorFormat Rgba metadata context
-        let irradianceMap = EagerTexture irradianceMapInternal
+    /// full resolution. They're blended over the irradiance map's existing coefficients by the given alpha.
+    let renderIrradianceMap (cubeMapSurface : CubeMapSurface) sampler alpha (irradianceMap : Texture) irradiancePipeline getCommandBuffer context =
 
         // compute sampling
         let cubeMap = cubeMapSurface.CubeMap
@@ -260,12 +262,27 @@ module LightMap =
         let projection = Matrix4x4.CreateScale (1.0f, 1.0f, 0.25f) * Matrix4x4.CreateTranslation (0.0f, 0.0f, 0.5f)
 
         // render coefficients to irradiance map
+        let resolution = v2i irradianceMap.TextureMetadata.TextureWidth irradianceMap.TextureMetadata.TextureHeight
         Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite irradianceMap.Image (getCommandBuffer ())
         drawIrradiance
-            v3Zero view projection sampleResolution (single sampleLod) cubeMap sampler
+            v3Zero view projection sampleResolution (single sampleLod) alpha cubeMap sampler
             cubeMapSurface.Geometry resolution irradianceMap.ImageView
             irradiancePipeline getCommandBuffer context
         Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead irradianceMap.Image (getCommandBuffer ())
+
+    /// Create an irradiance map.
+    let createIrradianceMap cubeMapSurface sampler colorFormat irradiancePipeline getCommandBuffer context =
+
+        // create irradiance map
+        let metadata = TextureMetadata.make Constants.Render.IrradianceMapCoefficients 1
+        let irradianceMapInternal =
+            TextureInternal.create
+                "Irradiance Map" MipmapNone (AttachmentColor false) Texture2d (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
+                colorFormat Rgba metadata context
+        let irradianceMap = EagerTexture irradianceMapInternal
+
+        // render irradiance map
+        renderIrradianceMap cubeMapSurface sampler 1.0f irradianceMap irradiancePipeline getCommandBuffer context
 
         // fin
         irradianceMap
@@ -280,7 +297,7 @@ module LightMap =
         // create pipeline
         let pipeline =
             Pipeline.create
-                shaderPath [|VulkanUnblended|] [|CullNone|]
+                shaderPath [|VulkanUnblended; VulkanTransparent|] [|CullNone|]
                 [|Pipeline.vertex 0 ((3 (*position*)) * sizeof<single>) VkVertexInputRate.Vertex
                     [|Pipeline.attribute 0 Single3 0|]|]
                 [|Pipeline.descriptorSet<int>
@@ -307,6 +324,8 @@ module LightMap =
         (projection : Matrix4x4)
         (roughness : single)
         (resolution : single)
+        (sampleLod : single)
+        (alpha : single)
         (cubeMap : Texture)
         (sampler : Sampler)
         (geometry : CubeMapGeometry)
@@ -321,7 +340,8 @@ module LightMap =
         let viewProjection = view * projection
 
         // only draw when required vkPipeline exists
-        match Pipeline.tryGetVkPipeline VulkanUnblended CullNone pipeline.Pipeline with
+        let (blend, loadOperation) = if alpha < 1.0f then (VulkanTransparent, LoadAttachments) else (VulkanUnblended, DontCareAttachments)
+        match Pipeline.tryGetVkPipeline blend CullNone pipeline.Pipeline with
         | Some vkPipeline ->
 
             // specify uniforms
@@ -333,7 +353,7 @@ module LightMap =
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
 
                 // specify environment filter
-                let environmentFilter = EnvironmentFilterStruct (roughness = roughness, resolution = resolution)
+                let environmentFilter = EnvironmentFilterStruct (roughness = roughness, resolution = resolution, sampleLod = sampleLod, alpha = alpha)
                 VulkanBuffer.uploadValue environmentFilter pipeline.EnvironmentFilterUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.EnvironmentFilterUniform vkSet
 
@@ -349,7 +369,7 @@ module LightMap =
             let commandBuffer = getCommandBuffer ()
             let mutable renderArea = VkRect2D (0, 0, uint resolution, uint resolution)
             let mutable vkViewport = Hl.makeViewport false renderArea
-            Hl.withRenderingInfo [|colorAttachment|] None renderArea DontCareAttachments true $ fun renderingInfo ->
+            Hl.withRenderingInfo [|colorAttachment|] None renderArea loadOperation true $ fun renderingInfo ->
                 let mutable renderingInfo = renderingInfo
                 DeviceApi.vkCmdBeginRendering (commandBuffer, &&renderingInfo)
             DeviceApi.vkCmdSetViewport (commandBuffer, 0u, 1u, &&vkViewport)
@@ -384,52 +404,87 @@ module LightMap =
         // abort
         | None -> Log.warnOnce ("Cannot draw " + getTypeName pipeline + " because VkPipeline does not exist.")
     
-    /// Create an environment filter map.
-    let createEnvironmentFilterMap resolution (environmentFilterSurface : CubeMapSurface) sampler colorFormat environmentFilterPipeline getCommandBuffer context =
+    /// Compute the view and projection for drawing a face of an environment filter map.
+    let computeEnvironmentFilterViewProjection face =
+        let view =
+            match face with
+            | 0 -> Matrix4x4.CreateLookAt (v3Zero, v3Right, v3Down)
+            | 1 -> Matrix4x4.CreateLookAt (v3Zero, v3Left, v3Down)
+            | 2 -> Matrix4x4.CreateLookAt (v3Zero, v3Up, v3Back)
+            | 3 -> Matrix4x4.CreateLookAt (v3Zero, v3Down, v3Forward)
+            | 4 -> Matrix4x4.CreateLookAt (v3Zero, v3Back, v3Down)
+            | 5 -> Matrix4x4.CreateLookAt (v3Zero, v3Forward, v3Down)
+            | _ -> failwithumf ()
+        let projection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, 0.1f, 10.0f)
+        (view, projection)
 
-        // create environment filter cube map
+    /// Render a face of an environment filter map, including its mips.
+    let renderEnvironmentFilterMapFace (cubeMapSurface : CubeMapSurface) sampler face (environmentFilterMap : Texture) environmentFilterPipeline getCommandBuffer context =
+
+        // compute view and projection
+        let (view, projection) = computeEnvironmentFilterViewProjection face
+
+        // begin environment filter map face rendering
+        let mips = environmentFilterMap.MipLevels
+        Hl.recordTransitionLayout true mips face 1 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite environmentFilterMap.Image (getCommandBuffer ())
+
+        // render environment filter map face mips
+        for mip in 0 .. dec mips do
+
+            // draw mip
+            let eyeCenter = v3Zero // assuming origin
+            let mipRoughness = single mip / single (dec mips)
+            let mipResolution = single environmentFilterMap.TextureMetadata.TextureWidth * pown 0.5f mip
+            drawEnvironmentFilter
+                eyeCenter view projection mipRoughness mipResolution 0.0f 1.0f cubeMapSurface.CubeMap sampler
+                cubeMapSurface.Geometry environmentFilterMap.SubViews[mip, face]
+                environmentFilterPipeline getCommandBuffer context
+
+            // take a snapshot for testing
+            //Hl.saveFramebufferRgbaToBitmap (int mipResolution) (int mipResolution) ("EnvironmentFilter." + string face + "." + string mip + ".bmp")
+
+        // end environment filter map face rendering
+        Hl.recordTransitionLayout true mips face 1 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead environmentFilterMap.Image (getCommandBuffer ())
+
+    /// Blend every face and mip of another environment filter map over an environment filter map by the given alpha.
+    let blendEnvironmentFilterMap (environmentFilterMapSurface : CubeMapSurface) sampler alpha (environmentFilterMap : Texture) environmentFilterPipeline getCommandBuffer context =
+
+        // begin environment filter map rendering
+        let mips = environmentFilterMap.MipLevels
+        Hl.recordTransitionLayout true mips 0 6 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite environmentFilterMap.Image (getCommandBuffer ())
+
+        // draw each mip of the other map as is by reflecting it without roughness
+        for face in 0 .. dec 6 do
+            let (view, projection) = computeEnvironmentFilterViewProjection face
+            for mip in 0 .. dec mips do
+                let mipResolution = single environmentFilterMap.TextureMetadata.TextureWidth * pown 0.5f mip
+                drawEnvironmentFilter
+                    v3Zero view projection 0.0f mipResolution (single mip) alpha environmentFilterMapSurface.CubeMap sampler
+                    environmentFilterMapSurface.Geometry environmentFilterMap.SubViews[mip, face]
+                    environmentFilterPipeline getCommandBuffer context
+
+        // end environment filter map rendering
+        Hl.recordTransitionLayout true mips 0 6 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead environmentFilterMap.Image (getCommandBuffer ())
+
+    /// Allocate an environment filter map to be rendered.
+    let allocateEnvironmentFilterMap resolution colorFormat context =
         let metadata = TextureMetadata.make resolution resolution
-        let cubeMapInternal =
+        let environmentFilterMapInternal =
             TextureInternal.create
                 "Environment Filter Map" (MipmapManual Constants.Render.EnvironmentFilterMips) (AttachmentColor false) TextureCubeMap (VkImageUsageFlags.Sampled ||| VkImageUsageFlags.TransferSrc)
                 colorFormat Rgba metadata context
-        let cubeMap = EagerTexture cubeMapInternal
-        
-        // compute views and projection
-        let views =
-            [|Matrix4x4.CreateLookAt (v3Zero, v3Right, v3Down)
-              Matrix4x4.CreateLookAt (v3Zero, v3Left, v3Down)
-              Matrix4x4.CreateLookAt (v3Zero, v3Up, v3Back)
-              Matrix4x4.CreateLookAt (v3Zero, v3Down, v3Forward)
-              Matrix4x4.CreateLookAt (v3Zero, v3Back, v3Down)
-              Matrix4x4.CreateLookAt (v3Zero, v3Forward, v3Down)|]
-        let projection = Matrix4x4.CreatePerspectiveFieldOfView (MathF.PI_OVER_2, 1.0f, 0.1f, 10.0f)
+        EagerTexture environmentFilterMapInternal
 
-        // begin cubemap rendering
-        Hl.recordTransitionLayout true cubeMap.MipLevels 0 6 VkImageAspectFlags.Color ColorAttachmentRead ColorAttachmentWrite cubeMap.Image (getCommandBuffer ())
+    /// Create an environment filter map.
+    let createEnvironmentFilterMap resolution cubeMapSurface sampler colorFormat environmentFilterPipeline getCommandBuffer context =
 
-        // render environment filter cube map mips
-        for mip in 0 .. dec Constants.Render.EnvironmentFilterMips do
-            let mipRoughness = single mip / single (dec Constants.Render.EnvironmentFilterMips)
-            let mipResolution = single resolution * pown 0.5f mip
-            for i in 0 .. dec 6 do
-
-                // draw mip face
-                let eyeCenter = v3Zero // assuming origin
-                let view = views[i]
-                drawEnvironmentFilter
-                    eyeCenter view projection mipRoughness mipResolution environmentFilterSurface.CubeMap sampler
-                    environmentFilterSurface.Geometry cubeMap.SubViews[mip, i]
-                    environmentFilterPipeline getCommandBuffer context
-
-                // take a snapshot for testing
-                //Hl.saveFramebufferRgbaToBitmap (int mipResolution) (int mipResolution) ("EnvironmentFilter." + string i + "." + string mip + ".bmp")
-
-        // end cubemap rendering
-        Hl.recordTransitionLayout true cubeMap.MipLevels 0 6 VkImageAspectFlags.Color ColorAttachmentWrite ColorAttachmentRead cubeMap.Image (getCommandBuffer ())
+        // render each face of an allocated environment filter map
+        let environmentFilterMap = allocateEnvironmentFilterMap resolution colorFormat context
+        for i in 0 .. dec 6 do
+            renderEnvironmentFilterMapFace cubeMapSurface sampler i environmentFilterMap environmentFilterPipeline getCommandBuffer context
 
         // fin
-        cubeMap
+        environmentFilterMap
 
     /// Create a light map with existing irradiance and environment filter maps.
     let createLightMap enabled origin ambientColor ambientBrightness bounds irradianceMap environmentFilterMap =

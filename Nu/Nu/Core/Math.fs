@@ -1995,6 +1995,12 @@ type UserDefinedPipeline3dDescriptor =
       UserDefinedImageNames : string array
       UserDefinedSettingNames : string array }
 
+/// The type of light mapping used by a sky box or atmosphere.
+type [<Struct>] LightMappingType =
+    | BakedLightMapping
+    | StaticLightMapping
+    | DynamicLightMapping
+
 /// Type of light.
 type [<DefaultValue "[PointLight 0 None]">] LightType =
     | PointLight of Radius : single * ConesOpt : (single * single) option
