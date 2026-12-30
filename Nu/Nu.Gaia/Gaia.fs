@@ -4626,7 +4626,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                 elif ImGui.IsKeyPressed ImGuiKey.Enter && ImGui.IsCtrlDown () then createEntity false false None None world |> ignore<Entity>
                 elif ImGui.IsKeyPressed ImGuiKey.Delete then tryDeleteSelectedEntity world |> ignore<bool>
                 elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then HighlightModifiedEntitiesRequested <- 1
-                elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then EntityModificationsOpt <- None
+                elif ImGui.IsKeyPressed ImGuiKey.H && ImGui.IsCtrlUp () && ImGui.IsShiftDown () && ImGui.IsAltUp () then fadeEntityModifications ()
                 elif ImGui.IsKeyPressed ImGuiKey.M && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () then ManipulationWorld <- not ManipulationWorld
                 elif ImGui.IsKeyPressed ImGuiKey.I && ImGui.IsCtrlUp () && ImGui.IsShiftUp () && ImGui.IsAltUp () && not world.TimeAdvancing then ShowInputsDialog <- true
                 elif ImGui.IsKeyPressed ImGuiKey.Escape then
@@ -5593,7 +5593,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         else MessageBoxOpt <- Some "Cannot close protected or only group."
                     if world.Functional then
                         if ImGui.MenuItem ("Highlight Modified Entities", "H") then HighlightModifiedEntitiesRequested <- 1
-                        if ImGui.MenuItem ("Clear Highlighting", "Shift+H", false, EntityModificationsOpt.IsSome) then EntityModificationsOpt <- None
+                        if ImGui.MenuItem ("Clear Highlighting", "Shift+H", false, EntityModificationsOpt.IsSome) then fadeEntityModifications ()
                     ImGui.EndMenu ()
 
                 // entity menu
