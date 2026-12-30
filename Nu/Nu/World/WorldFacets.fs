@@ -7185,6 +7185,25 @@ type NavBodyFacet () =
         AttributesInferred.unimportant
 
 [<AutoOpen>]
+module NavObstacleFacetExtensions =
+    type Entity with
+        member this.GetNavObstacleRadius world : single = this.Get (nameof this.NavObstacleRadius) world
+        member this.SetNavObstacleRadius (value : single) world = this.Set (nameof this.NavObstacleRadius) value world
+        member this.NavObstacleRadius = lens (nameof this.NavObstacleRadius) this this.GetNavObstacleRadius this.SetNavObstacleRadius
+
+/// Augments an entity as something that others may avoid while navigating (currently for 3D entities only). It's found
+/// at the entity's position, moving at the entity's linear velocity when it has a rigid body. A radius of zero makes it
+/// nothing to avoid.
+type NavObstacleFacet () =
+    inherit Facet (false)
+
+    static member Properties =
+        [define Entity.NavObstacleRadius 0.4f] // slightly beyond the default radius of a character's capsule so that it avoids bumping into others
+
+    override this.GetAttributesInferred (_, _) =
+        AttributesInferred.unimportant
+
+[<AutoOpen>]
 module FollowerFacetExtensions =
     type Entity with
         member this.GetFollowing world : bool = this.Get (nameof this.Following) world
@@ -7202,9 +7221,24 @@ module FollowerFacetExtensions =
         member this.GetFollowDistanceMaxOpt world : single option = this.Get (nameof this.FollowDistanceMaxOpt) world
         member this.SetFollowDistanceMaxOpt (value : single option) world = this.Set (nameof this.FollowDistanceMaxOpt) value world
         member this.FollowDistanceMaxOpt = lens (nameof this.FollowDistanceMaxOpt) this this.GetFollowDistanceMaxOpt this.SetFollowDistanceMaxOpt
+        member this.GetFollowAvoiding world : bool = this.Get (nameof this.FollowAvoiding) world
+        member this.SetFollowAvoiding (value : bool) world = this.Set (nameof this.FollowAvoiding) value world
+        member this.FollowAvoiding = lens (nameof this.FollowAvoiding) this this.GetFollowAvoiding this.SetFollowAvoiding
         member this.GetFollowTargetOpt world : Entity option = this.Get (nameof this.FollowTargetOpt) world
         member this.SetFollowTargetOpt (value : Entity option) world = this.Set (nameof this.FollowTargetOpt) value world
         member this.FollowTargetOpt = lens (nameof this.FollowTargetOpt) this this.GetFollowTargetOpt this.SetFollowTargetOpt
+
+        member this.GetNav3dObstacles (ignored : Entity Set) (position : Vector3) (world : World) =
+            let entitiesIgnored = Set.add this ignored
+            [|for group in World.getGroups this.Screen world do
+                for entity in World.getEntitiesWith<NavObstacleFacet> group world do
+                    let obstaclePosition = entity.GetPosition world
+                    if obstaclePosition.Distance position < Constants.Nav.ObstacleCrowdDistanceMax && not (entitiesIgnored.Contains entity) then
+                        let radius = entity.GetNavObstacleRadius world
+                        if radius > 0.0f then
+                            { NavObstaclePosition = obstaclePosition
+                              NavObstacleVelocity = if entity.Has<RigidBodyFacet> world then entity.GetLinearVelocity world else v3Zero
+                              NavObstacleRadius = radius }|]
 
 /// Enables an entity to follow another entity (currently for 3D entities only).
 type FollowerFacet () =
@@ -7216,6 +7250,7 @@ type FollowerFacet () =
          define Entity.FollowTurnSpeed 3.0f
          define Entity.FollowDistanceMinOpt None
          define Entity.FollowDistanceMaxOpt None
+         define Entity.FollowAvoiding true
          define Entity.FollowTargetOpt None]
 
     override this.Update (entity, world) =
@@ -7239,7 +7274,6 @@ type FollowerFacet () =
                         // TODO: consider doing an offset physics ray cast to align nav position with near
                         // ground. Additionally, consider removing the CellHeight offset in the above query so
                         // that we don't need to do an offset here at all.
-                        let followOutput = World.nav3dFollow distanceMinOpt distanceMaxOpt moveSpeed turnSpeed position rotation destination entity.Screen world
                         let hasLinearVelocity =
                             match entity.TryGetProperty (nameof entity.LinearVelocity) world with
                             | Some property -> property.PropertyType = typeof<Vector3>
@@ -7248,6 +7282,16 @@ type FollowerFacet () =
                             match entity.TryGetProperty (nameof entity.AngularVelocity) world with
                             | Some property -> property.PropertyType = typeof<Vector3>
                             | None -> false
+                        let velocity =
+                            if hasLinearVelocity
+                            then entity.GetLinearVelocity world
+                            else rotation.Forward * moveSpeed
+                        let obstacles =
+                            if entity.GetFollowAvoiding world
+                            then entity.GetNav3dObstacles (Set.singleton target) position world
+                            else [||]
+                        let followOutput =
+                            World.nav3dFollow distanceMinOpt distanceMaxOpt moveSpeed turnSpeed position rotation velocity destination obstacles entity.Screen world
                         if hasLinearVelocity && hasAngularVelocity then
                             entity.SetLinearVelocity followOutput.NavLinearVelocity world
                             entity.SetAngularVelocity followOutput.NavAngularVelocity world

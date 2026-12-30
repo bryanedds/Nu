@@ -920,8 +920,14 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             character.add_OnAdjustBodyVelocity (CharacterVirtual.AdjustBodyVelocityHandler (fun _ body2 _ angularVelocity ->
                 if body2.IsDynamic then angularVelocity <- v3Zero))
 
+            // keep other characters from pushing the character for as long as they touch it unless it's pushable
+            let pushable = characterProperties.Pushable
+            character.add_OnCharacterContactPersisted (CharacterVirtual.CharacterContactAddedPersistedHandler (fun _ _ contactSettings ->
+                contactSettings.CanPushCharacter <- pushable))
+
             // create character contact add events
-            character.add_OnCharacterContactAdded (CharacterVirtual.CharacterContactAddedPersistedHandler (fun character contact _ ->
+            character.add_OnCharacterContactAdded (CharacterVirtual.CharacterContactAddedPersistedHandler (fun character contact contactSettings ->
+                contactSettings.CanPushCharacter <- pushable
                 let character2ID = contact.CharacterIDB
                 let subShape2ID = contact.SubShapeIDB
                 let contactPosition = contact.Position

@@ -630,6 +630,14 @@ module Nav =
     let [<Literal>] Mesh3dRenderAlpha = 0.35f // the opacity of a nav mesh's triangles as they're rendered.
     let [<Literal>] Mesh3dBorderRenderAlpha = 0.85f // the opacity of a nav mesh's borders as they're rendered.
     let [<Literal>] Mesh3dBorderRenderWidth = 2.0f // the width in pixels of a nav mesh's borders as they're rendered.
+    let [<Literal>] ObstacleDistanceMax = 8.0f // how far away obstacles and nav mesh edges are avoided from.
+    let [<Literal>] ObstacleCrowdDistanceMax = 16.0f // how far away obstacles are considered as part of a crowd that's in the way.
+    let [<Literal>] ObstaclesMax = 8 // the most obstacles avoided at once, being those nearest.
+    let [<Literal>] ObstacleEdgesMax = 8 // the most nav mesh edges avoided at once.
+    let [<Literal>] ObstacleContactDistance = 0.25f // how near to an obstacle counts as being up against it.
+    let [<Literal>] ObstacleStoppingScalar = 0.1f // the scalar of an agent's speed below which avoiding has it stop.
+    let [<Literal>] ObstacleStartingScalar = 0.2f // the scalar of an agent's speed above which avoiding has it start from rest.
+    let [<Literal>] ObstacleReactionSeconds = 0.2f // how gradually an agent eases into avoiding, keeping it from twitching.
 
 [<RequireQualifiedAccess>]
 module Lens =

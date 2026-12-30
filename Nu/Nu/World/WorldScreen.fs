@@ -11,6 +11,7 @@ open System.Numerics
 open DotRecast.Core
 open DotRecast.Core.Numerics
 open DotRecast.Detour
+open DotRecast.Detour.Crowd
 open DotRecast.Detour.Io
 open DotRecast.Recast
 open DotRecast.Recast.Geom
@@ -656,8 +657,9 @@ module WorldScreenModule =
             | None -> None
 
         /// A nav3d query that attempts to compute navigation information that results in following the given destination.
-        /// Returns the position reached by traveling moveSpeed along the path, and the first path point ahead of the
-        /// start position, which gives the direction in which to steer so that travel follows the path around corners.
+        /// Returns the position reached by traveling moveSpeed along the path, the first path point ahead of the start
+        /// position, which gives the direction in which to steer so that travel follows the path around corners, and
+        /// the path's end, which is short of the destination when it can't be reached.
         static member tryNav3dFollowQuery moveSpeed (startPosition : Vector3) (endPosition : Vector3) navConfig (navMesh : DtNavMesh) (query : DtNavMeshQuery) =
 
             // attempt to compute start position information
@@ -708,9 +710,11 @@ module WorldScreenModule =
                     while steerIndex < dec pathCount && (path[steerIndex] - startPosition).Length () < 0.01f do
                         steerIndex <- inc steerIndex
                     let steerPosition = path[steerIndex]
-                    Some
-                        struct (v3 stepPosition.X (stepPosition.Y - navConfig.CellHeight) stepPosition.Z,
-                                v3 steerPosition.X (steerPosition.Y - navConfig.CellHeight) steerPosition.Z)
+                    let endPosition = path[dec pathCount]
+                    Some struct
+                        (v3 stepPosition.X (stepPosition.Y - navConfig.CellHeight) stepPosition.Z,
+                         v3 steerPosition.X (steerPosition.Y - navConfig.CellHeight) steerPosition.Z,
+                         v3 endPosition.X (endPosition.Y - navConfig.CellHeight) endPosition.Z)
                 else None
             else None
 
@@ -738,14 +742,90 @@ module WorldScreenModule =
                 (newRotation, angularVelocity)
             else (rotation, v3Zero)
 
-        /// Compute navigation information that results in following the given destination.
-        static member nav3dFollow distanceMinOpt distanceMaxOpt moveSpeed turnSpeed (position : Vector3) (rotation : Quaternion) (destination : Vector3) screen (world : World) =
+        /// A nav3d query that computes the flat velocity nearest the desired one that avoids the given obstacles and
+        /// the edges of the navigation mesh.
+        static member nav3dAvoidQuery moveSpeed (position : Vector3) (velocity : Vector3) (velocityDesired : Vector3) (obstacles : NavObstacle array) navConfig (_ : DtNavMesh) (query : DtNavMeshQuery) =
+
+            // add the nearest obstacles that are on the same level as the agent
+            let avoidanceQuery = DtObstacleAvoidanceQuery (Constants.Nav.ObstaclesMax, Constants.Nav.ObstacleEdgesMax)
+            let obstaclesNearest =
+                obstacles
+                |> Array.filter (fun obstacle ->
+                    abs (obstacle.NavObstaclePosition.Y - position.Y) < navConfig.AgentHeight &&
+                    (obstacle.NavObstaclePosition - position).WithY(0.0f).Magnitude < Constants.Nav.ObstacleDistanceMax)
+                |> Array.sortBy (fun obstacle -> (obstacle.NavObstaclePosition - position).WithY(0.0f).MagnitudeSquared)
+                |> Array.truncate Constants.Nav.ObstaclesMax
+            for obstacle in obstaclesNearest do
+                let obstaclePosition = RcVec3f (obstacle.NavObstaclePosition.X, 0.0f, obstacle.NavObstaclePosition.Z)
+                let obstacleVelocity = RcVec3f (obstacle.NavObstacleVelocity.X, 0.0f, obstacle.NavObstacleVelocity.Z)
+                avoidanceQuery.AddCircle (obstaclePosition, obstacle.NavObstacleRadius, obstacleVelocity, obstacleVelocity)
+
+            // when there's anything to avoid, add the nav mesh edges that face the agent, then sample for a velocity
+            if obstaclesNearest.Length > 0 then
+                let mutable positionRef = 0L
+                let mutable positionNearest = RcVec3f (position.X, position.Y, position.Z)
+                let mutable positionIsOverPoly = false
+                let filter = DtQueryDefaultFilter (int SampleAreaModifications.SAMPLE_POLYFLAGS_ALL, int SampleAreaModifications.SAMPLE_POLYFLAGS_DISABLED, [||])
+                let status = query.FindNearestPoly (positionNearest, RcVec3f (2f, 4f, 2f), filter, &positionRef, &positionNearest, &positionIsOverPoly)
+                if status = DtStatus.DT_SUCCESS && positionRef <> 0L then
+                    let boundary = DtLocalBoundary ()
+                    boundary.Update (positionRef, positionNearest, Constants.Nav.ObstacleDistanceMax, query, filter)
+                    for i in 0 .. dec (boundary.GetSegmentCount ()) do
+                        let segment = boundary.GetSegment i
+                        if DtUtils.TriArea2D (positionNearest, segment[0], segment[1]) >= 0.0f then
+                            avoidanceQuery.AddSegment (segment[0], segment[1])
+                let avoidanceParams =
+                    DtObstacleAvoidanceParams
+                        (velBias = 0.4f, weightDesVel = 2.0f, weightCurVel = 0.75f, weightSide = 0.75f, weightToi = 2.5f,
+                         horizTime = 2.5f, gridSize = 33, adaptiveDivs = 7, adaptiveRings = 2, adaptiveDepth = 3)
+                let mutable velocityAvoiding = RcVec3f ()
+                avoidanceQuery.SampleVelocityAdaptive
+                    (RcVec3f (position.X, 0.0f, position.Z), navConfig.AgentRadius, moveSpeed,
+                     RcVec3f (velocity.X, 0.0f, velocity.Z), RcVec3f (velocityDesired.X, 0.0f, velocityDesired.Z),
+                     &velocityAvoiding, avoidanceParams, null) |> ignore<int>
+                v3 velocityAvoiding.X 0.0f velocityAvoiding.Z
+            else velocityDesired.WithY 0.0f
+
+        /// Check that an agent is as near to the end of its path as obstacles let it get, being up against either one
+        /// that's at the end or one that's nearer to it and held up likewise.
+        static member private getNav3dCrowded (position : Vector3) (pathEnd : Vector3) (obstacles : NavObstacle array) navConfig =
+            let checkeds = Array.zeroCreate<bool> obstacles.Length
+            let rec getCrowded radius (position : Vector3) =
+                let toPathEnd = (pathEnd - position).WithY 0.0f
+                let distance = toPathEnd.Magnitude
+                let mutable crowded = false
+                let mutable i = 0
+                while not crowded && i < obstacles.Length do
+                    let obstacle = obstacles[i]
+                    let toObstacle = obstacle.NavObstaclePosition - position
+                    let toObstacleFlat = toObstacle.WithY 0.0f
+                    if  not checkeds[i] &&
+                        abs toObstacle.Y < navConfig.AgentHeight &&
+                        toObstacleFlat.Magnitude < radius + obstacle.NavObstacleRadius + Constants.Nav.ObstacleContactDistance &&
+                        toObstacleFlat.Dot toPathEnd > toObstacleFlat.Magnitude * distance * 0.5f then
+                        let obstacleDistance = (pathEnd - obstacle.NavObstaclePosition).WithY(0.0f).Magnitude
+                        if obstacleDistance < navConfig.AgentRadius + obstacle.NavObstacleRadius then crowded <- true
+                        elif obstacleDistance < distance then
+                            checkeds[i] <- true
+                            crowded <- getCrowded obstacle.NavObstacleRadius obstacle.NavObstaclePosition
+                    i <- inc i
+                crowded
+            getCrowded navConfig.AgentRadius position
+
+        /// Compute navigation information that results in following the given destination while avoiding the given
+        /// obstacles, if any. When there are obstacles, the edges of the navigation mesh are avoided as well, the given
+        /// current velocity is eased into the avoiding one, and an agent stops to face its destination once obstacles
+        /// gathered at the end of its path keep it from getting any nearer. This depends only on what's given to it, so
+        /// nothing need be kept from frame to frame.
+        /// NOTE: leave what's being followed out of the obstacles, otherwise the agent will steer around it.
+        static member nav3dFollow distanceMinOpt distanceMaxOpt moveSpeed turnSpeed (position : Vector3) (rotation : Quaternion) (velocity : Vector3) (destination : Vector3) (obstacles : NavObstacle array) screen (world : World) =
             let deltaTime = let gameDelta = world.ScaledDelta in gameDelta.SecondsF
             let distance = (destination - position).Magnitude
             if  (Option.isNone distanceMinOpt || distance > distanceMinOpt.Value) &&
                 (Option.isNone distanceMaxOpt || distance <= distanceMaxOpt.Value) then
                 match World.tryQueryNav3d (World.tryNav3dFollowQuery moveSpeed position destination) screen world with
-                | Some (Some struct (stepPosition, steerPosition)) ->
+                | Some (Some struct (stepPosition, steerPosition, pathEnd)) ->
+
                     // TODO: consider doing an offset physics ray cast to align navPosition with near
                     // ground. Additionally, consider removing the CellHeight offset in the above query so
                     // that we don't need to do an offset here at all.
@@ -756,13 +836,47 @@ module WorldScreenModule =
                         let (navRotation, navAngularVelocity) = World.nav3dFace turnSpeed rotation navDirection world
                         { NavPosition = position; NavRotation = navRotation; NavLinearVelocity = v3Zero; NavAngularVelocity = navAngularVelocity }
                     else
+
                         // NOTE: we steer toward the next path point rather than straight at the step position since
                         // the straight line to a step position around a corner would cut across that corner.
                         let navSpeed = stepDelta.WithY(0.0f).Magnitude
                         let navLinearVelocity = steerDirection.Normalized * navSpeed + v3Up * stepDelta.Y
+                        let (navDirection, navLinearVelocity) =
+                            if Array.notEmpty obstacles then
+
+                                // stop when there's no getting nearer or when avoiding leaves nearly nowhere to go,
+                                // needing more room to start from rest so as not to start and stop repeatedly
+                                let velocityFlat = velocity.WithY 0.0f
+                                let velocityDesired = navLinearVelocity.WithY 0.0f
+                                let velocityAvoiding =
+                                    if not (World.getNav3dCrowded position pathEnd obstacles (World.getScreenNav3d screen world).Nav3dConfig) then
+                                        match World.tryQueryNav3d (World.nav3dAvoidQuery moveSpeed position velocity velocityDesired obstacles) screen world with
+                                        | Some velocityAvoiding ->
+                                            let resting = velocityFlat.Magnitude < moveSpeed * Constants.Nav.ObstacleStoppingScalar
+                                            let scalar = if resting then Constants.Nav.ObstacleStartingScalar else Constants.Nav.ObstacleStoppingScalar
+                                            if velocityAvoiding.Magnitude < moveSpeed * scalar then v3Zero else velocityAvoiding
+                                        | None -> velocityDesired
+                                    else v3Zero
+
+                                // ease into the avoiding velocity since what's best to avoid with may flip from frame
+                                // to frame, facing where the agent is going to the degree that it's moving and its
+                                // destination to the degree that it isn't
+                                let ease = 1.0f - MathF.Exp (-deltaTime / Constants.Nav.ObstacleReactionSeconds)
+                                let velocityAvoiding = velocityFlat + (velocityAvoiding - velocityFlat) * ease
+                                let moving = min 1.0f (velocityAvoiding.Magnitude / moveSpeed)
+                                let toDestination = (destination - position).WithY 0.0f
+                                let facing = toDestination * (moveSpeed / max 0.0001f toDestination.Magnitude)
+                                let navDirection = Vector3.Lerp (facing, velocityDesired + velocityAvoiding, moving)
+                                (navDirection, velocityAvoiding + v3Up * navLinearVelocity.Y)
+
+                            // no obstacles, so just steer toward the destination
+                            else (navLinearVelocity, navLinearVelocity)
+
+                        // advance along the resulting velocity while turning toward the facing direction
                         let navPosition = position + navLinearVelocity * deltaTime
-                        let (navRotation, navAngularVelocity) = World.nav3dFace turnSpeed rotation navLinearVelocity world
+                        let (navRotation, navAngularVelocity) = World.nav3dFace turnSpeed rotation navDirection world
                         { NavPosition = navPosition; NavRotation = navRotation; NavLinearVelocity = navLinearVelocity; NavAngularVelocity = navAngularVelocity }
+
                 | _ ->
                     let navDirection = destination - position
                     let (navRotation, navAngularVelocity) = World.nav3dFace turnSpeed rotation navDirection world

@@ -443,10 +443,12 @@ type [<SymbolicExpansion>] PogoSpringCharacterProperties =
 /// The properties specific to the modeling a character body with discrete stair-stepping and slope physics, more
 /// commonly used in man-made, structured or grid-like environments with explicit stairs and slopes.
 /// PushForceMax is the most force in newtons with which the character pushes the dynamic bodies it walks into.
+/// Pushable is whether the character is moved by other characters that walk into it rather than holding its ground.
 type [<SymbolicExpansion>] StairSteppingCharacterProperties =
     { CollisionPadding : single
       CollisionTolerance : single
       PushForceMax : single
+      Pushable : bool
       SlopeMax : single
       StairStepUp : Vector3
       StairStepDownStickToFloor : Vector3
@@ -460,6 +462,7 @@ type [<SymbolicExpansion>] StairSteppingCharacterProperties =
         { CollisionPadding = 0.02f
           CollisionTolerance = 0.001f
           PushForceMax = 100.0f
+          Pushable = false
           SlopeMax = degToRadF 45.0f
           StairStepUp = v3 0.0f 0.25f 0.0f
           StairStepDownStickToFloor = v3 0.0f -0.25f 0.0f

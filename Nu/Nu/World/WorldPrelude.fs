@@ -144,6 +144,12 @@ type NavOutput =
       NavLinearVelocity : Vector3
       NavAngularVelocity : Vector3 }
 
+/// Something to avoid while navigating, being a circle on the ground that may be moving.
+type [<Struct>] NavObstacle =
+    { NavObstaclePosition : Vector3
+      NavObstacleVelocity : Vector3
+      NavObstacleRadius : single }
+
 /// The data collected from a built navigation mesh for drawing it.
 type [<SymbolicExpansion>] NavDataCached =
     { NavTriangles : Triangles3d // the walkable area, colored by height
