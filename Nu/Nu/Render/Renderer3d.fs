@@ -5387,8 +5387,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
-    /// Render the items of a foliage pre-batch that cast into a shadow or obstruction pass, along with the settings by
-    /// which they fade between levels of detail.
+    /// Render the items of a foliage pre-batch that cast into a shadow or obstruction pass, along with the shared settings
+    /// by which they fade between levels of detail and by which impostors are placed.
     /// NOTE: items aren't checked for occlusion one by one since there are so many that it costs more than it saves.
     static member private renderPhysicallyBasedShadowFoliagePreBatch
         obstruction shadowLightType (shadowFrustum : Frustum) (propertiesOverride : MaterialProperties voption) (parameters : StaticModelSurfacePreBatchItem array)
@@ -5400,14 +5400,41 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         if renderer.InstanceFields.Length < length then
             renderer.InstanceFields <- Array.zeroCreate<single> length
 
-        // blit parameters to instance fields, including the level of detail fade settings
+        // blit parameters to instance fields, including every shared setting since instance fields left unset would keep
+        // what the last draw to use them set
+        let sharedSetting0Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting0Opt | ValueNone -> ValueNone
+        let sharedSetting1Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting1Opt | ValueNone -> ValueNone
+        let sharedSetting2Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting2Opt | ValueNone -> ValueNone
+        let sharedSetting3Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting3Opt | ValueNone -> ValueNone
+        let sharedSetting4Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting4Opt | ValueNone -> ValueNone
         let sharedSetting5Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting5Opt | ValueNone -> ValueNone
         let sharedSetting6Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting6Opt | ValueNone -> ValueNone
+        let sharedSetting7Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting7Opt | ValueNone -> ValueNone
         let mutable i = 0
         for j in 0 .. dec parameters.Length do
             let item = &parameters[j]
             if VulkanRenderer3d.shouldRenderShadow (obstruction, shadowLightType, shadowFrustum, &item) then
                 item.ModelMatrix.ToArray (renderer.InstanceFields, i * Constants.Render.InstanceFieldCount)
+                let sharedSetting0 =
+                    match sharedSetting0Override with
+                    | ValueSome value -> value
+                    | ValueNone -> match item.MaterialProperties.SharedSetting0Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting0
+                let sharedSetting1 =
+                    match sharedSetting1Override with
+                    | ValueSome value -> value
+                    | ValueNone -> match item.MaterialProperties.SharedSetting1Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting1
+                let sharedSetting2 =
+                    match sharedSetting2Override with
+                    | ValueSome value -> value
+                    | ValueNone -> match item.MaterialProperties.SharedSetting2Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting2
+                let sharedSetting3 =
+                    match sharedSetting3Override with
+                    | ValueSome value -> value
+                    | ValueNone -> match item.MaterialProperties.SharedSetting3Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting3
+                let sharedSetting4 =
+                    match sharedSetting4Override with
+                    | ValueSome value -> value
+                    | ValueNone -> match item.MaterialProperties.SharedSetting4Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting4
                 let sharedSetting5 =
                     match sharedSetting5Override with
                     | ValueSome value -> value
@@ -5416,8 +5443,18 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     match sharedSetting6Override with
                     | ValueSome value -> value
                     | ValueNone -> match item.MaterialProperties.SharedSetting6Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting6
+                let sharedSetting7 =
+                    match sharedSetting7Override with
+                    | ValueSome value -> value
+                    | ValueNone -> match item.MaterialProperties.SharedSetting7Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting7
+                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 36] <- sharedSetting0
+                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 37] <- sharedSetting1
+                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 38] <- sharedSetting2
+                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 39] <- sharedSetting3
+                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 40] <- sharedSetting4
                 renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 41] <- sharedSetting5
                 renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 42] <- sharedSetting6
+                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 43] <- sharedSetting7
                 i <- inc i
 
         // draw shadow surfaces

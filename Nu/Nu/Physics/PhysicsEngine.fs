@@ -100,6 +100,13 @@ type SetBodyVehicleHandBrakeInputMessage =
     { BodyId : BodyId
       HandBrakeInput : single }
 
+/// A message to the physics system to set the friction curves of a wheel of a vehicle body.
+type SetBodyWheelFrictionMessage =
+    { BodyId : BodyId
+      WheelIndex : int
+      LongitudinalFriction : Vector2 array
+      LateralFriction : Vector2 array }
+
 /// A message to the physics system to set motor enabled state of a body joint.
 type SetBodyJointMotorEnabledMessage =
     { BodyJointId : BodyJointId
@@ -244,6 +251,7 @@ type PhysicsMessage =
     | SetBodyVehicleRightInputMessage of SetBodyVehicleRightInputMessage
     | SetBodyVehicleBrakeInputMessage of SetBodyVehicleBrakeInputMessage
     | SetBodyVehicleHandBrakeInputMessage of SetBodyVehicleHandBrakeInputMessage
+    | SetBodyWheelFrictionMessage of SetBodyWheelFrictionMessage
     | SetBodyJointMotorEnabledMessage of SetBodyJointMotorEnabledMessage
     | SetBodyJointMotorSpeedMessage of SetBodyJointMotorSpeedMessage
     | SetBodyJointSpringEnabledMessage of SetBodyJointSpringEnabledMessage

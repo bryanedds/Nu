@@ -34,6 +34,9 @@ module internal WorldModuleInternal2 =
     let internal HashSet3dCascadeCached = HashSet (OctelementEqualityComparer ())
     let internal HashSet3dShadowFaceCached = HashSet (OctelementEqualityComparer ())
 
+    (* Shadow Cascades *)
+    let internal ShadowCascadeRadii = Array.zeroCreate<single> (Constants.Render.ShadowCascadesMax * Constants.Render.ShadowCascadeLevels)
+
     (* Frame Pacing *)
     let mutable internal FramePaceIssues = 0
     let mutable internal FramePaceChecks = 0
@@ -1973,6 +1976,7 @@ module WorldModule2 =
 
                         // compute a bounding sphere for each cascade's section of the eye frustum so a cascade's size
                         // doesn't change as the eye rotates (which would make shadows swim and change resolution)
+                        let shadowCascadeIndex = shadowCascadesCount
                         let sections =
                             [|for i in 0 .. dec Constants.Render.ShadowCascadeLevels do
                                 let sectionNear =
@@ -1987,8 +1991,16 @@ module WorldModule2 =
                                 let mutable sectionRadius = 0.0f
                                 for corner in sectionCornersWorld do
                                     sectionRadius <- max sectionRadius (corner - sectionCenterWorld).Magnitude
-                                let sectionRadius = ceil (sectionRadius * 16.0f) / 16.0f // quantize to keep the size stable under float noise
-                                (sectionCenterWorld, sectionRadius)|]
+
+                                // keep the cascade's last radius while it fits, otherwise refitting it in coarse steps,
+                                // since any change of radius resizes its texels, making every shadow edge in it jump.
+                                // The eye's field of view may change every frame, such as with a vehicle's speed.
+                                let radiusIndex = shadowCascadeIndex * Constants.Render.ShadowCascadeLevels + i
+                                let radiusKept = WorldModuleInternal2.ShadowCascadeRadii[radiusIndex]
+                                if sectionRadius > radiusKept || sectionRadius < radiusKept * Constants.Render.ShadowCascadeRadiusUsageMin then
+                                    let steps = Constants.Render.ShadowCascadeRadiusSteps
+                                    WorldModuleInternal2.ShadowCascadeRadii[radiusIndex] <- MathF.Pow (2.0f, ceil (MathF.Log2 sectionRadius * steps) / steps)
+                                (sectionCenterWorld, WorldModuleInternal2.ShadowCascadeRadii[radiusIndex])|]
 
                         // compute cull frustum
                         // NOTE: cascade spheres reach past the cutoff at the frustum's far corners, so the cull volume reaches

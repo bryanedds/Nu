@@ -750,6 +750,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         | SetBodyVehicleRightInputMessage _ -> () // no vehicle controller support
         | SetBodyVehicleBrakeInputMessage _ -> () // no vehicle controller support
         | SetBodyVehicleHandBrakeInputMessage _ -> () // no vehicle controller support
+        | SetBodyWheelFrictionMessage _ -> () // no vehicle controller support
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> AetherPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> AetherPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
         | SetBodyJointSpringEnabledMessage _ -> () // no joint spring toggling support

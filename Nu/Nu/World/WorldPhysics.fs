@@ -421,6 +421,19 @@ module WorldPhysics =
             World.handlePhysicsMessage3d setBodyVehicleHandBrakeInputMessage world
             World.handlePhysicsMessage2d setBodyVehicleHandBrakeInputMessage world
 
+        /// Send a physics message to set the friction curves of the given wheel of the vehicle body with the given body
+        /// id, such as when it rolls onto a different surface. The curves are as in VehicleWheelProperties, and hold
+        /// until set again or the body is recreated.
+        static member setBodyWheelFriction longitudinalFriction lateralFriction wheelIndex bodyId world =
+            let setBodyWheelFrictionMessage =
+                SetBodyWheelFrictionMessage
+                    { BodyId = bodyId
+                      WheelIndex = wheelIndex
+                      LongitudinalFriction = longitudinalFriction
+                      LateralFriction = lateralFriction }
+            World.handlePhysicsMessage3d setBodyWheelFrictionMessage world
+            World.handlePhysicsMessage2d setBodyWheelFrictionMessage world
+
         /// Send a physics message to set the motor enabled state of a body joint with the given body joint id.
         static member setBodyJointMotorEnabled enabled bodyJointId world =
             let setBodyJointMotorEnabled = SetBodyJointMotorEnabledMessage { BodyJointId = bodyJointId; MotorEnabled = enabled }

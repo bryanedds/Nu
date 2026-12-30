@@ -1460,6 +1460,17 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             wheeledVehicleController.HandBrakeInput <- setBodyVehicleHandBrakeInputMessage.HandBrakeInput
         | (false, _) -> ()
 
+    static member private setBodyWheelFriction (setBodyWheelFrictionMessage : SetBodyWheelFrictionMessage) physicsEngine =
+        let wheelIndex = setBodyWheelFrictionMessage.WheelIndex
+        match physicsEngine.VehicleConstraints.TryGetValue setBodyWheelFrictionMessage.BodyId with
+        | (true, vehicleConstraint) when wheelIndex >= 0 && wheelIndex < vehicleConstraint.WheelsCount ->
+            let wheelSettings = vehicleConstraint.GetWheel<WheelWV>(wheelIndex).Settings
+            use longitudinalFriction = JoltPhysicsEngine.createLinearCurve setBodyWheelFrictionMessage.LongitudinalFriction
+            use lateralFriction = JoltPhysicsEngine.createLinearCurve setBodyWheelFrictionMessage.LateralFriction
+            wheelSettings.LongitudinalFriction <- longitudinalFriction
+            wheelSettings.LateralFriction <- lateralFriction
+        | (_, _) -> ()
+
     static member private applyBodyLinearImpulse (applyBodyLinearImpulseMessage : ApplyBodyLinearImpulseMessage) physicsEngine =
         match JoltPhysicsEngine.tryGetBodyID applyBodyLinearImpulseMessage.BodyId physicsEngine with
         | ValueSome bodyID ->
@@ -1531,6 +1542,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | SetBodyVehicleRightInputMessage setBodyVehicleRightInputMessage -> JoltPhysicsEngine.setBodyVehicleRightInput setBodyVehicleRightInputMessage physicsEngine
         | SetBodyVehicleBrakeInputMessage setBodyVehicleBrakeInputMessage -> JoltPhysicsEngine.setBodyVehicleBrakeInput setBodyVehicleBrakeInputMessage physicsEngine
         | SetBodyVehicleHandBrakeInputMessage setBodyVehicleHandBrakeInputMessage -> JoltPhysicsEngine.setBodyVehicleHandBrakeInput setBodyVehicleHandBrakeInputMessage physicsEngine
+        | SetBodyWheelFrictionMessage setBodyWheelFrictionMessage -> JoltPhysicsEngine.setBodyWheelFriction setBodyWheelFrictionMessage physicsEngine
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> JoltPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> JoltPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
         | SetBodyJointSpringEnabledMessage setBodyJointSpringEnabledMessage -> JoltPhysicsEngine.setBodyJointSpringEnabled setBodyJointSpringEnabledMessage physicsEngine
