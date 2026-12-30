@@ -224,7 +224,7 @@
         [SsvfSteps 8]
         [SsvfAsymmetry 0.1]
         [SsrlEnabled True]
-        [SsrlIntensity 0.5]
+        [SsrlIntensity 1]
         [SsrlTemporal False]
         [SsrlTemporalBlend 0]
         [SsrlDetail 0.21]

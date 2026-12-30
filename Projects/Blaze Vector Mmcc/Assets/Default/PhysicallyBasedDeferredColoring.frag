@@ -262,12 +262,10 @@ void main()
     // already finds what's occluded on screen
     diffuse += kD * albedo * ssgi * material.b;
 
-    // compute specular term
-    vec3 specularEnvironment = environmentFilter * scatterSingle * ambientLight;
-
-    // mix in screen-space reflection, its color already premultiplied by its weight
+    // compute specular term, mixing in screen-space reflection, its color already premultiplied by its weight
+    vec3 specularEnvironment = environmentFilter * ambientLight;
     vec4 ssrl = lighting.ssrlEnabled == 1 ? texture(sampler2D(ssrlTexture, unfilteredSampler), texCoords) : vec4(0.0);
-    vec3 specular = (1.0 - ssrl.a) * specularEnvironment + ssrl.rgb;
+    vec3 specular = ((1.0 - ssrl.a) * specularEnvironment + ssrl.rgb) * scatterSingle;
 
     // add light that bounced more than once, which is spread out enough to come from irradiance rather than reflection
     specular += scatterMultiple * (irradiance * ambientLight + ssgi * material.b);
