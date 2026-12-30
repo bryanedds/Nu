@@ -132,7 +132,7 @@ type PuppetDispatcher () =
             drawings.Add (Draw.prepareMatrix Blood PartCylinder (stump * boneMatrices[headIndex]) Constants.Gameplay.NeckStumpColor 0.0f true)
         | Some _ | None -> ()
         for drawing in held do
-            drawings.Add { drawing with DrawingMatrix = drawing.DrawingMatrix * hand }
+            drawings.Add { drawing with DrawingMatrix = drawing.DrawingMatrix * hand; DrawingBounds = drawing.DrawingBounds.Transform hand }
         { PosingCharacterType = characterType
           PosingAnimation = animation
           PosingTime = time

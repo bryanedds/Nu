@@ -243,9 +243,17 @@ void main()
     float ambientBoost = 1.0 + ambientBoostFactor * lighting.lightAmbientBoostIntensity;
     vec3 ambientLight = ambientColor * ambientBrightness * ambientBoost * ambientOcclusion;
 
-    // compute diffuse term
+    // compute how much light the surface reflects specularly, with that which bounces between microfacets more than once
+    // added back (Fdez-Aguera 2019)
     vec3 f = fresnelSchlickRoughness(nDotV, f0, roughness);
-    vec3 kS = f;
+    vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
+    vec3 scatterSingle = f * environmentBrdf.x + environmentBrdf.y;
+    float scatterRemaining = 1.0 - (environmentBrdf.x + environmentBrdf.y);
+    vec3 fAverage = f0 + (1.0 - f0) / 21.0;
+    vec3 scatterMultiple = scatterRemaining * scatterSingle * fAverage / (1.0 - scatterRemaining * fAverage);
+
+    // compute diffuse term
+    vec3 kS = scatterSingle + scatterMultiple;
     vec3 kD = 1.0 - kS;
     kD *= 1.0 - metallic;
     vec3 diffuse = kD * irradiance * albedo * ambientLight;
@@ -254,14 +262,13 @@ void main()
     // already finds what's occluded on screen
     diffuse += kD * albedo * ssgi * material.b;
 
-    // compute specular term
-    vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
-    vec3 specularEnvironmentSubterm = f * environmentBrdf.x + environmentBrdf.y;
-    vec3 specularEnvironment = environmentFilter * specularEnvironmentSubterm * ambientLight;
-
-    // mix in screen-space reflection, its color already premultiplied by its weight
+    // compute specular term, mixing in screen-space reflection, its color already premultiplied by its weight
+    vec3 specularEnvironment = environmentFilter * ambientLight;
     vec4 ssrl = lighting.ssrlEnabled == 1 ? texture(sampler2D(ssrlTexture, unfilteredSampler), texCoords) : vec4(0.0);
-    vec3 specular = (1.0 - ssrl.a) * specularEnvironment + ssrl.rgb;
+    vec3 specular = ((1.0 - ssrl.a) * specularEnvironment + ssrl.rgb) * scatterSingle;
+
+    // add light that bounced more than once, which is spread out enough to come from irradiance rather than reflection
+    specular += scatterMultiple * (irradiance * ambientLight + ssgi * material.b);
 
     // write color
     colorOut = lightAccum + diffuse + emission * albedo + specular;

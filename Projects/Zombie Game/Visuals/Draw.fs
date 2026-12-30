@@ -7,10 +7,11 @@ open System.Numerics
 open Prime
 open Nu
 
-/// A shape made ready to draw - its model matrix, material properties and model worked out once, so it can be drawn in
-/// every render pass of a frame without working them out again.
+/// A shape made ready to draw - its model matrix, bounds, material properties and model worked out once, so it can be
+/// drawn in every render pass of a frame without working them out again.
 type Drawing =
     { DrawingMatrix : Matrix4x4
+      DrawingBounds : Box3
       DrawingProperties : MaterialProperties
       DrawingModel : StaticModel AssetTag
       DrawingCastShadow : bool }
@@ -32,6 +33,7 @@ module Draw =
     /// Make a shape with a model matrix and material properties ready to draw.
     let prepareProperties partShape (matrix : Matrix4x4) (properties : MaterialProperties) castShadow =
         { DrawingMatrix = matrix
+          DrawingBounds = (PartShapeType.getBounds partShape).Transform matrix
           DrawingProperties = properties
           DrawingModel = PartShapeType.getModel partShape
           DrawingCastShadow = castShadow }
@@ -45,8 +47,8 @@ module Draw =
         if passes renderPass drawing.DrawingCastShadow world then
             let mutable matrix = drawing.DrawingMatrix
             World.renderStaticModelFast
-                (&matrix, drawing.DrawingCastShadow, false, Exterior, ValueNone, SurfaceType.BasicMaterial, drawing.DrawingProperties,
-                 drawing.DrawingModel, DeferredRenderType, renderPass, world)
+                (&matrix, drawing.DrawingCastShadow, false, Exterior, drawing.DrawingBounds, ValueNone, SurfaceType.BasicMaterial,
+                 drawing.DrawingProperties, drawing.DrawingModel, DeferredRenderType, renderPass, world)
 
     /// Draw a shape with a model matrix.
     let shapeMatrix renderPass surface partShape (matrix : Matrix4x4) (color : Color) emission castShadow world =

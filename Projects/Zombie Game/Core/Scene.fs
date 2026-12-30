@@ -26,6 +26,12 @@ type PartShapeType =
         | PartCone -> Assets.Default.ConeModel
         | PartQuad -> Assets.Default.QuadModel
 
+    /// The bounds of the primitive model for a shape.
+    static member getBounds shape =
+        match shape with
+        | PartBox | PartBall | PartCylinder | PartCone -> box3 (v3Dup -0.5f) v3One
+        | PartQuad -> box3 (v3 -0.5f -0.5f 0.0f) (v3 1.0f 1.0f 0.0f)
+
 /// A slow swell and fade, as of a glow breathing - how far it swells either way, as a share of its strength, and the
 /// seconds a swell and fade take.
 [<SymbolicExpansion>]

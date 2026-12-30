@@ -151,7 +151,6 @@ module Constants =
                 DistanceFogType = ExponentialSquaredFog
                 DistanceFogDensity = 0.012f
                 DistanceFogColor = Color (0.04f, 0.05f, 0.06f, 1.0f)
-                SsrlIntensity = 0.15f
                 SsaoEnabled = true
                 SsaoIntensity = 2.0f
                 SsaoBias = 0.01f

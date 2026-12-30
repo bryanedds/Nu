@@ -129,8 +129,11 @@ void main()
     vec2 texCoordsOffsetFilter = TEX_COORDS_OFFSET_FILTERS[texCoordsOffsetIndex];
     vec2 texCoordsOffsetFilter2 = TEX_COORDS_OFFSET_FILTERS_2[texCoordsOffsetIndex];
     texCoordsOut = texCoords + texCoordsOffset.xy * texCoordsOffsetFilter + texCoordsOffset.zw * texCoordsOffsetFilter2;
-    normalOut = transpose(inverse(mat3(model))) * normalBlended.xyz;
-    tangentPlusOut = vec4(mat3(model) * tangentBlended.xyz, determinant(mat3(model)) < 0.0 ? -tangentPlus.w : tangentPlus.w); // w is negated when the model is mirrored
+    mat3 model3 = mat3(model);
+    mat3 cofactor = mat3(cross(model3[1], model3[2]), cross(model3[2], model3[0]), cross(model3[0], model3[1]));
+    float handedness = dot(model3[0], cofactor[0]) < 0.0 ? -1.0 : 1.0; // negative when the model is mirrored
+    normalOut = cofactor * normalBlended.xyz * handedness; // same direction as with the inverse transpose, but without the inverse
+    tangentPlusOut = vec4(model3 * tangentBlended.xyz, tangentPlus.w * handedness);
     albedoOut = albedo;
     materialOut = material;
     material2Out = material2;
