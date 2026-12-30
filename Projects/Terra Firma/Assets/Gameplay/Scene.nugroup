@@ -45,7 +45,7 @@
       [LightningBrightness 30]
       [LightningDistance [400 3000]]
       [SkyBoxAmbientColor [1 1 1 1]]
-      [SkyBoxAmbientBrightness 0.5]
+      [SkyBoxAmbientBrightness 1]
       [SkyBoxColor [1 1 1 1]]
       [SkyBoxBrightness 1]]]
     [WeatherTarget
@@ -81,7 +81,7 @@
       [LightningBrightness 30]
       [LightningDistance [400 3000]]
       [SkyBoxAmbientColor [1 1 1 1]]
-      [SkyBoxAmbientBrightness 0.5]
+      [SkyBoxAmbientBrightness 1]
       [SkyBoxColor [1 1 1 1]]
       [SkyBoxBrightness 1]]]]
    [[Light3dDispatcher
@@ -175,7 +175,7 @@
        [[OcclusionCullingEnabled True]
         [LightCutoffMargin 0.333]
         [LightAmbientBoostCutoff 0.3]
-        [LightAmbientBoostIntensity 0.5]
+        [LightAmbientBoostIntensity 0]
         [LightShadowSamples 3]
         [LightShadowBias 0.05]
         [LightShadowSampleScalar 0.015]

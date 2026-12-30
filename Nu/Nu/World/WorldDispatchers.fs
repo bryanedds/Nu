@@ -948,7 +948,7 @@ type EnvironmentDispatcher () =
          define Entity.Weather (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Weather"|])
          define Entity.Atmosphere (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Atmosphere"|])
          define Entity.AtmosphereAmbientColor Color.White // tints the atmosphere's light map where no probe applies
-         define Entity.AtmosphereAmbientBrightness 0.5f // scales the atmosphere's light map where no probe applies
+         define Entity.AtmosphereAmbientBrightness 1.0f // scales the atmosphere's light map where no probe applies
          define Entity.Lighting3dConfigEntity (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "Lighting3dConfig"|])
          define Entity.SkyBox (Address.makeFromArray<Entity> [|Constants.Address.ParentName; "SkyBox"|])
          define Entity.Foliages ([] : Entity Address list)
