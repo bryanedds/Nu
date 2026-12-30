@@ -1583,15 +1583,23 @@ void main()
         vec3 transmittance = exp(-ABSORPTION * sceneDistance);
         vec3 transmitted = scene * transmittance + scattered * (1.0 - transmittance);
 
-        // compute diffuse term, foam covering the light that passes through the water
+        // compute how much light the surface reflects specularly, with that which bounces between microfacets more than
+        // once added back (Fdez-Aguera 2019)
         vec3 f = fresnelSchlickRoughness(nDotV, f0, roughness);
-        vec3 kD = 1.0 - f;
+        vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
+        vec3 scatterSingle = f * environmentBrdf.x + environmentBrdf.y;
+        float scatterRemaining = 1.0 - (environmentBrdf.x + environmentBrdf.y);
+        vec3 fAverage = f0 + (1.0 - f0) / 21.0;
+        vec3 scatterMultiple = scatterRemaining * scatterSingle * fAverage / (1.0 - scatterRemaining * fAverage);
+
+        // compute diffuse term, foam covering the light that passes through the water
+        vec3 kS = scatterSingle + scatterMultiple;
+        vec3 kD = 1.0 - kS;
         vec3 diffuseFoam = lightAccumDiffuse + kD * irradiance * foamAlbedo * ambientDiffuse;
         vec3 diffuse = mix(kD * transmitted, diffuseFoam, foam);
 
-        // compute specular term
-        vec2 environmentBrdf = texture(sampler2D(brdfTexture, filteredSampler), vec2(nDotV, roughness)).rg;
-        vec3 specular = environmentFilter * (f * environmentBrdf.x + environmentBrdf.y) * ambientSpecular;
+        // compute specular term, light that bounced more than once being spread out enough to come from irradiance
+        vec3 specular = (environmentFilter * scatterSingle + irradiance * scatterMultiple) * ambientSpecular;
 
         // compose
         color = diffuse + lightAccumSpecular * specularScalar + specular + fogAccum;
