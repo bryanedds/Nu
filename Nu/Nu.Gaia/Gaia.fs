@@ -4843,7 +4843,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
 
     let private imGuiAppendPropertiesDispatcherExplicit simulant world =
         let ty = getType (World.getDispatcher simulant world)
-        if ImGui.CollapsingHeader (ty.Name.Spaced, ImGuiTreeNodeFlags.DefaultOpen ||| ImGuiTreeNodeFlags.OpenOnArrow ||| ImGuiTreeNodeFlags.AllowOverlap) then
+        if ImGui.CollapsingHeader (ty.Name.Spaced, ImGuiTreeNodeFlags.DefaultOpen ||| ImGuiTreeNodeFlags.AllowOverlap) then
             let y = ImGui.GetCursorPosY ()
             let unfocusProperty () = focusPropertyOpt None world
             let appendProperties : AppendProperties = { EditContext = makeEditContext None (Some unfocusProperty) }
@@ -4943,8 +4943,13 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                     drawList.AddRectFilled (itemMin, itemMax, ImGui.ColorConvertFloat4ToU32 (Vector4 (0.4f, 0.4f, 0.4f, 1.0f)), 5.0f) // draw colored square to overwrite unutilized header
                     ImGui.SetCursorPosY yBeforeHeader // back up cursor Y if it didn't advance due to no dispatcher properties
             | Right _ | Left _ -> ()
+            let headerFlags =
+                match propertyCategory with
+                | Left "Material" -> ImGuiTreeNodeFlags.None // collapsed by default
+                | Left "Material Properties" -> ImGuiTreeNodeFlags.None // collapsed by default
+                | Left _ | Right _ -> ImGuiTreeNodeFlags.DefaultOpen
             if  (propertyCategoryName <> "Model" || modelUsed) &&
-                (propertyCategoryName = "Ambient" || ImGui.CollapsingHeader (propertyCategoryName + "##category", ImGuiTreeNodeFlags.DefaultOpen ||| ImGuiTreeNodeFlags.OpenOnArrow)) then
+                (propertyCategoryName = "Ambient" || ImGui.CollapsingHeader (propertyCategoryName + "##category", headerFlags)) then
                 let propertyDescriptors =
                     propertyDescriptors
                     |> Seq.filter (fun pd ->
@@ -4962,6 +4967,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | nameof Entity.ElevationLocal
                         | nameof Entity.EnabledLocal
                         | nameof Entity.VisibleLocal -> mountActive
+                        | nameof Entity.Absolute ->
+                            match simulant with
+                            | :? Entity as entity -> entity.GetIs2d world
+                            | _ -> true
+                        | nameof Entity.CastShadow
+                        | nameof Entity.ShadowObstructs ->
+                            match simulant with
+                            | :? Entity as entity -> entity.GetIs3d world
+                            | _ -> true
                         | nameof Entity.CharacterProperties ->
                             match simulant with
                             | :? Entity as entity ->
@@ -5012,7 +5026,15 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                         | nameof Entity.Offset -> "!11"
                         | nameof Entity.Overflow -> "!12"
                         | name -> name)
-                for propertyDescriptor in propertyDescriptors do
+                    |> Seq.toArray
+                let tabled = // two columns when properties are all checkboxes
+                    match propertyCategory with
+                    | Left "Configuration" -> ImGui.BeginTable ("##" + propertyCategoryName, 2, ImGuiTableFlags.SizingStretchSame)
+                    | Left _ | Right _ -> false
+                let columnLength = inc propertyDescriptors.Length / 2
+                for i in 0 .. dec propertyDescriptors.Length do
+                    let propertyDescriptor = propertyDescriptors.[i]
+                    if tabled && i % columnLength = 0 then ImGui.TableNextColumn () |> ignore<bool> // fill first column, then second
                     if containsProperty propertyDescriptor.PropertyName simulant world then // NOTE: this check is necessary because interaction with a property rollout can cause properties to be removed.
                         match propertyDescriptor.PropertyName with
                         | Constants.Engine.NamePropertyName -> // NOTE: name edit properties can't be replaced.
@@ -5092,6 +5114,7 @@ DockSpace           ID=0x7C6B3D9B Window=0xA87D555D Pos=0,0 Size=1280,720 Split=
                                       EditContext = makeEditContext (Some focusProperty) None }
                             World.edit tautology replaceProperty simulant world
                             if not replaced then imGuiEditProperty getPropertyValue setPropertyValue focusProperty propertyDescriptor simulant world
+                if tabled then ImGui.EndTable ()
                 match propertyCategory with
                 | Right ty ->
                     let unfocusProperty () = focusPropertyOpt None world
