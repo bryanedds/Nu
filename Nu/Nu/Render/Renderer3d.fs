@@ -9325,8 +9325,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     let brdfBuffer =
                         [|for y in 0 .. dec Constants.Render.BrdfResolution do
                             for x in 0 .. dec Constants.Render.BrdfResolution do
-                                let nov = (single y + 0.5f) * (1.0f / single Constants.Render.BrdfResolution)
-                                let roughness = (single x + 0.5f) * (1.0f / single Constants.Render.BrdfResolution)
+                                let nov = (single x + 0.5f) * (1.0f / single Constants.Render.BrdfResolution)
+                                let roughness = (single y + 0.5f) * (1.0f / single Constants.Render.BrdfResolution)
                                 VulkanRenderer3d.integrateBrdf nov roughness Constants.Render.BrdfSamples|]
                         |> Array.map (fun v -> [|BitConverter.GetBytes v.X; BitConverter.GetBytes v.Y|])
                         |> Array.concat
