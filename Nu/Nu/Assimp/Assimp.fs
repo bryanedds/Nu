@@ -1301,10 +1301,9 @@ module AssimpExtensions =
 
             // TODO: P1: see if we can prevent this discarded data from being generated in the first place.
             for i in 0 .. dec this.Meshes.Count do
-                let mesh = this.Meshes[i]
-                let m_colorsField = (getType mesh).GetField ("m_colors", BindingFlags.Instance ||| BindingFlags.NonPublic)
-                m_colorsField.SetValue (mesh, Array.empty<Assimp.Color4D List>)
+
                 // NOTE: morph targets keep their positions, normals and tangents.
+                let mesh = this.Meshes[i]
                 for attachment in mesh.MeshAnimationAttachments do
                     let m_texCoordsField = (getType attachment).GetField ("m_texCoords", BindingFlags.Instance ||| BindingFlags.NonPublic)
                     m_texCoordsField.SetValue (attachment, Array.empty<Assimp.Vector3D List>)

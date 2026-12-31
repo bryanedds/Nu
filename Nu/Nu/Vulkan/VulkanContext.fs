@@ -956,11 +956,19 @@ type [<ReferenceEquality>] VulkanContext =
         // attempt to blit the resolve image to the swapchain image, otherwise signal swapchain image semaphore manually
         VulkanContext.withSwapchainWrapperOpt context $ function
             | Some swapchainWrapper ->
+
+                // attempt to acquire the next swapchain image, signaling its semaphore once the image is available
                 let mutable imageIndex = Hl.ImageIndex
                 let result = DeviceApi.vkAcquireNextImageKHR (swapchainWrapper.VkSwapchain, UInt64.MaxValue, context.SwapchainImageSemaphores_[Hl.FrameIndex], VkFence.Null, &imageIndex)
-                Hl.setImageIndex imageIndex
+                if int result >= 0 then
+                    Hl.setImageIndex imageIndex // image index is undefined on failure
+
+                // blit to the swapchain image when acquired, or signal its semaphore manually when the surface is lost
+                // since the frame's submission waits on it regardless
                 match result with
                 | VkResult.Success ->
+
+                    // transition images for blitting
                     let swapchainImage = swapchainWrapper.Images[int Hl.ImageIndex]
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentWrite TransferSrc resolveImage context.RenderCommandBuffer
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color Undefined TransferDst swapchainImage context.RenderCommandBuffer
@@ -972,11 +980,28 @@ type [<ReferenceEquality>] VulkanContext =
                     DeviceApi.vkCmdBlitImage (context.RenderCommandBuffer, resolveImage, TransferSrc.VkImageLayout, swapchainImage, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color TransferSrc ColorAttachmentWrite resolveImage context.RenderCommandBuffer
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color TransferDst Present swapchainImage context.RenderCommandBuffer
-                | VkResult.ErrorSurfaceLostKHR -> Hl.loseSurface ()
-                | VkResult.ErrorOutOfDateKHR -> Hl.loseSurface ()
-                | VkResult.SuboptimalKHR -> () // NOTE: ignore for now since Android always signals this.
+
+                | VkResult.ErrorSurfaceLostKHR | VkResult.ErrorOutOfDateKHR ->
+
+                    // have the surface recreated on its next use
+                    Hl.loseSurface ()
+
+                    // signal swapchain image semaphore manually since the failed acquisition won't
+                    ConcurrentCommandQueue.withLock context.RenderQueue_ $ fun vkQueue ->
+                        let mutable swapchainImageSemaphore = context.SwapchainImageSemaphores_[Hl.FrameIndex]
+                        let mutable submitInfo = VkSubmitInfo ()
+                        submitInfo.signalSemaphoreCount <- 1u
+                        submitInfo.pSignalSemaphores <- &&swapchainImageSemaphore
+                        DeviceApi.vkQueueSubmit (vkQueue, submitInfo, VkFence.Null) |> Hl.check
+
+                | VkResult.SuboptimalKHR ->
+                    () // NOTE: ignore for now since Android always signals this.
+
                 | result -> Hl.check result
+
             | None ->
+
+                // signal swapchain image semaphore manually since no swapchain image is acquired
                 ConcurrentCommandQueue.withLock context.RenderQueue_ $ fun vkQueue ->
                     let mutable swapchainImageSemaphore = context.SwapchainImageSemaphores_[Hl.FrameIndex]
                     let mutable submitInfo = VkSubmitInfo ()
