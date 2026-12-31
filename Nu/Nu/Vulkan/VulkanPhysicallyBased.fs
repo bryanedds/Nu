@@ -2209,10 +2209,17 @@ module PhysicallyBased =
     /// Create physically-based static mesh from an assimp mesh.
     let createPhysicallyBasedStaticMesh indexData (mesh : Assimp.Mesh) =
 
+        // seed bounds from the first vertex when available
+        let first =
+            if mesh.Vertices.Count > 0 then
+                let position = mesh.Vertices[0]
+                v3 position.X position.Y position.Z
+            else v3Zero
+        let mutable positionMin = first
+        let mutable positionMax = first
+
         // populate vertex data and bounds
         let vertexData = Array.zeroCreate<single> (mesh.Vertices.Count * StaticVertexFieldCount)
-        let mutable positionMin = v3Zero
-        let mutable positionMax = v3Zero
         for i in 0 .. dec mesh.Vertices.Count do
             let v = i * StaticVertexFieldCount
             let position = if i < mesh.VertexCount then mesh.Vertices[i] else Assimp.Vector3D (0.0f, 0.0f, 0.0f)
@@ -9038,12 +9045,17 @@ type PhysicallyBasedSceneClient () =
                         let node = scene.RootNode.FindNode light.Name
                         yield (light, node)|]
 
-                // construct bounds and hierarchy
+                // collect the parts of the model
                 // TODO: P1: consider sanitizing incoming names. Corrupted or incompatible names cause subtle hierarchy bugs.
                 let lightProbes = SList.make ()
                 let lights = SList.make ()
                 let surfaces = SList.make ()
+
+                // retain the origin for animated models
                 let mutable bounds = box3Zero
+                let mutable haveBounds = animated
+
+                // traverse the scene
                 let hierarchy =
                     scene.RootNode.Map ([||], m4Identity, fun node names transform ->
 
@@ -9107,7 +9119,14 @@ type PhysicallyBasedSceneClient () =
                             let (material, properties) = materials[materialIndex]
                             let geometry = geometries[meshIndex]
                             let surface = PhysicallyBasedSurface.make names transform geometry.Bounds material properties materialIndex node geometry
-                            bounds <- bounds.Combine (geometry.Bounds.Transform transform)
+
+                            // skip empty static meshes when combining bounds
+                            if animated || scene.Meshes[meshIndex].VertexCount > 0 then
+                                let surfaceBounds = geometry.Bounds.Transform transform
+                                bounds <- if haveBounds then bounds.Combine surfaceBounds else surfaceBounds
+                                haveBounds <- true
+
+                            // record the surface
                             surfaces.Add surface
                             yield PhysicallyBasedSurface surface|]
                         |> TreeNode)
