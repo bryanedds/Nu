@@ -1345,11 +1345,21 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
             B2Bodies.b2Body_SetLinearVelocity (body, Box2dNetPhysicsEngine.toB2Vec2 setBodyLinearVelocityMessage.LinearVelocity) // NOTE: wakes body for non-zero velocity.
         | (false, _) -> ()
 
+    static member private setBodyLinearDamping (setBodyLinearDampingMessage : SetBodyLinearDampingMessage) physicsEngine =
+        match physicsEngine.Bodies.TryGetValue setBodyLinearDampingMessage.BodyId with
+        | (true, body) -> B2Bodies.b2Body_SetLinearDamping (body, setBodyLinearDampingMessage.LinearDamping)
+        | (false, _) -> ()
+
     static member private setBodyAngularVelocity (setBodyAngularVelocityMessage : SetBodyAngularVelocityMessage) physicsEngine =
         match physicsEngine.Bodies.TryGetValue setBodyAngularVelocityMessage.BodyId with
         | (true, body) ->
             Box2dNetPhysicsEngine.untargetBody setBodyAngularVelocityMessage.BodyId physicsEngine
             B2Bodies.b2Body_SetAngularVelocity (body, setBodyAngularVelocityMessage.AngularVelocity.Z) // NOTE: wakes body for non-zero velocity.
+        | (false, _) -> ()
+
+    static member private setBodyAngularDamping (setBodyAngularDampingMessage : SetBodyAngularDampingMessage) physicsEngine =
+        match physicsEngine.Bodies.TryGetValue setBodyAngularDampingMessage.BodyId with
+        | (true, body) -> B2Bodies.b2Body_SetAngularDamping (body, setBodyAngularDampingMessage.AngularDamping)
         | (false, _) -> ()
 
     static member private moveBody (moveBodyMessage : MoveBodyMessage) physicsEngine =
@@ -1711,7 +1721,9 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
         | SetBodyCenterMessage setBodyCenterMessage -> Box2dNetPhysicsEngine.setBodyCenter setBodyCenterMessage physicsEngine
         | SetBodyRotationMessage setBodyRotationMessage -> Box2dNetPhysicsEngine.setBodyRotation setBodyRotationMessage physicsEngine
         | SetBodyLinearVelocityMessage setBodyLinearVelocityMessage -> Box2dNetPhysicsEngine.setBodyLinearVelocity setBodyLinearVelocityMessage physicsEngine
+        | SetBodyLinearDampingMessage setBodyLinearDampingMessage -> Box2dNetPhysicsEngine.setBodyLinearDamping setBodyLinearDampingMessage physicsEngine
         | SetBodyAngularVelocityMessage setBodyAngularVelocityMessage -> Box2dNetPhysicsEngine.setBodyAngularVelocity setBodyAngularVelocityMessage physicsEngine
+        | SetBodyAngularDampingMessage setBodyAngularDampingMessage -> Box2dNetPhysicsEngine.setBodyAngularDamping setBodyAngularDampingMessage physicsEngine
         | MoveBodyMessage moveBodyMessage -> Box2dNetPhysicsEngine.moveBody moveBodyMessage physicsEngine
         | SetBodyVehicleForwardInputMessage _ -> () // no vehicle controller support
         | SetBodyVehicleRightInputMessage _ -> () // no vehicle controller support
