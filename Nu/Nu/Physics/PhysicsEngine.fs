@@ -68,10 +68,20 @@ type SetBodyLinearVelocityMessage =
     { BodyId : BodyId
       LinearVelocity : Vector3 }
 
+/// A message to the physics system to set the linear damping of a body.
+type SetBodyLinearDampingMessage =
+    { BodyId : BodyId
+      LinearDamping : single }
+
 /// A message to the physics system to set the angular velocity of a body.
 type SetBodyAngularVelocityMessage =
     { BodyId : BodyId
       AngularVelocity : Vector3 }
+
+/// A message to the physics system to set the angular damping of a body.
+type SetBodyAngularDampingMessage =
+    { BodyId : BodyId
+      AngularDamping : single }
 
 /// A message to the physics system to move a kinematic body to a center and rotation over the next step, giving it the
 /// velocity to arrive there so that it carries and pushes what it touches.
@@ -245,7 +255,9 @@ type PhysicsMessage =
     | SetBodyCenterMessage of SetBodyCenterMessage
     | SetBodyRotationMessage of SetBodyRotationMessage
     | SetBodyLinearVelocityMessage of SetBodyLinearVelocityMessage
+    | SetBodyLinearDampingMessage of SetBodyLinearDampingMessage
     | SetBodyAngularVelocityMessage of SetBodyAngularVelocityMessage
+    | SetBodyAngularDampingMessage of SetBodyAngularDampingMessage
     | MoveBodyMessage of MoveBodyMessage
     | SetBodyVehicleForwardInputMessage of SetBodyVehicleForwardInputMessage
     | SetBodyVehicleRightInputMessage of SetBodyVehicleRightInputMessage

@@ -691,17 +691,19 @@ type RendererThread (windowProperties) =
         // loop until terminated
         while not terminated do
 
-            // wait until submission is provided
+            // wait for submission or termination
             while Option.isNone submissionOpt && not terminated do Thread.Yield () |> ignore<bool>
-            let (dateTime, frustumInterior, frustumExterior, messages3d, messages2d, messagesImGui, eye3dCenter, eye3dRotation, eye3dFieldOfView, eye2dCenter, eye2dSize, geometryViewport, windowViewport, windowProperties, drawData) = Option.get submissionOpt
-            let frameCaptureRequestOpt' = frameCaptureSubmittedOpt
-            submissionOpt <- None
-
-            // update cached window properties
-            Hl.setWindowProperties windowProperties
 
             // guard against early termination
             if not terminated then
+
+                // take the submission
+                let (dateTime, frustumInterior, frustumExterior, messages3d, messages2d, messagesImGui, eye3dCenter, eye3dRotation, eye3dFieldOfView, eye2dCenter, eye2dSize, geometryViewport, windowViewport, windowProperties, drawData) = Option.get submissionOpt
+                let frameCaptureRequestOpt' = frameCaptureSubmittedOpt
+                submissionOpt <- None
+
+                // update cached window properties
+                Hl.setWindowProperties windowProperties
 
                 // await the frame in flight that last used this one's resources
                 VulkanContext.awaitFrame context

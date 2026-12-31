@@ -561,11 +561,21 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
             body.LinearVelocity <- AetherPhysicsEngine.toPhysicsV2 setBodyLinearVelocityMessage.LinearVelocity
         | (false, _) -> ()
 
+    static member private setBodyLinearDamping (setBodyLinearDampingMessage : SetBodyLinearDampingMessage) physicsEngine =
+        match physicsEngine.Bodies.TryGetValue setBodyLinearDampingMessage.BodyId with
+        | (true, (_, body)) -> body.LinearDamping <- setBodyLinearDampingMessage.LinearDamping
+        | (false, _) -> ()
+
     static member private setBodyAngularVelocity (setBodyAngularVelocityMessage : SetBodyAngularVelocityMessage) physicsEngine =
         match physicsEngine.Bodies.TryGetValue setBodyAngularVelocityMessage.BodyId with
         | (true, (_, body)) ->
             AetherPhysicsEngine.untargetBody setBodyAngularVelocityMessage.BodyId physicsEngine
             body.AngularVelocity <- setBodyAngularVelocityMessage.AngularVelocity.Z
+        | (false, _) -> ()
+
+    static member private setBodyAngularDamping (setBodyAngularDampingMessage : SetBodyAngularDampingMessage) physicsEngine =
+        match physicsEngine.Bodies.TryGetValue setBodyAngularDampingMessage.BodyId with
+        | (true, (_, body)) -> body.AngularDamping <- setBodyAngularDampingMessage.AngularDamping
         | (false, _) -> ()
 
     static member private moveBody (moveBodyMessage : MoveBodyMessage) physicsEngine =
@@ -744,7 +754,9 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         | SetBodyCenterMessage setBodyCenterMessage -> AetherPhysicsEngine.setBodyCenter setBodyCenterMessage physicsEngine
         | SetBodyRotationMessage setBodyRotationMessage -> AetherPhysicsEngine.setBodyRotation setBodyRotationMessage physicsEngine
         | SetBodyLinearVelocityMessage setBodyLinearVelocityMessage -> AetherPhysicsEngine.setBodyLinearVelocity setBodyLinearVelocityMessage physicsEngine
+        | SetBodyLinearDampingMessage setBodyLinearDampingMessage -> AetherPhysicsEngine.setBodyLinearDamping setBodyLinearDampingMessage physicsEngine
         | SetBodyAngularVelocityMessage setBodyAngularVelocityMessage -> AetherPhysicsEngine.setBodyAngularVelocity setBodyAngularVelocityMessage physicsEngine
+        | SetBodyAngularDampingMessage setBodyAngularDampingMessage -> AetherPhysicsEngine.setBodyAngularDamping setBodyAngularDampingMessage physicsEngine
         | MoveBodyMessage moveBodyMessage -> AetherPhysicsEngine.moveBody moveBodyMessage physicsEngine
         | SetBodyVehicleForwardInputMessage _ -> () // no vehicle controller support
         | SetBodyVehicleRightInputMessage _ -> () // no vehicle controller support

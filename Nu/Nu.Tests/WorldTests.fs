@@ -69,7 +69,7 @@ module WorldTests =
         Assert.AreEqual (set [(KeyboardKey.W, false); (KeyboardKey.LShift, false)], changes |> Seq.skip 2 |> Set.ofSeq)
         World.cleanUp world
 
-    let [<Test; Category "Integration">] ``Run integration frame then clean up.`` () =
+    let private withIntegrationWorld action =
         Nu.init ()
         let worldConfig = { WorldConfig.defaultConfig with Accompanied = true }
         let windowSize = Constants.Render.DisplayVirtualResolution * Globals.Render.DisplayScalar
@@ -79,9 +79,16 @@ module WorldTests =
             let windowViewport = Viewport.makeWindow1 windowSize
             let geometryViewport = Viewport.makeGeometry windowViewport.Bounds.Size
             let world = World.make (constant None) sdlDeps worldConfig windowSize geometryViewport windowViewport (TestPlugin ())
-            let result = World.runWithCleanUp (fun world -> world.UpdateTime < 1L) ignore ignore ignore ignore ignore (Some ignore) world
-            Assert.Equal (Constants.Engine.ExitCodeSuccess, result)
+            action world
         | Left _ -> Assert.Fail ()
+
+    let [<Test; Category "Integration">] ``Clean up integration world before first submission.`` () =
+        withIntegrationWorld World.cleanUp
+
+    let [<Test; Category "Integration">] ``Run integration frame then clean up.`` () =
+        withIntegrationWorld (fun world ->
+            let result = World.runWithCleanUp (fun world -> world.UpdateTime < 1L) ignore ignore ignore ignore ignore (Some ignore) world
+            Assert.Equal (Constants.Engine.ExitCodeSuccess, result))
 
     let [<Test; Category "Integration">] ``Run integration frame then clean up - three times.`` () =
         for _ in 0 .. dec 3 do

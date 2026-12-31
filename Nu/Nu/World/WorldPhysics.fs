@@ -381,11 +381,23 @@ module WorldPhysics =
             World.handlePhysicsMessage3d setBodyLinearVelocityMessage world
             World.handlePhysicsMessage2d setBodyLinearVelocityMessage world
 
+        /// Send a physics message to set the linear damping of a body with the given body id.
+        static member setBodyLinearDamping linearDamping bodyId world =
+            let setBodyLinearDampingMessage = SetBodyLinearDampingMessage { BodyId = bodyId; LinearDamping = linearDamping }
+            World.handlePhysicsMessage3d setBodyLinearDampingMessage world
+            World.handlePhysicsMessage2d setBodyLinearDampingMessage world
+
         /// Send a physics message to set the angular velocity of a body with the given body id.
         static member setBodyAngularVelocity angularVelocity bodyId world =
             let setBodyAngularVelocityMessage = SetBodyAngularVelocityMessage { BodyId = bodyId; AngularVelocity = angularVelocity }
             World.handlePhysicsMessage3d setBodyAngularVelocityMessage world
             World.handlePhysicsMessage2d setBodyAngularVelocityMessage world
+
+        /// Send a physics message to set the angular damping of a body with the given body id.
+        static member setBodyAngularDamping angularDamping bodyId world =
+            let setBodyAngularDampingMessage = SetBodyAngularDampingMessage { BodyId = bodyId; AngularDamping = angularDamping }
+            World.handlePhysicsMessage3d setBodyAngularDampingMessage world
+            World.handlePhysicsMessage2d setBodyAngularDampingMessage world
 
         /// Send a physics message to move a kinematic body with the given body id to a center and rotation over the
         /// next step, giving it the velocity to arrive there so that it carries and pushes what it touches. Unlike
