@@ -2242,12 +2242,9 @@ module PhysicallyBased =
             vertexData[v+17] <- color.G
             vertexData[v+18] <- color.B
             vertexData[v+19] <- color.A
-            positionMin.X <- min positionMin.X position.X
-            positionMin.Y <- min positionMin.Y position.Y
-            positionMin.Z <- min positionMin.Z position.Z
-            positionMax.X <- max positionMax.X position.X
-            positionMax.Y <- max positionMax.Y position.Y
-            positionMax.Z <- max positionMax.Z position.Z
+            let position = v3 position.X position.Y position.Z
+            positionMin <- if i = 0 then position else Vector3.Min (positionMin, position)
+            positionMax <- if i = 0 then position else Vector3.Max (positionMax, position)
         let bounds = box3 positionMin (positionMax - positionMin)
 
         // fin
@@ -9113,7 +9110,9 @@ type PhysicallyBasedSceneClient () =
                             let (material, properties) = materials[materialIndex]
                             let geometry = geometries[meshIndex]
                             let surface = PhysicallyBasedSurface.make names transform geometry.Bounds material properties materialIndex node geometry
-                            bounds <- bounds.Combine (geometry.Bounds.Transform transform)
+                            // NOTE: an animated model's bounds always include the origin.
+                            let surfaceBounds = geometry.Bounds.Transform transform
+                            bounds <- if animated || surfaces.Length > 0 then bounds.Combine surfaceBounds else surfaceBounds
                             surfaces.Add surface
                             yield PhysicallyBasedSurface surface|]
                         |> TreeNode)
