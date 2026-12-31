@@ -72,6 +72,7 @@ type ToneMappingStruct =
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type ColorGradeStruct =
     [<FieldOffset(0)>] val mutable colorGradeStrength : single
+    [<FieldOffset(8)>] val mutable resolution : Vector2i
 
 [<Struct; StructLayout (LayoutKind.Explicit)>]
 type SmaaEdgeDetectionStruct =
@@ -4737,7 +4738,7 @@ module PhysicallyBased =
                 // specify color grade
                 let colorGrade =
                     ColorGradeStruct
-                        (colorGradeStrength = colorGradeStrength)
+                        (colorGradeStrength = colorGradeStrength, resolution = resolution)
                 VulkanBuffer.uploadValue colorGrade pipeline.ColorGradeUniform context
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.ColorGradeUniform vkSet
 
