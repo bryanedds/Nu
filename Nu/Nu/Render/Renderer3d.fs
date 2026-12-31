@@ -6027,7 +6027,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
     /// Render the visible patches of a water's grid to the depth and composition attachments as instances of one patch.
     static member private renderPhysicallyBasedWater
-        (eyeCenter : Vector3) (frustum : Frustum) occlusionViewOpt (water : RenderWater)
+        (eyeCenter : Vector3) (frustum : Frustum) occlusionViewOpt topLevelRender (water : RenderWater)
         irradianceMaps environmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses lightMapsCount lightMapSingletonBlendMargin
         lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices lightsCount shadowMatricesFlipped
         uniformsDescriptorSet samplersDescriptorSet pipeline renderer =
@@ -6039,8 +6039,12 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | Some shoreMap -> ({ material with SharedImage0Texture = VulkanRenderer3d.getWaterShoreTexture shoreMap renderer }, shoreMap.Bounds)
             | None -> (material, box2Zero)
 
-        // draw both of the water's sides when the eye may be beneath its waves so that it's seen from below
-        let material = if eyeCenter.Y < water.WaterLevel + VulkanRenderer3d.getWaterReach water then { material with CullMode = CullNone } else material
+        // draw both of the water's sides when the eye may be beneath its waves so that it's seen from below, except for
+        // light maps, whose captures from beneath would otherwise see their own previous light map through its window
+        let material =
+            if topLevelRender && eyeCenter.Y < water.WaterLevel + VulkanRenderer3d.getWaterReach water
+            then { material with CullMode = CullNone }
+            else material
 
         // select the visible patches of the water's grid around the eye
         let patches = VulkanRenderer3d.selectWaterPatches eyeCenter water.WaterLevel water.WaveHeight frustum occlusionViewOpt
@@ -8534,7 +8538,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 SortableLight.sortLightShadowIndices renderer.LightShadowIndices lightIds
             let (uniformsDescriptorSet, samplersDescriptorSet) = beginForwardSurfaces pipeline
             VulkanRenderer3d.renderPhysicallyBasedWater
-                eyeCenter geometryFrustum occlusionViewOpt water
+                eyeCenter geometryFrustum occlusionViewOpt topLevelRender water
                 lightMapIrradianceMaps lightMapEnvironmentFilterMaps shadowTextureArray shadowMapArray shadowCascades shadowVistas lightMapOrigins lightMapMins lightMapSizes lightMapAmbientColors lightMapAmbientBrightnesses (min lightMaps.Length Constants.Render.LightMapsMaxWater) renderer.LightingConfig.LightMapSingletonBlendMargin
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 uniformsDescriptorSet samplersDescriptorSet pipeline renderer
