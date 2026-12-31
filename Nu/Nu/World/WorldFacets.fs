@@ -5838,7 +5838,7 @@ type FoliageFacet () =
          define Entity.DrawDistance 256.0f // distance at which instances have fully faded away
          define Entity.Layers 1 // layers sharing the instances at random, each drawing less far than the last
          define Entity.LayerDrawDistanceScalar 0.5f // multiple of the previous layer's draw distance a layer draws to
-         define Entity.LodScreenSize 0.2f // fraction of the viewport height below which instances use coarser detail
+         define Entity.LodScreenSize 0.1f // fraction of the viewport height below which instances use coarser detail
          define Entity.Impostor false // whether an impostor baked from the coarsest level of detail draws after it
          define Entity.HeightRange (v2 0.5f 1.5f) // range of instance heights before height variation
          define Entity.WidthScalar 1.0f // horizontal scale of instances as a multiple of their height
