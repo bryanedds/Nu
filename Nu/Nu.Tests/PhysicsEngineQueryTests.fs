@@ -99,6 +99,43 @@ module PhysicsEngineQueryTests =
         Nu.init ()
         reportsCurrentIntersections (AetherPhysicsEngine.make v3Zero)
 
+    let private changesBodyDamping (physicsEngine : PhysicsEngine) =
+        let bodyId = makeBodyId "Body"
+        try
+            // start a freely moving and spinning body
+            let properties =
+                { makeBodyProperties v3Zero Dynamic false with
+                    LinearVelocity = v3 64.0f 0.0f 0.0f
+                    AngularVelocity = v3 0.0f 0.0f 2.0f
+                    AngularFactor = v3One }
+            physicsEngine.HandleMessage (CreateBodyMessage { BodyId = bodyId; BodyProperties = properties })
+            step physicsEngine
+
+            // damp translation alone
+            physicsEngine.HandleMessage (SetBodyLinearDampingMessage { BodyId = bodyId; LinearDamping = 4.0f })
+            step physicsEngine
+            let speed = (physicsEngine.GetBodyLinearVelocity bodyId).X
+            Assert.IsTrue (speed > 0.0f && speed < properties.LinearVelocity.X)
+            Assert.AreEqual (properties.AngularVelocity.Z, (physicsEngine.GetBodyAngularVelocity bodyId).Z)
+
+            // switch to damping rotation alone
+            physicsEngine.HandleMessage (SetBodyLinearDampingMessage { BodyId = bodyId; LinearDamping = 0.0f })
+            physicsEngine.HandleMessage (SetBodyAngularDampingMessage { BodyId = bodyId; AngularDamping = 4.0f })
+            step physicsEngine
+            Assert.AreEqual (speed, (physicsEngine.GetBodyLinearVelocity bodyId).X)
+            let spin = (physicsEngine.GetBodyAngularVelocity bodyId).Z
+            Assert.IsTrue (spin > 0.0f && spin < properties.AngularVelocity.Z)
+
+        finally physicsEngine.CleanUp ()
+
+    let [<Test>] ``Box2D changes linear and angular damping independently.`` () =
+        Nu.init ()
+        changesBodyDamping (Box2dNetPhysicsEngine.make v3Zero)
+
+    let [<Test>] ``Aether changes linear and angular damping independently.`` () =
+        Nu.init ()
+        changesBodyDamping (AetherPhysicsEngine.make v3Zero)
+
     let private jointExistsAndBreaksAsDeclared (physicsEngine : PhysicsEngine) bodyJoint =
         let body = makeBodyId "Body"
         let body2 = makeBodyId "Body2"
