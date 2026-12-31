@@ -176,3 +176,60 @@ module PhysicsEngineQueryTests =
                     joint.Length <- 0.1f // much shorter than the bodies are apart so that a breakable joint breaks
                     joint }
         jointExistsAndBreaksAsDeclared (AetherPhysicsEngine.make v3Zero) bodyJoint
+
+    let private changeDistance (physicsEngine : PhysicsEngine) bodyJoint =
+        let body = makeBodyId "Body"
+        let body2 = makeBodyId "Body2"
+        let source = Nu.Entity "Game/Screen/Group/Joint"
+        let jointId = { BodyJointSource = source; BodyJointIndex = 0 }
+        let setDistance distance =
+            physicsEngine.HandleMessage (SetBodyJointDistanceMessage { BodyJointId = jointId; Distance = distance })
+        let mutable center = v3Zero
+        let mutable center2 = v3 200.0f 0.0f 0.0f
+        let settle () =
+            for _ in 1 .. 60 do
+                match physicsEngine.TryIntegrate (GameTime.ofUpdates 1L) with
+                | Some messages ->
+                    for message in messages do
+                        match message with
+                        | BodyTransformMessage transform when transform.BodyId = body -> center <- transform.Center
+                        | BodyTransformMessage transform when transform.BodyId = body2 -> center2 <- transform.Center
+                        | _ -> ()
+                | None -> ()
+            Vector3.Distance (center, center2)
+        try
+            // let the bodies come to rest at the declared distance
+            createBody physicsEngine body center Dynamic false
+            createBody physicsEngine body2 center2 Dynamic false
+            setDistance 75.0f // ignored before declaration
+            let properties =
+                { BodyJoint = bodyJoint; BodyJointTarget = body; BodyJointTarget2 = body2; BodyJointEnabled = true
+                  BreakingPointOpt = None; Broken = false; CollideConnected = false; BodyJointIndex = 0 }
+            physicsEngine.HandleMessage (CreateBodyJointMessage { BodyJointSource = source; BodyJointProperties = properties })
+            Assert.That (settle (), Is.EqualTo(200.0f).Within(1.0f))
+
+            // shortening the joint must wake both bodies and bring them to the new distance in world units
+            setDistance 50.0f
+            Assert.That (settle (), Is.EqualTo(50.0f).Within(1.0f))
+        finally physicsEngine.CleanUp ()
+
+    let [<Test>] ``Box2D wakes resting bodies when their joint distance changes.`` () =
+        Nu.init ()
+        let bodyJoint =
+            Box2dNetBodyJoint
+                { CreateBodyJoint = fun body body2 world ->
+                    let mutable jointDef = Box2D.NET.B2Joints.b2DefaultDistanceJointDef ()
+                    jointDef.``base``.bodyIdA <- body
+                    jointDef.``base``.bodyIdB <- body2
+                    jointDef.length <- 200.0f
+                    Box2D.NET.B2Joints.b2CreateDistanceJoint (world, &jointDef) }
+        changeDistance (Box2dNetPhysicsEngine.make v3Zero) bodyJoint
+
+    let [<Test>] ``Aether wakes resting bodies when their joint distance changes.`` () =
+        Nu.init ()
+        let bodyJoint =
+            AetherBodyJoint
+                { CreateBodyJoint = fun _ _ body body2 ->
+                    let anchor = nkast.Aether.Physics2D.Common.Vector2.Zero
+                    nkast.Aether.Physics2D.Dynamics.Joints.DistanceJoint (body, body2, anchor, anchor) }
+        changeDistance (AetherPhysicsEngine.make v3Zero) bodyJoint

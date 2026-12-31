@@ -1545,6 +1545,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | SetBodyWheelFrictionMessage setBodyWheelFrictionMessage -> JoltPhysicsEngine.setBodyWheelFriction setBodyWheelFrictionMessage physicsEngine
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> JoltPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> JoltPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointDistanceMessage _ -> () // no distance joint length adjustment support
         | SetBodyJointSpringEnabledMessage setBodyJointSpringEnabledMessage -> JoltPhysicsEngine.setBodyJointSpringEnabled setBodyJointSpringEnabledMessage physicsEngine
         | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> JoltPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> JoltPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine

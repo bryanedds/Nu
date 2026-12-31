@@ -1385,6 +1385,13 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
             if setBodyJointMotorSpeedMessage.MotorSpeed <> 0.0f then B2Joints.b2Joint_WakeBodies joint
         | (false, _) -> ()
 
+    static member private setBodyJointDistance (setBodyJointDistanceMessage : SetBodyJointDistanceMessage) physicsEngine =
+        match physicsEngine.Joints.TryGetValue setBodyJointDistanceMessage.BodyJointId with
+        | (true, joint) when B2Joints.b2Joint_GetType joint = B2JointType.b2_distanceJoint ->
+            B2DistanceJoints.b2DistanceJoint_SetLength (joint, setBodyJointDistanceMessage.Distance)
+            B2Joints.b2Joint_WakeBodies joint
+        | _ -> ()
+
     static member private setBodyJointSpringEnabled (setBodyJointSpringEnabledMessage : SetBodyJointSpringEnabledMessage) physicsEngine =
         match physicsEngine.Joints.TryGetValue setBodyJointSpringEnabledMessage.BodyJointId with
         | (true, joint) ->
@@ -1720,6 +1727,7 @@ type [<ReferenceEquality>] Box2dNetPhysicsEngine =
         | SetBodyWheelFrictionMessage _ -> () // no vehicle controller support
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> Box2dNetPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> Box2dNetPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointDistanceMessage setBodyJointDistanceMessage -> Box2dNetPhysicsEngine.setBodyJointDistance setBodyJointDistanceMessage physicsEngine
         | SetBodyJointSpringEnabledMessage setBodyJointSpringEnabledMessage -> Box2dNetPhysicsEngine.setBodyJointSpringEnabled setBodyJointSpringEnabledMessage physicsEngine
         | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> Box2dNetPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> Box2dNetPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine

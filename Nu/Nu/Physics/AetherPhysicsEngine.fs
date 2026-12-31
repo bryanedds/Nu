@@ -618,6 +618,14 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
             | _ -> ()
         | (false, _) -> ()
 
+    static member private setBodyJointDistance (setBodyJointDistanceMessage : SetBodyJointDistanceMessage) physicsEngine =
+        match physicsEngine.Joints.TryGetValue setBodyJointDistanceMessage.BodyJointId with
+        | (true, (:? Dynamics.Joints.DistanceJoint as joint)) ->
+            joint.Length <- AetherPhysicsEngine.toPhysics setBodyJointDistanceMessage.Distance
+            joint.BodyA.Awake <- true
+            joint.BodyB.Awake <- true
+        | _ -> ()
+
     static member private setBodyJointTargetAngle (setBodyJointTargetAngleMessage : SetBodyJointTargetAngleMessage) physicsEngine =
         match physicsEngine.Joints.TryGetValue setBodyJointTargetAngleMessage.BodyJointId with
         | (true, joint) ->
@@ -753,6 +761,7 @@ and [<ReferenceEquality>] AetherPhysicsEngine =
         | SetBodyWheelFrictionMessage _ -> () // no vehicle controller support
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> AetherPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> AetherPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointDistanceMessage setBodyJointDistanceMessage -> AetherPhysicsEngine.setBodyJointDistance setBodyJointDistanceMessage physicsEngine
         | SetBodyJointSpringEnabledMessage _ -> () // no joint spring toggling support
         | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> AetherPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> AetherPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine

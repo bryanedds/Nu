@@ -446,6 +446,12 @@ module WorldPhysics =
             World.handlePhysicsMessage3d setBodyJointMotorSpeed world
             World.handlePhysicsMessage2d setBodyJointMotorSpeed world
 
+        /// Send a physics message to set the rest length of a body joint with the given body joint id.
+        static member setBodyJointDistance distance bodyJointId world =
+            let setBodyJointDistance = SetBodyJointDistanceMessage { BodyJointId = bodyJointId; Distance = distance }
+            World.handlePhysicsMessage3d setBodyJointDistance world
+            World.handlePhysicsMessage2d setBodyJointDistance world
+
         /// Send a physics message to set the spring enabled state of a body joint with the given body joint id.
         static member setBodyJointSpringEnabled enabled bodyJointId world =
             let setBodyJointSpringEnabled = SetBodyJointSpringEnabledMessage { BodyJointId = bodyJointId; SpringEnabled = enabled }
