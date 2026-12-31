@@ -124,6 +124,14 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
     vec4 stopView = vec4(positionView.xyz + reflectionView * lighting.ssrlDistanceCutoff, 1.0);
     float eyeDistanceFromPlane = abs(dot(normalView, positionView.xyz));
 
+    // end the ray where it leaves the view since it may go on to pass behind the eye, where its projection flips
+    vec4 startClip = eye.projection * startView;
+    vec4 stopClip = eye.projection * stopView;
+    vec4 startSides = vec4(startClip.w + startClip.xy, startClip.w - startClip.xy);
+    vec4 stopSides = vec4(stopClip.w + stopClip.xy, stopClip.w - stopClip.xy);
+    vec4 exits = startSides / max(startSides - stopSides, 0.0001);
+    stopView = mix(startView, stopView, min(1.0, min(min(exits.x, exits.y), min(exits.z, exits.w))));
+
     // compute the fragment at which to start marching
     vec2 texSize = textureSize(sampler2D(depthTexture, unfilteredSampler), 0).xy;
     vec4 startFrag4 = eye.projection * startView;
