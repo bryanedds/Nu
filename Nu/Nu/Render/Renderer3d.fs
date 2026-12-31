@@ -8527,39 +8527,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredCompositionPipeline renderer.VulkanContext
         VulkanRenderer3d.endTiming topLevelRender renderer
 
-        // attempt to render atmosphere, otherwise sky box, to composition attachment, fogging it as distance fog fogs
-        // what's infinitely far away
-        VulkanRenderer3d.beginTiming "Sky / Atmosphere" topLevelRender renderer
-        let skyFogColor = if distanceFogEnabled = 1 then renderer.LightingConfig.DistanceFogColor else Color.Zero
-        let skyFogParams = v4 renderer.LightingConfig.DistanceFogStart renderer.LightingConfig.DistanceFogFinish renderer.LightingConfig.DistanceFogDensity (single distanceFogType)
-        let skyFogHeight = v4 renderer.LightingConfig.FoggingBaseHeight foggingHeightFalloff eyeCenter.Y 0.0f
-        match VulkanRenderer3d.getLastAtmosphereOpt renderPass renderer with
-        | Some atmosphere ->
-            let lightningOpt = if topLevelRender then Seq.tryLast renderTasks.Lightnings else None
-            let atmosphereStruct = VulkanRenderer3d.makeAtmosphereStruct atmosphere lightningOpt skyFogColor skyFogParams skyFogHeight
-            Atmosphere.drawAtmosphereClouds
-                eyeCenter view geometryProjection atmosphereStruct renderer.AtmosphereLookups renderer.FilteredSampler renderer.NoiseSampler
-                renderer.RenderPassIndex renderer.FullScreenGeometry passAttachments.AtmosphereCloudAttachments renderer.AtmosphereCloudsPipeline renderer.VulkanContext
-            let lookups = renderer.AtmosphereLookups
-            let cloudAttachments = passAttachments.AtmosphereCloudAttachments
-            PhysicallyBased.drawPhysicallyBasedDeferredAtmosphereSurface
-                eyeCenter view geometryProjection atmosphereStruct
-                depth2Texture fogAccumTexture lookups.TransmittanceTexture lookups.MultiScatteringTexture cloudAttachments.CloudTexture cloudAttachments.CloudDistanceTexture
-                renderer.UnfilteredSampler renderer.FilteredSampler compositionTexture
-                geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredAtmospherePipeline renderer.VulkanContext
-        | None ->
-            match skyBoxOpt with
-            | Some (cubeMapColor, cubeMapBrightness, cubeMap, _) ->
-                SkyBox.drawSkyBox
-                    eyeCenter viewSkyBox windowProjection cubeMapColor cubeMapBrightness skyFogColor skyFogParams skyFogHeight cubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
-                    compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
-            | None ->
-                if not topLevelRender then
-                    SkyBox.drawSkyBox // let a light map see the same white that the fallback light map is made from when there's no sky
-                        eyeCenter viewSkyBox windowProjection Color.White 1.0f skyFogColor skyFogParams skyFogHeight renderer.CubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
-                        compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
-        VulkanRenderer3d.endTiming topLevelRender renderer
-
         // compute the state that water and forward surfaces begin rendering with
         VulkanRenderer3d.beginTiming "Water" topLevelRender renderer
         let ssrrEnabled = if renderer.RendererConfig.SsrrEnabled && renderer.LightingConfig.SsrrEnabled then 1 else 0
@@ -8572,8 +8539,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 ssrrEnabled renderer.LightingConfig.SsrrIntensity renderer.LightingConfig.SsrrDetail renderer.LightingConfig.SsrrRefinementsMax renderer.LightingConfig.SsrrRayThickness renderer.LightingConfig.SsrrDistanceCutoff renderer.LightingConfig.SsrrDistanceCutoffMargin renderer.LightingConfig.SsrrEdgeHorizontalMargin renderer.LightingConfig.SsrrEdgeVerticalMargin shadowNear
                 depth2Texture colorTexture renderer.BrdfTexture lightMapFallback.IrradianceMap lightMapFallback.EnvironmentFilterMap renderer.MaterialSamplers [|depthTexture.ImageView; compositionTexture.ImageView|] depthBufferTexture.ImageView geometryResolution renderer.RenderPassIndex pipeline renderer.VulkanContext
 
-        // render water to depth and composition attachments ahead of lightning, precipitation, and forward surfaces so
-        // that they show over it, lighting it by the light maps and lights nearest the eye since it reaches the horizon
+        // render water to depth and composition attachments ahead of atmosphere so that it's hazed with distance like the
+        // rest of the scene, and ahead of lightning, precipitation, and forward surfaces so that they show over it,
+        // lighting it by the light maps and lights nearest the eye since it reaches the horizon
         for water in renderTasks.Waters do
             let pipeline =
                 match renderer.PhysicallyBasedPipelines.UserDefinedWaterPipelines.TryGetValue water.Material.PipelineName with
@@ -8592,6 +8560,41 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 lightOrigins lightDirections lightColors lightBrightnesses lightAttenuationLinears lightAttenuationQuadratics lightSpecularities lightCutoffs lightTypes lightRadii lightConeInners lightConeOuters lightDesireFogs lightShadowIndices (min lightIds.Length renderTasks.Lights.Count) renderer.ShadowMatricesFlipped
                 uniformsDescriptorSet samplersDescriptorSet pipeline renderer
             VulkanRenderer3d.endPhysicallyBasedForwardSurfaces pipeline renderer.VulkanContext
+        VulkanRenderer3d.endTiming topLevelRender renderer
+
+        // attempt to render atmosphere, otherwise sky box, to composition attachment, fogging it as distance fog fogs
+        // what's infinitely far away
+        VulkanRenderer3d.beginTiming "Sky / Atmosphere" topLevelRender renderer
+        let skyFogColor = if distanceFogEnabled = 1 then renderer.LightingConfig.DistanceFogColor else Color.Zero
+        let skyFogParams = v4 renderer.LightingConfig.DistanceFogStart renderer.LightingConfig.DistanceFogFinish renderer.LightingConfig.DistanceFogDensity (single distanceFogType)
+        let skyFogHeight = v4 renderer.LightingConfig.FoggingBaseHeight foggingHeightFalloff eyeCenter.Y 0.0f
+        match VulkanRenderer3d.getLastAtmosphereOpt renderPass renderer with
+        | Some atmosphere ->
+            let lightningOpt = if topLevelRender then Seq.tryLast renderTasks.Lightnings else None
+            let atmosphereStruct = VulkanRenderer3d.makeAtmosphereStruct atmosphere lightningOpt skyFogColor skyFogParams skyFogHeight
+            Atmosphere.drawAtmosphereClouds
+                eyeCenter view geometryProjection atmosphereStruct renderer.AtmosphereLookups renderer.FilteredSampler renderer.NoiseSampler
+                renderer.RenderPassIndex renderer.FullScreenGeometry passAttachments.AtmosphereCloudAttachments renderer.AtmosphereCloudsPipeline renderer.VulkanContext
+            let lookups = renderer.AtmosphereLookups
+            let cloudAttachments = passAttachments.AtmosphereCloudAttachments
+            Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead depthTexture renderer.VulkanContext.RenderCommandBuffer
+            PhysicallyBased.drawPhysicallyBasedDeferredAtmosphereSurface
+                eyeCenter view geometryProjection atmosphereStruct
+                depthTexture fogAccumTexture lookups.TransmittanceTexture lookups.MultiScatteringTexture cloudAttachments.CloudTexture cloudAttachments.CloudDistanceTexture
+                renderer.UnfilteredSampler renderer.FilteredSampler compositionTexture
+                geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredAtmospherePipeline renderer.VulkanContext
+            Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depthTexture renderer.VulkanContext.RenderCommandBuffer
+        | None ->
+            match skyBoxOpt with
+            | Some (cubeMapColor, cubeMapBrightness, cubeMap, _) ->
+                SkyBox.drawSkyBox
+                    eyeCenter viewSkyBox windowProjection cubeMapColor cubeMapBrightness skyFogColor skyFogParams skyFogHeight cubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
+                    compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
+            | None ->
+                if not topLevelRender then
+                    SkyBox.drawSkyBox // let a light map see the same white that the fallback light map is made from when there's no sky
+                        eyeCenter viewSkyBox windowProjection Color.White 1.0f skyFogColor skyFogParams skyFogHeight renderer.CubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
+                        compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // attempt to render a lightning bolt over the scene, only from the eye since light maps shouldn't capture it
