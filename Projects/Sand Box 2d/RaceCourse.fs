@@ -222,7 +222,7 @@ type RaceCourseDispatcher () =
             // end scene declaration
             World.endGroup world
             
-            // reset gravity from ToyBox
+            // restore race course gravity after FluidSim
             World.setGravity2d (v3 0f Geometrics.SourceGravity 0f) world
 
             // process car camera as the last task
