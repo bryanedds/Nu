@@ -434,6 +434,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
       OzoneCenterAltitude : single
       OzoneWidth : single
       AerialPerspectiveDistanceScalar : single
+      GroundVisible : bool // whether the ground is drawn below the horizon rather than the sky coming down over it
       GroundAlbedo : Color
       GroundAltitude : single
       SkyBrightness : single
@@ -494,6 +495,7 @@ type [<SymbolicExpansion>] AtmosphereProperties =
           OzoneCenterAltitude = 25000.0f
           OzoneWidth = 30000.0f
           AerialPerspectiveDistanceScalar = 1.0f
+          GroundVisible = true
           GroundAlbedo = Color (0.3f, 0.3f, 0.3f, 1.0f)
           GroundAltitude = 0.0f
           SkyBrightness = Constants.Environment.SkyBrightnessDefault
@@ -3322,6 +3324,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
              starRotation = atmosphere.StarRotation,
              planetRadius = properties.PlanetRadius * 0.001f,
              atmosphereRadius = (properties.PlanetRadius + properties.AtmosphereHeight) * 0.001f,
+             groundVisible = (if properties.GroundVisible then 1 else 0),
              groundAltitude = properties.GroundAltitude * 0.001f,
              groundAlbedo = properties.GroundAlbedo.V3,
              groundHeight = atmosphere.GroundHeight,

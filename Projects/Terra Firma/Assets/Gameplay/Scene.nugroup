@@ -146,6 +146,7 @@
         [OzoneCenterAltitude 25000]
         [OzoneWidth 30000]
         [AerialPerspectiveDistanceScalar 1]
+        [GroundVisible True]
         [GroundAlbedo [0.627451 0.5508832 0.34448287 1]]
         [GroundAltitude 100]
         [SkyBrightness 1]

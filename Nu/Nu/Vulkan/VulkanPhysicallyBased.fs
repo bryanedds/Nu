@@ -329,7 +329,8 @@ type AtmosphereStruct =
     [<FieldOffset(80)>] val mutable starRotation : Matrix4x4
     [<FieldOffset(144)>] val mutable planetRadius : single
     [<FieldOffset(148)>] val mutable atmosphereRadius : single
-    [<FieldOffset(152)>] val mutable groundAltitude : single
+    [<FieldOffset(152)>] val mutable groundVisible : int
+    [<FieldOffset(156)>] val mutable groundAltitude : single
     [<FieldOffset(160)>] val mutable groundAlbedo : Vector3
     [<FieldOffset(172)>] val mutable groundHeight : single
     [<FieldOffset(176)>] val mutable rayleighScattering : Vector3

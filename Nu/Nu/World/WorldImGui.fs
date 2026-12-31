@@ -1607,6 +1607,7 @@ module WorldImGui =
                 let mutable ozoneCenterAltitude = atmosphereProperties.OzoneCenterAltitude
                 let mutable ozoneWidth = atmosphereProperties.OzoneWidth
                 let mutable aerialPerspectiveDistanceScalar = atmosphereProperties.AerialPerspectiveDistanceScalar
+                let mutable groundVisible = atmosphereProperties.GroundVisible
                 let mutable groundAlbedo = let color = atmosphereProperties.GroundAlbedo in color.V4
                 let mutable groundAltitude = atmosphereProperties.GroundAltitude
                 let mutable skyBrightness = atmosphereProperties.SkyBrightness
@@ -1639,6 +1640,7 @@ module WorldImGui =
                 if ImGui.CollapsingHeader "Aerial Perspective" then
                     atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Aerial Perspective Distance Scalar", &aerialPerspectiveDistanceScalar, 0.0f, 10.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Ground" then
+                    atmosphereEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ground Visible", &groundVisible) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     atmosphereEdited <- ImGui.ColorEdit4 (ImGui.LabelLeft "Ground Albedo", &groundAlbedo) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     atmosphereEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ground Altitude", &groundAltitude, 0.0f, 20000.0f) || atmosphereEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                 if ImGui.CollapsingHeader "Sky" then
@@ -1669,6 +1671,7 @@ module WorldImGui =
                           OzoneCenterAltitude = ozoneCenterAltitude
                           OzoneWidth = ozoneWidth
                           AerialPerspectiveDistanceScalar = aerialPerspectiveDistanceScalar
+                          GroundVisible = groundVisible
                           GroundAlbedo = Color groundAlbedo
                           GroundAltitude = groundAltitude
                           SkyBrightness = skyBrightness

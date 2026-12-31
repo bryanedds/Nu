@@ -23,6 +23,7 @@ struct AtmosphereStruct
     mat4 starRotation;
     float planetRadius;
     float atmosphereRadius;
+    int groundVisible;
     float groundAltitude;
     vec3 groundAlbedo;
     float groundHeight; // in meters, the scene height at which the ground lies

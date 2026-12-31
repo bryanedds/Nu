@@ -21,6 +21,7 @@ const float AERIAL_STEP_LENGTH = 0.25; // in kilometers, preferred where steps a
 const float SUN_RADIANCE_MAX = 32000.0; // keeps the sun's disc within half-float range
 const float STAR_CELLS = 220.0; // cells across the star field, each holding at most one star
 const float EYE_ALTITUDE_MIN = 0.0001; // keeps the eye above the ground, in kilometers
+const float HORIZON_MARGIN = 0.9999; // keeps a ray that looks to the horizon from grazing the ground
 
 struct Eye3dStruct
 {
@@ -47,6 +48,7 @@ struct AtmosphereStruct
     mat4 starRotation;
     float planetRadius;
     float atmosphereRadius;
+    int groundVisible;
     float groundAltitude;
     vec3 groundAlbedo;
     float groundHeight; // in meters, the scene height at which the ground lies
@@ -314,6 +316,17 @@ void main()
     float originB = eyeRadius * direction.y;
     float originGroundOffset = eyeAltitude * (2.0 * groundRadius + eyeAltitude);
 
+    // look to just above the horizon where nothing was drawn but ground that isn't visible, so that the sky comes down
+    // to meet the scene
+    bool groundHidden = !scene && atmosphere.groundVisible == 0 && rayGroundNear(originB, originGroundOffset) >= 0.0;
+    if (groundHidden)
+    {
+        originB = -sqrt(originGroundOffset) * HORIZON_MARGIN;
+        float horizonSin = originB / eyeRadius;
+        vec2 horizontal = direction.xz / max(length(direction.xz), 1e-6);
+        direction = vec3(horizontal * sqrt(1.0 - horizonSin * horizonSin), horizonSin).xzy;
+    }
+
     // move an eye outside the atmosphere to where its ray enters it
     if (eyeRadius > topRadius)
     {
@@ -439,6 +452,6 @@ void main()
         vec3 groundAmbient = sampleMultiScattering(groundRadius, groundSunCos) * sunIrradiance * PI;
         background = atmosphere.groundAlbedo / PI * (groundSunTransmittance * sunIrradiance * max(groundSunCos, 0.0) + groundAmbient) * atmosphere.skyBrightness;
     }
-    else background = computeSunDisc(direction, sunIrradiance) + computeMoonDisc(direction) + computeStars(direction);
+    else if (!groundHidden) background = computeSunDisc(direction, sunIrradiance) + computeMoonDisc(direction) + computeStars(direction);
     frag = vec4(fogSky(radiance + background * throughput, direction), 0.0);
 }
