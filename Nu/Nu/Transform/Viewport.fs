@@ -221,9 +221,12 @@ type [<StructuralEquality; NoComparison>] Viewport =
 
     /// Transform the given mouse position to screen (normalized device coordinates).
     static member mouseToScreen3d (mousePosition : Vector2) (viewport : Viewport) =
+        let mouseInner = Viewport.mouseTo3dInner mousePosition viewport
+        let offset = (viewport.Outer.Size - viewport.Bounds.Size) / -2
+        let inner = box2i (viewport.Inner.Min + offset) viewport.Inner.Size
         v2
-            (mousePosition.X / single viewport.Inner.Size.X)
-            (1.0f - (mousePosition.Y / single viewport.Inner.Size.Y)) // inversion for right-handedness
+            ((mouseInner.X - single inner.Min.X) / single inner.Size.X)
+            (1.0f - ((mouseInner.Y - single inner.Min.Y) / single inner.Size.Y)) // inversion for right-handedness
 
     /// Transform the given mouse position to 3d world space.
     static member mouseToWorld3d eyeCenter eyeRotation eyeFieldOfView (mousePosition : Vector2) viewport =
