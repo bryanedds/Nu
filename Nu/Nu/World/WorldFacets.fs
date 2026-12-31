@@ -5386,10 +5386,10 @@ type FoliageFacet () =
         Vector4.Clamp ((mixed - v4Dup 0.5f) * 1.5f + v4Dup 0.5f, v4Zero, v4One)
 
     // sample the control image at a world position, defaulting to no lean, full density, and full height
-    static let sampleControl (field : FoliageField) (x : single) (z : single) =
-        match field.ControlOpt with
+    // NOTE: a control image's RG = lean, B = density, and A = height, as with the variation texture.
+    static let sampleControl (bounds : Box3) (controlOpt : (Vector2i * Vector4 array) option) (x : single) (z : single) =
+        match controlOpt with
         | Some (resolution, pixels) ->
-            let bounds = field.Bounds
             let u = Math.Clamp ((x - bounds.Min.X) / bounds.Size.X, 0.0f, 1.0f) * single (dec resolution.X)
             let v = Math.Clamp ((z - bounds.Min.Z) / bounds.Size.Z, 0.0f, 1.0f) * single (dec resolution.Y)
             let u0 = min (int u) (resolution.X - 2 |> max 0)
@@ -5404,9 +5404,7 @@ type FoliageFacet () =
 
     // sample the terrain's height and interpolated normal at a world position, interpolating within the same
     // triangles that the renderer splits each quad into
-    static let sampleTerrain (field : FoliageField) (x : single) (z : single) =
-        let bounds = field.Bounds
-        let resolution = field.Resolution
+    static let sampleTerrain (bounds : Box3) (resolution : Vector2i) (positions : Vector3 array) (normals : Vector3 array) (x : single) (z : single) =
         let gx = (x - bounds.Min.X) / bounds.Size.X * single (dec resolution.X)
         let gz = (z - bounds.Min.Z) / bounds.Size.Z * single (dec resolution.Y)
         let ix = int (floor gx) |> max 0 |> min (resolution.X - 2)
@@ -5421,8 +5419,8 @@ type FoliageFacet () =
             if fx + fz <= 1.0f
             then (i00, i10, i01, 1.0f - fx - fz, fx, fz) // (x, z), (x + 1, z), (x, z + 1)
             else (i11, i10, i01, fx + fz - 1.0f, 1.0f - fz, 1.0f - fx) // (x + 1, z + 1), (x + 1, z), (x, z + 1)
-        let height = field.Positions[ia].Y * wa + field.Positions[ib].Y * wb + field.Positions[ic].Y * wc
-        let normal = (field.Normals[ia] * wa + field.Normals[ib] * wb + field.Normals[ic] * wc).Normalized
+        let height = positions[ia].Y * wa + positions[ib].Y * wb + positions[ic].Y * wc
+        let normal = (normals[ia] * wa + normals[ib] * wb + normals[ic] * wc).Normalized
         struct (height, normal)
 
     // attempt to create a foliage field covering its terrain
@@ -5567,17 +5565,6 @@ type FoliageFacet () =
                     match impostorBakeOpt with
                     | Some struct (impostor, _, _, _) -> Array.append lods [|struct (impostor.StaticModel, 1)|]
                     | None -> lods
-                let field =
-                    { Bounds = terrainBounds
-                      Resolution = resolution
-                      Positions = positions
-                      Normals = normals
-                      Variation = variation
-                      ControlOpt = controlOpt
-                      ModelBounds = model.Bounds
-                      Lods = lods
-                      ImpostorOpt = Option.map (fun struct (impostor, _, _, _) -> impostor) impostorBakeOpt
-                      Cells = [||] }
 
                 // generate the instances of a cell
                 let generateCell (cellX : int) (cellZ : int) =
@@ -5591,7 +5578,7 @@ type FoliageFacet () =
 
                     // compute placement constants
                     let leanMax = sin (Math.Clamp (leanMaxAngle, 0.0f, MathF.PI_OVER_2))
-                    let modelBounds = field.ModelBounds
+                    let modelBounds = model.Bounds
                     let modelRadius = [|modelBounds.Min.X; modelBounds.Max.X; modelBounds.Min.Z; modelBounds.Max.Z|] |> Array.map abs |> Array.max
                     let modelHeight = max modelBounds.Max.Y 0.01f
                     let albedo = materialProperties.Albedo
@@ -5618,9 +5605,9 @@ type FoliageFacet () =
                             if x >= bounds.Min.X && x <= bounds.Max.X && z >= bounds.Min.Z && z <= bounds.Max.Z then
 
                                 // compute density from control, variation, and slope
-                                let control = sampleControl field x z
-                                let variation = sampleVariation field.Variation variationTileSize x z
-                                let struct (height, terrainNormal) = sampleTerrain field x z
+                                let control = sampleControl bounds controlOpt x z
+                                let variation = sampleVariation variation variationTileSize x z
+                                let struct (height, terrainNormal) = sampleTerrain bounds resolution positions normals x z
                                 let slope = acos (Math.Clamp (terrainNormal.Y, -1.0f, 1.0f))
                                 let slopeDensity =
                                     if slope <= slopeMax then 1.0f
@@ -5686,7 +5673,6 @@ type FoliageFacet () =
                     // compute cell footprint, bounds covering every layer, and pre-batch ids
                     let items = Array.concat itemsByLayer
                     let cellFootprint =
-                        let resolution = field.Resolution
                         let gridIndex (value : single) (start : single) (size : single) (count : int) =
                             int ((value - start) / size * single (dec count)) |> max 0 |> min (dec count)
                         let ix0 = gridIndex cellMin.X bounds.Min.X bounds.Size.X resolution.X
@@ -5697,7 +5683,7 @@ type FoliageFacet () =
                         let mutable heightMax = Single.MinValue
                         for iz in iz0 .. min (inc iz1) (dec resolution.Y) do
                             for ix in ix0 .. min (inc ix1) (dec resolution.X) do
-                                let height = field.Positions[resolution.X * iz + ix].Y
+                                let height = positions[resolution.X * iz + ix].Y
                                 heightMin <- min heightMin height
                                 heightMax <- max heightMax height
                         box3 (v3 cellMin.X heightMin cellMin.Y) (v3 cellSize (heightMax - heightMin) cellSize)
@@ -5707,7 +5693,7 @@ type FoliageFacet () =
                         else box3 (v3 cellMin.X bounds.Min.Y cellMin.Y) (v3 cellSize bounds.Size.Y cellSize)
                     let preBatchIds =
                         itemsByLayer |> Array.map (fun _ ->
-                            field.Lods |> Array.map (fun struct (_, surfaceCount) -> Array.init surfaceCount (fun _ -> Gen.id)))
+                            lods |> Array.map (fun struct (_, surfaceCount) -> Array.init surfaceCount (fun _ -> Gen.id)))
                     { Bounds = cellBounds; Footprint = cellFootprint; Items = itemsByLayer; PreBatchIds = preBatchIds }
 
                 // generate every cell of the terrain, in parallel since each cell is seeded independently
@@ -5715,7 +5701,14 @@ type FoliageFacet () =
                 let cellsZ = terrainBounds.Size.Z / cellSize |> ceil |> int |> max 1
                 let cells = Array.Parallel.init (cellsX * cellsZ) (fun cellIndex -> generateCell (cellIndex % cellsX) (cellIndex / cellsX))
                 let impostorCreationOpt = Option.map (fun struct (_, atlasResolution, atlases, surfaceDescriptor) -> struct (atlasResolution, atlases, surfaceDescriptor)) impostorBakeOpt
-                Some ({ field with Cells = cells }, impostorCreationOpt)
+
+                // fin, keeping only what outlives generation since what's sampled during it grows with the terrain
+                let field =
+                    { Bounds = terrainBounds
+                      Lods = lods
+                      ImpostorOpt = Option.map (fun struct (impostor, _, _, _) -> impostor) impostorBakeOpt
+                      Cells = cells }
+                Some (field, impostorCreationOpt)
 
             | ValueNone -> Log.infoOnce ("Could not find foliage model '" + scstring staticModel + "'."); None
         | ValueNone -> None

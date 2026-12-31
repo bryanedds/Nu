@@ -264,12 +264,6 @@ type [<ReferenceEquality>] FoliageImpostor =
 /// The generated state of a foliage layer, covering its entire terrain.
 type [<ReferenceEquality>] FoliageField =
     { Bounds : Box3
-      Resolution : Vector2i
-      Positions : Vector3 array
-      Normals : Vector3 array
-      Variation : Vector4 array // tileable variation texture - RG = lean, B = density, A = height
-      ControlOpt : (Vector2i * Vector4 array) option // control map - RG = lean, B = density, A = height
-      ModelBounds : Box3
       Lods : struct (StaticModel AssetTag * int) array // model and surface count by level of detail, finest first
       ImpostorOpt : FoliageImpostor option // drawn as the last level of detail when present
       Cells : FoliageCell array }
