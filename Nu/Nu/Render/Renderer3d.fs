@@ -9765,6 +9765,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // fin
         renderer
 
+    /// Stop texture submissions and join the texture thread before waiting for device idle at shutdown.
+    static member internal stopTextureServer (renderer : Renderer3d) =
+
+        // only the vulkan renderer owns a texture server
+        match renderer with
+        | :? VulkanRenderer3d as renderer -> renderer.TextureServer.Terminate ()
+        | _ -> ()
+
     interface Renderer3d with
 
         member renderer.RendererConfig =
