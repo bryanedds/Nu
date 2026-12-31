@@ -1164,13 +1164,14 @@ module WorldModule2 =
                 let io = ImGui.GetIO () // NOTE: lets imgui release the keys held as focus left, such as alt in alt-tab.
                 io.AddFocusEvent false
             | SDL_EventType.SDL_EVENT_MOUSE_MOTION ->
+
+                // share viewport pixel coordinates between ImGui and mouse events
                 let io = ImGui.GetIO ()
                 let pixelDensity = World.tryGetWindowPixelDensity world |> Option.defaultValue 1.0f
-                let viewport = World.getWindowViewport world
-                io.AddMousePosEvent // scale by pixel density because SDL IO comes in from unscale window coords and offset by bounds min
-                    (evt.button.x * pixelDensity - single viewport.Bounds.Min.X,
-                     evt.button.y * pixelDensity - single viewport.Bounds.Min.Y)
-                let mousePosition = v2 (single evt.button.x) (single evt.button.y)
+                let mousePosition =
+                    v2 evt.motion.x evt.motion.y * pixelDensity -
+                    world.WindowViewport.Bounds.Min.V2
+                io.AddMousePosEvent (mousePosition.X, mousePosition.Y)
                 if World.isMouseButtonDown MouseLeft world then
                     let eventTrace = EventTrace.debug "World" "processInput2" "MouseDrag" EventTrace.empty
                     World.publishPlus { MouseMoveData.Position = mousePosition } Nu.Game.Handle.MouseDragEvent eventTrace Nu.Game.Handle true true world
