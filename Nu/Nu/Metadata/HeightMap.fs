@@ -105,11 +105,16 @@ type [<StructuralEquality; NoComparison>] HeightMap =
 
     static member private tryGetRawHeightMapMetadata tryGetFilePath (bounds : Box3) tiles map =
 
-        // ensure raw asset exists
+        // require at least one quad before computing grid spacing
         match HeightMap.tryGetRawAssetData tryGetFilePath map.RawAsset with
+        | ValueSome _ when map.Resolution.X <= 1 || map.Resolution.Y <= 1 ->
+            Log.infoOnce "Raw height maps must span at least one quad."
+            ValueNone
         | ValueSome rawAsset ->
 
-            try // read normalized heights
+            try
+
+                // compute grid spacing and origin
                 let resolutionX = map.Resolution.X
                 let resolutionY = map.Resolution.Y
                 let quadSizeX = bounds.Size.X / single (dec resolutionX)
@@ -120,6 +125,8 @@ type [<StructuralEquality; NoComparison>] HeightMap =
                 let terrainPositionZ = bounds.Min.Z
                 let texelWidth = 1.0f / single resolutionX
                 let texelHeight = 1.0f / single resolutionY
+
+                // read normalized heights
                 use rawMemory = new MemoryStream (rawAsset)
                 use rawReader = new BinaryReader (rawMemory)
                 let heightsNormalized =
