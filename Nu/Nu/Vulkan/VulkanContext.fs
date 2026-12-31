@@ -964,8 +964,11 @@ type [<ReferenceEquality>] VulkanContext =
                     let swapchainImage = swapchainWrapper.Images[int Hl.ImageIndex]
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color ColorAttachmentWrite TransferSrc resolveImage context.RenderCommandBuffer
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color Undefined TransferDst swapchainImage context.RenderCommandBuffer
-                    let bounds = VkRect2D (0, 0, uint windowViewport.Outer.Size.X, uint windowViewport.Outer.Size.Y)
-                    let mutable region = Hl.makeBlit false 0 0 0 0 bounds bounds
+
+                    // account for a surface resize since frame submission
+                    let resolveBounds = VkRect2D (0, 0, uint windowViewport.Outer.Size.X, uint windowViewport.Outer.Size.Y)
+                    let swapchainBounds = VkRect2D (0, 0, swapchainWrapper.SwapExtent.width, swapchainWrapper.SwapExtent.height)
+                    let mutable region = Hl.makeBlit false 0 0 0 0 resolveBounds swapchainBounds
                     DeviceApi.vkCmdBlitImage (context.RenderCommandBuffer, resolveImage, TransferSrc.VkImageLayout, swapchainImage, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color TransferSrc ColorAttachmentWrite resolveImage context.RenderCommandBuffer
                     Hl.recordTransitionLayout true 1 0 1 VkImageAspectFlags.Color TransferDst Present swapchainImage context.RenderCommandBuffer
