@@ -437,6 +437,7 @@ module Render =
     let [<Literal>] SsrlEnabledGlobalDefault = true
     let [<Literal>] SsrlEnabledLocalDefault = true
     let [<Literal>] SsrlIntensityDefault = 1.0f
+    let [<Literal>] SsrlBoostDefault = 0.0f
     let [<Literal>] SsrlTemporalDefault = true
     let [<Literal>] SsrlTemporalBlendDefault = 0.1f
     let [<Literal>] SsrlDetailDefault = 0.21f

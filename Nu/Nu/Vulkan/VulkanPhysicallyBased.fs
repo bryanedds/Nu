@@ -193,20 +193,21 @@ type Lighting3dStruct =
     [<FieldOffset(176)>] val mutable ssrrEdgeVerticalMargin : single
     [<FieldOffset(180)>] val mutable ssrlEnabled : int
     [<FieldOffset(184)>] val mutable ssrlIntensity : single
-    [<FieldOffset(188)>] val mutable ssrlDetail : single
-    [<FieldOffset(192)>] val mutable ssrlRefinementsMax : int
-    [<FieldOffset(196)>] val mutable ssrlRayThickness : single
-    [<FieldOffset(200)>] val mutable ssrlTowardEyeCutoff : single
-    [<FieldOffset(204)>] val mutable ssrlDistanceCutoff : single
-    [<FieldOffset(208)>] val mutable ssrlDistanceCutoffMargin : single
-    [<FieldOffset(212)>] val mutable ssrlRoughnessCutoff : single
-    [<FieldOffset(216)>] val mutable ssrlRoughnessCutoffMargin : single
-    [<FieldOffset(220)>] val mutable ssrlSlopeCutoff : single
-    [<FieldOffset(224)>] val mutable ssrlSlopeCutoffMargin : single
-    [<FieldOffset(228)>] val mutable ssrlEdgeHorizontalMargin : single
-    [<FieldOffset(232)>] val mutable ssrlEdgeVerticalMargin : single
-    [<FieldOffset(236)>] val mutable shadowNear : single
-    [<FieldOffset(240)>] val mutable shadowCascadeSplitLambda : single
+    [<FieldOffset(188)>] val mutable ssrlBoost : single
+    [<FieldOffset(192)>] val mutable ssrlDetail : single
+    [<FieldOffset(196)>] val mutable ssrlRefinementsMax : int
+    [<FieldOffset(200)>] val mutable ssrlRayThickness : single
+    [<FieldOffset(204)>] val mutable ssrlTowardEyeCutoff : single
+    [<FieldOffset(208)>] val mutable ssrlDistanceCutoff : single
+    [<FieldOffset(212)>] val mutable ssrlDistanceCutoffMargin : single
+    [<FieldOffset(216)>] val mutable ssrlRoughnessCutoff : single
+    [<FieldOffset(220)>] val mutable ssrlRoughnessCutoffMargin : single
+    [<FieldOffset(224)>] val mutable ssrlSlopeCutoff : single
+    [<FieldOffset(228)>] val mutable ssrlSlopeCutoffMargin : single
+    [<FieldOffset(232)>] val mutable ssrlEdgeHorizontalMargin : single
+    [<FieldOffset(236)>] val mutable ssrlEdgeVerticalMargin : single
+    [<FieldOffset(240)>] val mutable shadowNear : single
+    [<FieldOffset(244)>] val mutable shadowCascadeSplitLambda : single
     [<FieldOffset(256)>] val mutable lightShadowExponents : Vector4
 
 /// The fog obstruction's uniform values, laid out as the deferred composition shader's FogObstructionStruct.
@@ -7168,6 +7169,7 @@ module PhysicallyBased =
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
         (ssrlIntensity : single)
+        (ssrlBoost : single)
         (ssrlDetail : single)
         (ssrlRefinementsMax : int)
         (ssrlRayThickness : single)
@@ -7219,6 +7221,7 @@ module PhysicallyBased =
                 // specify lighting
                 let mutable lighting = Lighting3dStruct ()
                 lighting.ssrlIntensity <- ssrlIntensity
+                lighting.ssrlBoost <- ssrlBoost
                 lighting.ssrlDetail <- ssrlDetail
                 lighting.ssrlRefinementsMax <- ssrlRefinementsMax
                 lighting.ssrlRayThickness <- ssrlRayThickness

@@ -53,6 +53,7 @@ struct Lighting3dStruct
     float ssrrEdgeVerticalMargin;
     int ssrlEnabled;
     float ssrlIntensity;
+    float ssrlBoost;
     float ssrlDetail;
     int ssrlRefinementsMax;
     float ssrlRayThickness;
@@ -270,7 +271,7 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
         vec3 emission = vec3(emissionEncoded / (1.0 - emissionEncoded)) * albedo;
 
         // compute color
-        specularScreen = (lightAccum + diffuse + emission) * lighting.ssrlIntensity;
+        specularScreen = (lightAccum + diffuse + emission) * lighting.ssrlIntensity + lighting.ssrlBoost;
 
         // compute weight
         specularScreenWeight =

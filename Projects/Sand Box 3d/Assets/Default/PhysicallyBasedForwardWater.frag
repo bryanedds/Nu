@@ -370,6 +370,7 @@ struct Lighting3dStruct
     float ssrrEdgeVerticalMargin;
     int ssrlEnabled;
     float ssrlIntensity;
+    float ssrlBoost;
     float ssrlDetail;
     int ssrlRefinementsMax;
     float ssrlRayThickness;

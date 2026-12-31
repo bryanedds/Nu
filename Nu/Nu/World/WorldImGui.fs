@@ -1984,6 +1984,7 @@ module WorldImGui =
                 let mutable ssvfAsymmetry = lighting3dConfig.SsvfAsymmetry
                 let mutable ssrlEnabled = lighting3dConfig.SsrlEnabled
                 let mutable ssrlIntensity = lighting3dConfig.SsrlIntensity
+                let mutable ssrlBoost = lighting3dConfig.SsrlBoost
                 let mutable ssrlTemporal = lighting3dConfig.SsrlTemporal
                 let mutable ssrlTemporalBlend = lighting3dConfig.SsrlTemporalBlend
                 let mutable ssrlDetail = lighting3dConfig.SsrlDetail
@@ -2127,6 +2128,7 @@ module WorldImGui =
                 if ImGui.CollapsingHeader "Screen-Space Reflection" then
                     lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssrl Enabled", &ssrlEnabled) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Intensity", &ssrlIntensity, 0.0f, 10.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
+                    lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Boost", &ssrlBoost, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.Checkbox (ImGui.LabelLeft "Ssrl Temporal", &ssrlTemporal) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Temporal Blend", &ssrlTemporalBlend, 0.01f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
                     lighting3dEdited <- ImGui.SliderFloat (ImGui.LabelLeft "Ssrl Detail", &ssrlDetail, 0.0f, 1.0f) || lighting3dEdited; if ImGui.IsItemFocused () then context.FocusProperty ()
@@ -2244,6 +2246,7 @@ module WorldImGui =
                           SsvfAsymmetry = ssvfAsymmetry
                           SsrlEnabled = ssrlEnabled
                           SsrlIntensity = ssrlIntensity
+                          SsrlBoost = ssrlBoost
                           SsrlTemporal = ssrlTemporal
                           SsrlTemporalBlend = ssrlTemporalBlend
                           SsrlDetail = ssrlDetail

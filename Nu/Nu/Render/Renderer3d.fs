@@ -1201,6 +1201,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
       SsvfAsymmetry : single
       SsrlEnabled : bool
       SsrlIntensity : single
+      SsrlBoost : single // light added to whatever ssrl reflects
       SsrlTemporal : bool
       SsrlTemporalBlend : single // portion of each frame's ssrl blended into its history, lower being smoother
       SsrlDetail : single
@@ -1311,6 +1312,7 @@ type [<SymbolicExpansion>] Lighting3dConfig =
           SsvfAsymmetry = Constants.Render.SsvfAsymmetryDefault
           SsrlEnabled = Constants.Render.SsrlEnabledLocalDefault
           SsrlIntensity = Constants.Render.SsrlIntensityDefault
+          SsrlBoost = Constants.Render.SsrlBoostDefault
           SsrlTemporal = Constants.Render.SsrlTemporalDefault
           SsrlTemporalBlend = Constants.Render.SsrlTemporalBlendDefault
           SsrlDetail = Constants.Render.SsrlDetailDefault
@@ -8431,7 +8433,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite ssrlDistanceTexture renderer.VulkanContext.RenderCommandBuffer
                 PhysicallyBased.drawPhysicallyBasedDeferredSsrlSurface
                     eyeCenter view geometryProjection
-                    renderer.LightingConfig.SsrlIntensity renderer.LightingConfig.SsrlDetail renderer.LightingConfig.SsrlRefinementsMax renderer.LightingConfig.SsrlRayThickness renderer.LightingConfig.SsrlTowardEyeCutoff
+                    renderer.LightingConfig.SsrlIntensity renderer.LightingConfig.SsrlBoost renderer.LightingConfig.SsrlDetail renderer.LightingConfig.SsrlRefinementsMax renderer.LightingConfig.SsrlRayThickness renderer.LightingConfig.SsrlTowardEyeCutoff
                     renderer.LightingConfig.SsrlDistanceCutoff renderer.LightingConfig.SsrlDistanceCutoffMargin
                     renderer.LightingConfig.SsrlRoughnessCutoff renderer.LightingConfig.SsrlRoughnessCutoffMargin renderer.LightingConfig.SsrlSlopeCutoff renderer.LightingConfig.SsrlSlopeCutoffMargin
                     renderer.LightingConfig.SsrlEdgeHorizontalMargin renderer.LightingConfig.SsrlEdgeVerticalMargin
