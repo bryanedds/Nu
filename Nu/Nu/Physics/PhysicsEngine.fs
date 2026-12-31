@@ -127,6 +127,11 @@ type SetBodyJointMotorSpeedMessage =
     { BodyJointId : BodyJointId
       MotorSpeed : single }
 
+/// A message to the physics system to set the distance that a distance joint keeps its bodies apart.
+type SetBodyJointDistanceMessage =
+    { BodyJointId : BodyJointId
+      Distance : single }
+
 /// A message to the physics system to set spring enabled state of a body joint.
 type SetBodyJointSpringEnabledMessage =
     { BodyJointId : BodyJointId
@@ -266,6 +271,7 @@ type PhysicsMessage =
     | SetBodyWheelFrictionMessage of SetBodyWheelFrictionMessage
     | SetBodyJointMotorEnabledMessage of SetBodyJointMotorEnabledMessage
     | SetBodyJointMotorSpeedMessage of SetBodyJointMotorSpeedMessage
+    | SetBodyJointDistanceMessage of SetBodyJointDistanceMessage
     | SetBodyJointSpringEnabledMessage of SetBodyJointSpringEnabledMessage
     | SetBodyJointTargetAngleMessage of SetBodyJointTargetAngleMessage
     | UpdateFluidEmitterMessage of UpdateFluidEmitterMessage

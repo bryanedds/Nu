@@ -1251,6 +1251,14 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
             if setBodyJointMotorSpeedMessage.MotorSpeed <> 0.0f then JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
         | (false, _) -> ()
 
+    static member private setBodyJointDistance (setBodyJointDistanceMessage : SetBodyJointDistanceMessage) physicsEngine =
+        match physicsEngine.BodyConstraints.TryGetValue setBodyJointDistanceMessage.BodyJointId with
+        | (true, (:? DistanceConstraint as constrain)) ->
+            let distance = max 0.0f setBodyJointDistanceMessage.Distance
+            constrain.SetDistance (distance, distance)
+            JoltPhysicsEngine.wakeConstraintBodies constrain physicsEngine
+        | (_, _) -> ()
+
     static member private setBodyJointSpringEnabled (setBodyJointSpringEnabledMessage : SetBodyJointSpringEnabledMessage) physicsEngine =
         let bodyJointId = setBodyJointSpringEnabledMessage.BodyJointId
         match physicsEngine.BodyConstraints.TryGetValue bodyJointId with
@@ -1547,6 +1555,7 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         | SetBodyWheelFrictionMessage setBodyWheelFrictionMessage -> JoltPhysicsEngine.setBodyWheelFriction setBodyWheelFrictionMessage physicsEngine
         | SetBodyJointMotorEnabledMessage setBodyJointMotorEnabledMessage -> JoltPhysicsEngine.setBodyJointMotorEnabled setBodyJointMotorEnabledMessage physicsEngine
         | SetBodyJointMotorSpeedMessage setBodyJointMotorSpeedMessage -> JoltPhysicsEngine.setBodyJointMotorSpeed setBodyJointMotorSpeedMessage physicsEngine
+        | SetBodyJointDistanceMessage setBodyJointDistanceMessage -> JoltPhysicsEngine.setBodyJointDistance setBodyJointDistanceMessage physicsEngine
         | SetBodyJointSpringEnabledMessage setBodyJointSpringEnabledMessage -> JoltPhysicsEngine.setBodyJointSpringEnabled setBodyJointSpringEnabledMessage physicsEngine
         | SetBodyJointTargetAngleMessage setBodyJointTargetAngleMessage -> JoltPhysicsEngine.setBodyJointTargetAngle setBodyJointTargetAngleMessage physicsEngine
         | ApplyBodyLinearImpulseMessage applyBodyLinearImpulseMessage -> JoltPhysicsEngine.applyBodyLinearImpulse applyBodyLinearImpulseMessage physicsEngine
