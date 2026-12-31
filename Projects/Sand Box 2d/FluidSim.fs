@@ -303,7 +303,7 @@ type FluidSimDispatcher () =
                     World.destroyEntity paddle world }
 
             // switch screen button
-            World.doButton Simulants.ToyBoxSwitchScreen.Name
+            World.doButton Simulants.FluidSimSwitchScreen.Name
                 [Entity.Position .= v3 255f -130f 0f
                  Entity.Text .= "Switch Screen"
                  Entity.Elevation .= 1f] world |> ignore
