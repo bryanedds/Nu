@@ -252,6 +252,7 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
     {
         // sample inputs
         vec3 albedo = texture(sampler2D(albedoPlusTexture, unfilteredSampler), currentTexCoords).rgb;
+        vec4 material = texture(sampler2D(materialTexture, unfilteredSampler), currentTexCoords);
         vec3 lightAccum = texture(sampler2D(lightAccumTexture, unfilteredSampler), currentTexCoords).rgb;
         vec3 irradiance = texture(sampler2D(irradianceTexture, unfilteredSampler), currentTexCoords).rgb;
         vec4 ambientColorAndBrightness = texture(sampler2D(ambientTexture, unfilteredSampler), currentTexCoords);
@@ -264,8 +265,12 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
         vec3 ambientLight = ambientColor * ambientBrightness * ambientBoost;
         vec3 diffuse = irradiance * albedo * ambientLight;
 
+        // compute emission
+        float emissionEncoded = min(material.a, 254.0 / 255.0); // NOTE: decodes what geometry passes encode as e / (1 + e).
+        vec3 emission = vec3(emissionEncoded / (1.0 - emissionEncoded)) * albedo;
+
         // compute color
-        specularScreen = (lightAccum + diffuse) * lighting.ssrlIntensity;
+        specularScreen = (lightAccum + diffuse + emission) * lighting.ssrlIntensity;
 
         // compute weight
         specularScreenWeight =
