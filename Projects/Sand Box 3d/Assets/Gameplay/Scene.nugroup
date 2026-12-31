@@ -153,6 +153,7 @@
         [CloudGroundBounceBrightness 0.25]]]
       [CloudCoverage 0.7]
       [CloudVelocity [32 1 16]]
+      [LightMappingType StaticLightMapping]
       [MountOpt [Some ^]]
       [Name Atmosphere]
       [Presence Omnipresent]
@@ -359,7 +360,6 @@
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
         [CastShadow True]
-        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandTreeControlUncompressed]]]
         [Density 0.05]
@@ -407,7 +407,6 @@
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
         [CastShadow True]
-        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandPalmControlUncompressed]]]
         [Density 0.025]
@@ -458,11 +457,9 @@
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
         [CastShadow True]
-        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandBushControlUncompressed]]]
         [Density 0.025]
-        [DrawDistance 256]
         [FlutterStrength 0.03]
         [HeightRange [1 2]]
         [Impostor True]
@@ -509,11 +506,9 @@
       [FoliageDispatcher
        [[AlwaysUpdate True]
         [BrightnessVariation 0.4]
-        [CellSize 64]
         [ControlImageOpt
          [Some [Gameplay IslandFoliageControlUncompressed]]]
         [Density 0.75]
-        [DrawDistance 256]
         [FlutterStrength 0.03]
         [HeightRange [0.8 2]]
         [LayerDrawDistanceScalar 0.25]
