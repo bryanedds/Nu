@@ -1,5 +1,7 @@
 #version 450 core
 
+const float PASS_THROUGH_LUMINANCE_MAX = 16.0; // keeps the sun's disc and its glints from dominating a light map
+
 struct ToneMappingStruct
 {
     float lightExposure;
@@ -219,6 +221,13 @@ vec3 applyKronosNeutralToneMap(vec3 color)
     return mix(color, vec3(newPeak), g);
 }
 
+vec3 applyPassThroughToneMap(vec3 color)
+{
+    color = min(color, vec3(65504.0)); // an infinite color can't be scaled down
+    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    return luminance > PASS_THROUGH_LUMINANCE_MAX ? color * (PASS_THROUGH_LUMINANCE_MAX / luminance) : color;
+}
+
 void main()
 {
     // compute exposure, scaling light exposure by the auto-exposure reference over the adapted luminance when enabled,
@@ -244,7 +253,8 @@ void main()
         case 6: color = applyUncharted2ToneMap(color * exposure); break;
         case 7: color = applyUncharted2FilmicToneMap(color * exposure); break;
         case 8: color = applyLottesToneMap(color * exposure); break;
-        default: color = applyKronosNeutralToneMap(color * exposure); break;
+        case 9: color = applyKronosNeutralToneMap(color * exposure); break;
+        default: color = applyPassThroughToneMap(color * exposure); break;
     }
 
     // write fragment

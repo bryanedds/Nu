@@ -367,7 +367,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 1.0f
           Wetness = 0.0f; SnowCover = 0.0f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 0.5f; SkyBoxColor = Color.White; SkyBoxBrightness = 1.0f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color.White; SkyBoxBrightness = 1.0f }
 
     /// Scattered clouds with a moderate breeze.
     static member val cloudy =
@@ -381,7 +381,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 1.0f
           Wetness = 0.0f; SnowCover = 0.0f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 0.45f; SkyBoxColor = Color (0.95f, 0.95f, 0.97f, 1.0f); SkyBoxBrightness = 0.9f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.95f, 0.95f, 0.97f, 1.0f); SkyBoxBrightness = 0.9f }
 
     /// A sky mostly covered by cloud.
     static member val overcast =
@@ -395,7 +395,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 1.25f
           Wetness = 0.0f; SnowCover = 0.0f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxAmbientBrightness = 0.38f; SkyBoxColor = Color (0.8f, 0.82f, 0.85f, 1.0f); SkyBoxBrightness = 0.65f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.8f, 0.82f, 0.85f, 1.0f); SkyBoxBrightness = 0.65f }
 
     /// A light sprinkle from scattered cloud with barely a breeze, leaving surfaces damp.
     static member val sprinkle =
@@ -409,7 +409,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 1.25f
           Wetness = 0.4f; SnowCover = 0.0f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color (0.92f, 0.93f, 0.95f, 1.0f); SkyBoxAmbientBrightness = 0.42f; SkyBoxColor = Color (0.88f, 0.89f, 0.92f, 1.0f); SkyBoxBrightness = 0.8f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.88f, 0.89f, 0.92f, 1.0f); SkyBoxBrightness = 0.8f }
 
     /// Steady rain under heavy cloud.
     static member val rain =
@@ -423,7 +423,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 1.75f
           Wetness = 1.0f; SnowCover = 0.0f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color (0.75f, 0.78f, 0.82f, 1.0f); SkyBoxAmbientBrightness = 0.3f; SkyBoxColor = Color (0.7f, 0.72f, 0.76f, 1.0f); SkyBoxBrightness = 0.5f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.7f, 0.72f, 0.76f, 1.0f); SkyBoxBrightness = 0.5f }
 
     /// Downpour, high winds, and lightning.
     static member val storm =
@@ -437,7 +437,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 2.0f
           Wetness = 1.0f; SnowCover = 0.0f
           LightningFrequency = 6.0f; LightningBrightness = 40.0f; LightningDistance = v2 200.0f 2000.0f
-          SkyBoxAmbientColor = Color (0.6f, 0.63f, 0.68f, 1.0f); SkyBoxAmbientBrightness = 0.2f; SkyBoxColor = Color (0.55f, 0.57f, 0.62f, 1.0f); SkyBoxBrightness = 0.3f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.55f, 0.57f, 0.62f, 1.0f); SkyBoxBrightness = 0.3f }
 
     /// Steady snowfall under heavy cloud.
     static member val snow =
@@ -451,7 +451,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 1.75f
           Wetness = 0.0f; SnowCover = 1.0f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color (0.88f, 0.9f, 0.94f, 1.0f); SkyBoxAmbientBrightness = 0.42f; SkyBoxColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxBrightness = 0.7f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxBrightness = 0.7f }
 
     /// Heavy snowfall driven by high winds.
     static member val blizzard =
@@ -465,7 +465,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 3.0f
           Wetness = 0.0f; SnowCover = 1.0f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color (0.85f, 0.87f, 0.9f, 1.0f); SkyBoxAmbientBrightness = 0.35f; SkyBoxColor = Color (0.8f, 0.82f, 0.86f, 1.0f); SkyBoxBrightness = 0.55f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.8f, 0.82f, 0.86f, 1.0f); SkyBoxBrightness = 0.55f }
 
     /// Steady rain and snow together as sleet under heavy cloud, leaving surfaces soaked under thin patches of slush.
     static member val sleet =
@@ -479,7 +479,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 1.75f
           Wetness = 1.0f; SnowCover = 0.333f
           LightningFrequency = 0.0f; LightningBrightness = 30.0f; LightningDistance = v2 400.0f 3000.0f
-          SkyBoxAmbientColor = Color (0.82f, 0.84f, 0.88f, 1.0f); SkyBoxAmbientBrightness = 0.36f; SkyBoxColor = Color (0.77f, 0.79f, 0.83f, 1.0f); SkyBoxBrightness = 0.6f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.77f, 0.79f, 0.83f, 1.0f); SkyBoxBrightness = 0.6f }
 
     /// Heavy rain and snow together as sleet, driven by high winds, leaving surfaces soaked under patchy slush.
     static member val sleetStorm =
@@ -493,7 +493,7 @@ type [<SymbolicExpansion>] WeatherState =
           AerialPerspectiveDistanceScalar = 2.25f
           Wetness = 1.0f; SnowCover = 0.5f
           LightningFrequency = 1.0f; LightningBrightness = 35.0f; LightningDistance = v2 300.0f 2500.0f
-          SkyBoxAmbientColor = Color (0.72f, 0.75f, 0.79f, 1.0f); SkyBoxAmbientBrightness = 0.27f; SkyBoxColor = Color (0.66f, 0.68f, 0.72f, 1.0f); SkyBoxBrightness = 0.4f }
+          SkyBoxAmbientColor = Color.White; SkyBoxAmbientBrightness = 1.0f; SkyBoxColor = Color (0.66f, 0.68f, 0.72f, 1.0f); SkyBoxBrightness = 0.4f }
 
     /// The weather presets by name, in the order that they're listed for selection.
     static member val presets =

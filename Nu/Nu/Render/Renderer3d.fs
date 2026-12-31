@@ -6561,10 +6561,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 // render fallback irradiance and env filter maps
                 if Option.isNone irradianceAndEnvironmentMapsOptRef.Value then
 
+                    // render sky box to reflection map
+                    let reflectionMap = VulkanRenderer3d.createSkyBoxReflectionMap cubeMap renderer
+
                     // render fallback irradiance map
                     let irradianceMap =
                         LightMap.createIrradianceMap
-                            (CubeMapSurface.make cubeMap renderer.CubeMapGeometry)
+                            (CubeMapSurface.make reflectionMap renderer.CubeMapGeometry)
                             renderer.FilteredSampler
                             renderer.IrradianceMap.ImageFormat
                             renderer.IrradiancePipeline
@@ -6575,7 +6578,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     let environmentFilterMap =
                         LightMap.createEnvironmentFilterMap
                             Constants.Render.EnvironmentFilterResolution
-                            (CubeMapSurface.make cubeMap renderer.CubeMapGeometry)
+                            (CubeMapSurface.make reflectionMap renderer.CubeMapGeometry)
                             renderer.FilteredSampler
                             renderer.EnvironmentFilterMap.ImageFormat
                             renderer.EnvironmentFilterPipeline
@@ -6584,6 +6587,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
                     // add to cache and create light map
                     irradianceAndEnvironmentMapsOptRef.Value <- Some (irradianceMap, environmentFilterMap)
+
+                    // be rid of reflection map
+                    ResourceDumpster<_>.toss reflectionMap renderer.TextureDumpster
 
                 // nothing to do
                 | None -> ()
@@ -7646,11 +7652,46 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             renderer.LightMapPassAttachmentsOpt <- Some passAttachments
             passAttachments
 
+    /// Create a reflection map of a sky box alone.
+    /// NOTE: this leaves out the sky box's color and brightness so that the light map filtered from it can be reused as
+    /// they change. They're applied along with ambient lighting instead.
+    static member private createSkyBoxReflectionMap cubeMap renderer =
+
+        // render sky box to composition attachment, then blit it to reflection map face, inverting its rows as
+        // renderGeometry does
+        let geometryViewport = Viewport.makeGeometry (v2iDup Constants.Render.ReflectionMapResolution)
+        let geometryResolution = geometryViewport.Bounds.Size
+        let physicallyBasedPassAttachments = (VulkanRenderer3d.getLightMapPassAttachments geometryViewport renderer).PhysicallyBasedPassAttachments
+        let compositionTexture = physicallyBasedPassAttachments.CompositionAttachment
+        let (_, _, _, _, _, _, _, _, depthBufferTexture) = physicallyBasedPassAttachments.GeometryAttachments
+        let render =
+            fun (_ : bool) (_ : (Color * single) option) eyeCenter (_ : Matrix4x4) viewSkyBox (_ : Frustum) (_ : Matrix4x4) windowProjection targetBounds targetLayer targetImage ->
+                Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite compositionTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout DepthAttachmentRead DepthAttachmentWrite depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
+                SkyBox.drawSkyBox
+                    eyeCenter viewSkyBox windowProjection Color.White 1.0f Color.Zero v4Zero v4Zero cubeMap renderer.BlackTexture renderer.CubeMapGeometry renderer.FilteredSampler
+                    compositionTexture depthBufferTexture geometryResolution (ClearAttachmentsReversed Constants.Render.ViewportClearColor) renderer.SkyBoxPipeline renderer.VulkanContext
+                Texture.recordTransitionLayout DepthAttachmentWrite DepthAttachmentRead depthBufferTexture renderer.VulkanContext.RenderCommandBuffer
+                Texture.recordTransitionLayout ColorAttachmentWrite TransferSrc compositionTexture renderer.VulkanContext.RenderCommandBuffer
+                Hl.recordTransitionLayout true 1 targetLayer 1 VkImageAspectFlags.Color ColorAttachmentWrite TransferDst targetImage renderer.VulkanContext.RenderCommandBuffer
+                let mutable region = Hl.makeBlit true 0 0 0 targetLayer (VkRect2D (0, 0, uint geometryResolution.X, uint geometryResolution.Y)) targetBounds
+                DeviceApi.vkCmdBlitImage (renderer.VulkanContext.RenderCommandBuffer, compositionTexture.Image, TransferSrc.VkImageLayout, targetImage, TransferDst.VkImageLayout, 1u, &&region, VkFilter.Nearest)
+                Texture.recordTransitionLayout TransferSrc ColorAttachmentRead compositionTexture renderer.VulkanContext.RenderCommandBuffer
+                Hl.recordTransitionLayout true 1 targetLayer 1 VkImageAspectFlags.Color TransferDst ColorAttachmentWrite targetImage renderer.VulkanContext.RenderCommandBuffer
+        LightMap.createReflectionMap
+            render
+            Constants.Render.ReflectionMapResolution
+            v3Zero
+            Color.White
+            1.0f
+            (fun () -> renderer.VulkanContext.RenderCommandBuffer)
+            renderer.VulkanContext
+
     /// Render everything in a pass as seen from an eye, from its deferred geometry through its lighting, forward
     /// surfaces, and filters, to the target image.
     /// NOTE: this renders both the view of the eye, for which top-level render is specified, and each face of a light
-    /// map, which leaves out what's only meant for the eye, such as occlusion culling, precipitation, and the filters
-    /// that adapt over time.
+    /// map, which leaves out what's only meant for the eye, such as occlusion culling, precipitation, tone mapping, and
+    /// the filters that smooth edges or adapt over time.
     static member private renderGeometry
         frustumInterior
         frustumExterior
@@ -7692,8 +7733,15 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let (lightAmbientColor, lightAmbientBrightness) = Option.defaultValue (lightAmbientColor, lightAmbientBrightness) lightAmbientOverride
         let lightAmbientBrightness =
             if Option.isSome lightMapOverrideOpt && not topLevelRender
-            then min lightAmbientBrightness (Constants.Render.LightMapFeedbackBrightnessMax / renderer.LightingConfig.LightExposure)
+            then min lightAmbientBrightness (Constants.Render.LightMapFeedbackBrightnessMax / (1.0f + max 0.0f renderer.LightingConfig.LightAmbientBoostIntensity))
             else lightAmbientBrightness
+
+        // apply sky box color and brightness to ambient lighting when the sky box's light map is the fallback since that
+        // light map leaves them out
+        let (lightAmbientColor, lightAmbientBrightness) =
+            match (lightMapOverrideOpt, atmosphereOpt, skyBoxOpt) with
+            | (None, None, Some (cubeMapColor, cubeMapBrightness, _, _)) -> (lightAmbientColor * cubeMapColor, lightAmbientBrightness * cubeMapBrightness)
+            | (_, _, _) -> (lightAmbientColor, lightAmbientBrightness)
         let lightMapFallback =
             match (lightMapOverrideOpt, atmosphereOpt, renderer.AtmosphereLightMapOpt) with
             | (Some lightMapOverride, _, _) ->
@@ -7708,7 +7756,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                         | Some irradianceAndEnvironmentMaps -> irradianceAndEnvironmentMaps
                         | None -> (renderer.IrradianceMap, renderer.EnvironmentFilterMap)
                     LightMap.createLightMap true v3Zero lightAmbientColor lightAmbientBrightness box3Zero irradianceMap environmentFilterMap
-                | None -> LightMap.createLightMap true v3Zero Color.White 1.0f box3Zero renderer.IrradianceMap renderer.EnvironmentFilterMap
+                | None -> LightMap.createLightMap true v3Zero lightAmbientColor lightAmbientBrightness box3Zero renderer.IrradianceMap renderer.EnvironmentFilterMap
 
         // destroy cached light maps whose originating probe no longer exists (top-level only)
         if topLevelRender then
@@ -8507,8 +8555,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             | Some (cubeMapColor, cubeMapBrightness, cubeMap, _) ->
                 SkyBox.drawSkyBox
                     eyeCenter viewSkyBox windowProjection cubeMapColor cubeMapBrightness skyFogColor skyFogParams skyFogHeight cubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
-                    compositionTexture depthBufferTexture geometryResolution renderer.SkyBoxPipeline renderer.VulkanContext
-            | None -> ()
+                    compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
+            | None ->
+
+                // let a light map see the same white that the fallback light map is made from when there's no sky
+                if not topLevelRender then
+                    SkyBox.drawSkyBox
+                        eyeCenter viewSkyBox windowProjection Color.White 1.0f skyFogColor skyFogParams skyFogHeight renderer.CubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
+                        compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
         VulkanRenderer3d.endTiming topLevelRender renderer
 
         // compute the state that water and forward surfaces begin rendering with
@@ -8885,15 +8939,16 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // end auto-exposure adaptation timing
         VulkanRenderer3d.endTiming topLevelRender renderer
 
-        // run tone-mapping pass
+        // run tone-mapping pass, passing a light map's light through unexposed since what it lights is tone mapped itself
         VulkanRenderer3d.beginTiming "Tone Mapping" topLevelRender renderer
+        let lightExposure = if topLevelRender then renderer.LightingConfig.LightExposure else 1.0f
+        let toneMapType = if topLevelRender then renderer.LightingConfig.ToneMapType else PassThroughToneMap
         let toneMappingTexture = physicallyBasedPassAttachments.ToneMappingAttachment
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite toneMappingTexture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawFilterToneMappingSurface
-            renderer.LightingConfig.LightExposure
-            (topLevelRender && autoExposureEnabled) renderer.LightingConfig.AutoExposureStrength renderer.LightingConfig.AutoExposureReference
+            lightExposure (topLevelRender && autoExposureEnabled) renderer.LightingConfig.AutoExposureStrength renderer.LightingConfig.AutoExposureReference
             renderer.LightingConfig.AutoExposureScalarMin renderer.LightingConfig.AutoExposureScalarMax
-            renderer.LightingConfig.ToneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
+            toneMapType renderer.LightingConfig.ToneMapSlope renderer.LightingConfig.ToneMapOffset
             renderer.LightingConfig.ToneMapPower renderer.LightingConfig.ToneMapSaturation renderer.LightingConfig.ToneMapWhitePoint
             compositionTexture autoExposureLuminanceTexture renderer.UnfilteredSampler toneMappingTexture geometryResolution
             renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.FilterToneMappingPipeline renderer.VulkanContext
@@ -8902,7 +8957,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // apply smaa filter when desired
         VulkanRenderer3d.beginTiming "Smaa" topLevelRender renderer
-        if renderer.RendererConfig.SmaaEnabled then
+        if topLevelRender && renderer.RendererConfig.SmaaEnabled then
 
             // run smaa edge detection pass from tone-mapping and depth textures to smaa edge texture, giving it the
             // angle a texel spans as the projection's vertical field of view divided over the rows
@@ -8945,7 +9000,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
 
         // apply fxaa filter when desired, after smaa when both are so that fxaa only softens what smaa leaves
         VulkanRenderer3d.beginTiming "Fxaa" topLevelRender renderer
-        if renderer.RendererConfig.FxaaEnabled then
+        if topLevelRender && renderer.RendererConfig.FxaaEnabled then
 
             // run fxaa pass from tone-mapping texture to color full 0
             let colorFull0Texture = physicallyBasedPassAttachments.ColorFull0Attachment

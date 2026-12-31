@@ -66,8 +66,10 @@ float computeSkyFogFactor(vec3 direction, vec4 distanceFogColor, vec4 distanceFo
 
 void main()
 {
-    vec3 color = texture(samplerCube(inputCubeMap, inputSampler), texCoords).rgb * skyBox.color * skyBox.brightness;
-    color = pow(color, vec3(GAMMA)); // NOTE: we approximately linearize color since we're not yet loading sky boxes from HDR.
+    // compute sky color
+    // NOTE: we approximately linearize the sampled color since we're not yet loading sky boxes from HDR.
+    vec3 color = pow(texture(samplerCube(inputCubeMap, inputSampler), texCoords).rgb, vec3(GAMMA)) * skyBox.color * skyBox.brightness;
+
     // add the volumetric fog marched for the sky, a single black texel when there's none, then fog it as distance fog
     // fogs something infinitely far away, in the order that the composition fogs the scene
     ivec2 fogAccumSize = textureSize(sampler2D(fogAccumTexture, inputSampler), 0);

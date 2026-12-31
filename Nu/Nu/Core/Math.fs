@@ -2082,6 +2082,7 @@ type [<Struct>] ToneMapType =
     | Uncharted2FilmicToneMap
     | LottesToneMap
     | KronosNeutralToneMap
+    | PassThroughToneMap // NOTE: keep this case last.
 
     /// The names of the tone map types.
     /// TODO: generate these reflectively and memoized.
@@ -2095,7 +2096,8 @@ type [<Struct>] ToneMapType =
           nameof Uncharted2ToneMap
           nameof Uncharted2FilmicToneMap
           nameof LottesToneMap
-          nameof KronosNeutralToneMap|]
+          nameof KronosNeutralToneMap
+          nameof PassThroughToneMap|]
 
     /// Convert to an int tag that can be utilized by a shader.
     member this.Enumerate =
@@ -2110,6 +2112,7 @@ type [<Struct>] ToneMapType =
         | Uncharted2FilmicToneMap -> 7
         | LottesToneMap -> 8
         | KronosNeutralToneMap -> 9
+        | PassThroughToneMap -> 10
 
     /// Make a tone map type from an enumeration value that can be utilized by a shader.
     static member makeFromEnumeration enumeration =
@@ -2124,6 +2127,7 @@ type [<Struct>] ToneMapType =
         | 7 -> Uncharted2FilmicToneMap
         | 8 -> LottesToneMap
         | 9 -> KronosNeutralToneMap
+        | 10 -> PassThroughToneMap
         | _ -> failwithumf ()
 
 /// The type of distance fog to utilize.

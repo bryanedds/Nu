@@ -2950,7 +2950,7 @@ type SkyBoxFacet () =
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White
-         define Entity.AmbientBrightness 0.5f
+         define Entity.AmbientBrightness 1.0f
          define Entity.LightMappingType BakedLightMapping
          define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
          define Entity.LightMapOriginOverride (None : Vector3 option)
@@ -2995,12 +2995,12 @@ type SkyBoxFacet () =
 
     override this.Render (renderPass, entity, world) =
         let (tint, scalar) = computeDaylight entity world
-        let tintColor (color : Color) = Color (color.R * tint.R, color.G * tint.G, color.B * tint.B, color.A)
+        let color = entity.GetColor world
         World.enqueueRenderMessage3d
             (RenderSkyBox
-                { AmbientColor = tintColor (entity.GetAmbientColor world)
-                  AmbientBrightness = entity.GetAmbientBrightness world * scalar
-                  CubeMapColor = tintColor (entity.GetColor world)
+                { AmbientColor = entity.GetAmbientColor world
+                  AmbientBrightness = entity.GetAmbientBrightness world
+                  CubeMapColor = Color (color.R * tint.R, color.G * tint.G, color.B * tint.B, color.A)
                   CubeMapBrightness = entity.GetBrightness world * scalar
                   CubeMap = entity.GetCubeMap world
                   RenderPass = renderPass })
@@ -3053,7 +3053,7 @@ type AtmosphereFacet () =
     static member Properties =
         [define Entity.Presence Omnipresent
          define Entity.AmbientColor Color.White // tints the atmosphere's light map, lighting where no probe applies
-         define Entity.AmbientBrightness 0.5f // scales the atmosphere's light map, lighting where no probe applies
+         define Entity.AmbientBrightness 1.0f // scales the atmosphere's light map, lighting where no probe applies
          define Entity.LightMappingType BakedLightMapping
          define Entity.LightMapCutoff Constants.Render.LightMapCutoffDefault
          define Entity.LightMapOriginOverride (None : Vector3 option)
@@ -3272,7 +3272,7 @@ type LightProbeFacet () =
          define Entity.Static true
          define Entity.CastShadow false
          define Entity.AmbientColor Color.White
-         define Entity.AmbientBrightness 0.5f
+         define Entity.AmbientBrightness 1.0f
          define Entity.ExcludeGlobalLights false
          define Entity.ProbeBoundsCoupled false
          define Entity.ProbeBounds (box3 (v3Dup Constants.Render.LightProbeSizeDefault * -0.5f) (v3Dup Constants.Render.LightProbeSizeDefault))
