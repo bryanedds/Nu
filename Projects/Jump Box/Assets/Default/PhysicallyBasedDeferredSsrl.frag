@@ -121,22 +121,51 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
     vec3 normalView = mat3(eye.view) * normal;
     vec3 reflectionView = reflect(positionViewNormal, normalView);
     vec4 startView = vec4(positionView.xyz, 1.0);
-    vec4 stopView = vec4(positionView.xyz + reflectionView * lighting.ssrlDistanceCutoff, 1.0);
+    vec4 endView = vec4(positionView.xyz + reflectionView * lighting.ssrlDistanceCutoff, 1.0);
     float eyeDistanceFromPlane = abs(dot(normalView, positionView.xyz));
+
+    // measure signed distances to the six Vulkan clip planes before dividing by w
+    vec4 startClip = eye.projection * startView;
+    vec4 endClip = eye.projection * endView;
+    if (startClip.w <= 0.0) return;
+    vec3 startLower = vec3(startClip.ww + startClip.xy, startClip.z);
+    vec3 startUpper = startClip.www - startClip.xyz;
+    vec3 endLower = vec3(endClip.ww + endClip.xy, endClip.z);
+    vec3 endUpper = endClip.www - endClip.xyz;
+
+    // stop the visible ray at its first exit from the frustum
+    float fraction = 1.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (endLower[axis] < 0.0)
+        {
+            if (startLower[axis] <= 0.0) return;
+            fraction = min(fraction, startLower[axis] / (startLower[axis] - endLower[axis]));
+        }
+        if (endUpper[axis] < 0.0)
+        {
+            if (startUpper[axis] <= 0.0) return;
+            fraction = min(fraction, startUpper[axis] / (startUpper[axis] - endUpper[axis]));
+        }
+    }
+
+    // use the same clipped endpoint for projection and perspective-correct depth
+    vec4 stopView = mix(startView, endView, fraction);
+    vec4 stopClip = mix(startClip, endClip, fraction);
+    if (stopClip.w <= 0.0 || stopView.z >= 0.0) return;
 
     // compute the fragment at which to start marching
     vec2 texSize = textureSize(sampler2D(depthTexture, unfilteredSampler), 0).xy;
-    vec4 startFrag4 = eye.projection * startView;
-    vec2 startFrag = startFrag4.xy / startFrag4.w;
+    vec2 startFrag = startClip.xy / startClip.w;
     startFrag = startFrag * 0.5 + 0.5;
     startFrag *= texSize;
 
     // compute the fragment at which to end marching as well as total length
-    vec4 stopFrag4 = eye.projection * stopView;
-    vec2 stopFrag = stopFrag4.xy / stopFrag4.w;
+    vec2 stopFrag = stopClip.xy / stopClip.w;
     stopFrag = stopFrag * 0.5 + 0.5;
     stopFrag *= texSize;
     float lengthFrag = length(stopFrag - startFrag);
+    if (lengthFrag <= 0.0) return;
 
     // when jittering, offset the ray by up to the jitter radius in a direction that varies per pixel and per frame.
     // Since refinement finds the same crossing wherever the march starts, this is what varies which depth texels the
@@ -152,6 +181,7 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
     // initialize current fragment
     vec2 currentFrag = startFrag;
     vec2 currentTexCoords = currentFrag / texSize;
+    if (any(lessThan(currentTexCoords, vec2(0.0))) || any(greaterThanEqual(currentTexCoords, vec2(1.0)))) return;
     float currentDepth = depth;
     vec4 currentPosition = position;
     vec4 currentPositionView = positionView;
@@ -174,20 +204,20 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
     bool inFrontPrevious = true;
     bool hit = false;
     float hitFade = 0.0;
-    for(int i = 0;
-        i < stepCount &&
-        currentTexCoords.x >= 0.0 && currentTexCoords.x < 1.0 &&
-        currentTexCoords.y >= 0.0 && currentTexCoords.y < 1.0;
-        ++i)
+    for (int i = 0; i < stepCount; ++i)
     {
-        // advance frag values, remembering the progress of the previous step
+        // stop before a jittered step samples outside the clipped segment or the image
         currentProgressA = currentProgressB;
         currentFrag += stepAmount;
+        currentProgressB = length(currentFrag - startFrag) / lengthFrag;
         currentTexCoords = currentFrag / texSize;
+        if (currentProgressB > 1.0 || any(lessThan(currentTexCoords, vec2(0.0))) ||
+            any(greaterThanEqual(currentTexCoords, vec2(1.0)))) break;
+
+        // compare the sampled depth with the ray depth
         currentDepth = texture(sampler2D(depthTexture, unfilteredSampler), currentTexCoords).r;
         currentPosition = depthToPosition(currentDepth, currentTexCoords);
         currentPositionView = eye.view * currentPosition;
-        currentProgressB = length(currentFrag - startFrag) / lengthFrag;
         currentDepthView = -startView.z * -stopView.z / max(0.00001, mix(-stopView.z, -startView.z, currentProgressB)); // NOTE: uses perspective correct interpolation for depth, but causes precision issues as ssrlDistanceCutoff increases.
 
         // compute depth delta based on view state
