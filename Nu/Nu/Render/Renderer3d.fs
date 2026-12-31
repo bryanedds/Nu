@@ -8554,10 +8554,8 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     eyeCenter viewSkyBox windowProjection cubeMapColor cubeMapBrightness skyFogColor skyFogParams skyFogHeight cubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
                     compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
             | None ->
-
-                // let a light map see the same white that the fallback light map is made from when there's no sky
                 if not topLevelRender then
-                    SkyBox.drawSkyBox
+                    SkyBox.drawSkyBox // let a light map see the same white that the fallback light map is made from when there's no sky
                         eyeCenter viewSkyBox windowProjection Color.White 1.0f skyFogColor skyFogParams skyFogHeight renderer.CubeMap fogAccumTexture renderer.CubeMapGeometry renderer.FilteredSampler
                         compositionTexture depthBufferTexture geometryResolution LoadAttachments renderer.SkyBoxPipeline renderer.VulkanContext
         VulkanRenderer3d.endTiming topLevelRender renderer
