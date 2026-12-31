@@ -612,6 +612,16 @@ vec3 parallaxCorrection(LightMapStruct lightMap, vec3 positionWorld, vec3 normal
     return intersectPositionWorld - lightMap.origin;
 }
 
+// compute the roughness at which to sample a light map toward a parallax-corrected reflection, sharpening it as the
+// surface nears what it reflects since the light map is filtered as though seen from its origin
+float roughnessCorrection(LightMapStruct lightMap, vec3 positionWorld, vec3 reflectionCorrected, float roughness)
+{
+    float distanceFromPosition = length(reflectionCorrected + lightMap.origin - positionWorld);
+    float distanceFromOrigin = length(reflectionCorrected);
+    float roughnessCorrected = min(roughness * distanceFromPosition / max(distanceFromOrigin, 0.001), roughness);
+    return mix(roughnessCorrected, roughness, roughness); // NOTE: fades out as roughness rises, as in Frostbite's.
+}
+
 float fadeShadowScalar(vec2 shadowTexCoords, float shadowScalar)
 {
     vec2 normalized = abs(shadowTexCoords * 2.0 - 1.0);
@@ -1515,7 +1525,8 @@ void main()
         // compute blended environment filter
         vec3 r1 = parallaxCorrection(lightMap1, position.xyz, n);
         vec3 r2 = reflect(-v, n);
-        vec3 environmentFilter1 = textureLod(samplerCube(environmentFilterMaps[lm1], filteredSampler), r1, roughness * REFLECTION_LOD_MAX).rgb;
+        float roughness1 = roughnessCorrection(lightMap1, position.xyz, r1, roughness);
+        vec3 environmentFilter1 = textureLod(samplerCube(environmentFilterMaps[lm1], filteredSampler), r1, roughness1 * REFLECTION_LOD_MAX).rgb;
         vec3 environmentFilter2 = textureLod(samplerCube(environmentFilterMap, filteredSampler), r2, roughness * REFLECTION_LOD_MAX).rgb;
         environmentFilter = mix(environmentFilter1, environmentFilter2, ratio);
     }
@@ -1542,8 +1553,10 @@ void main()
         // compute blended environment filter
         vec3 r1 = parallaxCorrection(lightMap1, position.xyz, n);
         vec3 r2 = parallaxCorrection(lightMap2, position.xyz, n);
-        vec3 environmentFilter1 = textureLod(samplerCube(environmentFilterMaps[lm1], filteredSampler), r1, roughness * REFLECTION_LOD_MAX).rgb;
-        vec3 environmentFilter2 = textureLod(samplerCube(environmentFilterMaps[lm2], filteredSampler), r2, roughness * REFLECTION_LOD_MAX).rgb;
+        float roughness1 = roughnessCorrection(lightMap1, position.xyz, r1, roughness);
+        float roughness2 = roughnessCorrection(lightMap2, position.xyz, r2, roughness);
+        vec3 environmentFilter1 = textureLod(samplerCube(environmentFilterMaps[lm1], filteredSampler), r1, roughness1 * REFLECTION_LOD_MAX).rgb;
+        vec3 environmentFilter2 = textureLod(samplerCube(environmentFilterMaps[lm2], filteredSampler), r2, roughness2 * REFLECTION_LOD_MAX).rgb;
         environmentFilter = mix(environmentFilter1, environmentFilter2, ratio);
     }
 

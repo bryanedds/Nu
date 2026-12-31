@@ -353,7 +353,7 @@ module LightMap =
                 Pipeline.writeDescriptorUniformBuffer 0 0 pipeline.Eye3dUniform vkSet
 
                 // specify environment filter
-                let environmentFilter = EnvironmentFilterStruct (roughness = roughness, resolution = resolution, sampleLod = sampleLod, alpha = alpha)
+                let environmentFilter = EnvironmentFilterStruct (roughness = roughness, resolution = single cubeMap.TextureMetadata.TextureWidth, sampleLod = sampleLod, alpha = alpha)
                 VulkanBuffer.uploadValue environmentFilter pipeline.EnvironmentFilterUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.EnvironmentFilterUniform vkSet
 
