@@ -2567,34 +2567,63 @@ module PhysicallyBased =
         createPhysicallyBasedAnimatedGeometry
             VkPrimitiveTopology.TriangleList (vertexData.AsMemory ()) (indexData.AsMemory ()) bounds morphTargetCount morphTargetOffsetData contextOpt
 
+    // retain the source data needed to identify shared geometry
+    type private StaticGeometryEntry =
+        { SourceMesh : Assimp.Mesh
+          SourceIndices : int array
+          StaticGeometry : PhysicallyBasedGeometry }
+
     /// Create physically-based static geometries from an assimp scene.
     /// OPTIMIZATION: duplicate geometry is detected and deduplicated here, which does have some run-time cost.
     let createPhysicallyBasedStaticGeometries (scene : Assimp.Scene) contextOpt =
-        let meshAndGeometryLists = Dictionary<int * int * Assimp.BoundingBox, (Assimp.Mesh * PhysicallyBasedGeometry) List> HashIdentity.Structural
+
+        // keep the original indices for comparison even when renderable geometry discards its CPU copy
+        let meshAndGeometryLists =
+            Dictionary<int * int * Assimp.BoundingBox, StaticGeometryEntry List> HashIdentity.Structural
         let geometries = SList.make ()
         for i in 0 .. dec scene.Meshes.Count do
+
+            // find candidates by populated size and bounds
             let indexDataEntry = scene.Metadata["IndexData" + string i]
             let indexData = indexDataEntry.Data :?> int array
             let mesh = scene.Meshes[i]
+            let key = (mesh.VertexCount, indexData.Length, mesh.BoundingBox)
+            let meshAndGeometryListOpt = Dictionary.tryFind key meshAndGeometryLists
+
+            // share only when the indices and all static vertex inputs agree
             let mutable found = false
-            let meshAndGeometryListOpt = Dictionary.tryFind (mesh.VertexCount, mesh.FaceCount, mesh.BoundingBox) meshAndGeometryLists
             match meshAndGeometryListOpt with
-            | Some (meshAndGeometry : (Assimp.Mesh * PhysicallyBasedGeometry) List) ->
+            | Some (meshAndGeometry : StaticGeometryEntry List) ->
                 let mutable enr = meshAndGeometry.GetEnumerator ()
                 while not found && enr.MoveNext () do
-                    let (meshCached, geometryCached) = enr.Current
-                    if  Enumerable.SequenceEqual (meshCached.Vertices, mesh.Vertices) && 
-                        Enumerable.SequenceEqual (meshCached.TextureCoordinateChannels[0], mesh.TextureCoordinateChannels[0]) && 
-                        Enumerable.SequenceEqual (meshCached.Normals, mesh.Normals) then
-                        geometries.Add geometryCached
+                    let entry = enr.Current
+                    let meshCached = entry.SourceMesh
+                    if  Enumerable.SequenceEqual (entry.SourceIndices, indexData) &&
+                        Enumerable.SequenceEqual (meshCached.Vertices, mesh.Vertices) &&
+                        Enumerable.SequenceEqual (meshCached.Normals, mesh.Normals) &&
+                        Enumerable.SequenceEqual (meshCached.Tangents, mesh.Tangents) &&
+                        Enumerable.SequenceEqual (meshCached.BiTangents, mesh.BiTangents) &&
+                        meshCached.TextureCoordinateChannelCount = mesh.TextureCoordinateChannelCount &&
+                        Enumerable.SequenceEqual (meshCached.TextureCoordinateChannels[0], mesh.TextureCoordinateChannels[0]) &&
+                        Enumerable.SequenceEqual (meshCached.TextureCoordinateChannels[1], mesh.TextureCoordinateChannels[1]) &&
+                        Enumerable.SequenceEqual (meshCached.TextureCoordinateChannels[2], mesh.TextureCoordinateChannels[2]) &&
+                        meshCached.VertexColorChannelCount = mesh.VertexColorChannelCount &&
+                        (mesh.VertexColorChannelCount = 0 ||
+                         Enumerable.SequenceEqual (meshCached.VertexColorChannels[0], mesh.VertexColorChannels[0])) then
+                        geometries.Add entry.StaticGeometry
                         found <- true
             | None -> ()
+
+            // cache distinct geometry for later meshes in this scene
             if not found then
                 let geometry = createPhysicallyBasedStaticGeometryFromMesh indexData mesh contextOpt
+                let entry = { SourceMesh = mesh; SourceIndices = indexData; StaticGeometry = geometry }
                 match meshAndGeometryListOpt with
-                | Some meshesAndGeometries -> meshesAndGeometries.Add (mesh, geometry)
-                | None -> meshAndGeometryLists[(mesh.VertexCount, mesh.FaceCount, mesh.BoundingBox)] <- List [(mesh, geometry)]
+                | Some meshesAndGeometries -> meshesAndGeometries.Add entry
+                | None -> meshAndGeometryLists[key] <- List [entry]
                 geometries.Add geometry
+
+        // return one geometry per mesh in scene order
         geometries
 
     /// Create physically-based animated geometries from an assimp scene.
