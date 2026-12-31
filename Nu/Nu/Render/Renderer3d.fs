@@ -4983,6 +4983,19 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         | Interior -> LightType.shouldShadowInterior shadowLightType && shadowFrustum.Intersects item.Bounds
         | Exterior | Omnipresent -> shadowFrustum.Intersects item.Bounds
 
+    /// Check that a foliage pre-batch's item shows at the pre-batch's level of detail, given the level's end and draw
+    /// distance that FoliageFacet overrides its shared settings with (must match computeFades in foliage shaders).
+    /// NOTE: takes its arguments as a tuple so that the item can be passed by reference.
+    static member private shouldRenderFoliage (eyeCenter : Vector3, lodEnd : single, drawDistance : single, item : StaticModelSurfacePreBatchItem inref) =
+        let model = &item.ModelMatrix
+        let distanceSquared = Vector3.DistanceSquared (model.Translation, eyeCenter)
+        let verticalScaleSquared = (v3 model.M21 model.M22 model.M23).MagnitudeSquared
+        let lodEndSquared = lodEnd * lodEnd * verticalScaleSquared
+        let lodStartScalar = Constants.Foliage.LodStartScalar
+        distanceSquared < drawDistance * drawDistance &&
+        (lodEnd < 0.0f || distanceSquared < lodEndSquared) && // negated for the last level
+        (drawDistance < 0.0f || distanceSquared > lodEndSquared * lodStartScalar * lodStartScalar) // negated for the first
+
     /// Add an occluder to an occlusion view when it covers enough of the view, ranking those of its polygons that do so
     /// as well.
     /// NOTE: takes its arguments as a tuple so that the model can be passed by reference.
@@ -5392,7 +5405,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     /// by which they fade between levels of detail and by which impostors are placed.
     /// NOTE: items aren't checked for occlusion one by one since there are so many that it costs more than it saves.
     static member private renderPhysicallyBasedShadowFoliagePreBatch
-        obstruction shadowLightType (shadowFrustum : Frustum) (propertiesOverride : MaterialProperties voption) (parameters : StaticModelSurfacePreBatchItem array)
+        obstruction eye3dCenter shadowLightType (shadowFrustum : Frustum) (propertiesOverride : MaterialProperties voption) (parameters : StaticModelSurfacePreBatchItem array)
         (surface : PhysicallyBasedSurface) uniformsDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
@@ -5411,10 +5424,13 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let sharedSetting5Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting5Opt | ValueNone -> ValueNone
         let sharedSetting6Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting6Opt | ValueNone -> ValueNone
         let sharedSetting7Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.SharedSetting7Opt | ValueNone -> ValueNone
+        let lodEnd = ValueOption.defaultValue Single.NegativeInfinity sharedSetting5Override
+        let drawDistance = ValueOption.defaultValue Single.NegativeInfinity sharedSetting6Override
         let mutable i = 0
         for j in 0 .. dec parameters.Length do
             let item = &parameters[j]
-            if VulkanRenderer3d.shouldRenderShadow (obstruction, shadowLightType, shadowFrustum, &item) then
+            if  VulkanRenderer3d.shouldRenderFoliage (eye3dCenter, lodEnd, drawDistance, &item) &&
+                VulkanRenderer3d.shouldRenderShadow (obstruction, shadowLightType, shadowFrustum, &item) then
                 item.ModelMatrix.ToArray (renderer.InstanceFields, i * Constants.Render.InstanceFieldCount)
                 let sharedSetting0 =
                     match sharedSetting0Override with
@@ -5562,19 +5578,18 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // track geometry instancing
         renderer.GeometryInstanced.Add surface.PhysicallyBasedGeometry |> ignore<bool>
 
-    /// Render the items of a pre-batch to the geometry textures, either those of a range of the given order or, when
-    /// the order is empty, all of them in their own order. Material properties come from the override, then the item,
-    /// then the surface.
-    /// NOTE: items are checked against the frustum here unless they're specified to be culled already.
+    /// Render the items of a pre-batch in a range of the given order to the geometry textures. Material properties come
+    /// from the override, then the item, then the surface.
+    /// NOTE: items aren't checked against the frustum here, so the order must leave out those that aren't in view.
     static member private renderPhysicallyBasedDeferredSurfacePreBatch
-        frustumInterior frustumExterior renderPass morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array)
-        (order : int array) (orderStart : int) (orderCount : int) (culled : bool)
+        morphTargetWeights bones (parameters : StaticModelSurfacePreBatchItem array)
+        (order : int array) (orderStart : int) (orderCount : int)
         (propertiesOverride : MaterialProperties voption) (mirrored : bool) (surface : PhysicallyBasedSurface)
         eyeDescriptorSet samplerDescriptorSet pipeline renderer =
 
         // ensure we have a large enough instance fields array
         let mutable length = renderer.InstanceFields.Length
-        while parameters.Length * Constants.Render.InstanceFieldCount > length do length <- length * 2
+        while orderCount * Constants.Render.InstanceFieldCount > length do length <- length * 2
         if renderer.InstanceFields.Length < length then
             renderer.InstanceFields <- Array.zeroCreate<single> length
 
@@ -5605,150 +5620,145 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let userDefinedSetting7Override = match propertiesOverride with ValueSome propertiesOverride -> propertiesOverride.UserDefinedSetting7Opt | ValueNone -> ValueNone
 
         // blit parameters to instance fields
-        // NOTE: an empty order means the items in their own order.
-        let mutable i = 0
-        let itemCount = if order.Length = 0 then parameters.Length else orderCount
-        for j in 0 .. dec itemCount do
-            let item = &parameters[if order.Length = 0 then j else order[orderStart + j]]
-            if culled || VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds then
-                item.ModelMatrix.ToArray (renderer.InstanceFields, i * Constants.Render.InstanceFieldCount)
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16] <- item.Inset.Min.X
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 1] <- item.Inset.Min.Y
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 2] <- item.Inset.Min.X + item.Inset.Size.X
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 3] <- item.Inset.Min.Y + item.Inset.Size.Y
-                let albedo =
-                    match albedoOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.AlbedoOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Albedo
-                let roughness =
-                    match roughnessOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.RoughnessOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Roughness
-                let metallic =
-                    match metallicOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.MetallicOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Metallic
-                let ambientOcclusion =
-                    match ambientOcclusionOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.AmbientOcclusionOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.AmbientOcclusion
-                let emission =
-                    match emissionOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.EmissionOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Emission
-                let ignoreLightMaps =
-                    match ignoreLightMapsOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.IgnoreLightMapsOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.IgnoreLightMaps
-                let finenessOffset =
-                    match finenessOffsetOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.FinenessOffsetOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.FinenessOffset
-                let scatterType =
-                    match scatterTypeOverride with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.ScatterTypeOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.ScatterType
-                let sharedSetting0 =
-                    match sharedSetting0Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting0Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting0
-                let sharedSetting1 =
-                    match sharedSetting1Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting1Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting1
-                let sharedSetting2 =
-                    match sharedSetting2Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting2Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting2
-                let sharedSetting3 =
-                    match sharedSetting3Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting3Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting3
-                let sharedSetting4 =
-                    match sharedSetting4Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting4Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting4
-                let sharedSetting5 =
-                    match sharedSetting5Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting5Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting5
-                let sharedSetting6 =
-                    match sharedSetting6Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting6Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting6
-                let sharedSetting7 =
-                    match sharedSetting7Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.SharedSetting7Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting7
-                let userDefinedSetting0 =
-                    match userDefinedSetting0Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting0Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting0
-                let userDefinedSetting1 =
-                    match userDefinedSetting1Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting1Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting1
-                let userDefinedSetting2 =
-                    match userDefinedSetting2Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting2Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting2
-                let userDefinedSetting3 =
-                    match userDefinedSetting3Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting3Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting3
-                let userDefinedSetting4 =
-                    match userDefinedSetting4Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting4Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting4
-                let userDefinedSetting5 =
-                    match userDefinedSetting5Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting5Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting5
-                let userDefinedSetting6 =
-                    match userDefinedSetting6Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting6Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting6
-                let userDefinedSetting7 =
-                    match userDefinedSetting7Override with
-                    | ValueSome value -> value
-                    | ValueNone -> match item.MaterialProperties.UserDefinedSetting7Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting7
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20] <- albedo.R
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20 + 1] <- albedo.G
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20 + 2] <- albedo.B
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20 + 3] <- albedo.A
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24] <- roughness
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24 + 1] <- metallic
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24 + 2] <- ambientOcclusion
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24 + 3] <- emission
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 28] <- if ignoreLightMaps then 1.0f else 0.0f
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 29] <- 0.0f // free
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 30] <- if item.Static then 1.0f else 0.0f
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 31] <- 0.0f // free
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 32] <- finenessOffset
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 33] <- scatterType.Enumerate
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 34] <- 0.0f // free
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 35] <- 0.0f // free
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 36] <- sharedSetting0
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 37] <- sharedSetting1
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 38] <- sharedSetting2
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 39] <- sharedSetting3
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 40] <- sharedSetting4
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 41] <- sharedSetting5
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 42] <- sharedSetting6
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 43] <- sharedSetting7
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 44] <- userDefinedSetting0
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 45] <- userDefinedSetting1
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 46] <- userDefinedSetting2
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 47] <- userDefinedSetting3
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 48] <- userDefinedSetting4
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 49] <- userDefinedSetting5
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 50] <- userDefinedSetting6
-                renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 51] <- userDefinedSetting7
-                i <- inc i
+        for i in 0 .. dec orderCount do
+            let item = &parameters[order[orderStart + i]]
+            item.ModelMatrix.ToArray (renderer.InstanceFields, i * Constants.Render.InstanceFieldCount)
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16] <- item.Inset.Min.X
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 1] <- item.Inset.Min.Y
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 2] <- item.Inset.Min.X + item.Inset.Size.X
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 16 + 3] <- item.Inset.Min.Y + item.Inset.Size.Y
+            let albedo =
+                match albedoOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.AlbedoOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Albedo
+            let roughness =
+                match roughnessOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.RoughnessOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Roughness
+            let metallic =
+                match metallicOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.MetallicOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Metallic
+            let ambientOcclusion =
+                match ambientOcclusionOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.AmbientOcclusionOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.AmbientOcclusion
+            let emission =
+                match emissionOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.EmissionOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.Emission
+            let ignoreLightMaps =
+                match ignoreLightMapsOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.IgnoreLightMapsOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.IgnoreLightMaps
+            let finenessOffset =
+                match finenessOffsetOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.FinenessOffsetOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.FinenessOffset
+            let scatterType =
+                match scatterTypeOverride with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.ScatterTypeOpt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.ScatterType
+            let sharedSetting0 =
+                match sharedSetting0Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting0Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting0
+            let sharedSetting1 =
+                match sharedSetting1Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting1Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting1
+            let sharedSetting2 =
+                match sharedSetting2Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting2Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting2
+            let sharedSetting3 =
+                match sharedSetting3Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting3Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting3
+            let sharedSetting4 =
+                match sharedSetting4Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting4Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting4
+            let sharedSetting5 =
+                match sharedSetting5Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting5Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting5
+            let sharedSetting6 =
+                match sharedSetting6Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting6Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting6
+            let sharedSetting7 =
+                match sharedSetting7Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.SharedSetting7Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.SharedSetting7
+            let userDefinedSetting0 =
+                match userDefinedSetting0Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting0Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting0
+            let userDefinedSetting1 =
+                match userDefinedSetting1Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting1Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting1
+            let userDefinedSetting2 =
+                match userDefinedSetting2Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting2Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting2
+            let userDefinedSetting3 =
+                match userDefinedSetting3Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting3Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting3
+            let userDefinedSetting4 =
+                match userDefinedSetting4Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting4Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting4
+            let userDefinedSetting5 =
+                match userDefinedSetting5Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting5Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting5
+            let userDefinedSetting6 =
+                match userDefinedSetting6Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting6Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting6
+            let userDefinedSetting7 =
+                match userDefinedSetting7Override with
+                | ValueSome value -> value
+                | ValueNone -> match item.MaterialProperties.UserDefinedSetting7Opt with ValueSome value -> value | ValueNone -> surface.SurfaceMaterialProperties.UserDefinedSetting7
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20] <- albedo.R
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20 + 1] <- albedo.G
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20 + 2] <- albedo.B
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 20 + 3] <- albedo.A
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24] <- roughness
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24 + 1] <- metallic
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24 + 2] <- ambientOcclusion
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 24 + 3] <- emission
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 28] <- if ignoreLightMaps then 1.0f else 0.0f
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 29] <- 0.0f // free
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 30] <- if item.Static then 1.0f else 0.0f
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 31] <- 0.0f // free
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 32] <- finenessOffset
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 33] <- scatterType.Enumerate
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 34] <- 0.0f // free
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 35] <- 0.0f // free
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 36] <- sharedSetting0
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 37] <- sharedSetting1
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 38] <- sharedSetting2
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 39] <- sharedSetting3
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 40] <- sharedSetting4
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 41] <- sharedSetting5
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 42] <- sharedSetting6
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 43] <- sharedSetting7
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 44] <- userDefinedSetting0
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 45] <- userDefinedSetting1
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 46] <- userDefinedSetting2
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 47] <- userDefinedSetting3
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 48] <- userDefinedSetting4
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 49] <- userDefinedSetting5
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 50] <- userDefinedSetting6
+            renderer.InstanceFields[i * Constants.Render.InstanceFieldCount + 51] <- userDefinedSetting7
 
         // draw deferred surfaces
         PhysicallyBased.drawPhysicallyBasedDeferredSurfaces
-            morphTargetWeights bones i renderer.InstanceFields mirrored surface.SurfaceMaterial surface.PhysicallyBasedGeometry
+            morphTargetWeights bones orderCount renderer.InstanceFields mirrored surface.SurfaceMaterial surface.PhysicallyBasedGeometry
             eyeDescriptorSet samplerDescriptorSet pipeline renderer.VulkanContext
 
         // track geometry instancing
@@ -5833,8 +5843,39 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         sortBuffer.Sort renderer.DeferredPreBatchesComparer
         for struct (_, mirrored, surface, preBatch, itemStart, preBatchItemCount) in sortBuffer do
             VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch
-                frustumInterior frustumExterior renderPass [||] [||] preBatch renderer.DeferredPreBatchItemsOrder itemStart preBatchItemCount true
+                [||] [||] preBatch renderer.DeferredPreBatchItemsOrder itemStart preBatchItemCount
                 ValueNone mirrored surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+
+    /// Render the items of a foliage pre-batch in view that show at its level of detail to the geometry textures.
+    static member private renderPhysicallyBasedDeferredFoliagePreBatch
+        frustumInterior frustumExterior renderPass eyeCenter (propertiesOverride : MaterialProperties voption)
+        (preBatch : StaticModelSurfacePreBatchItem array) surface eyeDescriptorSet samplerDescriptorSet pipeline renderer =
+
+        // ensure we have a large enough item order array
+        let mutable length = renderer.DeferredPreBatchItemsOrder.Length
+        while preBatch.Length > length do length <- length * 2
+        if renderer.DeferredPreBatchItemsOrder.Length < length then
+            renderer.DeferredPreBatchItemsOrder <- Array.zeroCreate<int> length
+            renderer.DeferredPreBatchItemsDepths <- Array.zeroCreate<single> length
+
+        // cull items
+        let lodEndOpt = match propertiesOverride with ValueSome properties -> properties.SharedSetting5Opt | ValueNone -> ValueNone
+        let drawDistanceOpt = match propertiesOverride with ValueSome properties -> properties.SharedSetting6Opt | ValueNone -> ValueNone
+        let lodEnd = ValueOption.defaultValue Single.NegativeInfinity lodEndOpt
+        let drawDistance = ValueOption.defaultValue Single.NegativeInfinity drawDistanceOpt
+        let mutable itemCount = 0
+        for i in 0 .. dec preBatch.Length do
+            let item = &preBatch[i]
+            if  VulkanRenderer3d.shouldRenderFoliage (eyeCenter, lodEnd, drawDistance, &item) &&
+                VulkanRenderer3d.shouldRender frustumInterior frustumExterior renderPass item.Presence item.Bounds then
+                renderer.DeferredPreBatchItemsOrder[itemCount] <- i
+                itemCount <- inc itemCount
+
+        // render the rest in their own order
+        if itemCount > 0 then
+            VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch
+                [||] [||] preBatch renderer.DeferredPreBatchItemsOrder 0 itemCount
+                propertiesOverride false surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
 
     /// End rendering deferred surfaces.
     static member private endPhysicallyBasedDeferredSurfaces pipeline context =
@@ -6811,7 +6852,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 let struct (surface, propertiesOverride, preBatch, bounds) = entry.Value
                 if preBatch.Length > 0 && not (OcclusionView.isOccluded bounds occlusionViewOpt) then
                     VulkanRenderer3d.renderPhysicallyBasedShadowFoliagePreBatch
-                        obstruction lightType lightFrustum propertiesOverride preBatch surface foliageDescriptorSet shadowFoliagePipeline renderer
+                        obstruction eye3dCenter lightType lightFrustum propertiesOverride preBatch surface foliageDescriptorSet shadowFoliagePipeline renderer
             VulkanRenderer3d.endTiming true renderer
         VulkanRenderer3d.endTiming true renderer
 
@@ -8041,7 +8082,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 for entry in item do
                     let struct (surface, propertiesOverride, preBatch, bounds) = entry.Value
                     if not (OcclusionView.isOccluded bounds occlusionViewOpt) then
-                        VulkanRenderer3d.renderPhysicallyBasedDeferredSurfacePreBatch frustumInterior frustumExterior renderPass [||] [||] preBatch [||] 0 0 false propertiesOverride false surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
+                        VulkanRenderer3d.renderPhysicallyBasedDeferredFoliagePreBatch frustumInterior frustumExterior renderPass eyeCenter propertiesOverride preBatch surface eyeDescriptorSet samplerDescriptorSet pipeline renderer
             | (false, _) -> ()
 
             // end deferred foliage rendering

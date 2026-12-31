@@ -91,6 +91,22 @@ layout(location = 10) flat out vec4 userDefinedSettingsOut[2];
 layout(location = 12) out vec3 tintOut;
 layout(location = 13) flat out vec2 fadesOut;
 
+// compute how far an instance has faded into its level of detail and how far it has yet to fade out of it by its root's
+// distance from the eye. A level ends at a distance per vertical scale so that instances change level where they look
+// equally tall. It's negated for the last level, which only ends at the draw distance, and the draw distance is negated
+// for the first level, which never fades in.
+vec2 computeFades(float rootDistance, float verticalScale, float lodEnd, float drawDistance)
+{
+    float rootDistanceLog = log2(max(rootDistance, 0.0001));
+    float lodEndLog = log2(max(abs(lodEnd) * verticalScale, 0.0001));
+    float drawDistanceLog = log2(abs(drawDistance));
+    float fadeInStart = lodEndLog - 1.0 - LOD_BAND; // since a level spans a doubling of distance
+    float fadeOutEnd = lodEnd < 0.0 ? drawDistanceLog : min(lodEndLog, drawDistanceLog);
+    float fadeIn = drawDistance < 0.0 ? 1.0 : clamp((rootDistanceLog - fadeInStart) / LOD_BAND, 0.0, 1.0);
+    float fadeOut = clamp((fadeOutEnd - rootDistanceLog) / LOD_BAND, 0.0, 1.0);
+    return vec2(fadeIn, fadeOut);
+}
+
 void main()
 {
     // compute instance root and axis
@@ -103,8 +119,8 @@ void main()
     float strength = sharedSettings[0].y;
     vec2 gustOffset = sharedSettings[0].zw;
     float windAngle = sharedSettings[1].x;
-    float fadeInStart = sharedSettings[1].y; // log2 of the distance at which instances begin growing in
-    float fadeOutEnd = sharedSettings[1].z; // log2 of the distance at which instances finish shrinking out
+    float lodEnd = sharedSettings[1].y;
+    float drawDistance = sharedSettings[1].z;
     float flutterStrength = sharedSettings[1].w;
     vec2 windDirection = vec2(cos(windAngle), sin(windAngle));
     vec2 windSide = vec2(-windDirection.y, windDirection.x);
@@ -115,9 +131,7 @@ void main()
     float gustBend = (gust - GUST_BACKSWING) * strength;
 
     // compute how far the instance has faded in and how far it has yet to fade out to cross-fade its level of detail
-    float rootDistanceLog = log2(max(distance(root.xyz, eye.center), 0.0001));
-    float fadeIn = clamp((rootDistanceLog - fadeInStart) / LOD_BAND, 0.0, 1.0);
-    float fadeOut = clamp((fadeOutEnd - rootDistanceLog) / LOD_BAND, 0.0, 1.0);
+    fadesOut = computeFades(distance(root.xyz, eye.center), instanceHeight, lodEnd, drawDistance);
 
     // compute flutter, sampled per vertex so that the parts of an instance fall out of step
     positionOut = model * vec4(position, 1.0);
@@ -135,7 +149,7 @@ void main()
     positionOut.y -= dot(bend, bend) / max(2.0 * instanceHeight, 0.001);
 
     // collapse an instance that isn't shown at all into its root
-    if (fadeIn <= 0.0 || fadeOut <= 0.0) positionOut.xyz = root.xyz;
+    if (fadesOut.x <= 0.0 || fadesOut.y <= 0.0) positionOut.xyz = root.xyz;
 
     // compute remaining outputs
     int texCoordsOffsetIndex = gl_VertexIndex % TEX_COORDS_OFFSET_VERTS;
@@ -158,6 +172,5 @@ void main()
     sharedSettingsOut = sharedSettings;
     userDefinedSettingsOut = userDefinedSettings;
     tintOut = color.a > 0.0 ? color.rgb : vec3(1.0); // alpha is zero only when the model has no vertex colors
-    fadesOut = vec2(fadeIn, fadeOut);
     gl_Position = eye.viewProjection * positionOut;
 }

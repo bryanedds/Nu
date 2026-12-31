@@ -5565,6 +5565,7 @@ type FoliageFacet () =
                     match impostorBakeOpt with
                     | Some struct (impostor, _, _, _) -> Array.append lods [|struct (impostor.StaticModel, 1)|]
                     | None -> lods
+                let modelHeight = max model.Bounds.Max.Y 0.01f
 
                 // generate the instances of a cell
                 let generateCell (cellX : int) (cellZ : int) =
@@ -5580,7 +5581,6 @@ type FoliageFacet () =
                     let leanMax = sin (Math.Clamp (leanMaxAngle, 0.0f, MathF.PI_OVER_2))
                     let modelBounds = model.Bounds
                     let modelRadius = [|modelBounds.Min.X; modelBounds.Max.X; modelBounds.Min.Z; modelBounds.Max.Z|] |> Array.map abs |> Array.max
-                    let modelHeight = max modelBounds.Max.Y 0.01f
                     let albedo = materialProperties.Albedo
 
                     // generate instances, assigning each to a random layer from a stream apart from placement's so
@@ -5670,7 +5670,7 @@ type FoliageFacet () =
                                           Bounds = instanceBounds }
                     let itemsByLayer = itemsByLayer |> Array.map (fun items -> items.ToArray ())
 
-                    // compute cell footprint, bounds covering every layer, and pre-batch ids
+                    // compute cell footprint, bounds and vertical scale range covering every layer, and pre-batch ids
                     let items = Array.concat itemsByLayer
                     let cellFootprint =
                         let gridIndex (value : single) (start : single) (size : single) (count : int) =
@@ -5691,10 +5691,21 @@ type FoliageFacet () =
                         if items.Length > 0
                         then items |> Array.fold (fun (bounds : Box3) item -> bounds.Combine item.Bounds) items[0].Bounds
                         else box3 (v3 cellMin.X bounds.Min.Y cellMin.Y) (v3 cellSize bounds.Size.Y cellSize)
+                    let cellVerticalScaleRange =
+                        if items.Length > 0 then
+                            let verticalScales =
+                                items |> Array.map (fun item ->
+                                    (v3 item.ModelMatrix.M21 item.ModelMatrix.M22 item.ModelMatrix.M23).Magnitude)
+                            v2 (Array.min verticalScales) (Array.max verticalScales)
+                        else v2One
                     let preBatchIds =
                         itemsByLayer |> Array.map (fun _ ->
                             lods |> Array.map (fun struct (_, surfaceCount) -> Array.init surfaceCount (fun _ -> Gen.id)))
-                    { Bounds = cellBounds; Footprint = cellFootprint; Items = itemsByLayer; PreBatchIds = preBatchIds }
+                    { Bounds = cellBounds
+                      Footprint = cellFootprint
+                      Items = itemsByLayer
+                      VerticalScaleRange = cellVerticalScaleRange
+                      PreBatchIds = preBatchIds }
 
                 // generate every cell of the terrain, in parallel since each cell is seeded independently
                 let cellsX = terrainBounds.Size.X / cellSize |> ceil |> int |> max 1
@@ -5705,6 +5716,7 @@ type FoliageFacet () =
                 // fin, keeping only what outlives generation since what's sampled during it grows with the terrain
                 let field =
                     { Bounds = terrainBounds
+                      ModelHeight = modelHeight
                       Lods = lods
                       ImpostorOpt = Option.map (fun struct (impostor, _, _, _) -> impostor) impostorBakeOpt
                       Cells = cells }
@@ -6045,19 +6057,17 @@ type FoliageFacet () =
                     |> Array.sortBy (fun cell -> Vector3.DistanceSquared (cell.Bounds.Center, sortCenter))
 
                 // build pre-batches of the visible cells from their cached items. Each layer draws to its own draw
-                // distance, the first to the pass's, and uses no level coarser than the one reached at it. Where levels
-                // cross-fade, a cell renders every level that any of its instances may show at, each instance fading by
-                // its own distance from the eye between the fade settings of each level's pre-batch, the farthest of
-                // them conservatively taken as its footprint's diagonal past its nearest. Otherwise, a cell renders the
-                // level of its footprint's nearest point to where they render nearest first from, its instances only
-                // fading away at its layer's draw distance.
+                // distance, the first to the pass's, and uses no level coarser than its shortest instance reaches at
+                // it. Where levels cross-fade, each instance changes level by its own height and distance from the eye,
+                // so a cell renders every level that any of its instances may show at, conservatively taking its tallest
+                // to stand at its footprint's nearest point and its shortest to stand its footprint's diagonal past
+                // that. Otherwise, a cell renders the level that its tallest instance would show at its footprint's
+                // nearest point to where they render nearest first from, its instances only fading away at its layer's
+                // draw distance.
                 let material = entity.GetMaterial world
-                let lodDistance = // distance at which instances of middling height look as tall as the lod screen size
-                    let heightRange = entity.GetHeightRange world
-                    let height = (heightRange.X + heightRange.Y) * 0.5f
+                let lodDistance = // distance per vertical scale at which instances look as tall as the lod screen size
                     let screenSpan = 2.0f * tan (World.getEye3dFieldOfView world * 0.5f) * entity.GetLodScreenSize world
-                    if height > 0.0f && screenSpan > 0.0f then height / screenSpan else 0.0f
-                let lodDistanceLog = if lodDistance > 0.0f then MathF.Log2 lodDistance else 0.0f
+                    if screenSpan > 0.0f then field.ModelHeight / screenSpan else 0.0f
                 let lodLast = // the impostor's level when used, otherwise the coarsest model level
                     match field.ImpostorOpt with
                     | Some _ when not impostorUsed -> field.Lods.Length - 2
@@ -6065,8 +6075,10 @@ type FoliageFacet () =
                 let lodImpostorOpt = Option.map (fun _ -> dec field.Lods.Length) field.ImpostorOpt
                 let lodBand = Constants.Foliage.LodBand
                 let lodsCrossFade = lodsCrossFade && lodDistance > 0.0f
-                let computeLodFractional distance = // a continuous level, coarser by one each time the distance doubles
-                    if lodDistance > 0.0f then MathF.Log2 (max distance 0.0001f) - lodDistanceLog + 1.0f else 0.0f
+                let computeLodFractional verticalScale distance = // continuous, coarser by one each doubling
+                    if lodDistance > 0.0f && verticalScale > 0.0f
+                    then MathF.Log2 (max distance 0.0001f / (lodDistance * verticalScale)) + 1.0f
+                    else 0.0f
                 let computeLod (lodFractional : single) lodMax = // clamped before converting so infinite distances work
                     int (Math.Clamp (floor lodFractional, 0.0f, single lodMax))
                 let layerDrawDistanceScalar = Math.Clamp (entity.GetLayerDrawDistanceScalar world, 0.01f, 1.0f)
@@ -6075,25 +6087,26 @@ type FoliageFacet () =
                 for cell in cellsVisible do
                     let cellDistanceSquared = distanceSquared eyeCenter cell.Bounds
                     let cellDistanceNearest = sqrt (distanceSquared sortCenter cell.Footprint)
-                    let cellLodNearest = computeLodFractional cellDistanceNearest
-                    let cellLodFarthest = computeLodFractional (cellDistanceNearest + cell.Footprint.Size.Magnitude)
+                    let cellLodNearest = computeLodFractional cell.VerticalScaleRange.Y cellDistanceNearest
+                    let cellLodFarthest = computeLodFractional cell.VerticalScaleRange.X (cellDistanceNearest + cell.Footprint.Size.Magnitude)
                     for layer in 0 .. dec cell.Items.Length do
                         let layerDrawDistance = layerDrawDistances[layer]
                         let items = cell.Items[layer]
                         if  items.Length > 0 &&
                             (not drawDistanceCulls || cellDistanceSquared <= layerDrawDistance * layerDrawDistance) then
-                            let lodLastReached = computeLod (computeLodFractional layerDrawDistance) lodLast
+                            let lodLastReached = computeLod (computeLodFractional cell.VerticalScaleRange.X layerDrawDistance) lodLast
                             let lodFirst = computeLod cellLodNearest lodLastReached
                             let lodFinal = if lodsCrossFade then computeLod (cellLodFarthest + lodBand) lodLastReached else lodFirst
                             for lod in lodFirst .. lodFinal do
-                                let fadeInStart = // log2 distance from which the level fades in, never for the first
-                                    if lodsCrossFade && lod > 0
-                                    then lodDistanceLog + single lod - 1.0f - lodBand
+                                let lodEnd = // distance per vertical scale that the level ends at, negated for the last
+                                    if lodsCrossFade then
+                                        let lodEnd = lodDistance * single (1 <<< lod)
+                                        if lod < lodLastReached then lodEnd else -lodEnd
                                     else Single.NegativeInfinity
-                                let fadeOutEnd = // log2 distance to which the level fades out, its layer's for the last
-                                    if lodsCrossFade && lod < lodLastReached
-                                    then lodDistanceLog + single lod
-                                    else MathF.Log2 layerDrawDistance
+                                let lodDrawDistance = // the layer's draw distance, negated for the first level
+                                    if lodsCrossFade && lod > 0
+                                    then layerDrawDistance
+                                    else -layerDrawDistance
                                 let (material, properties) =
                                     match field.ImpostorOpt with
                                     | Some impostor when Some lod = lodImpostorOpt ->
@@ -6104,14 +6117,14 @@ type FoliageFacet () =
                                                 SharedSetting2Opt = ValueSome impostor.Center.X
                                                 SharedSetting3Opt = ValueSome impostor.Center.Y
                                                 SharedSetting4Opt = ValueSome impostor.Center.Z
-                                                SharedSetting5Opt = ValueSome fadeInStart
-                                                SharedSetting6Opt = ValueSome fadeOutEnd }
+                                                SharedSetting5Opt = ValueSome lodEnd
+                                                SharedSetting6Opt = ValueSome lodDrawDistance }
                                         (Material.empty, properties) // so the entity's material can't replace atlases
                                     | Some _ | None ->
                                         let properties =
                                             { windProperties with
-                                                SharedSetting5Opt = ValueSome fadeInStart
-                                                SharedSetting6Opt = ValueSome fadeOutEnd }
+                                                SharedSetting5Opt = ValueSome lodEnd
+                                                SharedSetting6Opt = ValueSome lodDrawDistance }
                                         (material, properties)
                                 let struct (staticModel, surfaceCount) = field.Lods[lod]
                                 for surfaceIndex in 0 .. dec surfaceCount do

@@ -252,6 +252,7 @@ type [<ReferenceEquality>] FoliageCell =
     { Bounds : Box3
       Footprint : Box3 // grid square over its terrain's heights, the same for all foliage of the terrain and cell size
       Items : StaticModelSurfacePreBatchItem array array // by layer
+      VerticalScaleRange : Vector2 // from its shortest instance to its tallest
       PreBatchIds : Guid array array array } // by layer, then level of detail, then surface index
 
 /// An octahedral impostor baked from the coarsest level of detail of a foliage model.
@@ -264,6 +265,7 @@ type [<ReferenceEquality>] FoliageImpostor =
 /// The generated state of a foliage layer, covering its entire terrain.
 type [<ReferenceEquality>] FoliageField =
     { Bounds : Box3
+      ModelHeight : single // of the finest level of detail, unscaled
       Lods : struct (StaticModel AssetTag * int) array // model and surface count by level of detail, finest first
       ImpostorOpt : FoliageImpostor option // drawn as the last level of detail when present
       Cells : FoliageCell array }

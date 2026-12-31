@@ -24,18 +24,32 @@ layout(location = 16) in vec4 sharedSettings[2];
 layout(location = 0) flat out vec2 fadesOut;
 layout(location = 1) out vec2 texCoordsOut;
 
+// compute how far an instance has faded into its level of detail and how far it has yet to fade out of it by its root's
+// distance from the eye. A level ends at a distance per vertical scale so that instances change level where they look
+// equally tall. It's negated for the last level, which only ends at the draw distance, and the draw distance is negated
+// for the first level, which never fades in.
+vec2 computeFades(float rootDistance, float verticalScale, float lodEnd, float drawDistance)
+{
+	float rootDistanceLog = log2(max(rootDistance, 0.0001));
+	float lodEndLog = log2(max(abs(lodEnd) * verticalScale, 0.0001));
+	float drawDistanceLog = log2(abs(drawDistance));
+	float fadeInStart = lodEndLog - 1.0 - LOD_BAND; // since a level spans a doubling of distance
+	float fadeOutEnd = lodEnd < 0.0 ? drawDistanceLog : min(lodEndLog, drawDistanceLog);
+	float fadeIn = drawDistance < 0.0 ? 1.0 : clamp((rootDistanceLog - fadeInStart) / LOD_BAND, 0.0, 1.0);
+	float fadeOut = clamp((fadeOutEnd - rootDistanceLog) / LOD_BAND, 0.0, 1.0);
+	return vec2(fadeIn, fadeOut);
+}
+
 void main()
 {
 	// compute how far the instance has faded in and how far it has yet to fade out by its distance from the eye
 	vec4 root = model * vec4(0.0, 0.0, 0.0, 1.0);
-	float rootDistanceLog = log2(max(distance(root.xyz, shadowVert.eye3dCenter), 0.0001));
-	float fadeIn = clamp((rootDistanceLog - sharedSettings[1].y) / LOD_BAND, 0.0, 1.0);
-	float fadeOut = clamp((sharedSettings[1].z - rootDistanceLog) / LOD_BAND, 0.0, 1.0);
+	float rootDistance = distance(root.xyz, shadowVert.eye3dCenter);
+	fadesOut = computeFades(rootDistance, length(model[1].xyz), sharedSettings[1].y, sharedSettings[1].z);
 
 	// place the instance, collapsing it into its root when it isn't shown at all
-	vec4 positionOut = fadeIn > 0.0 && fadeOut > 0.0 ? model * vec4(position, 1.0) : root;
+	vec4 positionOut = fadesOut.x > 0.0 && fadesOut.y > 0.0 ? model * vec4(position, 1.0) : root;
 	gl_Position = shadowVert.viewProjection * positionOut;
-	fadesOut = vec2(fadeIn, fadeOut);
 	texCoordsOut = texCoords;
 
 	// pancake casters nearer the light than the near plane so they still cast (orthographic, so w = 1)

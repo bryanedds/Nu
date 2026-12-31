@@ -123,20 +123,34 @@ vec3 placeImpostor(
     return center + offset;
 }
 
+// compute how far an instance has faded into its level of detail and how far it has yet to fade out of it by its root's
+// distance from the eye. A level ends at a distance per vertical scale so that instances change level where they look
+// equally tall. It's negated for the last level, which only ends at the draw distance, and the draw distance is negated
+// for the first level, which never fades in.
+vec2 computeFades(float rootDistance, float verticalScale, float lodEnd, float drawDistance)
+{
+    float rootDistanceLog = log2(max(rootDistance, 0.0001));
+    float lodEndLog = log2(max(abs(lodEnd) * verticalScale, 0.0001));
+    float drawDistanceLog = log2(abs(drawDistance));
+    float fadeInStart = lodEndLog - 1.0 - LOD_BAND; // since a level spans a doubling of distance
+    float fadeOutEnd = lodEnd < 0.0 ? drawDistanceLog : min(lodEndLog, drawDistanceLog);
+    float fadeIn = drawDistance < 0.0 ? 1.0 : clamp((rootDistanceLog - fadeInStart) / LOD_BAND, 0.0, 1.0);
+    float fadeOut = clamp((fadeOutEnd - rootDistanceLog) / LOD_BAND, 0.0, 1.0);
+    return vec2(fadeIn, fadeOut);
+}
+
 void main()
 {
     // extract impostor settings
     float frames = sharedSettings[0].x;
     float radius = sharedSettings[0].y;
     vec3 center = vec3(sharedSettings[0].zw, sharedSettings[1].x);
-    float fadeInStart = sharedSettings[1].y; // log2 of the distance at which instances begin growing in
-    float fadeOutEnd = sharedSettings[1].z; // log2 of the distance at which instances finish shrinking out
+    float lodEnd = sharedSettings[1].y;
+    float drawDistance = sharedSettings[1].z;
 
     // compute how far the instance has faded in and how far it has yet to fade out by its root's distance from the eye
     vec4 root = model * vec4(0.0, 0.0, 0.0, 1.0);
-    float rootDistanceLog = log2(max(distance(root.xyz, eye.center), 0.0001));
-    float fadeIn = clamp((rootDistanceLog - fadeInStart) / LOD_BAND, 0.0, 1.0);
-    float fadeOut = clamp((fadeOutEnd - rootDistanceLog) / LOD_BAND, 0.0, 1.0);
+    fadesOut = computeFades(distance(root.xyz, eye.center), length(model[1].xyz), lodEnd, drawDistance);
 
     // place the card facing the eye in object space, collapsing it into its root when it isn't shown at all
     mat3 basis = mat3(model);
@@ -146,7 +160,7 @@ void main()
         placeImpostor(
             position.xy, direction, frames, radius, center,
             frameCoords01Out, frameCoords23Out, frameIndices01Out, frameIndices23Out, frameWeightsOut);
-    positionOut = fadeIn > 0.0 && fadeOut > 0.0 ? model * vec4(positionLocal, 1.0) : root;
+    positionOut = fadesOut.x > 0.0 && fadesOut.y > 0.0 ? model * vec4(positionLocal, 1.0) : root;
 
     // turn normals by the model's rotation alone as PhysicallyBasedDeferredFoliage.vert does
     rotationOut = mat3(normalize(model[0].xyz), normalize(model[1].xyz), normalize(model[2].xyz));
@@ -156,7 +170,6 @@ void main()
     materialOut = material;
     material2Out = material2;
     subsurfacePlusOut = subsurfacePlus;
-    fadesOut = vec2(fadeIn, fadeOut);
     framesOut = frames;
     depthOffsetOut = basis * direction * radius;
 
