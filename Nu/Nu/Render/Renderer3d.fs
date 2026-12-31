@@ -1138,8 +1138,6 @@ type RenderTerrain =
 type [<SymbolicExpansion>] Lighting3dConfig =
     { OcclusionCullingEnabled : bool
       LightCutoffMargin : single
-      LightAmbientBoostCutoff : single
-      LightAmbientBoostIntensity : single
       LightShadowSamples : int
       LightShadowBias : single
       LightShadowSampleScalar : single
@@ -1249,8 +1247,6 @@ type [<SymbolicExpansion>] Lighting3dConfig =
     static member val defaultConfig =
         { OcclusionCullingEnabled = Constants.Render.OcclusionCullingEnabledLocalDefault
           LightCutoffMargin = Constants.Render.LightCutoffMarginDefault
-          LightAmbientBoostCutoff = Constants.Render.LightAmbientBoostCutoffDefault
-          LightAmbientBoostIntensity = Constants.Render.LightAmbientBoostIntensityDefault
           LightShadowSamples = Constants.Render.LightShadowSamplesDefault
           LightShadowBias = Constants.Render.LightShadowBiasDefault
           LightShadowSampleScalar = Constants.Render.LightShadowSampleScalarDefault
@@ -5844,11 +5840,11 @@ type [<ReferenceEquality>] VulkanRenderer3d =
     /// Begin rendering forward surfaces or water to the depth and composition attachments, getting the descriptor sets
     /// of the uniforms and samplers.
     static member private beginPhysicallyBasedForwardSurfaces
-        eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostIntensity lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
+        eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
         foggingBaseHeight foggingHeightFalloff distanceFogEnabled distanceFogType distanceFogStart distanceFogFinish distanceFogDensity distanceFogColor ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
         depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context =
         PhysicallyBased.beginPhysicallyBasedForwardSurfaces
-            eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightAmbientBoostCutoff lightAmbientBoostIntensity lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
+            eyeCenter view projection lightCutoffMargin lightAmbientColor lightAmbientBrightness lightShadowSamples lightShadowBias lightShadowSampleScalar lightShadowExponent lightShadowExponents lightShadowDensity
             foggingBaseHeight foggingHeightFalloff distanceFogEnabled distanceFogType distanceFogStart distanceFogFinish distanceFogDensity distanceFogColor ssvfEnabled ssvfIntensity ssvfSteps ssvfAsymmetry ssrrEnabled ssrrIntensity ssrrDetail ssrrRefinementsMax ssrrRayThickness ssrrDistanceCutoff ssrrDistanceCutoffMargin ssrrEdgeHorizontalMargin ssrrEdgeVerticalMargin shadowNear
             depthTexture colorTexture brdfTexture irradianceMap environmentFilterMap materialSamplers colorAttachments depthAttachment resolution renderPass pipeline context
 
@@ -7735,7 +7731,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let (lightAmbientColor, lightAmbientBrightness) = Option.defaultValue (lightAmbientColor, lightAmbientBrightness) lightAmbientOverride
         let lightAmbientBrightness =
             if Option.isSome lightMapOverrideOpt && not topLevelRender
-            then min lightAmbientBrightness (Constants.Render.LightMapFeedbackBrightnessMax / (1.0f + max 0.0f renderer.LightingConfig.LightAmbientBoostIntensity))
+            then min lightAmbientBrightness Constants.Render.LightMapFeedbackBrightnessMax
             else lightAmbientBrightness
 
         // apply sky box color and brightness to ambient lighting when the sky box's light map is the fallback since that
@@ -8495,8 +8491,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite colorTexture renderer.VulkanContext.RenderCommandBuffer
         Texture.recordTransitionLayout ColorAttachmentRead ColorAttachmentWrite depth2Texture renderer.VulkanContext.RenderCommandBuffer
         PhysicallyBased.drawPhysicallyBasedDeferredColoringSurface
-            eyeCenter view geometryProjection renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostIntensity
-            (if ssrlEnabled then 1 else 0)
+            eyeCenter view geometryProjection (if ssrlEnabled then 1 else 0)
             depthTexture albedoPlusTexture materialTexture normalPlusTexture clearCoatPlusTexture userDefinedBufferTexture lightAccumTexture renderer.BrdfTexture ambientTexture irradianceTexture environmentFilterTexture ssaoTexture ssgiTexture ssrlTexture
             renderer.UnfilteredSampler renderer.FilteredSampler [|colorTexture.ImageView; depth2Texture.ImageView|] geometryResolution renderer.RenderPassIndex renderer.FullScreenGeometry renderer.PhysicallyBasedPipelines.DeferredColoringPipeline renderer.VulkanContext
         Texture.recordTransitionLayout ColorAttachmentWrite ColorAttachmentRead colorTexture renderer.VulkanContext.RenderCommandBuffer
@@ -8573,7 +8568,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         let forwardSsvfSteps = renderer.LightingConfig.SsvfSteps * 2 // HACK: need an increase in forward-rendered steps since they don't get a blur pass.
         let beginForwardSurfaces = fun pipeline ->
             VulkanRenderer3d.beginPhysicallyBasedForwardSurfaces
-                eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin lightAmbientColor lightAmbientBrightness renderer.LightingConfig.LightAmbientBoostCutoff renderer.LightingConfig.LightAmbientBoostIntensity
+                eyeCenter view geometryProjection renderer.LightingConfig.LightCutoffMargin lightAmbientColor lightAmbientBrightness
                 renderer.LightingConfig.LightShadowSamples renderer.LightingConfig.LightShadowBias renderer.LightingConfig.LightShadowSampleScalar renderer.LightingConfig.LightShadowExponents.X renderer.LightingConfig.LightShadowExponents renderer.LightingConfig.LightShadowDensity
                 renderer.LightingConfig.FoggingBaseHeight foggingHeightFalloff distanceFogEnabled distanceFogType renderer.LightingConfig.DistanceFogStart renderer.LightingConfig.DistanceFogFinish renderer.LightingConfig.DistanceFogDensity renderer.LightingConfig.DistanceFogColor ssvfEnabled renderer.LightingConfig.SsvfIntensity forwardSsvfSteps renderer.LightingConfig.SsvfAsymmetry
                 ssrrEnabled renderer.LightingConfig.SsrrIntensity renderer.LightingConfig.SsrrDetail renderer.LightingConfig.SsrrRefinementsMax renderer.LightingConfig.SsrrRayThickness renderer.LightingConfig.SsrrDistanceCutoff renderer.LightingConfig.SsrrDistanceCutoffMargin renderer.LightingConfig.SsrrEdgeHorizontalMargin renderer.LightingConfig.SsrrEdgeVerticalMargin shadowNear

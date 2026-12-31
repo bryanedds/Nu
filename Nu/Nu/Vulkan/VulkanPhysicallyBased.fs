@@ -160,13 +160,11 @@ type Lighting3dStruct =
     [<FieldOffset(0)>] val mutable lightCutoffMargin : single
     [<FieldOffset(16)>] val mutable lightAmbientColor : Vector3
     [<FieldOffset(28)>] val mutable lightAmbientBrightness : single
-    [<FieldOffset(32)>] val mutable lightAmbientBoostCutoff : single
-    [<FieldOffset(36)>] val mutable lightAmbientBoostIntensity : single
-    [<FieldOffset(40)>] val mutable lightShadowSamples : int
-    [<FieldOffset(44)>] val mutable lightShadowBias : single
-    [<FieldOffset(48)>] val mutable lightShadowSampleScalar : single
-    [<FieldOffset(52)>] val mutable lightShadowExponent : single
-    [<FieldOffset(56)>] val mutable lightShadowDensity : single
+    [<FieldOffset(32)>] val mutable lightShadowSamples : int
+    [<FieldOffset(36)>] val mutable lightShadowBias : single
+    [<FieldOffset(40)>] val mutable lightShadowSampleScalar : single
+    [<FieldOffset(44)>] val mutable lightShadowExponent : single
+    [<FieldOffset(48)>] val mutable lightShadowDensity : single
     [<FieldOffset(64)>] val mutable foggingVarianceOffset : Vector3
     [<FieldOffset(76)>] val mutable foggingVariance : single
     [<FieldOffset(80)>] val mutable foggingVarianceScale : single
@@ -7500,8 +7498,6 @@ module PhysicallyBased =
         (eyeCenter : Vector3)
         (view : Matrix4x4)
         (projectionUnflipped : Matrix4x4)
-        (lightAmbientBoostCutoff : single)
-        (lightAmbientBoostIntensity : single)
         (ssrlEnabled : int)
         (depthTexture : Texture)
         (albedoPlusTexture : Texture)
@@ -7546,8 +7542,6 @@ module PhysicallyBased =
 
                 // specify lighting
                 let mutable lighting = Lighting3dStruct ()
-                lighting.lightAmbientBoostCutoff <- lightAmbientBoostCutoff
-                lighting.lightAmbientBoostIntensity <- lightAmbientBoostIntensity
                 lighting.ssrlEnabled <- ssrlEnabled
                 VulkanBuffer.uploadValue lighting pipeline.Lighting3dUniform context
                 Pipeline.writeDescriptorUniformBuffer 1 0 pipeline.Lighting3dUniform vkSet
@@ -8080,8 +8074,6 @@ module PhysicallyBased =
         (lightCutoffMargin : single)
         (lightAmbientColor : Color)
         (lightAmbientBrightness : single)
-        (lightAmbientBoostCutoff : single)
-        (lightAmbientBoostIntensity : single)
         (lightShadowSamples : int)
         (lightShadowBias : single)
         (lightShadowSampleScalar : single)
@@ -8142,8 +8134,6 @@ module PhysicallyBased =
             lighting.lightCutoffMargin <- lightCutoffMargin
             lighting.lightAmbientColor <- lightAmbientColor.V3
             lighting.lightAmbientBrightness <- lightAmbientBrightness
-            lighting.lightAmbientBoostCutoff <- lightAmbientBoostCutoff
-            lighting.lightAmbientBoostIntensity <- lightAmbientBoostIntensity
             lighting.lightShadowSamples <- lightShadowSamples
             lighting.lightShadowBias <- lightShadowBias
             lighting.lightShadowSampleScalar <- lightShadowSampleScalar

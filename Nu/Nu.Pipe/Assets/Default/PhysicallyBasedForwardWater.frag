@@ -337,8 +337,6 @@ struct Lighting3dStruct
     float lightCutoffMargin;
     vec3 lightAmbientColor;
     float lightAmbientBrightness;
-    float lightAmbientBoostCutoff;
-    float lightAmbientBoostIntensity;
     int lightShadowSamples;
     float lightShadowBias;
     float lightShadowSampleScalar;
@@ -1562,9 +1560,7 @@ void main()
     }
 
     // compute ambient terms
-    float ambientBoostFactor = smoothstep(1.0 - lighting.lightAmbientBoostCutoff, 1.0, 1.0 - roughness);
-    float ambientBoost = 1.0 + ambientBoostFactor * lighting.lightAmbientBoostIntensity;
-    vec3 ambientDiffuse = ambientColor * ambientBrightness * ambientBoost * ambientOcclusion;
+    vec3 ambientDiffuse = ambientColor * ambientBrightness * ambientOcclusion;
     vec3 ambientSpecular = ambientDiffuse * ambientOcclusion;
 
     // offset where the scene behind the water is sampled by how far the ripples' slope shifts it by refraction, which

@@ -20,8 +20,6 @@ struct Lighting3dStruct
     float lightCutoffMargin;
     vec3 lightAmbientColor;
     float lightAmbientBrightness;
-    float lightAmbientBoostCutoff;
-    float lightAmbientBoostIntensity;
     int lightShadowSamples;
     float lightShadowBias;
     float lightShadowSampleScalar;
@@ -240,9 +238,7 @@ void main()
     // compute ambient light
     vec3 ambientColor = ambientColorAndBrightness.rgb;
     float ambientBrightness = ambientColorAndBrightness.a;
-    float ambientBoostFactor = smoothstep(1.0 - lighting.lightAmbientBoostCutoff, 1.0, 1.0 - roughness);
-    float ambientBoost = 1.0 + ambientBoostFactor * lighting.lightAmbientBoostIntensity;
-    vec3 ambientLight = ambientColor * ambientBrightness * ambientBoost * ambientOcclusion;
+    vec3 ambientLight = ambientColor * ambientBrightness * ambientOcclusion;
 
     // compute how much light the surface reflects specularly, with that which bounces between microfacets more than once
     // added back (Fdez-Aguera 2019)

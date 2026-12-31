@@ -20,8 +20,6 @@ struct Lighting3dStruct
     float lightCutoffMargin;
     vec3 lightAmbientColor;
     float lightAmbientBrightness;
-    float lightAmbientBoostCutoff;
-    float lightAmbientBoostIntensity;
     int lightShadowSamples;
     float lightShadowBias;
     float lightShadowSampleScalar;
@@ -261,9 +259,7 @@ void computeSsrl(float depth, vec4 position, vec3 albedo, float roughness, float
         // compute diffuse
         vec3 ambientColor = ambientColorAndBrightness.rgb;
         float ambientBrightness = ambientColorAndBrightness.a;
-        float ambientBoostFactor = smoothstep(1.0 - lighting.lightAmbientBoostCutoff, 1.0, 1.0 - roughness);
-        float ambientBoost = 1.0 + ambientBoostFactor * lighting.lightAmbientBoostIntensity;
-        vec3 ambientLight = ambientColor * ambientBrightness * ambientBoost;
+        vec3 ambientLight = ambientColor * ambientBrightness;
         vec3 diffuse = irradiance * albedo * ambientLight;
 
         // compute emission
