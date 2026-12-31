@@ -416,16 +416,9 @@ type RendererInline (windowProperties) =
             TryCreateVkSurfaceRequest.tryCreateVkSurface window instance
 
         member ri.Terminate () =
-
-            // shut down only initialized dependencies
             match dependenciesOpt with
             | Some (renderer3d, renderer2d, rendererImGui, context) ->
-
-                // drain texture uploads before waiting for device idle
-                VulkanRenderer3d.stopTextureServer renderer3d
-                DeviceApi.vkDeviceWaitIdle () |> Hl.check
-
-                // clean up renderers and shared resources
+                VulkanContext.waitIdle context
                 renderer3d.CleanUp ()
                 renderer2d.CleanUp ()
                 rendererImGui.CleanUp ()
@@ -785,11 +778,8 @@ type RendererThread (windowProperties) =
                         // present
                         VulkanContext.present context
 
-        // drain texture uploads before waiting for device idle
-        VulkanRenderer3d.stopTextureServer renderer3d
-        DeviceApi.vkDeviceWaitIdle () |> Hl.check
-
-        // clean up renderers and shared resources
+        // clean up
+        VulkanContext.waitIdle context
         renderer3d.CleanUp ()
         renderer2d.CleanUp ()
         rendererImGui.CleanUp ()

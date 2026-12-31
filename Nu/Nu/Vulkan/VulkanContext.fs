@@ -756,6 +756,13 @@ type [<ReferenceEquality>] VulkanContext =
                 Hl.endDebugLabel context.RenderCommandBuffer
             | (false, _) -> Log.warn "Render timing ended without one begun."
 
+    /// Wait for every queue to finish execution, keeping other threads from using them in the meantime.
+    static member waitIdle context =
+        ConcurrentCommandQueue.withLock context.RenderQueue_ $ fun _ ->
+            ConcurrentCommandQueue.withLock context.PresentQueue_ $ fun _ ->
+                ConcurrentCommandQueue.withLock context.TextureQueue_ $ fun _ ->
+                    DeviceApi.vkDeviceWaitIdle () |> Hl.check
+
     /// Attempt to utilize the swapchain wrapper in a validated rendering environment, or otherwise abandon the current
     /// rendering frame.
     static member private withSwapchainWrapperOpt context callback =
@@ -776,7 +783,7 @@ type [<ReferenceEquality>] VulkanContext =
 
         // when surface lost, attempt to recreate surface and its dependent swapchain wrapper and abandon frame
         elif Hl.Surface.IsSurfaceLost then
-            DeviceApi.vkDeviceWaitIdle () |> Hl.check
+            VulkanContext.waitIdle context
             Swapchain.tryRecreateSurfaceAndEnsureSwapchainWrapper context.TryCreateVkSurface_ context.PhysicalDevice_ context.Swapchain_ context.Instance_
             context.FrameAbandoned_ <- true
             callback None
@@ -803,7 +810,7 @@ type [<ReferenceEquality>] VulkanContext =
                 | None -> None
             match surfaceExtentOpt with
             | None ->
-                DeviceApi.vkDeviceWaitIdle () |> Hl.check
+                VulkanContext.waitIdle context
                 Swapchain.tryRecreateSurfaceAndEnsureSwapchainWrapper context.TryCreateVkSurface_ context.PhysicalDevice_ context.Swapchain_ context.Instance_
                 context.FrameAbandoned_ <- true
                 callback None
@@ -819,7 +826,7 @@ type [<ReferenceEquality>] VulkanContext =
                     | Some _ | None -> None
                 match swapchainWrapperOpt with
                 | None ->
-                    DeviceApi.vkDeviceWaitIdle () |> Hl.check
+                    VulkanContext.waitIdle context
                     Swapchain.tryRecreateSurfaceAndEnsureSwapchainWrapper context.TryCreateVkSurface_ context.PhysicalDevice_ context.Swapchain_ context.Instance_
                     context.FrameAbandoned_ <- true
                     callback None
@@ -1157,7 +1164,7 @@ type [<ReferenceEquality>] VulkanContext =
     /// Clean-up a vulkan context.
     /// NOTE: intended to be invoked from the main thread.
     static member cleanUp context =
-        DeviceApi.vkDeviceWaitIdle () |> Hl.check
+        VulkanContext.waitIdle context
         Swapchain.destroy context.Swapchain_
         for swapchainImageSemaphore in context.SwapchainImageSemaphores_ do DeviceApi.vkDestroySemaphore (swapchainImageSemaphore, nullPtr)
         for renderSemaphore in context.RenderSemaphores_ do DeviceApi.vkDestroySemaphore (renderSemaphore, nullPtr)

@@ -9765,14 +9765,6 @@ type [<ReferenceEquality>] VulkanRenderer3d =
         // fin
         renderer
 
-    /// Stop texture submissions and join the texture thread before waiting for device idle at shutdown.
-    static member internal stopTextureServer (renderer : Renderer3d) =
-
-        // only the vulkan renderer owns a texture server
-        match renderer with
-        | :? VulkanRenderer3d as renderer -> renderer.TextureServer.Terminate ()
-        | _ -> ()
-
     interface Renderer3d with
 
         member renderer.RendererConfig =
@@ -9791,6 +9783,9 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             VulkanRenderer3d.render dateTime frustumInterior frustumExterior eyeCenter eyeRotation eyeFieldOfView geometryViewport windowViewport resolveTexture renderMessages renderer
 
         member renderer.CleanUp () =
+
+            // terminate lazy texture server first since it creates resources that are destroyed below
+            renderer.TextureServer.Terminate ()
 
             // destroy omnipresent samplers
             Sampler.destroy renderer.FilteredSampler
@@ -9914,6 +9909,3 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // empty dumpsters
             ResourceDumpster<_>.dumpAll renderer.TextureDumpster
             ResourceDumpster<_>.dumpAll renderer.GeometryDumpster
-
-            // terminate lazy texture server
-            renderer.TextureServer.Terminate ()
