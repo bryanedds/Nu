@@ -572,22 +572,25 @@ and [<ReferenceEquality>] JoltPhysicsEngine =
         match HeightMap.tryGetMetadata Metadata.tryGetFilePath terrainShape.Bounds v2One terrainShape.HeightMap with
         | ValueSome heightMapMetadata ->
             if heightMapMetadata.Resolution = terrainShape.Resolution then
-                if terrainShape.Resolution.X = terrainShape.Resolution.Y then
-                    let heights = Array.zeroCreate heightMapMetadata.HeightsNormalized.Length
-                    for i in 0 .. dec heightMapMetadata.HeightsNormalized.Length do
-                        heights[i] <- heightMapMetadata.HeightsNormalized[i] * terrainShape.Bounds.Height
-                    let struct (center, rotation) =
-                        match terrainShape.TransformOpt with
-                        | Some transform -> struct (transform.Translation, transform.Rotation)
-                        | None -> (v3Zero, quatIdentity)
-                    let size = v3 terrainShape.Bounds.Width terrainShape.Bounds.Height terrainShape.Bounds.Depth
-                    let size = match terrainShape.TransformOpt with Some transform -> transform.Scale * size | None -> size
-                    let offset = size * -0.5f
-                    let tileSize = v3 (size.X / single (dec terrainShape.Resolution.X)) (size.Y / terrainShape.Bounds.Height) (size.Z / single (dec terrainShape.Resolution.Y))
-                    use shapeSettings = new HeightFieldShapeSettings (heights.AsSpan (), &offset, &tileSize, uint terrainShape.Resolution.X)
-                    let bodyShapeId = match terrainShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
-                    scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
-                else Log.error ("Jolt Physics does not support non-square terrain resolution " + scstring terrainShape.Resolution + ".")
+                let resolution = terrainShape.Resolution
+                let sampleCount = max resolution.X resolution.Y
+                // Jolt height fields are square, so a non-square terrain leaves the samples past its shorter side at
+                // Jolt's no-collision value
+                let heights = Array.create (sampleCount * sampleCount) Single.MaxValue
+                for y in 0 .. dec resolution.Y do
+                    for x in 0 .. dec resolution.X do
+                        heights[y * sampleCount + x] <- heightMapMetadata.HeightsNormalized[y * resolution.X + x] * terrainShape.Bounds.Height
+                let struct (center, rotation) =
+                    match terrainShape.TransformOpt with
+                    | Some transform -> struct (transform.Translation, transform.Rotation)
+                    | None -> (v3Zero, quatIdentity)
+                let size = v3 terrainShape.Bounds.Width terrainShape.Bounds.Height terrainShape.Bounds.Depth
+                let size = match terrainShape.TransformOpt with Some transform -> transform.Scale * size | None -> size
+                let offset = size * -0.5f
+                let tileSize = v3 (size.X / single (dec resolution.X)) (size.Y / terrainShape.Bounds.Height) (size.Z / single (dec resolution.Y))
+                use shapeSettings = new HeightFieldShapeSettings (heights.AsSpan (), &offset, &tileSize, uint sampleCount)
+                let bodyShapeId = match terrainShape.PropertiesOpt with Some properties -> properties.BodyShapeIndex | None -> bodyProperties.BodyIndex
+                scShapeSettings.AddShape (&center, &rotation, shapeSettings, uint bodyShapeId)
             else Log.error "Terrain shape resolution mismatch."
         | ValueNone -> ()
 
