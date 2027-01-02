@@ -78,7 +78,7 @@ module Constants =
             [|(None, "Default"); (Some "low", "Low"); (Some "medium", "Medium"); (Some "high", "High"); (Some "xhigh", "X-High"); (Some "max", "Max")|]
         let [<Literal>] ChatAgentErrorLinesMax = 20 // how many of the agent's last error lines a failure shows.
         let [<Literal>] ChatMcpServerName = "gaia" // the name the agent knows Gaia's mcp server by.
-        let [<Uniform>] ChatServerPresets = [("Meshy", "https://mcp.meshy.ai/mcp")] // servers chat offers to add by name.
+        let [<Uniform>] ChatServerPresets = [("Meshy", "https://mcp.meshy.ai/mcp"); ("Mint", "https://mcp.mint.gg/mcp/library")] // servers chat offers to add by name.
         let [<Literal>] SecretProtectedPrefix = "protected:" // marks a secret protected for the user where the os allows.
         let [<Literal>] ChatModelDefault = "claude-opus-5-6"
         let [<Uniform>] ChatModels = [|"claude-opus-5-6"; "claude-sonnet-5-6"; "claude-haiku-5-5"|]
