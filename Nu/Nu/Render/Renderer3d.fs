@@ -2735,7 +2735,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                     if String.IsNullOrEmpty asset.FilePath then lastWriteTime // created at runtime, so no file can be newer
                     else
                         try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
-                        with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
+                        with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue
                 if lastWriteTime < lastWriteTime'
                 then assetsToFree.Add (assetName, (asset, renderAsset))
                 else assetsToKeep.Add (assetName, (lastWriteTime, asset, renderAsset))
@@ -2763,7 +2763,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                 | Some renderAsset ->
                     let lastWriteTime =
                         try DateTimeOffset (File.GetLastWriteTime asset.FilePath)
-                        with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue.DateTime
+                        with exn -> Log.info ("Asset file write time read error due to: " + scstring exn); DateTimeOffset.MinValue
                     assetsLoaded[asset.AssetTag.AssetName] <- (lastWriteTime, asset, renderAsset)
                 | None -> ()
 
@@ -3028,14 +3028,14 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             // assign texture as appropriate render package asset
             let asset = Asset.make assetTag "" [] (Set.singleton Constants.Associations.Render3d)
             match renderer.RenderPackages.TryGetValue assetTag.PackageName with
-            | (true, package) -> package.Assets[assetTag.AssetName] <- (DateTimeOffset.MinValue.DateTime, asset, TextureAsset texture)
+            | (true, package) -> package.Assets[assetTag.AssetName] <- (DateTimeOffset.MinValue, asset, TextureAsset texture)
             | (false, _) ->
                 let assetClient =
                     AssetClient
                         (TextureClient (Some renderer.LazyTextureQueues),
                          CubeMapClient (),
                          PhysicallyBasedSceneClient ())
-                let package = { Assets = Dictionary.singleton StringComparer.Ordinal assetTag.AssetName (DateTimeOffset.MinValue.DateTime, asset, TextureAsset texture); PackageState = assetClient }
+                let package = { Assets = Dictionary.singleton StringComparer.Ordinal assetTag.AssetName (DateTimeOffset.MinValue, asset, TextureAsset texture); PackageState = assetClient }
                 renderer.RenderPackages[assetTag.PackageName] <- package
 
         // attempted to replace a loaded asset
@@ -3199,7 +3199,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
             match renderer.RenderPackages.TryGetValue assetTag.PackageName with
             | (true, package) ->
                 let asset = Asset.make assetTag "" [] (Set.singleton Constants.Associations.Render3d)
-                package.Assets[assetTag.AssetName] <- (DateTimeOffset.MinValue.DateTime, asset, StaticModelAsset (true, model))
+                package.Assets[assetTag.AssetName] <- (DateTimeOffset.MinValue, asset, StaticModelAsset (true, model))
             | (false, _) ->
                 let assetClient =
                     AssetClient
@@ -3207,7 +3207,7 @@ type [<ReferenceEquality>] VulkanRenderer3d =
                          CubeMapClient (),
                          PhysicallyBasedSceneClient ())
                 let asset = Asset.make assetTag "" [] (Set.singleton Constants.Associations.Render3d)
-                let package = { Assets = Dictionary.singleton StringComparer.Ordinal assetTag.AssetName (DateTimeOffset.MinValue.DateTime, asset, StaticModelAsset (true, model)); PackageState = assetClient }
+                let package = { Assets = Dictionary.singleton StringComparer.Ordinal assetTag.AssetName (DateTimeOffset.MinValue, asset, StaticModelAsset (true, model)); PackageState = assetClient }
                 renderer.RenderPackages[assetTag.PackageName] <- package
 
         // attempted to replace a loaded asset
