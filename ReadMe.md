@@ -1,4 +1,14 @@
+Nu-Rally v0.1.0 just released! - https://bryanedds.itch.io/nu-rally
+==
+
+<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/c36a7c3b-7923-4b5f-8b0a-fdf39b73fc37" />
+
+<img width="1380" height="863" alt="image" src="https://github.com/user-attachments/assets/a55d76c0-f06e-497b-80ce-eb905e74c68c" />
+
+<img width="876" height="993" alt="image" src="https://github.com/user-attachments/assets/c3d2d4ee-991a-4e2d-a0b2-e5281e79b278" />
+
 Nu Game Engine [![Build status](https://github.com/bryanedds/Nu/actions/workflows/CI.yml/badge.svg)](https://github.com/bryanedds/Nu/actions/workflows/CI.yml)
+==
 
 **Live Nu Game Engine Support on [Discord](https://discord.gg/BN79RxYAjD) [![Discord](https://img.shields.io/discord/700010129994809667)](https://discord.gg/BN79RxYAjD)**
 
