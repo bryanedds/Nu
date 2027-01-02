@@ -1,4 +1,4 @@
-Nu-Rally v0.1.0 just released! - https://bryanedds.itch.io/nu-rally
+Nu-Rally v0.1.2 just released! - https://bryanedds.itch.io/nu-rally
 ==
 
 <img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/c36a7c3b-7923-4b5f-8b0a-fdf39b73fc37" />
