@@ -338,12 +338,43 @@ module GamepadState =
     let mutable private GamepadButtonStatesPrevious : uint array = [||] // a bit for each SDL button of each gamepad
     let mutable private GamepadButtonStatesCurrent : uint array = [||]
 
+    /// Get the number of open gamepads.
+    let internal getGamepadCount () =
+        Array.length Gamepads
+
+    /// Attempt to get the polling index of the open gamepad with the given SDL joystick instance id.
+    let internal tryGetIndex (joystickId : SDL_JoystickID) =
+        Array.tryFindIndex (fun gamepad -> SDL3.SDL_GetGamepadID gamepad = joystickId) Gamepads
+
+    /// Open the gamepad with the given SDL joystick instance id, if it isn't already open.
+    /// NOTE: SDL also reports gamepads that were connected at start up as added, hence the check.
+    let internal add (joystickId : SDL_JoystickID) =
+        if (tryGetIndex joystickId).IsNone then
+            let gamepad = SDL3.SDL_OpenGamepad joystickId
+            if NativePtr.notNullPtr gamepad then
+                Gamepads <- Array.append Gamepads [|gamepad|]
+                GamepadButtonStatesPrevious <- Array.append GamepadButtonStatesPrevious [|0u|]
+                GamepadButtonStatesCurrent <- Array.append GamepadButtonStatesCurrent [|0u|]
+            else Log.info ("Could not open gamepad due to: " + SDL3.SDL_GetError ())
+
+    /// Close the gamepad with the given SDL joystick instance id, if it's open.
+    /// NOTE: any gamepads after it move down an index.
+    let internal remove (joystickId : SDL_JoystickID) =
+        match tryGetIndex joystickId with
+        | Some index ->
+            SDL3.SDL_CloseGamepad Gamepads[index]
+            Gamepads <- Array.removeAt index Gamepads
+            GamepadButtonStatesPrevious <- Array.removeAt index GamepadButtonStatesPrevious
+            GamepadButtonStatesCurrent <- Array.removeAt index GamepadButtonStatesCurrent
+        | None -> ()
+
     /// Initialize gamepad state.
     let internal init () =
+        Gamepads <- [||]
+        GamepadButtonStatesPrevious <- [||]
+        GamepadButtonStatesCurrent <- [||]
         use joystickIds = SDL3.SDL_GetGamepads ()
-        Gamepads <- Array.init joystickIds.Count (fun i -> SDL3.SDL_OpenGamepad joystickIds[i])
-        GamepadButtonStatesPrevious <- Array.zeroCreate Gamepads.Length
-        GamepadButtonStatesCurrent <- Array.zeroCreate Gamepads.Length
+        for i in 0 .. dec joystickIds.Count do add joystickIds[i]
 
     /// Update the current gamepad button states from SDL.
     let internal update () =
@@ -354,14 +385,6 @@ module GamepadState =
                     buttonState <- buttonState ||| (1u <<< j)
             GamepadButtonStatesPrevious[i] <- GamepadButtonStatesCurrent[i]
             GamepadButtonStatesCurrent[i] <- buttonState
-
-    /// Get the number of open gamepads.
-    let internal getGamepadCount () =
-        Array.length Gamepads
-
-    /// Attempt to get the polling index of the open gamepad with the given SDL joystick instance id.
-    let internal tryGetIndex (joystickId : SDL_JoystickID) =
-        Array.tryFindIndex (fun gamepad -> SDL3.SDL_GetGamepadID gamepad = joystickId) Gamepads
 
     /// Convert an SDL gamepad axis to a GamepadAxis.
     let internal toNuAxis axis =

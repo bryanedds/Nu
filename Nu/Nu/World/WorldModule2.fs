@@ -1248,6 +1248,10 @@ module WorldModule2 =
                     World.publishPlus eventData Nu.Game.Handle.KeyboardKeyUpEvent eventTrace Nu.Game.Handle true true world
                     let eventTrace = EventTrace.debug "World" "processInput2" "KeyboardKeyChange" EventTrace.empty
                     World.publishPlus eventData Nu.Game.Handle.KeyboardKeyChangeEvent eventTrace Nu.Game.Handle true true world
+            | SDL_EventType.SDL_EVENT_GAMEPAD_ADDED ->
+                GamepadState.add evt.gdevice.which
+            | SDL_EventType.SDL_EVENT_GAMEPAD_REMOVED ->
+                GamepadState.remove evt.gdevice.which
             | SDL_EventType.SDL_EVENT_GAMEPAD_AXIS_MOTION ->
                 match GamepadState.tryGetIndex evt.gaxis.which with // NOTE: indexed as the polling functions are.
                 | Some index ->
